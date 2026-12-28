@@ -443,6 +443,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/core/conversionDiagnostics.ts (1207 lines)
 - L178:createLineIndex, L304:extractXmlSnippet, L434:resolveWarningSource, L535:scanAdditionalOccurrences, L628:extractBoardHeaderSnapshot, L707:extractGlbLayerZRanges, L755:createConversionExceptionRecord
 - L786:buildConversionDiagnosticBundle, L870:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:serializeDiagnosticReportMarkdown, L1176:filterDiagnosticWarnings, L1201:formatCompactCount
+### pcb-3d-studio/src/core/geometry/arcSegment.ts (54 lines)
+- L29:expandArcSegment
 ### pcb-3d-studio/src/core/geometry/predicates.ts (162 lines)
 - L32:pointToSegmentDistance, L65:segmentIntersection, L85:segmentsIntersect, L101:segmentToSegmentDistance, L112:capsuleClearance, L117:pointInRing, L132:pointInPolygonWithHoles
 - L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
@@ -523,11 +525,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L41:compareTeamcenterBom
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4373 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4374 lines)
 - L133:COPPER_ISLAND_FEATURE_CAP, L142:COPPER_ISLAND_CAP, L145:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L146:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L152:COPPER_ISLAND_COLORS, L160:copperIslandColor, L407:CONNECTIVITY_RAW_STREAM_MAX_CHARS
-- L429:parseIpcConnectivityXml, L733:classifyNetName, L973:resolveSpanLayers, L2707:buildCopperIslandOverlay, L2920:buildConnectivity, L3367:articulationPoints, L3543:findShortCandidates
-- L3597:groundReturnDistances, L3859:buildPowerTreeFromRail, L4139:buildAllPowerTrees, L4206:filterNets, L4229:neighborhood, L4272:commonNets, L4284:netsOnLayer
-- L4288:allLayers, L4295:layoutNeighborhood, L4366:buildConnectivityMemo
+- L429:parseIpcConnectivityXml, L733:classifyNetName, L832:CONTACT_EPS_MM, L853:padContactShape, L974:resolveSpanLayers, L1119:distPointToRingBoundary, L1138:pointToOrientedRectDist
+- L1149:segmentToOrientedRectDist, L1177:rectCorners, L1190:orientedRectDistance, L1423:pointExcludedByHole, L1456:pointInOrNearPolygon, L1536:segIntersectT, L1553:polygonsOverlapOutsideCutouts
+- L1617:resolveLayerIndexForCompat, L1674:layersCompatible, L1700:walkSegmentGridCells, L2708:buildCopperIslandOverlay, L2921:buildConnectivity, L3368:articulationPoints, L3544:findShortCandidates
+- L3598:groundReturnDistances, L3860:buildPowerTreeFromRail, L4140:buildAllPowerTrees, L4207:filterNets, L4230:neighborhood, L4273:commonNets, L4285:netsOnLayer
+- L4289:allLayers, L4296:layoutNeighborhood, L4367:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (911 lines)
@@ -563,9 +567,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25:computeProcrustes2D, L91:computeProcrustesRobust2D, L130:detectNetRenames
 ### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1466 lines)
-- L34:ALL_DRC_RULES, L50:isDummyNetName, L56:DRC_PRESETS, L124:pointToSegmentDist, L161:segmentToSegmentDist, L180:pointToPolygonEdgeDist, L196:pointInPolygon
-- L214:runDrcChecks, L1432:serializeDrcReportCsv
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1441 lines)
+- L35:ALL_DRC_RULES, L51:isDummyNetName, L57:DRC_PRESETS, L125:pointToSegmentDist, L162:segmentToSegmentDist, L181:pointToPolygonEdgeDist, L197:pointInPolygon
+- L215:runDrcChecks, L1407:serializeDrcReportCsv
 ### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (702 lines)
 - L49:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/drcWaivers.ts (53 lines)
@@ -734,9 +738,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L84:SUPER_QUERY_TEMPLATES, L112:parseSuperCommand, L220:fuzzyScore, L248:buildSuperCommandPreview
 ### pcb-3d-studio/src/plugins/search/MultiNetPanel.tsx (230 lines)
 - L16:MultiNetPanel
-### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (698 lines)
-- L89:copperResistanceOhm, L102:propagationDelayPs, L149:resolveLayerDielectricEr, L176:estimateImpedanceOhm, L224:compareNetPair, L242:detectDiffPairs, L319:detectPlaneSplitCrossings
-- L448:analyzeSignals, L632:formatResistance, L638:serializeSignalReportCsv, L678:serializePlaneCrossingsCsv
+### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1588 lines)
+- L166:normalizePinRef, L330:buildCopperPathGraph, L1374:queryPinToPin, L1579:findPinToPinPath
+### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (747 lines)
+- L89:copperResistanceOhm, L102:propagationDelayPs, L112:isInternalLayer, L122:resolveLayerCopperOz, L152:resolveLayerDielectricEr, L191:resolveLayerElectrical, L225:estimateImpedanceOhm
+- L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
 ### pcb-3d-studio/src/plugins/signals/SignalCrossingWidgets.tsx (70 lines)
 - L12:crossingWidgetKey, L20:SignalCrossingWidgets
 ### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (550 lines)
@@ -1198,6 +1204,31 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L68: real feature tags count in every opening form
 - L73: namespaced feature tags count; namespaced lookalikes do not
 - L78: closing tags and text mentions do not count
+### pcb-3d-studio/src/__tests__/copperPathGraph.test.ts (585 lines, 24 cases)
+- L103: copperPathGraph topology
+- L104: T-junction: stub is split off and excluded from the through path
+- L125: X crossing: both traces split at the crossing point
+- L143: pin-pad projection splits the trace at the closest point
+- L156: rotated rect pin pad is an exact terminal
+- L175: arc length matches the shared DRC expandArcSegment chord sum
+- L195: copperPathGraph vias and spans
+- L196: through via: span-aware barrel z from stackup, exact electricals
+- L221: blind via never bridges outside its span; buried via likewise
+- L245: unknown-span via: diagnostic, no bridge, island parity
+- L263: no stackup: proportional barrel fallback flagged estimated, confidence stays …
+- L283: copperPathGraph pours
+- L290: anti-pad pin inside a cutout is disconnected from the pour
+- L319: pour hop never crosses an isHole cutout (routes around via waypoints)
+- L351: copperPathGraph electricals
+- L352: microstrip (outer) vs stripline (inner) delay
+- L377: metric sum invariant for length, delay and resistance; reweight without re-sp…
+- L411: diff pair with identical stubs: solver-level skew is zero
+- L437: copperPathGraph island parity vs connectivity
+- L438: found iff pins share a physical island
+- L467: copperPathGraph sample-board performance sanity
+- L504: miao single-net build+query
+- L509: LDO single-net build+query
+- L517: testcase10 bounded net query
 ### pcb-3d-studio/src/__tests__/devicePixelRatio.test.ts (24 lines, 3 cases)
 - L4: getDevicePixelRatio
 - L9: reads the live window DPR

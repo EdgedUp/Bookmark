@@ -109,14 +109,17 @@ export function propagationDelayPs(
   return (lengthMm * Math.sqrt(erEff)) / C_MM_PER_PS;
 }
 
-function isInternalLayer(layerName: string, geometry: IpcBoardGeometry | null): boolean {
+export function isInternalLayer(
+  layerName: string,
+  geometry: Pick<IpcBoardGeometry, 'layerSides'> | null,
+): boolean {
   const side = geometry?.layerSides?.[layerName];
   if (side) return side.toUpperCase() === 'INTERNAL';
   return /^(?:in(?:n(?:er)?)?|int(?:ernal)?|l[2-9]|mid|gnd\d*|pwr\d*|plane\d*|sig\d+)/i.test(layerName.trim()) &&
     !/^(?:f\.|b\.|top|bot|bottom|l1$|front|back)/i.test(layerName.trim());
 }
 
-function resolveLayerCopperOz(
+export function resolveLayerCopperOz(
   layerName: string,
   stackup: IpcStackupData | null,
   fallbackOz: number,
@@ -168,6 +171,52 @@ export function resolveLayerDielectricEr(
   }
   if (!adjacent.length) return fallbackEr;
   return adjacent.reduce((a, b) => a + b, 0) / adjacent.length;
+}
+
+export interface LayerElectricalParams {
+  copperOz: number;
+  er: number;
+  /** True when copper weight came from the stackup (not the fallback). */
+  copperOzFromStackup: boolean;
+  /** True when Er came from an adjacent stackup dielectric (not fallback). */
+  erFromStackup: boolean;
+}
+
+/**
+ * Per-layer copper weight + dielectric Er with provenance, so callers
+ * (copper path graph) can flag electrically-estimated results when the
+ * stackup did not supply a value. Resolution itself is exactly
+ * {@link resolveLayerCopperOz} / {@link resolveLayerDielectricEr}.
+ */
+export function resolveLayerElectrical(
+  layerName: string,
+  stackup: IpcStackupData | null,
+  fallbackOz: number,
+  fallbackEr: number,
+): LayerElectricalParams {
+  const entry = stackup?.layersByName[layerName];
+  const copperOzFromStackup = Boolean(
+    entry && ((entry.copperWeightOz && entry.copperWeightOz > 0)
+      || (entry.thicknessMm && entry.thicknessMm > 0
+        && entry.thicknessMm / 0.034798 >= 0.25
+        && entry.thicknessMm / 0.034798 <= 8)),
+  );
+  let erFromStackup = false;
+  if (stackup?.orderedLayers.length) {
+    const idx = stackup.orderedLayers.findIndex((l) => l.layerName === layerName);
+    if (idx >= 0) {
+      erFromStackup = [-1, 1].some((offset) => {
+        const er = stackup.orderedLayers[idx + offset]?.dielectricEr;
+        return er !== null && er !== undefined && er >= 1.5 && er <= 12;
+      });
+    }
+  }
+  return {
+    copperOz: resolveLayerCopperOz(layerName, stackup, fallbackOz),
+    er: resolveLayerDielectricEr(layerName, stackup, fallbackEr),
+    copperOzFromStackup,
+    erFromStackup,
+  };
 }
 
 /**

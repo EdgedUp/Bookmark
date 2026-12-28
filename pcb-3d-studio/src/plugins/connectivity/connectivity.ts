@@ -828,10 +828,11 @@ interface AnchorFeatureMeta {
   name?: string;
 }
 
-const CONTACT_EPS_MM = 0.015;
+/** Contact tolerance (mm) shared by island analysis and the copper path graph. */
+export const CONTACT_EPS_MM = 0.015;
 const TRACE_CELL_MM = 1.0;
 
-interface PadContactShape {
+export interface PadContactShape {
   /** Scalar contact radius: round diameter/2, else min(w,h)/2 (never circumradius). */
   contactRadiusMm: number;
   /** Spatial search radius: rect circumradius hypot(w,h)/2, else contact radius. */
@@ -849,7 +850,7 @@ interface PadContactShape {
  * Ambiguous w == h == diameter is treated as round: contact radius w/2
  * is exact for round and conservative (no corner false-contact) for square.
  */
-function padContactShape(p: {
+export function padContactShape(p: {
   x: number;
   y: number;
   widthMm?: number;
@@ -1115,7 +1116,7 @@ function distPointToSegSq(px: number, py: number, x1: number, y1: number, x2: nu
   return rx * rx + ry * ry;
 }
 
-function distPointToRingBoundary(px: number, py: number, ring: ReadonlyArray<{ x: number; y: number }>): number {
+export function distPointToRingBoundary(px: number, py: number, ring: ReadonlyArray<{ x: number; y: number }>): number {
   let minSq = Infinity;
   const n = ring.length;
   for (let i = 0, j = n - 1; i < n; j = i++) {
@@ -1125,7 +1126,7 @@ function distPointToRingBoundary(px: number, py: number, ring: ReadonlyArray<{ x
   return Math.sqrt(minSq);
 }
 
-interface OrientedRect {
+export interface OrientedRect {
   cx: number;
   cy: number;
   halfW: number;
@@ -1134,7 +1135,7 @@ interface OrientedRect {
   sin: number;
 }
 
-function pointToOrientedRectDist(px: number, py: number, r: OrientedRect): number {
+export function pointToOrientedRectDist(px: number, py: number, r: OrientedRect): number {
   const dx = px - r.cx;
   const dy = py - r.cy;
   // Transform point into rectangle local frame (rotate by -theta).
@@ -1145,7 +1146,7 @@ function pointToOrientedRectDist(px: number, py: number, r: OrientedRect): numbe
   return Math.hypot(ox, oy);
 }
 
-function segmentToOrientedRectDist(
+export function segmentToOrientedRectDist(
   x1: number, y1: number, x2: number, y2: number, r: OrientedRect,
 ): number {
   // Transform segment into rectangle local frame (axis-aligned box [-halfW..halfW] x [-halfH..halfH]).
@@ -1173,7 +1174,7 @@ function segmentToOrientedRectDist(
 }
 
 
-function rectCorners(r: OrientedRect): Array<{ x: number; y: number }> {
+export function rectCorners(r: OrientedRect): Array<{ x: number; y: number }> {
   const local = [
     { x: -r.halfW, y: -r.halfH }, { x: r.halfW, y: -r.halfH },
     { x: r.halfW, y: r.halfH }, { x: -r.halfW, y: r.halfH },
@@ -1186,7 +1187,7 @@ function rectCorners(r: OrientedRect): Array<{ x: number; y: number }> {
 }
 
 /** Exact distance between two oriented rectangles (0 when overlapping/touching). */
-function orientedRectDistance(a: OrientedRect, b: OrientedRect): number {
+export function orientedRectDistance(a: OrientedRect, b: OrientedRect): number {
   const ca = rectCorners(a);
   const cb = rectCorners(b);
   if (ca.some((pt) => pointToOrientedRectDist(pt.x, pt.y, b) === 0)) return 0;
@@ -1365,7 +1366,7 @@ function rectToSegEntryDist(
   return min;
 }
 
-interface PolyBox {
+export interface PolyBox {
   id: number;
   layerName: string;
   net: string;
@@ -1419,7 +1420,7 @@ function radiusTier(radiusMm: number): number {
   return RADIUS_TIER_CAPS_MM.length; // oversized: scanned as a list
 }
 
-function pointExcludedByHole(
+export function pointExcludedByHole(
   x: number,
   y: number,
   layer: string,
@@ -1452,7 +1453,7 @@ function pointExcludedByHole(
   return false;
 }
 
-function pointInOrNearPolygon(
+export function pointInOrNearPolygon(
   x: number,
   y: number,
   poly: PolyBox,
@@ -1532,7 +1533,7 @@ function pointInOrNearPolygon(
 }
 
 /** Parameter t along segment p->p+r where it intersects q->q+s, or null. */
-function segIntersectT(
+export function segIntersectT(
   px: number, py: number, rx: number, ry: number,
   qx: number, qy: number, sx: number, sy: number,
 ): number | null {
@@ -1549,7 +1550,7 @@ function segIntersectT(
  * critical parameters (intersections with the other polygon and with every
  * cutout), so overlap that exists only inside an anti-pad does not union.
  */
-function polygonsOverlapOutsideCutouts(
+export function polygonsOverlapOutsideCutouts(
   a: PolyBox,
   b: PolyBox,
   cutoutHoles: readonly PolyBox[],
@@ -1613,7 +1614,7 @@ function polygonsOverlapOutsideCutouts(
  */
 const layerIndexCache = new WeakMap<readonly string[], Map<string, number | null>>();
 
-function resolveLayerIndexForCompat(
+export function resolveLayerIndexForCompat(
   name: string,
   conductorLayers: readonly string[],
 ): number | null {
@@ -1670,7 +1671,7 @@ function resolveLayerIndexForCompatUncached(
 
 const NO_CONDUCTOR_LAYERS: readonly string[] = [];
 
-function layersCompatible(
+export function layersCompatible(
   a: string,
   b: string,
   layerSides: Record<string, string>,
@@ -1696,7 +1697,7 @@ function layersCompatible(
  * Exact Amanatides & Woo DDA grid traversal: visits every grid cell intersected
  * by the line segment (x1, y1) -> (x2, y2), never skipping corner-clipped cells.
  */
-function walkSegmentGridCells(
+export function walkSegmentGridCells(
   x1: number,
   y1: number,
   x2: number,
