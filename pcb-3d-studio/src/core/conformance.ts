@@ -10,6 +10,7 @@ import {
   computeIgnoredRanges,
   createXmlTokenStream,
   decodeXmlEntities as decode,
+  findFirstTag,
   forEachXmlTag,
   forEachXmlToken,
   isOffsetIgnored,
@@ -482,11 +483,25 @@ export function analyzeIpc2581Conformance(
       add({ code: 'missing-namespace', severity: 'info', category: 'structure', title: 'No XML namespace declared', detail: 'IPC-2581 documents normally declare xmlns="http://webstds.ipc.org/2581"; some readers require it.', confidence: 0.8, repairId: null, proposedRepair: null, offset: root.index });
     }
   }
-  const cadHeader = /<(?:[\w.-]+:)?CadHeader\b([^>]*)>/i.exec(xml);
-  const headerAttrs = cadHeader ? attrs(cadHeader[1]) : new Map<string, string>();
+  // CadHeader/FunctionMode via the raw-bound token stream when available
+  // (rawStream is already binding-checked above: a supplied stream bound
+  // to a different string was discarded), so fake tags inside comments
+  // or CDATA and quoted `>` in attribute values cannot hijack units or
+  // function mode. Large string-only calls (rawStream null) keep the
+  // legacy regex, which remains comment/CDATA-vulnerable — residual.
+  const firstHeaderTag = (tagName: string): { attrs: Map<string, string>; index: number } | null => {
+    if (rawStream) {
+      const tok = findFirstTag(rawStream, tagName);
+      return tok ? { attrs: attrs(tok.rawAttrs), index: tok.start } : null;
+    }
+    const m = new RegExp(`<(?:[\\w.-]+:)?${tagName}\\b([^>]*)>`, 'i').exec(xml);
+    return m ? { attrs: attrs(m[1]), index: m.index } : null;
+  };
+  const cadHeader = firstHeaderTag('CadHeader');
+  const headerAttrs = cadHeader ? cadHeader.attrs : new Map<string, string>();
   const units = headerAttrs.get('units') ?? null;
-  const functionModeEl = /<(?:[\w.-]+:)?FunctionMode\b([^>]*)>/i.exec(xml);
-  const functionAttrs = functionModeEl ? attrs(functionModeEl[1]) : new Map<string, string>();
+  const functionModeEl = firstHeaderTag('FunctionMode');
+  const functionAttrs = functionModeEl ? functionModeEl.attrs : new Map<string, string>();
   const functionMode = functionAttrs.get('mode') ?? headerAttrs.get('functionMode') ?? null;
   const functionLevel = functionAttrs.get('level') ?? null;
   if (hasXml && !cadHeader) {

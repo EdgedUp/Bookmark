@@ -434,8 +434,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/core/cameraNavigation.ts (529 lines)
 - L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
 - L154:zoomPose, L186:rollPose, L218:SYNTHETIC_PICK_EVENT, L236:attachCameraNavigation, L526:CAMERA_NAV_HELP
-### pcb-3d-studio/src/core/conformance.ts (1060 lines)
-- L178:detectVendorProfile, L371:CONFORMANCE_RAW_STREAM_MAX_CHARS, L373:analyzeIpc2581Conformance, L1053:applyConformanceRepairs
+### pcb-3d-studio/src/core/conformance.ts (1075 lines)
+- L179:detectVendorProfile, L372:CONFORMANCE_RAW_STREAM_MAX_CHARS, L374:analyzeIpc2581Conformance, L1068:applyConformanceRepairs
 ### pcb-3d-studio/src/core/conformanceRepair.ts (299 lines)
 - L28:planRepairTransforms, L64:presetRepairSelection, L72:presetFindingSelection, L77:filterConformanceFindings, L130:applyConformanceRepairsWithAnalyzer, L201:conformanceExportFileNames, L215:serializeConformanceAudit
 ### pcb-3d-studio/src/core/conformanceTypes.ts (182 lines)
@@ -1053,7 +1053,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25: returns null for normal search queries and invalid super-commands
 - L36: parses all supported > super-commands
 - L94: builds executable super-command preview entries
-### pcb-3d-studio/src/__tests__/conformance.test.ts (747 lines, 52 cases)
+### pcb-3d-studio/src/__tests__/conformance.test.ts (767 lines, 53 cases)
 - L71: IPC-2581 conformance center
 - L72: finds casing, ordinal pins, unresolved refs, duplicates, missing outline/diel…
 - L85: applies only selected repair transforms and preserves original
@@ -1067,29 +1067,29 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L159: resolves layer/net/pin references and flags the broken ones
 - L174: flags non-finite/negative dimensions and sequence gaps/dupes
 - L188: checks function-mode completeness with the real FunctionMode element
-- L202: flags malformed XML: unclosed, duplicate attrs, bare &, control chars
-- L212: checks XML declaration/encoding and minified lines
-- L224: flags missing/nonpositive overall thickness
-- L230: repair planning, presets, filters
-- L231: orders transforms canonically and detects dependency conflicts
-- L242: presets: safe excludes review-safety stackup, all includes it, none is empty
-- L258: filters by severity, category, query, and repairable
-- L273: repair preview: diff, idempotence, hashes, audit, filenames
-- L274: reports before/after diff counts and resolved codes
-- L287: safe repairs are idempotent: re-applying the selection is a no-op
-- L299: detects and warns when a repair is not idempotent
-- L312: hashes raw vs repaired and audits selected/unselected
-- L339: builds dated, sanitized export filenames
-- L347: prepared inputs produce identical diagnostics without duplicate scans
-- L365: detectVendorProfile token-stream migration (step 7c)
-- L381: groups evidence by tag type (legacy collect order), not document order
-- L400: History and HistoryRecord are distinct sources; keys keep legacy order
-- L414: cap of 8 is checked per tag: later buckets are cut off once reached
-- L423: one tag may push past the cap (all its keys are collected)
-- L430: delta (stream only): fake source tags in comments/CDATA/PIs do not match
-- L458: header-comment detection is unchanged
-- L465: delta (stream only): namespace-prefixed source tags match via localName
-- (+17 more)
+- L202: ignores fake CadHeader/FunctionMode in comments/CDATA, handles quoted >
+- L222: flags malformed XML: unclosed, duplicate attrs, bare &, control chars
+- L232: checks XML declaration/encoding and minified lines
+- L244: flags missing/nonpositive overall thickness
+- L250: repair planning, presets, filters
+- L251: orders transforms canonically and detects dependency conflicts
+- L262: presets: safe excludes review-safety stackup, all includes it, none is empty
+- L278: filters by severity, category, query, and repairable
+- L293: repair preview: diff, idempotence, hashes, audit, filenames
+- L294: reports before/after diff counts and resolved codes
+- L307: safe repairs are idempotent: re-applying the selection is a no-op
+- L319: detects and warns when a repair is not idempotent
+- L332: hashes raw vs repaired and audits selected/unselected
+- L359: builds dated, sanitized export filenames
+- L367: prepared inputs produce identical diagnostics without duplicate scans
+- L385: detectVendorProfile token-stream migration (step 7c)
+- L401: groups evidence by tag type (legacy collect order), not document order
+- L420: History and HistoryRecord are distinct sources; keys keep legacy order
+- L434: cap of 8 is checked per tag: later buckets are cut off once reached
+- L443: one tag may push past the cap (all its keys are collected)
+- L450: delta (stream only): fake source tags in comments/CDATA/PIs do not match
+- L478: header-comment detection is unchanged
+- (+18 more)
 ### pcb-3d-studio/src/__tests__/connectivity.test.ts (1623 lines, 99 cases)
 - L93: classification
 - L94: classifies rails, clock, reset, control, test, NC with evidence

@@ -199,6 +199,26 @@ describe('deep conformance checks', () => {
     expect(codes(bogus)).toContain('unknown-function-mode');
   });
 
+  it('ignores fake CadHeader/FunctionMode in comments/CDATA, handles quoted >', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<IPC-2581 revision="C" xmlns="http://webstds.ipc.org/2581">
+<!-- <CadHeader units="INCH"/><FunctionMode mode="WIDGET" level="9"/> -->
+<![CDATA[<CadHeader units="INCH"/><FunctionMode mode="WIDGET" level="9"/>]]>
+<Content><FunctionMode mode="FULL" level="2" note="a>b"/></Content>
+<Ecad><CadHeader units="MM" note="x>y"/><CadData/></Ecad>
+</IPC-2581>`;
+    const report = analyzeIpc2581Conformance(xml, undefined, createXmlTokenStream(xml));
+    expect(report.units).toBe('MM');
+    expect(report.functionMode).toBe('FULL');
+    expect(report.functionLevel).toBe('2');
+    expect(report.findings.map((f) => f.code)).not.toContain('unknown-function-mode');
+    // Small doc: internally built stream gives the same result.
+    expect(analyzeIpc2581Conformance(xml).units).toBe('MM');
+    // Mismatched (rewritten-bound) stream is never trusted for raw header.
+    const other = xml.replace('units="MM"', 'units="INCH"');
+    expect(analyzeIpc2581Conformance(xml, undefined, createXmlTokenStream(other)).units).toBe('MM');
+  });
+
   it('flags malformed XML: unclosed, duplicate attrs, bare &, control chars', () => {
     expect(codes('<IPC-2581><Ecad><CadData></Ecad></IPC-2581>')).toContain('unbalanced-tags');
     expect(codes('<IPC-2581><Ecad>')).toContain('unclosed-elements');
