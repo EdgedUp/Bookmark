@@ -745,10 +745,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
 ### pcb-3d-studio/src/plugins/signals/SignalCrossingWidgets.tsx (70 lines)
 - L12:crossingWidgetKey, L20:SignalCrossingWidgets
-### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (550 lines)
-- L48:SignalPathPanel
-### pcb-3d-studio/src/plugins/signals/signals.worker.ts (42 lines)
+### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (569 lines)
+- L52:SignalPathPanel
+### pcb-3d-studio/src/plugins/signals/signals.worker.ts (35 lines)
 - (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/signals/signalsWorkerCore.ts (486 lines)
+- L36:stampsEqual, L165:perfTierForSegmentCount, L178:SignalsRequestTracker, L196:TOPOLOGY_CACHE_MAX_NETS, L197:TOPOLOGY_CACHE_MAX_EDGES, L208:SignalsWorkerCore, L450:autoPairEndpoints
 ### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (432 lines)
 - L21:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (176 lines)
@@ -1892,6 +1894,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay
 - L24: aggregates per-layer lengths, counts vias, and detects differential pair skew
 - L66: detects reference-plane cutout void crossings and ignores traces over solid p…
+### pcb-3d-studio/src/__tests__/signalsWorkerCore.test.ts (305 lines, 15 cases)
+- L73: signals worker protocol
+- L74: analyzeAll retains the board; queryPinPath reuses it and caches topology
+- L96: electrical options re-weight cached topology without a re-split
+- L107: stamp change invalidates retained board and topology
+- L123: legacy analyzeAll request shape still works
+- L134: LRU evicts beyond the net cap, least-recently-used first
+- L164: stale-result guard
+- L165: accepts only the latest request per kind under the current stamp
+- L210: analyzeDiffPair
+- L211: unambiguous pairing gives pin-to-pin skew and stub lengths
+- L227: multi-drop endpoints are ambiguous and fall back to total copper
+- L244: explicit overrides bypass ambiguity
+- L263: tiered perf budgets
+- L264: classifies small / medium / dense segment counts
+- L271: segmented chain queries stay within tier order of magnitude
 ### pcb-3d-studio/src/__tests__/spatialIndex.test.ts (47 lines, 3 cases)
 - L4: SpatialIndex
 - L5: handles bbox search, radius search, and kNearest queries accurately

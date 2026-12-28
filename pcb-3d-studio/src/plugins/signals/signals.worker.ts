@@ -1,41 +1,34 @@
-import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
-import type { IpcStackupData } from '../../core/ipcStackupParser';
-import type { NetSummary, PinSummary } from '../../core/pluginTypes';
+/**
+ * Signals worker shell: analyzeAll (board summary), queryPinPath and
+ * analyzeDiffPair (on-demand copper paths) over the pure
+ * {@link SignalsWorkerCore}. All protocol/cache logic lives in the core
+ * so it is unit-testable without Worker globals.
+ */
 import {
-  analyzeSignals,
-  type SignalAnalysisOptions,
-  type SignalAnalysisResult,
-} from './signalAnalyzer';
+  SignalsWorkerCore,
+  type LegacySignalsWorkerRequest,
+  type SignalsWorkerRequest,
+  type SignalsWorkerResponse,
+} from './signalsWorkerCore';
 
-export interface SignalsWorkerRequest {
-  id: number;
-  ipcGeometry: IpcBoardGeometry | null;
-  ipcStackup: IpcStackupData | null;
-  nets: readonly NetSummary[];
-  pins: readonly PinSummary[];
-  options: SignalAnalysisOptions;
-}
+export type {
+  AnalyzeAllRequest, AnalyzeDiffPairRequest, DiffPairEndpoints, DiffPairPathResult,
+  LegacySignalsWorkerRequest, PerfTier, PinPathQueryResult, QueryPinPathRequest,
+  QueryTiming, SignalsBoardStamp, SignalsCacheStats, SignalsRequestKind,
+  SignalsWorkerRequest, SignalsWorkerResponse,
+} from './signalsWorkerCore';
+export { perfTierForSegmentCount, SignalsRequestTracker, stampsEqual } from './signalsWorkerCore';
 
-export interface SignalsWorkerResponse {
-  id: number;
-  result?: SignalAnalysisResult;
-  error?: string;
-}
+const core = new SignalsWorkerCore();
 
 const workerSelf = self as unknown as {
   postMessage: (msg: SignalsWorkerResponse) => void;
   addEventListener: typeof self.addEventListener;
 };
 
-workerSelf.addEventListener('message', (event: MessageEvent<SignalsWorkerRequest>) => {
-  const { id, ipcGeometry, ipcStackup, nets, pins, options } = event.data;
-  try {
-    const result = analyzeSignals(ipcGeometry, ipcStackup, nets, pins, null, options);
-    workerSelf.postMessage({ id, result });
-  } catch (err) {
-    workerSelf.postMessage({
-      id,
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
-});
+workerSelf.addEventListener(
+  'message',
+  (event: MessageEvent<SignalsWorkerRequest | LegacySignalsWorkerRequest>) => {
+    workerSelf.postMessage(core.handle(event.data));
+  },
+);

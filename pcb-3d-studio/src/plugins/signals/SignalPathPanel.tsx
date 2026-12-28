@@ -14,7 +14,11 @@ import {
   type PlaneSplitCrossing,
   type SignalAnalysisResult,
 } from './signalAnalyzer';
-import type { SignalsWorkerResponse } from './signals.worker';
+import { useViewerStore } from '../../state/viewerStore';
+import {
+  SignalsRequestTracker,
+  type SignalsBoardStamp, type SignalsWorkerResponse,
+} from './signalsWorkerCore';
 
 export interface SignalPathPanelProps {
   boardName: string;
@@ -73,7 +77,11 @@ export function SignalPathPanel({
   const [activeCrossingIdx, setActiveCrossingIdx] = useState<number>(-1);
   const [result, setResult] = useState<SignalAnalysisResult>(EMPTY_RESULT);
   const workerRef = useRef<Worker | null>(null);
-  const reqIdRef = useRef(0);
+  const trackerRef = useRef(new SignalsRequestTracker());
+  const geometryRef = useRef<IpcBoardGeometry | null>(null);
+  const geometryVersionRef = useRef(0);
+  const sessionId = useViewerStore((s) => s.session.id);
+  const contentHash = useViewerStore((s) => s.session.contentHash);
 
   useEffect(() => {
     onCrossingsChange?.(result.planeCrossings);
@@ -86,9 +94,17 @@ export function SignalPathPanel({
       setResult(analyzeSignals(ipcGeometry, ipcStackup, nets, pins, geometryIndex, options));
       return;
     }
-    const reqId = ++reqIdRef.current;
+    if (geometryRef.current !== ipcGeometry) {
+      geometryRef.current = ipcGeometry;
+      geometryVersionRef.current += 1;
+    }
+    const stamp: SignalsBoardStamp = {
+      sessionId, contentHash, geometryVersion: geometryVersionRef.current,
+    };
+    const reqId = trackerRef.current.next('analyzeAll');
     const runSyncFallback = () => {
-      if (reqIdRef.current !== reqId) return;
+      if (!trackerRef.current.accept(
+        { kind: 'analyzeAll', requestId: reqId, stamp }, stamp)) return;
       setResult(analyzeSignals(ipcGeometry, ipcStackup, nets, pins, null, options));
     };
     try {
@@ -99,10 +115,10 @@ export function SignalPathPanel({
       }
       const w = workerRef.current;
       const onMessage = (ev: MessageEvent<SignalsWorkerResponse>) => {
-        if (ev.data.id !== reqId) return;
+        if (!trackerRef.current.accept(ev.data, stamp)) return;
         w.removeEventListener('message', onMessage);
         w.removeEventListener('error', onError);
-        if (ev.data.result) setResult(ev.data.result);
+        if (ev.data.kind === 'analyzeAll' && ev.data.result) setResult(ev.data.result);
         else runSyncFallback();
       };
       const onError = () => {
@@ -112,7 +128,10 @@ export function SignalPathPanel({
       };
       w.addEventListener('message', onMessage);
       w.addEventListener('error', onError);
-      w.postMessage({ id: reqId, ipcGeometry, ipcStackup, nets, pins, options });
+      w.postMessage({
+        kind: 'analyzeAll', requestId: reqId, stamp,
+        ipcGeometry, ipcStackup, nets, pins, options,
+      });
       return () => {
         w.removeEventListener('message', onMessage);
         w.removeEventListener('error', onError);
@@ -120,7 +139,7 @@ export function SignalPathPanel({
     } catch {
       runSyncFallback();
     }
-  }, [defaultCopperOz, defaultEr, geometryIndex, ipcGeometry, ipcStackup, nets, pins, temperatureC]);
+  }, [contentHash, defaultCopperOz, defaultEr, geometryIndex, ipcGeometry, ipcStackup, nets, pins, sessionId, temperatureC]);
 
   useEffect(() => {
     return () => {
