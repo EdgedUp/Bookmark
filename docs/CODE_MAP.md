@@ -319,7 +319,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### scripts/pack-boardui.mjs (323 lines)
 - L31:run, L39:capture, L47:hasCommand, L57:ensureWasmTarget, L66:ensureWasmBindgen, L126:ensureWasmOpt, L153:copySampleFile
 - L163:verifyTarballContains, L174:main
-### scripts/patch-boardui-viewer.mjs (2316 lines)
+### scripts/patch-boardui-viewer.mjs (2390 lines)
 - L12:replaceExact, L192:XRAY_OPACITY, L194:XRAY_COPPER_OPACITY, L275:createFiberglassWeaveTexture, L340:hasAppearanceOverride, L352:appearanceKey, L365:BoardMaterials
 - L662:materialKey, L671:valueKey
 ### scripts/refresh-catalogs.mjs (471 lines)
@@ -493,7 +493,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:useShareStateRestore
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (130 lines)
 - L29:useViewportNavigation
-### pcb-3d-studio/src/main.tsx (14 lines)
+### pcb-3d-studio/src/main.tsx (17 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
 - L41:annotationStorageKey, L45:loadAnnotationsFromStorage, L55:saveAnnotationsToStorage, L60:validateAnnotationsList, L112:serializeAnnotationBundle, L127:parseAnnotationBundleJson
@@ -620,13 +620,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
 - L34:LruCache, L178:estimateGeometryBytes, L197:GPU_BYTES_PER_VERTEX, L199:GPU_BYTES_PER_PART, L201:estimateGpuMemoryBytes, L205:formatBytes
-### pcb-3d-studio/src/plugins/performance/performance.ts (988 lines)
-- L92:getGeometryStatsCacheStats, L96:clearGeometryStatsCache, L100:setGeometryStatsCacheLimits, L104:geometryVertexCount, L134:summarizeGeometryStats, L204:syntheticPackageSpecs, L225:runSyntheticBenchmark
-- L251:usedJsHeapMb, L279:readDeviceSignals, L306:initialAdaptiveQuality, L335:recommendRenderPixelRatio, L372:AdaptiveQualityController, L509:QUALITY_PRESET_STORAGE_KEY, L510:BENCHMARK_HISTORY_STORAGE_KEY
-- L526:parseQualityPreset, L533:loadPersistedQualityPreset, L542:savePersistedQualityPreset, L575:percentile, L584:LONG_TASK_MS, L585:JANK_FRAME_MS, L587:summarizeFrameTimes
-- L610:FrameTimeTracker, L640:observeLongTasks, L678:buildWaterfall, L713:buildLoadWaterfall, L757:recommendDistanceLod, L794:BENCHMARK_EXPORT_SCHEMA, L796:benchmarksToJson
-- L820:benchmarksToCsv, L845:parseBenchmarkJson, L860:BENCHMARK_HISTORY_CAP, L863:appendBenchmarkHistory, L872:findBenchmarkBaseline, L886:loadBenchmarkHistory, L896:saveBenchmarkHistory
-- L944:compareBenchmark, L981:compareBenchmarks
+### pcb-3d-studio/src/plugins/performance/performance.ts (989 lines)
+- L93:getGeometryStatsCacheStats, L97:clearGeometryStatsCache, L101:setGeometryStatsCacheLimits, L105:geometryVertexCount, L135:summarizeGeometryStats, L205:syntheticPackageSpecs, L226:runSyntheticBenchmark
+- L252:usedJsHeapMb, L280:readDeviceSignals, L307:initialAdaptiveQuality, L336:recommendRenderPixelRatio, L373:AdaptiveQualityController, L510:QUALITY_PRESET_STORAGE_KEY, L511:BENCHMARK_HISTORY_STORAGE_KEY
+- L527:parseQualityPreset, L534:loadPersistedQualityPreset, L543:savePersistedQualityPreset, L576:percentile, L585:LONG_TASK_MS, L586:JANK_FRAME_MS, L588:summarizeFrameTimes
+- L611:FrameTimeTracker, L641:observeLongTasks, L679:buildWaterfall, L714:buildLoadWaterfall, L758:recommendDistanceLod, L795:BENCHMARK_EXPORT_SCHEMA, L797:benchmarksToJson
+- L821:benchmarksToCsv, L846:parseBenchmarkJson, L861:BENCHMARK_HISTORY_CAP, L864:appendBenchmarkHistory, L873:findBenchmarkBaseline, L887:loadBenchmarkHistory, L897:saveBenchmarkHistory
+- L945:compareBenchmark, L982:compareBenchmarks
 ### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (307 lines)
 - L56:PerformancePanel
 ### pcb-3d-studio/src/plugins/presentation/capture.ts (624 lines)
@@ -738,6 +738,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
 - L30:createManagedWorker
+### pcb-3d-studio/src/utils/pixelRatioCap.ts (49 lines)
+- L16:MAX_PIXEL_RATIO, L22:getRealDevicePixelRatio, L31:installPixelRatioCap
 ### pcb-3d-studio/src/utils/safeStorage.ts (36 lines)
 - L13:safeStorageSet
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
@@ -1400,6 +1402,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L149: Phase 4 — Procrustes diff & exact pour DRC
 - L150: recovers 90-degree rigid transform and detects net renames
 - L166: flags annular ring violations and evaluates pour hole clearance
+### pcb-3d-studio/src/__tests__/pixelRatioCap.test.ts (18 lines, 3 cases)
+- L4: pixelRatioCap
+- L5: caps DPR above the max and preserves the real value
+- L12: is idempotent
 ### pcb-3d-studio/src/__tests__/polarityOverrides.test.ts (56 lines, 3 cases)
 - L20: polarityOverrides
 - L21: toggles, persists, and restores per-package/component polarity overrides

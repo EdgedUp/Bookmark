@@ -5,6 +5,7 @@ All `@boardui/viewer` patches applied to `boardui-viewer-1.2.0.tgz` are maintain
 rebuilding the vendored tarballs:
 
 - `renderer.ts`: `getCameraState()`, `setCameraState()`, `renderSync()`, `capturePng()`, `HemisphereLight` ambient fill, softened `RoomEnvironment` PMREM blur (`0.14`), `studio-soft` default preset, `getLighting()`, `setLighting()`
+- Pending repack (in `scripts/patch-boardui-viewer.mjs` §10, not yet in the tarball): `renderer.ts` DPR cap 1.5 idle / dynamic 1.0 while orbiting, flying, or auto-rotating (restored 180 ms after orbit end). Until the tarball is repacked, the app ships a static 1.5 cap via `src/utils/pixelRatioCap.ts`.
 - `materials.ts`: PBR solder mask / pad finish / silkscreen overrides, fiberglass weave bump, TSL clipping plane, and pulse boost
 - `bodies.ts`: `InstancedBatch` in-place matrix/bounds updates, guarded `boundingBox` recompute, `ComponentBodies` `#modelParts`, deferred placeholder filtering (`syncPlaceholders()`), `updateComponentTransforms()`, `detachRows()`, `attachRows()`
 - `board-model.ts`: `componentRow(id)` lookup

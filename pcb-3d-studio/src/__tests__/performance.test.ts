@@ -185,7 +185,7 @@ describe('adaptive auto quality', () => {
   });
 
   it('pixel ratio recommendation caps by tier', () => {
-    expect(recommendRenderPixelRatio('high', 3)).toBe(2);
+    expect(recommendRenderPixelRatio('high', 3)).toBe(1.5);
     expect(recommendRenderPixelRatio('balanced', 3)).toBe(1.5);
     expect(recommendRenderPixelRatio('performance', 3)).toBe(1.25);
     expect(recommendRenderPixelRatio('performance', 1)).toBe(1);

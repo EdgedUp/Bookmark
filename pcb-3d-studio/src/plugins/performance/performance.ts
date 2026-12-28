@@ -1,4 +1,5 @@
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
+import { getRealDevicePixelRatio } from '../../utils/pixelRatioCap';
 import { packageSpecKey, resolvePackageSpec, type PackageSpec } from '../models/packageSpec';
 import {
   buildProceduralPackageGeometry,
@@ -283,7 +284,7 @@ export function readDeviceSignals(componentCount: number, uniqueSpecs = 0): Devi
   return {
     componentCount,
     uniqueSpecs,
-    devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio : null,
+    devicePixelRatio: typeof window !== 'undefined' ? getRealDevicePixelRatio() : null,
     hardwareConcurrency: nav?.hardwareConcurrency ?? null,
     deviceMemoryGb: nav?.deviceMemory ?? null,
   };
@@ -333,7 +334,7 @@ export function initialAdaptiveQuality(signals: DeviceSignals): AdaptiveQualityD
 
 /** Suggested renderer pixel-ratio cap per tier (coordinator applies it). */
 export function recommendRenderPixelRatio(quality: ResolvedModelQuality, devicePixelRatio = 1): number {
-  const cap = quality === 'high' ? 2 : quality === 'balanced' ? 1.5 : 1.25;
+  const cap = quality === 'performance' ? 1.25 : 1.5; // matches app pixel-ratio cap
   return Math.min(Math.max(devicePixelRatio || 1, 1), cap);
 }
 
