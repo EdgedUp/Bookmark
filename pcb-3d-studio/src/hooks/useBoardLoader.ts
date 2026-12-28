@@ -40,6 +40,7 @@ import { createLocalSourceFromUrls } from '../plugins/models/localModelSource';
 import type { LoadTimings } from '../plugins/performance/performance';
 import { computeSha256Hex, useViewerStore } from '../state/viewerStore';
 import { isAbortError } from '../utils/asyncTask';
+import { estimateFeatureCount, resolveConversionTolerance } from '../utils/conversionTolerance';
 import type { ShareableViewState } from '../utils/urlState';
 
 function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
@@ -384,6 +385,12 @@ export function useBoardLoader({
             viewer.loadIpc2581(
               new Blob([effectiveXmlText], { type: 'application/xml' }),
               {
+                // Step 6: scale chord deviation with board size/density;
+                // small boards keep the 5 µm converter default exactly.
+                tolerance: resolveConversionTolerance(
+                  effectiveXmlText.length,
+                  estimateFeatureCount(effectiveXmlText),
+                ),
                 onProgress: (p: LoadProgress) => {
                   conversionStage = `${p.step || 'Converting'}...`;
                   useViewerStore

@@ -477,8 +477,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (793 lines)
-- L78:useBoardLoader
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (800 lines)
+- L79:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
 ### pcb-3d-studio/src/hooks/useExportActions.ts (177 lines)
@@ -728,6 +728,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L22:isAbortError, L33:createAsyncTaskRunner
 ### pcb-3d-studio/src/utils/boardStorage.ts (129 lines)
 - L12:BOARD_STORAGE_SCHEMA_VERSION, L26:isValidBoardKey, L31:buildBoardStorageKey, L64:readBoardStorageJson, L85:onBoardStorageError, L90:writeBoardStorageJson, L117:removeBoardStorageKey
+### pcb-3d-studio/src/utils/conversionTolerance.ts (66 lines)
+- L18:DEFAULT_TOLERANCE_M, L37:resolveConversionTolerance, L54:estimateFeatureCount
 ### pcb-3d-studio/src/utils/exportGateway.ts (321 lines)
 - L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L125:scanExportForLeaks, L148:sanitizeExportStem
 - L197:scrubExportTokens, L228:prepareTextExport, L284:prepareBinaryExport
@@ -1114,6 +1116,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L147: redacts file, net, component, and part names while preserving structure and v…
 - L168: extracts BOARDUI_board layer Z-ranges from a GLB JSON chunk
 - L198: formats compact badge counts
+### pcb-3d-studio/src/__tests__/conversionTolerance.test.ts (60 lines, 9 cases)
+- L10: resolveConversionTolerance
+- L11: small boards keep the converter default exactly
+- L17: scales by byte size
+- L25: scales by feature count even when the file is compact
+- L31: takes the max of the two signals and never tightens as boards grow
+- L42: tolerates missing/invalid signals
+- L48: estimateFeatureCount
+- L49: counts tessellating feature tags
+- L55: caps past the top tier instead of scanning forever
 ### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (494 lines, 12 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
