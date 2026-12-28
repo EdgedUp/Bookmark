@@ -6,7 +6,9 @@ import { sanitizeIpc2581Stackup } from '../core/ipcStackupSanitizer';
 import { parseIpc2581Stackup } from '../core/ipcStackupParser';
 import { parseIpc2581Geometry, type IpcBoardGeometry } from '../core/ipcGeometryParser';
 import { analyzeIpc2581Conformance } from '../core/conformance';
-import { buildConnectivity, buildCopperIslandOverlay } from '../plugins/connectivity/connectivity';
+import {
+  buildConnectivity, buildCopperIslandOverlay, findAlternatePaths, findPath,
+} from '../plugins/connectivity/connectivity';
 import { computeBoardDiff } from '../plugins/diff/boardDiffEngine';
 import { buildDeck } from '../plugins/presentation/deck';
 import { buildPresentationData } from '../plugins/presentation/data';
@@ -412,6 +414,27 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     expect(r.geom.traces.length).toBe(23);
     expect(r.conn.nets.length).toBe(4);
     expect(r.totalPhysicalIslands).toBe(8);
+
+    // Altium's literal "No Net" labels unconnected/mechanical pins.
+    // It remains a geometry row, but must classify no-connect so the
+    // logical pathfinder cannot teleport J1/U1/J2 unconnected pins
+    // together instead of following the regulator path.
+    const noNet = r.conn.nets.find((n) => n.name === 'No Net')!;
+    expect(noNet.netClass).toBe('no-connect');
+    expect(noNet.physicalIslands).toBe(5);
+    expect(noNet.warnings).not.toContain('5 physical copper islands');
+
+    const path = findPath(r.conn, '+5V', 'J2', { avoidPowerGround: true });
+    expect(path.found).toBe(true);
+    expect(path.steps.map((s) => s.label)).toEqual([
+      '+5V', 'U1.3', 'U1', 'U1.5', '+3V3', 'J2.1', 'J2',
+    ]);
+    const alternates = findAlternatePaths(r.conn, '+5V', 'J2', 3, {
+      avoidPowerGround: true,
+    });
+    for (const alternate of alternates) {
+      expect(alternate.steps.map((s) => s.label)).not.toContain('No Net');
+    }
   });
 
   it('(c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills, 32 NPTH, featureless dielectrics, 28 Cu layers', () => {

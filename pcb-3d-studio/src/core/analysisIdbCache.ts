@@ -23,8 +23,15 @@ import type { ConnectivityGraph } from '../plugins/connectivity/connectivity';
  * traces contributing exact/sagitta-padded bbox. v4 entries would
  * parse but keep uncapped islands and stale layers/bboxes until
  * evicted, so both caches recompute once.
+ *
+ * v6: spaced/repeated-whitespace no-connect names (Altium "No Net",
+ * "No  Net", "Not Connected") classify as no-connect. Graphs cached
+ * before that classification fix can retain "No Net" as a signal net,
+ * letting logical pathfinding teleport through unconnected pins and
+ * emitting bogus island warnings. The bump forces connectivity (and,
+ * via the shared version, conformance) to recompute once.
  */
-export const ANALYSIS_IDB_SCHEMA_VERSION = 5;
+export const ANALYSIS_IDB_SCHEMA_VERSION = 6;
 
 const DB_NAME = 'pcb-3d-analysis-cache-v1';
 const DB_VERSION = 1;

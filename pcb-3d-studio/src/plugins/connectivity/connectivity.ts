@@ -715,14 +715,20 @@ const RESET_RE = /(^|[_-])(rst|reset|nrst|por|mclr|init)([_-]|\d|$)/i;
 const CONTROL_RE = /(^|[_-])(en|enable|cs|ss|mosi|miso|sck|scl|sda|int|irq|gpio|ce|oe|we|rd|wr|ale|hold|wp|boot|mode|sel|addr|ctrl|ctl)([_-]|\d|$)/i;
 const TEST_RE = /(^|[_-])(tp|test|jtag|swd|swdio|swclk|tdi|tdo|tck|tms|trst|debug|dbg)([_-]|\d|$)/i;
 // Anchored whole-name match: Altium writes "No Net" / "No Connect" with a
-// space, other tools use NoNet / NO_NET / no-connect. The anchors keep nets
+// space, other tools use NoNet / NO_NET / no-connect / Not Connected.
+// Repeated whitespace is normalized before matching. The anchors keep nets
 // merely containing those substrings (NO_NET_1, ANONET, NO_CONNECTIVITY)
 // from being classified no-connect.
-const EXPLICIT_NC_RE = /^(\$none\$?|none|no[\s_-]?net|unused|nc|n\/c|no[\s_-]?connect|unconnected|nc\d+)$/i;
+const EXPLICIT_NC_RE = /^(\$none\$?|none|no[\s_-]*net|unused|nc|n\/c|no[\s_-]*connect|not[\s_-]*connected|unconnected|nc\d+)$/i;
 const SUFFIX_NC_RE = /.*[_-]nc\d*$/i;
 const RELAY_NC_RE = /(?:relay|sw|switch|contact|rly)[_-]nc\d*$/i;
-const isNoConnectNetName = (name: string): boolean =>
-  EXPLICIT_NC_RE.test(name) || (SUFFIX_NC_RE.test(name) && !RELAY_NC_RE.test(name));
+const normalizeNetNameForClassification = (name: string): string =>
+  name.trim().replace(/\s+/g, ' ');
+const isNoConnectNetName = (name: string): boolean => {
+  const normalized = normalizeNetNameForClassification(name);
+  return EXPLICIT_NC_RE.test(normalized)
+    || (SUFFIX_NC_RE.test(normalized) && !RELAY_NC_RE.test(normalized));
+};
 
 export function classifyNetName(name: string): { classes: NetClass[]; evidence: Evidence[] } {
   const classes: NetClass[] = [];
@@ -731,7 +737,7 @@ export function classifyNetName(name: string): { classes: NetClass[]; evidence: 
     if (!classes.includes(c)) classes.push(c);
     evidence.push({ kind: 'name', label, confidence: conf });
   };
-  const n = name.trim();
+  const n = normalizeNetNameForClassification(name);
   if (!n) return { classes: ['unknown'], evidence: [{ kind: 'name', label: 'empty net name', confidence: 'unknown' }] };
   if (EXPLICIT_NC_RE.test(n)) add('no-connect', `name "${n}" matches explicit no-connect convention`, 'proven');
   else if (SUFFIX_NC_RE.test(n) && !RELAY_NC_RE.test(n)) add('no-connect', `name "${n}" ends with _NC (verify not a normally-closed contact)`, 'heuristic');

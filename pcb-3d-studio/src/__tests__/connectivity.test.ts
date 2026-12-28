@@ -114,8 +114,10 @@ describe('classification', () => {
   });
   it('classifies Altium-style spaced no-net / no-connect names as no-connect', () => {
     for (const name of [
-      'No Net', 'NO NET', 'no net', 'NoNet', 'NO_NET', 'no-net', 'No\tNet',
-      'No Connect', 'NO CONNECT', 'NoConnect', 'NO_CONNECT', 'no-connect',
+      'No Net', 'NO NET', 'no net', 'No  Net', 'No\t\tNet', 'NoNet', 'NO_NET', 'no-net', 'No\tNet',
+      'No Connect', 'NO CONNECT', 'No  Connect', 'NoConnect', 'NO_CONNECT', 'no-connect',
+      'Not Connected', 'NOT CONNECTED', 'Not  Connected', 'NotConnected',
+      'NOT_CONNECTED', 'not-connected',
       'NONE', 'Unused', 'N/C', 'NC1', 'Unconnected',
     ]) {
       expect(classifyNetName(name).classes, name).toContain('no-connect');
@@ -125,6 +127,7 @@ describe('classification', () => {
     for (const name of [
       'NO_NET_1', 'ANONET', 'NONET_X', 'NET_NO_NET', 'NO_CONNECTIVITY',
       'CONNECT_NO_NET', 'NO_NET_SENSE', 'XNO_CONNECT', 'RELAY_NC',
+      'NOT_CONNECTED_1', 'NOT_CONNECTED_SENSE', 'XNOT_CONNECTED',
     ]) {
       expect(classifyNetName(name).classes, name).not.toContain('no-connect');
     }

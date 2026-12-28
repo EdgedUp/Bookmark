@@ -68,29 +68,28 @@ afterEach(() => {
 });
 
 describe('analysis IDB cache schema version', () => {
-  // v5 (copper islands capped at 64 + total/truncated counts,
-  // normalized feature layers, arc bbox) is shared with persisted
-  // ConformanceReports: bumping invalidates both stores, so each
-  // analysis recomputes once on next open and then re-caches at v5.
-  // v4 graphs would parse but keep uncapped islands / stale feature
-  // layers, so they must miss too.
-  it('v4 entries are invalidated and v5 round-trips (connectivity + conformance)', async () => {
+  // v6 (spaced/repeated-whitespace no-connect classification) is
+  // shared with persisted ConformanceReports: bumping invalidates
+  // both stores, so each analysis recomputes once on next open and
+  // then re-caches at v6. v5 graphs would parse but can retain
+  // Altium "No Net" as a signal net, so they must miss too.
+  it('v5 entries are invalidated and v6 round-trips (connectivity + conformance)', async () => {
     const staleConn = {
-      key: `v4:${HASH}`, contentHash: HASH, schemaVersion: 4, updatedAt: 1,
-      value: { nets: [{ name: '+3.3V', layers: ['F.Cu', 'B.Cu'], physicalIslands: 2 }] },
+      key: `v5:${HASH}`, contentHash: HASH, schemaVersion: 5, updatedAt: 1,
+      value: { nets: [{ name: 'No Net', netClass: 'signal', layers: ['Top Layer'], physicalIslands: 5 }] },
     };
     const staleConf = {
-      key: `v4:${HASH}`, contentHash: HASH, schemaVersion: 4, updatedAt: 1,
+      key: `v5:${HASH}`, contentHash: HASH, schemaVersion: 5, updatedAt: 1,
       value: { layerCount: 32 },
     };
-    // Also a v5-keyed envelope carrying a v4 schemaVersion must miss.
-    const mislabeled = { ...staleConn, key: `v5:${'b'.repeat(64)}`, contentHash: 'b'.repeat(64) };
+    // Also a v6-keyed envelope carrying a v5 schemaVersion must miss.
+    const mislabeled = { ...staleConn, key: `v6:${'b'.repeat(64)}`, contentHash: 'b'.repeat(64) };
     const stores = installFakeIndexedDb({
       connectivity: new Map([[staleConn.key, staleConn], [mislabeled.key, mislabeled]]),
       conformance: new Map([[staleConf.key, staleConf]]),
     });
     const cache = await import('../core/analysisIdbCache');
-    expect(cache.ANALYSIS_IDB_SCHEMA_VERSION).toBe(5);
+    expect(cache.ANALYSIS_IDB_SCHEMA_VERSION).toBe(6);
 
     await expect(cache.loadPersistedConnectivityGraph(HASH)).resolves.toBeNull();
     await expect(cache.loadPersistedConformanceReport(HASH)).resolves.toBeNull();
@@ -114,7 +113,7 @@ describe('analysis IDB cache schema version', () => {
 
     await expect(cache.loadPersistedConnectivityGraph(HASH)).resolves.toEqual(graph);
     await expect(cache.loadPersistedConformanceReport(HASH)).resolves.toEqual(report);
-    const stored = stores.get('connectivity')!.get(`v5:${HASH}`) as { schemaVersion: number };
-    expect(stored.schemaVersion).toBe(5);
+    const stored = stores.get('connectivity')!.get(`v6:${HASH}`) as { schemaVersion: number };
+    expect(stored.schemaVersion).toBe(6);
   });
 });
