@@ -547,15 +547,20 @@ function padContactShape(p: {
   heightMm?: number;
   diameterMm?: number;
   rotationDeg?: number;
+  shapeKind?: string;
 }): PadContactShape {
   const w = p.widthMm ?? 0;
   const h = p.heightMm ?? 0;
   const d = p.diameterMm ?? 0;
   const hasRectDims = w > 0 && h > 0;
   const tol = Math.max(0.01, 0.02 * Math.max(w, h, d));
-  const isRound = d > 0 && (!hasRectDims || (Math.abs(w - d) <= tol && Math.abs(h - d) <= tol));
+  const isRound = p.shapeKind === 'round' || p.shapeKind === 'annulus'
+    ? d > 0 || hasRectDims
+    : p.shapeKind
+      ? false
+      : d > 0 && (!hasRectDims || (Math.abs(w - d) <= tol && Math.abs(h - d) <= tol));
   if (isRound) {
-    return { contactRadiusMm: d / 2, searchRadiusMm: d / 2 };
+    const rd=Math.max(d,w,h); return { contactRadiusMm: rd / 2, searchRadiusMm: rd / 2 };
   }
   if (hasRectDims) {
     const theta = ((p.rotationDeg ?? 0) * Math.PI) / 180;

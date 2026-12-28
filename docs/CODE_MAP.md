@@ -450,8 +450,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (488 lines)
 - L146:transformDrillPadsToHoles, L303:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (1301 lines)
-- L446:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (1413 lines)
+- L464:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (256 lines)
 - L147:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1316 lines)
@@ -519,10 +519,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3393 lines)
-- L256:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L277:parseIpcConnectivityXml, L445:classifyNetName, L466:inferComponentKind, L659:resolveSpanLayers, L2077:buildConnectivity, L2478:articulationPoints
-- L2654:findShortCandidates, L2708:groundReturnDistances, L2964:buildPowerTreeFromRail, L3162:buildAllPowerTrees, L3229:filterNets, L3252:neighborhood, L3295:commonNets
-- L3307:netsOnLayer, L3311:allLayers, L3318:layoutNeighborhood, L3386:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3398 lines)
+- L256:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L277:parseIpcConnectivityXml, L445:classifyNetName, L466:inferComponentKind, L664:resolveSpanLayers, L2082:buildConnectivity, L2483:articulationPoints
+- L2659:findShortCandidates, L2713:groundReturnDistances, L2969:buildPowerTreeFromRail, L3167:buildAllPowerTrees, L3234:filterNets, L3257:neighborhood, L3300:commonNets
+- L3312:netsOnLayer, L3316:allLayers, L3323:layoutNeighborhood, L3391:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (870 lines)
@@ -1264,7 +1264,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L184: handles ${sample.name} without throwing and preserves valid conformance previ…
 - L197: never throws on malformed, truncated, or adversarial fuzz strings
 - L220: matches reference semantics for transformDrillPadsToHoles across tricky XML l…
-### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (257 lines, 20 cases)
+### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (309 lines, 22 cases)
 - L9: ipcGeometryParser
 - L10: parses minimal-2layer.xml traces, pads, via hole, profile, and component
 - L32: keeps padUsage="VIA" pads on non-conductor pad layers (Cadence-style vias)
@@ -1285,6 +1285,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L226: blind via TOP->IN1 bridges IN1 trace but not BOTTOM trace
 - L238: partial stackup keeps unknown conductors in declaration neighbourhood
 - L246: no stackup keeps declaration order; duplicate Layer declarations dedupe
+- L256: resolves User/Contour/RectCham/Donut/Thermal/padstackDefRef primitives with r…
+- L289: arc contour bbox, nested self-closing donut, padUse REGULAR preference
 ### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (62 lines, 5 cases)
 - L8: ipcStackupParser
 - L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted

@@ -42,6 +42,8 @@ export interface IpcStepSummary {
   componentCount: number;
 }
 
+export type IpcPadShapeKind = 'round' | 'rect' | 'oval' | 'polygon' | 'annulus';
+
 export interface IpcPadFeature {
   layerName: string;
   net: string;
@@ -56,6 +58,8 @@ export interface IpcPadFeature {
   componentRef?: string;
   pin?: string;
   padUsage?: string;
+  shapeKind?: IpcPadShapeKind;
+  padStackDefRef?: string;
 }
 
 export interface IpcHoleFeature {
@@ -130,6 +134,20 @@ interface PrimitiveSize {
   widthMm: number;
   heightMm: number;
   diameterMm: number;
+  shapeKind: IpcPadShapeKind;
+  offsetXMm: number;
+  offsetYMm: number;
+  provisional?: boolean;
+}
+function prim(w:number,h:number,kind:IpcPadShapeKind,ox=0,oy=0):PrimitiveSize{
+  return {widthMm:w,heightMm:h,diameterMm:Math.max(w,h),shapeKind:kind,offsetXMm:ox,offsetYMm:oy};
+}
+function unionPrims(shapes:PrimitiveSize[]):PrimitiveSize|undefined{
+  if(!shapes.length)return undefined;
+  if(shapes.length===1)return shapes[0];
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for(const q of shapes){minX=Math.min(minX,q.offsetXMm-q.widthMm/2);maxX=Math.max(maxX,q.offsetXMm+q.widthMm/2);minY=Math.min(minY,q.offsetYMm-q.heightMm/2);maxY=Math.max(maxY,q.offsetYMm+q.heightMm/2);}
+  return prim(maxX-minX,maxY-minY,'polygon',(minX+maxX)/2,(minY+maxY)/2);
 }
 
 function rotate2d(x: number, y: number, deg: number): IpcPoint2D {
@@ -527,6 +545,16 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   let dictStdUnit: IpcUnit = globalUnit;
   let entryLineId: string | null = null;
   let entryStdId: string | null = null;
+  let dictPrimUnit: IpcUnit = globalUnit;
+  const dictEntryStack: Array<{id:string;unit:IpcUnit;shapes:PrimitiveSize[]}> = [];
+  const suppressPrimStack: string[] = [];
+  let contourPts: IpcPoint2D[] | null = null;
+  let contourCutoutDepth = 0;
+  const padStackDefs = new Map<string,{byLayer:Map<string,string>;firstRef:string;holeDiaMm:number}>();
+  let curPadStackDef: {name:string;byLayer:Map<string,string>;firstRef:string;holeDiaMm:number}|null=null;
+  let curPadStackPadLayer = '';
+  let curPadStackPadUse = '';
+  const deferredPads: Array<{entry:IpcPadFeature;primRef:string;padStackRef:string;baseX:number;baseY:number;rot:number}> = [];
 
   let inProfile = false;
   let profileStarted = false;
@@ -566,6 +594,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   let padInlineWidth = 0;
   let padInlineHeight = 0;
   let padInlineDia = 0;
+  let padInlineShape: PrimitiveSize | null = null;
+  let padStackDefRef = '';
 
   let curHole: IpcHoleFeature | null = null;
 
@@ -668,20 +698,20 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   const flushPad = () => {
     if (!inPad) return;
     if (padHasLoc) {
-      const prim = padPrimRef ? stdPrims.get(padPrimRef) : undefined;
-      const baseW = prim?.widthMm ?? (padInlineWidth || padInlineDia || 0.4);
-      const baseH = prim?.heightMm ?? (padInlineHeight || padInlineDia || 0.4);
-      const dia = prim?.diameterMm ?? (padInlineDia || Math.max(baseW, baseH));
-      const rot = rotate2d(0, 0, padRotDeg);
-      void rot;
+      let shape = (padPrimRef ? stdPrims.get(padPrimRef) : undefined) ?? padInlineShape ?? undefined;
+      if (!shape && padStackDefRef) { const def=padStackDefs.get(padStackDefRef); const ref=def?.byLayer.get(padLayerRef||activeLayerFeature||'')||def?.firstRef||''; shape=ref?stdPrims.get(ref):undefined; }
+      const baseW = shape?.widthMm ?? (padInlineWidth || padInlineDia || 0.4);
+      const baseH = shape?.heightMm ?? (padInlineHeight || padInlineDia || 0.4);
+      const dia = shape?.diameterMm ?? (padInlineDia || Math.max(baseW, baseH));
+      const off = shape ? rotate2d(shape.offsetXMm, shape.offsetYMm, padRotDeg) : {x:0,y:0};
       const targetLayer = padLayerRef || activeLayerFeature || '';
       const net = inPadStackNet !== null ? inPadStackNet : activeSetNet;
       const span = targetLayer ? drillLayerSpans.get(targetLayer) : undefined;
       const entry: IpcPadFeature = {
         layerName: targetLayer,
         net,
-        x: padX,
-        y: padY,
+        x: padX + off.x,
+        y: padY + off.y,
         widthMm: baseW,
         heightMm: baseH,
         diameterMm: dia,
@@ -690,7 +720,10 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         ...(padCompRef ? { componentRef: padCompRef } : {}),
         ...(padPin ? { pin: padPin } : {}),
         ...(activeSetPadUsage ? { padUsage: activeSetPadUsage } : {}),
+        ...(shape ? { shapeKind: shape.shapeKind } : {}),
+        ...(padStackDefRef ? { padStackDefRef } : {}),
       };
+      if (!shape && (padPrimRef || padStackDefRef)) deferredPads.push({entry,primRef:padPrimRef,padStackRef:padStackDefRef,baseX:padX,baseY:padY,rot:padRotDeg});
       if (inPadStackNet !== null) {
         padStackLayerPads.push(entry);
       }
@@ -723,6 +756,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     padInlineWidth = 0;
     padInlineHeight = 0;
     padInlineDia = 0;
+    padInlineShape = null;
+    padStackDefRef = '';
   };
 
   const flushPadStack = () => {
@@ -763,15 +798,25 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   const finalizeOpenTag = (rawName: string, attrText: string, selfClosing: boolean) => {
     const name = rawName.toLowerCase();
     const attrs = attrText.trim() ? parseAttrs(attrText) : {};
+    const addPrimShape = (shape: PrimitiveSize) => {
+      if (dictEntryStack.length) {
+        const shapes=dictEntryStack[dictEntryStack.length-1].shapes;
+        if (shapes.length===1 && shapes[0].provisional && !shape.provisional) shapes[0]=shape; else shapes.push(shape);
+      }
+      else if (inPad && (!padInlineShape || (padInlineShape.provisional && !shape.provisional))) { padInlineShape = shape; padInlineWidth=shape.widthMm; padInlineHeight=shape.heightMm; padInlineDia=shape.diameterMm; }
+    };
+    const primUnit = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
 
     if (name === 'dictionarylinedesc') {
       dictLineUnit = parseUnit(attrs.units, globalUnit);
-    } else if (name === 'dictionarystandard') {
+    } else if (name === 'dictionarystandard' || name === 'dictionaryuser') {
       dictStdUnit = parseUnit(attrs.units, globalUnit);
+      dictPrimUnit = dictStdUnit;
     } else if (name === 'entrylinedesc') {
       entryLineId = attrs.id || null;
-    } else if (name === 'entrystandard') {
+    } else if (name === 'entrystandard' || name === 'entryuser') {
       entryStdId = attrs.id || null;
+      if (entryStdId) dictEntryStack.push({id:entryStdId,unit:dictPrimUnit,shapes:[]});
     } else if (name === 'linedesc') {
       const w = unitToMm(num(attrs.lineWidth, 0), entryLineId ? dictLineUnit : globalUnit);
       if (Number.isFinite(w) && w > 0) {
@@ -785,26 +830,30 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         if (pendingTrace) pendingTrace.widthMm = w;
         if (inPolyline) polyWidthMm = w;
       }
+    } else if (name === 'thermal' || name === 'donut') {
+      const outer = unitToMm(num(attrs.outerDiameter, 0), primUnit);
+      const hasPrimary = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].shapes.length>0 : Boolean(padInlineShape);
+      // Thermal relief / donut hole geometry must never overwrite the pad
+      // primitive; only use outer diameter when it is the sole shape.
+      if (outer > 0 && !hasPrimary && suppressPrimStack.length===0) addPrimShape({...prim(outer, outer, name==='donut' ? 'annulus' : 'round'),provisional:true});
+      if (!selfClosing) suppressPrimStack.push(name);
+    } else if (suppressPrimStack.length > 0 && ['circle','rectcenter','rectround','rectcham','oval','contour','hexagon','triangle','diamond','butterfly','moire'].includes(name)) {
+      // nested relief/hole shape: ignore
     } else if (name === 'circle') {
-      const u = entryStdId ? dictStdUnit : globalUnit;
-      const d = unitToMm(num(attrs.diameter, 0), u);
-      if (Number.isFinite(d) && d > 0) {
-        if (entryStdId) stdPrims.set(entryStdId, { widthMm: d, heightMm: d, diameterMm: d });
-        if (inPad) padInlineDia = d;
-      }
-    } else if (name === 'rectcenter' || name === 'rectround' || name === 'oval') {
-      const u = entryStdId ? dictStdUnit : globalUnit;
-      const w = unitToMm(num(attrs.width, 0), u);
-      const h = unitToMm(num(attrs.height, 0), u);
-      if (Number.isFinite(w) && Number.isFinite(h) && (w > 0 || h > 0)) {
-        const d = Math.max(w, h);
-        if (entryStdId) stdPrims.set(entryStdId, { widthMm: w, heightMm: h, diameterMm: d });
-        if (inPad) {
-          padInlineWidth = w;
-          padInlineHeight = h;
-          padInlineDia = Math.min(w, h);
-        }
-      }
+      const d = unitToMm(num(attrs.diameter, 0), primUnit);
+      if (d > 0) addPrimShape(prim(d, d, 'round'));
+    } else if (name === 'rectcenter' || name === 'rectround' || name === 'rectcham' || name === 'oval') {
+      const w = unitToMm(num(attrs.width, 0), primUnit);
+      const h = unitToMm(num(attrs.height, 0), primUnit);
+      if (w > 0 && h > 0) addPrimShape(prim(w, h, name==='oval' ? 'oval' : 'rect'));
+    } else if (name === 'contour') {
+      if (dictEntryStack.length || inPad) { contourPts = []; contourCutoutDepth = 0; }
+    } else if (name === 'cutout' && contourPts) {
+      contourCutoutDepth++;
+    } else if (['hexagon','triangle','diamond','butterfly','moire','butterfly','moire'].includes(name)) {
+      const w = unitToMm(num(attrs.width, num(attrs.outerDiameter, num(attrs.diameter, 0))), primUnit);
+      const h = unitToMm(num(attrs.height, num(attrs.outerDiameter, num(attrs.diameter, 0))), primUnit);
+      if (w > 0 && h > 0) addPrimShape(prim(w, h, 'polygon'));
     } else if (name === 'layer') {
       const layerName = attrs.name || '';
       const fn = (attrs.layerFunction || '').toUpperCase();
@@ -888,6 +937,13 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         y: 0,
         rotationDeg: 0,
       };
+    } else if (name === 'padstackdef') {
+      curPadStackDef = {name:attrs.name||'',byLayer:new Map(),firstRef:'',holeDiaMm:0};
+    } else if (name === 'padstackpaddef') {
+      curPadStackPadLayer = attrs.layerRef || '';
+      curPadStackPadUse = (attrs.padUse || 'REGULAR').toUpperCase();
+    } else if (name === 'padstackholedef') {
+      if (curPadStackDef) curPadStackDef.holeDiaMm = unitToMm(num(attrs.diameter,0), globalUnit);
     } else if (name === 'padstack') {
       inPadStackNet = attrs.net ?? '';
       padStackHoles = [];
@@ -924,6 +980,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       padInlineWidth = 0;
       padInlineHeight = 0;
       padInlineDia = 0;
+      padInlineShape = null;
+      padStackDefRef = attrs.padstackDefRef || attrs.padStackDefRef || '';
     } else if (name === 'hole' || name === 'layerhole') {
       const x = unitToMm(num(attrs.x, NaN), globalUnit);
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
@@ -952,7 +1010,11 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       } else if (currentDrillLayer && attrs.fromLayer && attrs.toLayer) {
         drillLayerSpans.set(currentDrillLayer, { fromLayer: attrs.fromLayer, toLayer: attrs.toLayer });
       }
-    } else if (name === 'standardprimitiveref') {
+    } else if (name === 'standardprimitiveref' || name === 'userprimitiveref') {
+      if (curPadStackDef && attrs.id && curPadStackPadUse==='REGULAR') {
+        if (curPadStackPadLayer) curPadStackDef.byLayer.set(curPadStackPadLayer, attrs.id);
+        if (!curPadStackDef.firstRef) curPadStackDef.firstRef = attrs.id;
+      }
       if (inPad && attrs.id) padPrimRef = attrs.id;
       if (curPackagePin && attrs.id) curPackagePinPrimRef = attrs.id;
     } else if (name === 'pinref') {
@@ -1045,7 +1107,10 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
       if (Number.isFinite(x) && Number.isFinite(y)) {
         expandPackageBounds(x, y);
-        if (inProfile && !profileStarted) {
+        if (contourPts && contourCutoutDepth===0) {
+          const u = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
+          contourPts.push({x:unitToMm(num(attrs.x,0),u),y:unitToMm(num(attrs.y,0),u)});
+        } else if (inProfile && !profileStarted) {
           curProfilePts = [{ x, y }];
         } else if (inPolyline) {
           polySteps = [{ x: x + featOffsetX, y: y + featOffsetY, isArc: false, cx: 0, cy: 0, cw: false }];
@@ -1060,7 +1125,10 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
       if (Number.isFinite(x) && Number.isFinite(y)) {
         expandPackageBounds(x, y);
-        if (inProfile && !profileStarted) {
+        if (contourPts && contourCutoutDepth===0) {
+          const u = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
+          contourPts.push({x:unitToMm(num(attrs.x,0),u),y:unitToMm(num(attrs.y,0),u)});
+        } else if (inProfile && !profileStarted) {
           curProfilePts.push({ x, y });
         } else if (inPolyline) {
           polySteps.push({ x: x + featOffsetX, y: y + featOffsetY, isArc: false, cx: 0, cy: 0, cw: false });
@@ -1078,7 +1146,10 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const cw = String(attrs.clockwise || '').toLowerCase() === 'true';
       if (Number.isFinite(x) && Number.isFinite(y)) {
         expandPackageBounds(x, y);
-        if (inProfile && !profileStarted) {
+        if (contourPts && contourCutoutDepth===0) {
+          const u = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
+          appendArcPoints(contourPts, unitToMm(num(attrs.x,0),u), unitToMm(num(attrs.y,0),u), unitToMm(num(attrs.centerX,0),u), unitToMm(num(attrs.centerY,0),u), cw);
+        } else if (inProfile && !profileStarted) {
           curProfilePts.push({ x, y });
         } else if (inPolyline) {
           polySteps.push({
@@ -1108,8 +1179,31 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     const name = rawName.toLowerCase();
     if (name === 'entrylinedesc') {
       entryLineId = null;
-    } else if (name === 'entrystandard') {
-      entryStdId = null;
+    } else if (name === 'thermal' || name === 'donut') {
+      if (suppressPrimStack[suppressPrimStack.length-1]===name) suppressPrimStack.pop();
+    } else if (name === 'cutout' && contourPts && contourCutoutDepth>0) {
+      contourCutoutDepth--;
+    } else if (name === 'contour' && contourPts) {
+      const pts=contourPts; contourPts=null; contourCutoutDepth=0;
+      if (pts.length>=2) {
+        let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+        for(const q of pts){minX=Math.min(minX,q.x);maxX=Math.max(maxX,q.x);minY=Math.min(minY,q.y);maxY=Math.max(maxY,q.y);}
+        if (maxX>minX && maxY>minY) {
+          const shape=prim(maxX-minX,maxY-minY,'polygon',(minX+maxX)/2,(minY+maxY)/2);
+          if (dictEntryStack.length) dictEntryStack[dictEntryStack.length-1].shapes.push(shape);
+          else if (inPad && !padInlineShape) {padInlineShape=shape;padInlineWidth=shape.widthMm;padInlineHeight=shape.heightMm;padInlineDia=shape.diameterMm;}
+        }
+      }
+    } else if (name === 'padstackdef') {
+      if (curPadStackDef?.name) padStackDefs.set(curPadStackDef.name,curPadStackDef);
+      curPadStackDef=null; curPadStackPadLayer='';
+    } else if (name === 'padstackpaddef') {
+      curPadStackPadLayer='';
+    } else if (name === 'entrystandard' || name === 'entryuser') {
+      const entry=dictEntryStack.pop();
+      const shape=entry?unionPrims(entry.shapes):undefined;
+      if (entry && shape) stdPrims.set(entry.id,shape);
+      entryStdId = dictEntryStack.length?dictEntryStack[dictEntryStack.length-1].id:null;
     } else if (name === 'polygon' && inProfile && !profileStarted && curProfilePts.length >= 3) {
       profileOutline.push(...curProfilePts);
       profileStarted = true;
@@ -1226,6 +1320,24 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     }
   });
 
+  for (const d of deferredPads) {
+    let ref=d.primRef && stdPrims.has(d.primRef) ? d.primRef : '';
+    if (!ref && d.padStackRef) {
+      const def=padStackDefs.get(d.padStackRef);
+      ref=def?.byLayer.get(d.entry.layerName) || def?.firstRef || '';
+    }
+    const shape=ref?stdPrims.get(ref):undefined;
+    if (shape) {
+      const off=rotate2d(shape.offsetXMm,shape.offsetYMm,d.rot);
+      d.entry.x=d.baseX+off.x; d.entry.y=d.baseY+off.y;
+      d.entry.widthMm=shape.widthMm; d.entry.heightMm=shape.heightMm;
+      d.entry.diameterMm=shape.diameterMm; d.entry.shapeKind=shape.shapeKind;
+      for (const h of holes) if (Math.hypot(h.x-d.baseX,h.y-d.baseY)<=0.05) {
+        if (h.padDiameterMm===null || h.padDiameterMm<shape.diameterMm) h.padDiameterMm=shape.diameterMm;
+        if (drillLayerSpans.has(d.entry.layerName)) h.diameterMm=shape.diameterMm;
+      }
+    }
+  }
   // Fallback: match standalone `<Hole>`s to co-located conductor pads when padDiameterMm is missing
   if (holes.some((h) => h.padDiameterMm === null) && pads.length > 0) {
     const padBuckets = new Map<string, IpcPadFeature[]>();

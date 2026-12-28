@@ -253,4 +253,56 @@ describe('ipcGeometryParser', () => {
       expect(parseIpc2581Geometry(xml).conductorLayers).toEqual(['TOP', 'BOTTOM', 'IN1']);
     });
   });
+  it('resolves User/Contour/RectCham/Donut/Thermal/padstackDefRef primitives with real shape', () => {
+    const xml = `<IPC-2581 revision="C"><Ecad><CadHeader units="MILLIMETER"/>
+    <Layer name="TOP" layerFunction="SIGNAL" side="TOP"/>
+    <DictionaryStandard units="MILLIMETER">
+      <EntryStandard id="CHAM"><RectCham width="2" height="1" chamfer="0.2"/></EntryStandard>
+      <EntryStandard id="CONT"><Contour><Polygon><PolyBegin x="-1" y="-0.5"/><PolyStepSegment x="2" y="-0.5"/><PolyStepSegment x="2" y="1.5"/><PolyStepSegment x="-1" y="1.5"/></Polygon></Contour></EntryStandard>
+      <EntryStandard id="DON"><Donut outerDiameter="3" innerDiameter="1"><Circle diameter="9"/></Donut></EntryStandard>
+      <EntryStandard id="TH"><Circle diameter="1"/><Thermal outerDiameter="3"><Circle diameter="3"/></Thermal></EntryStandard>
+      <EntryStandard id="SQ"><RectCenter width="1" height="1"/></EntryStandard>
+    </DictionaryStandard>
+    <DictionaryUser units="MILLIMETER"><EntryUser id="U1"><UserSpecial><Circle diameter="1.4"/></UserSpecial></EntryUser></DictionaryUser>
+    <PadStackDef name="PS1"><PadstackPadDef layerRef="TOP"><UserPrimitiveRef id="U1"/></PadstackPadDef></PadStackDef>
+    <Step name="s"><LayerFeature layerRef="TOP"><Set net="N"><Features>
+      <Pad><Location x="0" y="0"/><StandardPrimitiveRef id="CHAM"/></Pad>
+      <Pad><Location x="10" y="10"/><StandardPrimitiveRef id="CONT"/></Pad>
+      <Pad><Location x="20" y="0"/><StandardPrimitiveRef id="DON"/></Pad>
+      <Pad><Location x="30" y="0"/><StandardPrimitiveRef id="TH"/></Pad>
+      <Pad><Location x="40" y="0"/><StandardPrimitiveRef id="SQ"/></Pad>
+      <Pad padstackDefRef="PS1"><Location x="50" y="0"/></Pad>
+      <Pad><Location x="60" y="0"/><Contour><Polygon><PolyBegin x="-2" y="-1"/><PolyStepSegment x="2" y="-1"/><PolyStepSegment x="2" y="1"/></Polygon></Contour></Pad>
+    </Features></Set></LayerFeature></Step></Ecad></IPC-2581>`;
+    const pads = parseIpc2581Geometry(xml).pads;
+    expect(pads).toHaveLength(7);
+    expect(pads[0]).toMatchObject({widthMm:2,heightMm:1,shapeKind:'rect'});
+    expect(pads[1]).toMatchObject({x:10.5,y:10.5,widthMm:3,heightMm:2,shapeKind:'polygon'});
+    expect(pads[2]).toMatchObject({diameterMm:3,shapeKind:'annulus'});
+    expect(pads[3]).toMatchObject({diameterMm:1,shapeKind:'round'});
+    expect(pads[4]).toMatchObject({widthMm:1,heightMm:1,shapeKind:'rect'});
+    expect(pads[5]).toMatchObject({diameterMm:1.4,shapeKind:'round',padStackDefRef:'PS1'});
+    expect(pads[6]).toMatchObject({widthMm:4,heightMm:2,shapeKind:'polygon'});
+    expect(pads.some(p=>p.widthMm===0.4&&p.heightMm===0.4)).toBe(false);
+  });
+
+  it('arc contour bbox, nested self-closing donut, padUse REGULAR preference', () => {
+    const xml=`<IPC-2581><Ecad><CadHeader units="MILLIMETER"/><Layer name="TOP" layerFunction="SIGNAL" side="TOP"/>
+    <DictionaryStandard units="MILLIMETER">
+    <EntryStandard id="ARC"><Contour><Polygon><PolyBegin x="0" y="-1"/><PolyStepCurve x="0" y="1" centerX="0" centerY="0" clockwise="false"/><PolyStepCurve x="0" y="-1" centerX="0" centerY="0" clockwise="false"/></Polygon></Contour></EntryStandard>
+    <EntryStandard id="NEST"><Thermal outerDiameter="3"><Donut outerDiameter="2"/><Circle diameter="9"/></Thermal></EntryStandard>
+    <EntryStandard id="ANTI"><Circle diameter="3"/></EntryStandard><EntryStandard id="REG"><Circle diameter="1"/></EntryStandard>
+    </DictionaryStandard>
+    <PadStackDef name="PS"><PadstackPadDef layerRef="TOP" padUse="ANTIPAD"><StandardPrimitiveRef id="ANTI"/></PadstackPadDef><PadstackPadDef layerRef="TOP" padUse="REGULAR"><StandardPrimitiveRef id="REG"/></PadstackPadDef></PadStackDef>
+    <Step><LayerFeature layerRef="TOP"><Set net="N"><Features>
+    <Pad><Location x="0" y="0"/><StandardPrimitiveRef id="ARC"/></Pad>
+    <Pad><Location x="10" y="0"/><StandardPrimitiveRef id="NEST"/></Pad>
+    <Pad padstackDefRef="PS"><Location x="20" y="0"/></Pad>
+    </Features></Set></LayerFeature></Step></Ecad></IPC-2581>`;
+    const pads=parseIpc2581Geometry(xml).pads;
+    expect(pads[0].widthMm).toBeCloseTo(2,1); expect(pads[0].heightMm).toBeCloseTo(2,1);
+    expect(pads[1].diameterMm).toBe(3);
+    expect(pads[2].diameterMm).toBe(1);
+  });
+
 });
