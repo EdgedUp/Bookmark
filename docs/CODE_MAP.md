@@ -450,8 +450,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (488 lines)
 - L146:transformDrillPadsToHoles, L303:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (1200 lines)
-- L348:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (1299 lines)
+- L444:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (256 lines)
 - L147:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1291 lines)
@@ -1253,21 +1253,27 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L184: handles ${sample.name} without throwing and preserves valid conformance previ…
 - L197: never throws on malformed, truncated, or adversarial fuzz strings
 - L220: matches reference semantics for transformDrillPadsToHoles across tricky XML l…
-### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (191 lines, 14 cases)
-- L8: ipcGeometryParser
-- L9: parses minimal-2layer.xml traces, pads, via hole, profile, and component
-- L31: keeps padUsage="VIA" pads on non-conductor pad layers (Cadence-style vias)
-- L46: reads drill-layer holes with span from Layer/Span declaration
-- L62: parses Altium LDO-PCB.cvg PadStacks, arcs, and lines
-- L73: parses KiCad blind-buried-vias.xml and miao.xml fast (<150ms)
-- L92: extracts package definitions, pins, and assembly outlines
-- L114: dielectric material veto alignment (sanitizer guard)
-- L139: internal copper layer with traces and FR-4 substrate material stays a conduct…
-- L146: internal copper layer with traces and Rogers substrate material stays a condu…
-- L152: top/bottom copper with FR-4 material stays a conductor even without features
-- L159: empty internal dielectric mislabeled CONDUCTOR is not a conductor
-- L172: fake copper tags in comments/attribute values do not save an empty dielectric
-- L181: dielectric spec hint vetoes only the empty internal layer
+### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (257 lines, 20 cases)
+- L9: ipcGeometryParser
+- L10: parses minimal-2layer.xml traces, pads, via hole, profile, and component
+- L32: keeps padUsage="VIA" pads on non-conductor pad layers (Cadence-style vias)
+- L47: reads drill-layer holes with span from Layer/Span declaration
+- L63: parses Altium LDO-PCB.cvg PadStacks, arcs, and lines
+- L74: parses KiCad blind-buried-vias.xml and miao.xml fast (<150ms)
+- L93: extracts package definitions, pins, and assembly outlines
+- L115: dielectric material veto alignment (sanitizer guard)
+- L140: internal copper layer with traces and FR-4 substrate material stays a conduct…
+- L147: internal copper layer with traces and Rogers substrate material stays a condu…
+- L153: top/bottom copper with FR-4 material stays a conductor even without features
+- L160: empty internal dielectric mislabeled CONDUCTOR is not a conductor
+- L173: fake copper tags in comments/attribute values do not save an empty dielectric
+- L182: dielectric spec hint vetoes only the empty internal layer
+- L192: conductor order follows stackup sequence, not declaration
+- L205: TOP,BOTTOM,IN1,IN2 declaration with sequenced stackup orders TOP,IN1,IN2,BOTT…
+- L216: unsequenced stackup document order also wins over declaration
+- L226: blind via TOP->IN1 bridges IN1 trace but not BOTTOM trace
+- L238: partial stackup keeps unknown conductors in declaration neighbourhood
+- L246: no stackup keeps declaration order; duplicate Layer declarations dedupe
 ### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (62 lines, 5 cases)
 - L8: ipcStackupParser
 - L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted

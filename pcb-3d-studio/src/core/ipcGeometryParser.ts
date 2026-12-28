@@ -221,7 +221,9 @@ const COPPER_FUNCTION_HINTS = ['CONDUCTOR', 'SIGNAL', 'PLANE', 'POWER', 'MIXED']
  * with traces/pads — keep their conductor status even when the substrate
  * material is FR-4/Rogers/etc.
  */
-function dielectricVetoLayers(input: string | XmlTokenStream): Set<string> {
+interface LayerPreScan { vetoed: Set<string>; stackupOrder: string[] }
+
+function layerPreScan(input: string | XmlTokenStream): LayerPreScan {
   const vetoed = new Set<string>();
   // Early-out: no StackupLayer anywhere means nothing can be vetoed. The
   // string path keeps its historical substring test; the stream path
@@ -229,14 +231,22 @@ function dielectricVetoLayers(input: string | XmlTokenStream): Set<string> {
   // and a substring with no such token — comment/CDATA/attribute text —
   // yields an empty veto set from the scan below either way).
   if (isXmlTokenStream(input)) {
-    if (!input.tokens.some((t) => t.localName.toLowerCase() === 'stackuplayer')) return vetoed;
+    if (!input.tokens.some((t) => t.localName.toLowerCase() === 'stackuplayer')) return { vetoed, stackupOrder: [] };
   } else if (!/stackuplayer/i.test(input)) {
-    return vetoed;
+    return { vetoed, stackupOrder: [] };
   }
   const layerDecls = new Map<string, { fn: string; side: string }>();
   const stackupEntries = new Map<string, { materials: string[]; specRefs: string[] }>();
   const specHints = new Map<string, string>();
   const layersWithCopperFeatures = new Set<string>();
+  // First <Stackup> only (mirrors ipcStackupParser): entries in document
+  // order with their sequence attribute, for conductor ordering.
+  const stackupEntriesOrdered: Array<{ ref: string; sequence: number | null; idx: number }> = [];
+  const layerGroups = new Map<string, string[]>();
+  let stackupDepth = 0;
+  let seenStackup = false;
+  let inFirstStackup = false;
+  const layerGroupStack: Array<{ name: string; members: string[] }> = [];
 
   const specStack: Array<{ name: string; pieces: string[] }> = [];
   const stackupStack: Array<{ layerName: string; materialType: string; specRefs: string[] }> = [];
@@ -253,7 +263,13 @@ function dielectricVetoLayers(input: string | XmlTokenStream): Set<string> {
   forEachXmlToken(input, (token) => {
     const name = token.localName.toLowerCase();
     if (token.isClose) {
-      if (name === 'spec') {
+      if (name === 'stackup') {
+        if (stackupDepth > 0) stackupDepth--;
+        if (stackupDepth === 0) inFirstStackup = false;
+      } else if (name === 'layergroup') {
+        const group = layerGroupStack.pop();
+        if (group?.name && !layerGroups.has(group.name)) layerGroups.set(group.name, group.members);
+      } else if (name === 'spec') {
         const spec = specStack.pop();
         if (spec?.name) specHints.set(spec.name, spec.pieces.join(' '));
       } else if (name === 'stackuplayer') {
@@ -269,7 +285,19 @@ function dielectricVetoLayers(input: string | XmlTokenStream): Set<string> {
         if (layerRef) layersWithCopperFeatures.add(layerRef);
       }
     }
-    if (name === 'layer') {
+    if (name === 'stackup' && !token.selfClosing) {
+      if (!seenStackup) { seenStackup = true; inFirstStackup = true; }
+      stackupDepth++;
+    } else if (name === 'layergroup') {
+      const attrs = parseAttrs(token.rawAttrs);
+      const group = { name: attrs.name || '', members: [] as string[] };
+      if (token.selfClosing) {
+        if (group.name && !layerGroups.has(group.name)) layerGroups.set(group.name, group.members);
+      } else layerGroupStack.push(group);
+    } else if (name === 'layerref' && layerGroupStack.length > 0) {
+      const attrs = parseAttrs(token.rawAttrs);
+      if (attrs.name) layerGroupStack[layerGroupStack.length - 1].members.push(attrs.name);
+    } else if (name === 'layer') {
       const attrs = parseAttrs(token.rawAttrs);
       if (attrs.name && !layerDecls.has(attrs.name)) {
         layerDecls.set(attrs.name, {
@@ -284,6 +312,14 @@ function dielectricVetoLayers(input: string | XmlTokenStream): Set<string> {
         materialType: attrs.materialType || '',
         specRefs: attrs.specRef ? [attrs.specRef] : [],
       };
+      if (inFirstStackup && entry.layerName) {
+        const seq = Number(attrs.sequence);
+        stackupEntriesOrdered.push({
+          ref: entry.layerName,
+          sequence: attrs.sequence !== undefined && attrs.sequence !== '' && Number.isFinite(seq) ? seq : null,
+          idx: stackupEntriesOrdered.length,
+        });
+      }
       if (token.selfClosing) recordStackupEntry(entry);
       else stackupStack.push(entry);
     } else if (name === 'specref' && stackupStack.length > 0) {
@@ -313,6 +349,9 @@ function dielectricVetoLayers(input: string | XmlTokenStream): Set<string> {
     if (spec.name) specHints.set(spec.name, spec.pieces.join(' '));
   }
   for (const entry of stackupStack) recordStackupEntry(entry);
+  for (const group of layerGroupStack) {
+    if (group.name && !layerGroups.has(group.name)) layerGroups.set(group.name, group.members);
+  }
 
   for (const [layerName, decl] of layerDecls) {
     if (!COPPER_FUNCTION_HINTS.some((hint) => decl.fn.includes(hint))) continue;
@@ -331,7 +370,64 @@ function dielectricVetoLayers(input: string | XmlTokenStream): Set<string> {
     if (layersWithCopperFeatures.has(layerName)) continue;
     vetoed.add(layerName);
   }
-  return vetoed;
+  // Stackup order: sequence ascending (unsequenced last, as in
+  // ipcStackupParser), document order as tiebreak; group refs expand to
+  // their member layers in group order.
+  const sorted = [...stackupEntriesOrdered].sort((a, b) => {
+    const sa = a.sequence ?? Infinity;
+    const sb = b.sequence ?? Infinity;
+    return sa !== sb ? sa - sb : a.idx - b.idx;
+  });
+  const stackupOrder: string[] = [];
+  for (const entry of sorted) {
+    const members = layerGroups.get(entry.ref);
+    if (members && members.length > 0) stackupOrder.push(...members);
+    else stackupOrder.push(entry.ref);
+  }
+  return { vetoed, stackupOrder };
+}
+
+/**
+ * Order declared conductors by stackup sequence, not <Layer> declaration
+ * order (exporters commonly declare TOP,BOTTOM,INNER... while the stackup
+ * interleaves inners between them; span slicing depends on true order).
+ * Conductors absent from the stackup keep their declaration neighbourhood:
+ * ranked between the nearest stackup-known neighbours in declaration
+ * order, or just outside them at the ends.
+ */
+function orderConductorsByStackup(declared: string[], stackupOrder: string[]): string[] {
+  if (declared.length < 2 || stackupOrder.length < 2) return declared;
+  const byLower = new Map(declared.map((name) => [name.toLowerCase(), name]));
+  const rank = new Map<string, number>();
+  for (const ref of stackupOrder) {
+    const name = byLower.get(ref.toLowerCase());
+    if (name && !rank.has(name)) rank.set(name, rank.size);
+  }
+  if (rank.size < 2) return declared;
+  const keyed = declared.map((name, i) => {
+    const known = rank.get(name);
+    if (known !== undefined) return { name, key: known, i };
+    let prev: number | null = null;
+    let next: number | null = null;
+    for (let j = i - 1; j >= 0; j--) {
+      const r = rank.get(declared[j]);
+      if (r !== undefined) { prev = r; break; }
+    }
+    for (let j = i + 1; j < declared.length; j++) {
+      const r = rank.get(declared[j]);
+      if (r !== undefined) { next = r; break; }
+    }
+    const key = prev !== null && next !== null
+      ? (prev + next) / 2
+      : prev !== null
+        ? prev + 0.5
+        : next !== null
+          ? next - 0.5
+          : i;
+    return { name, key, i };
+  });
+  keyed.sort((a, b) => (a.key !== b.key ? a.key - b.key : a.i - b.i));
+  return keyed.map((entry) => entry.name);
 }
 
 /**
@@ -340,7 +436,7 @@ function dielectricVetoLayers(input: string | XmlTokenStream): Set<string> {
  *
  * Accepts either the raw XML string (scanned here, as before) or a shared
  * {@link XmlTokenStream} the caller already built for other parsers, in
- * which case the CadHeader lookup, dielectric-veto pre-scan, and main
+ * which case the CadHeader lookup, layer pre-scan, and main
  * token walk all reuse its tokens with no full-document re-scan. Both
  * forms return identical results; a stream must be bound to the exact
  * (post-compatibility/sanitization) string being parsed.
@@ -362,7 +458,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   // some exporters (Altium) label a dielectric layerFunction="CONDUCTOR"
   // while its StackupLayer material is FR-4, but real copper layers with
   // features or a TOP/BOTTOM side keep their conductor status.
-  const dielectricMaterialLayers = dielectricVetoLayers(input);
+  const preScan = layerPreScan(input);
+  const dielectricMaterialLayers = preScan.vetoed;
 
   // Parse blocks linearly using a lightweight tag tokenizer for open/close nesting
   const conductorLayers: string[] = [];
@@ -717,8 +814,10 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
           COPPER_FUNCTION_HINTS.some((hint) => fn.includes(hint)) &&
           !dielectricMaterialLayers.has(layerName)
         ) {
-          conductorSet.add(layerName);
-          conductorLayers.push(layerName);
+          if (!conductorSet.has(layerName)) {
+            conductorSet.add(layerName);
+            conductorLayers.push(layerName);
+          }
         }
       }
     } else if (name === 'step') {
@@ -1183,7 +1282,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
 
   return {
     unit: globalUnit,
-    conductorLayers,
+    conductorLayers: orderConductorsByStackup(conductorLayers, preScan.stackupOrder),
     layerSides,
     profileOutline,
     boardBoundsMm: Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null,

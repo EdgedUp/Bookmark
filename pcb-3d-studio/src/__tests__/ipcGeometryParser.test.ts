@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseIpc2581Geometry } from '../core/ipcGeometryParser';
+import { buildConnectivity } from '../plugins/connectivity/connectivity';
 
 const samplesDir = path.resolve(__dirname, '../../public/samples');
 
@@ -185,6 +186,71 @@ describe('ipcGeometryParser', () => {
       expect(empty.conductorLayers).not.toContain('MID');
       const withTraces = parseIpc2581Geometry(boardXml({ side: 'INTERNAL', specXml, stackupExtra, feature: traceFeature }));
       expect(withTraces.conductorLayers).toContain('MID');
+    });
+  });
+
+  describe('conductor order follows stackup sequence, not declaration', () => {
+    const board = (stackupLayers: string) => `<IPC-2581 revision="C"><Ecad name="x"><CadHeader units="MILLIMETER"/>
+      <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+      <Layer name="BOTTOM" layerFunction="CONDUCTOR" side="BOTTOM"/>
+      <Layer name="IN1" layerFunction="CONDUCTOR" side="INTERNAL"/>
+      <Layer name="IN2" layerFunction="CONDUCTOR" side="INTERNAL"/>
+      <Stackup name="MAIN" overallThickness="1.6"><StackupGroup name="G">${stackupLayers}</StackupGroup></Stackup>
+      <Step name="s">
+        <LayerFeature layerRef="IN1"><Set net="N1"><Features><Location x="0" y="0"/><Line startX="0" startY="0" endX="10" endY="0"><LineDesc lineWidth="0.2"/></Line></Features></Set></LayerFeature>
+        <LayerFeature layerRef="BOTTOM"><Set net="N1"><Features><Location x="0" y="5"/><Line startX="0" startY="5" endX="10" endY="5"><LineDesc lineWidth="0.2"/></Line></Features></Set></LayerFeature>
+        <LayerFeature layerRef="TOP"><Set net="N1"><Hole name="v1" diameter="0.3" platingStatus="VIA" x="5" y="0"><Span fromLayer="TOP" toLayer="IN1"/></Hole></Set></LayerFeature>
+      </Step></Ecad></IPC-2581>`;
+
+    it('TOP,BOTTOM,IN1,IN2 declaration with sequenced stackup orders TOP,IN1,IN2,BOTTOM', () => {
+      const geom = parseIpc2581Geometry(board(
+        '<StackupLayer layerOrGroupRef="TOP" thickness="0.035" sequence="1"/>' +
+        '<StackupLayer layerOrGroupRef="D1" thickness="0.2" sequence="2"/>' +
+        '<StackupLayer layerOrGroupRef="IN1" thickness="0.035" sequence="3"/>' +
+        '<StackupLayer layerOrGroupRef="IN2" thickness="0.035" sequence="5"/>' +
+        '<StackupLayer layerOrGroupRef="BOTTOM" thickness="0.035" sequence="7"/>',
+      ));
+      expect(geom.conductorLayers).toEqual(['TOP', 'IN1', 'IN2', 'BOTTOM']);
+    });
+
+    it('unsequenced stackup document order also wins over declaration', () => {
+      const geom = parseIpc2581Geometry(board(
+        '<StackupLayer layerOrGroupRef="TOP" thickness="0.035"/>' +
+        '<StackupLayer layerOrGroupRef="IN1" thickness="0.035"/>' +
+        '<StackupLayer layerOrGroupRef="IN2" thickness="0.035"/>' +
+        '<StackupLayer layerOrGroupRef="BOTTOM" thickness="0.035"/>',
+      ));
+      expect(geom.conductorLayers).toEqual(['TOP', 'IN1', 'IN2', 'BOTTOM']);
+    });
+
+    it('blind via TOP->IN1 bridges IN1 trace but not BOTTOM trace', () => {
+      const xml = board(
+        '<StackupLayer layerOrGroupRef="TOP" sequence="1"/><StackupLayer layerOrGroupRef="IN1" sequence="3"/>' +
+        '<StackupLayer layerOrGroupRef="IN2" sequence="5"/><StackupLayer layerOrGroupRef="BOTTOM" sequence="7"/>',
+      );
+      const geom = parseIpc2581Geometry(xml);
+      const conn = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: geom, rawXml: xml });
+      const n1 = conn.nets.find((n) => n.name === 'N1');
+      // IN1 trace + blind via = one island; BOTTOM trace separate.
+      expect(n1?.physicalIslands).toBe(2);
+    });
+
+    it('partial stackup keeps unknown conductors in declaration neighbourhood', () => {
+      const geom = parseIpc2581Geometry(board(
+        '<StackupLayer layerOrGroupRef="TOP" sequence="1"/><StackupLayer layerOrGroupRef="BOTTOM" sequence="7"/>',
+      ));
+      // IN1/IN2 absent from stackup: declared after BOTTOM, stay after it.
+      expect(geom.conductorLayers).toEqual(['TOP', 'BOTTOM', 'IN1', 'IN2']);
+    });
+
+    it('no stackup keeps declaration order; duplicate Layer declarations dedupe', () => {
+      const xml = `<IPC-2581 revision="C"><Ecad name="x"><CadHeader units="MILLIMETER"/>
+        <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+        <Layer name="BOTTOM" layerFunction="CONDUCTOR" side="BOTTOM"/>
+        <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+        <Layer name="IN1" layerFunction="CONDUCTOR" side="INTERNAL"/>
+        <Step name="s"/></Ecad></IPC-2581>`;
+      expect(parseIpc2581Geometry(xml).conductorLayers).toEqual(['TOP', 'BOTTOM', 'IN1']);
     });
   });
 });
