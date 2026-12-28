@@ -110,4 +110,81 @@ describe('ipcGeometryParser', () => {
     expect(cap!.assemblyBoundsMm).not.toBeNull();
     expect(Math.abs(cap!.pins[0].x)).toBeGreaterThan(0.5);
   });
+
+  describe('dielectric material veto alignment (sanitizer guard)', () => {
+    const boardXml = (opts: {
+      name?: string;
+      fn?: string;
+      side: string;
+      material?: string;
+      feature?: string;
+      stackupExtra?: string;
+      specXml?: string;
+    }) => {
+      const name = opts.name ?? 'MID';
+      return `<IPC-2581 revision="C"><Ecad name="x"><CadHeader units="MILLIMETER"/>
+        ${opts.specXml ?? ''}
+        <Layer name="${name}" layerFunction="${opts.fn ?? 'CONDUCTOR'}" side="${opts.side}"/>
+        <Stackup name="MAIN" overallThickness="1.6">
+          <StackupLayer layerOrGroupRef="${name}"${opts.material ? ` materialType="${opts.material}"` : ''} thickness="0.2" sequence="1">${opts.stackupExtra ?? ''}</StackupLayer>
+        </Stackup>
+        <Step name="s"><LayerFeature layerRef="${name}">${opts.feature ?? ''}</LayerFeature></Step>
+        </Ecad></IPC-2581>`;
+    };
+    const traceFeature =
+      '<Set net="N1"><Features><Location x="0" y="0"/>' +
+      '<Line startX="1" startY="1" endX="5" endY="1"><LineDesc lineWidth="0.2"/></Line>' +
+      '</Features></Set>';
+
+    it('internal copper layer with traces and FR-4 substrate material stays a conductor', () => {
+      const geom = parseIpc2581Geometry(boardXml({ side: 'INTERNAL', material: 'FR-4', feature: traceFeature }));
+      expect(geom.conductorLayers).toContain('MID');
+      expect(geom.traces).toHaveLength(1);
+      expect(geom.traces[0].layerName).toBe('MID');
+    });
+
+    it('internal copper layer with traces and Rogers substrate material stays a conductor', () => {
+      const geom = parseIpc2581Geometry(boardXml({ side: 'INTERNAL', fn: 'SIGNAL', material: 'Rogers RO4350B', feature: traceFeature }));
+      expect(geom.conductorLayers).toContain('MID');
+      expect(geom.traces).toHaveLength(1);
+    });
+
+    it('top/bottom copper with FR-4 material stays a conductor even without features', () => {
+      for (const side of ['TOP', 'BOTTOM']) {
+        const geom = parseIpc2581Geometry(boardXml({ side, material: 'FR-4' }));
+        expect(geom.conductorLayers).toContain('MID');
+      }
+    });
+
+    it('empty internal dielectric mislabeled CONDUCTOR is not a conductor', () => {
+      const geom = parseIpc2581Geometry(boardXml({ side: 'INTERNAL', material: 'FR-4' }));
+      expect(geom.conductorLayers).not.toContain('MID');
+      // Altium style: side="NONE", self-closing empty LayerFeature.
+      const altium = parseIpc2581Geometry(
+        boardXml({ name: 'Dielectric 1', side: 'NONE', material: 'FR-4' }).replace(
+          '<LayerFeature layerRef="Dielectric 1"></LayerFeature>',
+          '<LayerFeature layerRef="Dielectric 1"/>',
+        ),
+      );
+      expect(altium.conductorLayers).not.toContain('Dielectric 1');
+    });
+
+    it('fake copper tags in comments/attribute values do not save an empty dielectric', () => {
+      const geom = parseIpc2581Geometry(boardXml({
+        side: 'INTERNAL',
+        material: 'FR-4',
+        feature: '<!-- <Pad><Location x="1" y="1"/></Pad> --><Set net="N1" note="<Line startX=1/>"></Set>',
+      }));
+      expect(geom.conductorLayers).not.toContain('MID');
+    });
+
+    it('dielectric spec hint vetoes only the empty internal layer', () => {
+      const specXml = '<Spec name="CORE_SPEC"><General type="MATERIAL"><Property text="FR-4 Core"/></General></Spec>';
+      const stackupExtra = '<SpecRef id="CORE_SPEC"/>';
+      const empty = parseIpc2581Geometry(boardXml({ side: 'INTERNAL', specXml, stackupExtra }));
+      expect(empty.conductorLayers).not.toContain('MID');
+      const withTraces = parseIpc2581Geometry(boardXml({ side: 'INTERNAL', specXml, stackupExtra, feature: traceFeature }));
+      expect(withTraces.conductorLayers).toContain('MID');
+    });
+  });
 });

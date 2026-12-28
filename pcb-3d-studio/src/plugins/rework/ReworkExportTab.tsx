@@ -4,7 +4,7 @@ import {
   Sparkles, Trash2, Upload,
 } from 'lucide-react';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
-import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import { copyResultToast, copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import { prepareImportTransaction } from '../../utils/importTransaction';
 import {
   exportReworkCsv,
@@ -312,7 +312,7 @@ export function ReworkExportTab({
           data-testid="rework-copy-eco-btn"
           className={btnCls}
           onClick={async () => {
-            onToast?.((await copyToClipboard(exportReworkEcoSummary(boardName, mods))) ? 'ECO summary copied to clipboard' : 'Copy failed');
+            onToast?.(copyResultToast(await copyToClipboard(exportReworkEcoSummary(boardName, mods)), 'ECO summary copied to clipboard'));
           }}
         >
           <Copy className="h-3 w-3" /> Copy ECO Summary
@@ -321,7 +321,7 @@ export function ReworkExportTab({
           type="button"
           className={btnCls}
           onClick={async () => {
-            onToast?.((await copyToClipboard(fullMarkdown)) ? 'Rework traveler + steps copied to clipboard' : 'Copy failed');
+            onToast?.(copyResultToast(await copyToClipboard(fullMarkdown), 'Rework traveler + steps copied to clipboard'));
           }}
         >
           <Copy className="h-3 w-3" /> Copy MD + Steps

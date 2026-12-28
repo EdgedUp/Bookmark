@@ -118,7 +118,7 @@ describe('exportPipeline', () => {
       policy: { redacted: true, classification: 'Internal', forbiddenTokens: ['SECRET_NET', 'U99'] },
       boardIdentity: { boardName: 'SECRET_BOARD', sourceSha256: null },
     }));
-    expect(await copyToClipboard('net SECRET_NET pin U99.1', { policy: { redacted: false, classification: 'Internal' } })).toBe(true);
+    expect(await copyToClipboard('net SECRET_NET pin U99.1', { policy: { redacted: false, classification: 'Internal' } })).toEqual({ ok: true });
     expect(written[0]).not.toContain('SECRET_NET');
     expect(written[0]).not.toContain('U99');
 
@@ -126,9 +126,9 @@ describe('exportPipeline', () => {
       policy: { redacted: false, classification: 'Internal', forbiddenTokens: ['SECRET_NET'] },
       boardIdentity: { boardName: '', sourceSha256: null },
     }));
-    expect(await copyToClipboard('net SECRET_NET', { policy: { redacted: true, classification: 'Internal' } })).toBe(true);
+    expect(await copyToClipboard('net SECRET_NET', { policy: { redacted: true, classification: 'Internal' } })).toEqual({ ok: true });
     expect(written[1]).not.toContain('SECRET_NET');
-    expect(await copyToClipboard('net SECRET_NET')).toBe(true);
+    expect(await copyToClipboard('net SECRET_NET')).toEqual({ ok: true });
     expect(written[2]).toBe('net SECRET_NET');
   });
 
@@ -139,16 +139,98 @@ describe('exportPipeline', () => {
       policy: { redacted: true, classification: 'Internal', forbiddenTokens: [] },
       boardIdentity: { boardName: 'B', sourceSha256: null },
     }));
-    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'ITAR' } })).toBe(true);
+    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'ITAR' } })).toEqual({ ok: true });
     expect(written[0]).toContain('ITAR');
 
     registerActiveExportContextProvider(() => ({
       policy: { redacted: true, classification: 'ITAR', forbiddenTokens: [] },
       boardIdentity: { boardName: 'B', sourceSha256: null },
     }));
-    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'Internal' } })).toBe(true);
+    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'Internal' } })).toEqual({ ok: true });
     expect(written[1]).toContain('ITAR');
     expect(written[1]).not.toContain('Internal');
   });
 
+
+  it('copy policy block returns structured policy reason, not clipboard failure', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => { written.push(t); } } });
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: 'Internal', forbiddenTokens: ['TOK'] },
+      boardIdentity: { boardName: 'B', sourceSha256: null },
+    }));
+    const res = await copyToClipboard('net TOK here');
+    expect(res.ok).toBe(false);
+    expect(res.reason).toBe('policy');
+    expect(res.message).toContain('leak scanner');
+    expect(written).toEqual([]);
+  });
+
+  it('unknown classification fails closed and is preserved over ITAR/Internal floor', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => { written.push(t); } } });
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: 'EXPORT CONTROLLED', forbiddenTokens: [] },
+      boardIdentity: { boardName: 'B', sourceSha256: null },
+    }));
+    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'Internal' } })).toEqual({ ok: true });
+    expect(written[0]).toContain('EXPORT CONTROLLED');
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: 'ITAR', forbiddenTokens: [] },
+      boardIdentity: { boardName: 'B', sourceSha256: null },
+    }));
+    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'SECRET' } })).toEqual({ ok: true });
+    expect(written[1]).toContain('SECRET');
+  });
+
+  it('whitespace-only classification is ignored, never erases the real marking', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => { written.push(t); } } });
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: 'ITAR', forbiddenTokens: [] },
+      boardIdentity: { boardName: 'B', sourceSha256: null },
+    }));
+    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: '   ' } })).toEqual({ ok: true });
+    expect(written[0]).toContain('ITAR');
+
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: '  ', forbiddenTokens: [] },
+      boardIdentity: { boardName: 'B', sourceSha256: null },
+    }));
+    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'CONFIDENTIAL' } })).toEqual({ ok: true });
+    expect(written[1]).toContain('CONFIDENTIAL');
+    // Both blank: fail closed to the Internal floor, not a blank marking.
+    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: ' ' } })).toEqual({ ok: true });
+    expect(written[2]).toContain('Internal');
+  });
+
+  it('two different unknown markings are both preserved, not downgraded', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => { written.push(t); } } });
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: 'EXPORT CONTROLLED', forbiddenTokens: [] },
+      boardIdentity: { boardName: 'B', sourceSha256: null },
+    }));
+    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'SECRET//NOFORN' } })).toEqual({ ok: true });
+    expect(written[0]).toContain('EXPORT CONTROLLED');
+    expect(written[0]).toContain('SECRET//NOFORN');
+  });
+
+  it('copy policy message does not embed forbidden tokens', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => { written.push(t); } } });
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: 'Internal', forbiddenTokens: ['SECRET_NET_XYZ', 'TOK'] },
+      boardIdentity: { boardName: 'B', sourceSha256: null },
+    }));
+    // 'TOK' remains via the scrub alias (TOK-001), so the fail-closed
+    // scanner blocks; the surfaced message must name neither token.
+    const res = await copyToClipboard('net SECRET_NET_XYZ here');
+    expect(res.ok).toBe(false);
+    expect(res.reason).toBe('policy');
+    expect(res.message).toContain('leak scanner');
+    expect(res.message).not.toContain('SECRET_NET_XYZ');
+    expect(res.message).not.toContain('TOK');
+    expect(written).toEqual([]);
+  });
 });

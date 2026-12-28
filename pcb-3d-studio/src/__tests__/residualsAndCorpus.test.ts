@@ -319,6 +319,7 @@ describe('remaining residuals verification', () => {
 
 function runFullPipeline(xml: string) {
   const compat = normalizeIpc2581Compatibility(xml);
+  // sanitizeIpc2581Stackup always repairs mixed units (no repairUnits flag).
   const san = sanitizeIpc2581Stackup(compat.xml);
   const stackup = parseIpc2581Stackup(san.xml);
   const geom = parseIpc2581Geometry(san.xml);
@@ -371,8 +372,9 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     const r = runFullPipeline(raw);
     expect(r.geom.components.length).toBe(5);
     expect(r.bomCount).toBe(3);
-    // NOTE pinned anomaly: "Dielectric 1" is currently counted as a conductor layer.
-    expect(r.geom.conductorLayers).toEqual(['Top Layer', 'Dielectric 1', 'Bottom Layer']);
+    // Altium labels "Dielectric 1" layerFunction=CONDUCTOR but material FR-4;
+    // dielectric material wins, so it is not a conductor layer.
+    expect(r.geom.conductorLayers).toEqual(['Top Layer', 'Bottom Layer']);
     expect(r.stackup.overallThicknessMm).toBeCloseTo(0.41148, 5);
     expect(r.conf.layerCount).toBe(22);
     expect(r.conf.componentCount).toBe(5);

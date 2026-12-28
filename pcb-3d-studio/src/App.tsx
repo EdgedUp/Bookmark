@@ -125,6 +125,7 @@ import { nextHighlightColor } from './plugins/search/commandIndex';
 import type { ParsedSuperCommand } from './plugins/search/commandParser';
 import { DEFAULT_APPEARANCE, useViewerStore } from './state/viewerStore';
 import {
+  copyResultToast,
   copyToClipboard,
   downloadBlobFile,
   downloadTextFile,
@@ -1169,8 +1170,16 @@ export default function App() {
 
   const handleCopyCoords = useCallback(
     (coords: FormattedElementCoords, id: string) => {
-      void copyToClipboard(coords.xyText).then((ok) => {
-        showToast(ok ? `Copied ${id}: ${coords.xyText} mm` : `Coords ${id}: ${coords.xyText} mm`);
+      void copyToClipboard(coords.xyText).then((res) => {
+        // Policy blocks surface their (token-free) reason and must not echo
+        // the element id/coords; clipboard failure keeps the coords fallback.
+        showToast(
+          res.ok
+            ? `Copied ${id}: ${coords.xyText} mm`
+            : res.reason === 'policy'
+              ? copyResultToast(res, '')
+              : `Coords ${id}: ${coords.xyText} mm`,
+        );
       });
     },
     [showToast],
@@ -1989,7 +1998,7 @@ export default function App() {
                 }}
                 onCopy={(text, label) => {
                   void copyToClipboard(text).then(
-                    (ok) => showToast(ok ? `${label} copied` : 'Clipboard unavailable'),
+                    (res) => showToast(res.ok ? `${label} copied` : (res.reason === 'policy' ? (res.message ?? 'Copy blocked by redaction policy') : 'Clipboard unavailable')),
                     (err: unknown) => showToast(err instanceof Error ? err.message : 'Copy blocked by redaction policy'),
                   );
                 }}
@@ -2863,6 +2872,7 @@ export default function App() {
                     }}
                     onDeleteSaved={(id) => state.removeSavedMeasurement(id)}
                     onClearAll={() => state.clearSavedMeasurements()}
+                    onToast={showToast}
                   />
                 )}
 
@@ -2908,7 +2918,7 @@ export default function App() {
                     onCopyDiagnostics={() => {
                       void copyToClipboard(
                         formatModelDiagnosticsText(modelDiagnostics.groups, modelDiagnostics.summary),
-                      ).then((ok) => showToast(ok ? 'Copied model-source diagnostics.' : 'Could not copy diagnostics.'));
+                      ).then((res) => showToast(res.ok ? 'Copied model-source diagnostics.' : (res.reason === 'policy' ? (res.message ?? 'Copy blocked by redaction policy.') : 'Could not copy diagnostics.')));
                     }}
                     onPickLocalFiles={(files) => void handleLocalModelFiles(files)}
                     onClearLocalModels={() => state.setLocalModelSource(null, 0, null)}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import { copyResultToast, copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import { Copy, Download, Magnet, Pin, Ruler, ShieldCheck, Trash2 } from 'lucide-react';
 import type { GeometryBox, GeometryIndex } from '../../core/geometryIndex';
 import type { NetSummary, PinSummary } from '../../core/pluginTypes';
@@ -43,6 +43,7 @@ export interface MeasurePanelProps {
   onDeleteSaved: (id: string) => void;
   onClearAll: () => void;
   boardName: string;
+  onToast?: (message: string) => void;
 }
 
 const SNAP_FILTERS: Array<{ id: SnapKind; label: string }> = [
@@ -79,6 +80,7 @@ export function MeasurePanel({
   onDeleteSaved,
   onClearAll,
   boardName,
+  onToast,
 }: MeasurePanelProps) {
   const [thresholdMm, setThresholdMm] = useState(0.2);
   const [ptA, setPtA] = useState({ x: '0', y: '0' });
@@ -88,6 +90,7 @@ export function MeasurePanel({
   const [calloutNote, setCalloutNote] = useState('');
   const [pinnedIds, setPinnedIds] = useState<Record<string, string>>({});
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [copyErrorMsg, setCopyErrorMsg] = useState<string | null>(null);
   const netClearance: NetClearanceResult | null = useMemo(() => {
     if (!netA.trim() || !netB.trim()) return null;
     return computeMinNetClearanceMm(geometryIndex, pins, netA, netB);
@@ -364,12 +367,25 @@ export function MeasurePanel({
                     return `- ${m.label}: ${formatDistance(m.euclideanMm, unit)} (XY clr ${formatDistance(m.clearanceXyMm, unit)})${note}`;
                   });
                   void copyToClipboard(lines.join('\n')).then(
-                    (ok) => {
-                      if (!ok) return;
-                      setCopiedMsg(true);
-                      window.setTimeout(() => setCopiedMsg(false), 1600);
+                    (res) => {
+                      if (res.ok) {
+                        setCopyErrorMsg(null);
+                        setCopiedMsg(true);
+                        window.setTimeout(() => setCopiedMsg(false), 1600);
+                        return;
+                      }
+                      // Surface policy blocks (token-free reason) instead of
+                      // silently doing nothing; inline message is the
+                      // fallback when no toast host is wired.
+                      const message = copyResultToast(res, '', 'Clipboard unavailable; measurements were not copied.');
+                      setCopyErrorMsg(message);
+                      onToast?.(message);
                     },
-                    () => {},
+                    () => {
+                      const message = 'Clipboard unavailable; measurements were not copied.';
+                      setCopyErrorMsg(message);
+                      onToast?.(message);
+                    },
                   );
                 }}
                 className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
@@ -393,6 +409,11 @@ export function MeasurePanel({
             </div>
           )}
         </div>
+        {copyErrorMsg && (
+          <p role="status" className="mb-1 rounded border border-rose-500/40 bg-rose-950/30 px-2 py-1 text-[10px] text-rose-200">
+            {copyErrorMsg}
+          </p>
+        )}
         <div className="space-y-1">
           {savedMeasurements.map((m) => {
             const note = pinnedIds[m.id];

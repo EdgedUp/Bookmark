@@ -252,7 +252,7 @@ export function prepareTextExport(
   if (!scan.clean) {
     return {
       ok: false,
-      reason: `Export blocked by fail-closed leak scanner (${scan.hits.length} forbidden token(s) remained after scrub: ${scan.hits.slice(0, 4).join(', ')}).`,
+      reason: `Export blocked by fail-closed leak scanner (${scan.hits.length} forbidden token(s) remained after scrub).`,
       hits: scan.hits,
     };
   }
@@ -292,7 +292,7 @@ export function prepareBinaryExport(
     if (!scan.clean) {
       return {
         ok: false,
-        reason: `Redacted binary export (${req.format.toUpperCase()}) blocked: embedded forbidden token(s) detected (${scan.hits.slice(0, 4).join(', ')}).`,
+        reason: `Redacted binary export (${req.format.toUpperCase()}) blocked: embedded forbidden token(s) detected (${scan.hits.length}).`,
         hits: scan.hits,
       };
     }

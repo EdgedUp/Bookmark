@@ -171,11 +171,33 @@ function inferExportFormat(filename: string, explicit?: ExportFormat): ExportFor
 const CLASSIFICATION_RANK: Record<string, number> = {
   PUBLIC: 0, INTERNAL: 1, 'INTERNAL USE': 1, CONFIDENTIAL: 2, CUI: 3, RESTRICTED: 4, ITAR: 5,
 };
+const UNKNOWN_CLASSIFICATION_RANK = 100; // fail closed: unmapped markings outrank ITAR
+function classificationRank(label: string): number {
+  return CLASSIFICATION_RANK[label.trim().toUpperCase()] ?? UNKNOWN_CLASSIFICATION_RANK;
+}
 function stricterClassification(global: string, local?: string): string {
-  if (!local) return global;
-  const g = CLASSIFICATION_RANK[global.trim().toUpperCase()] ?? 1;
-  const l = CLASSIFICATION_RANK[local.trim().toUpperCase()] ?? 1;
-  return l > g ? local : global;
+  // Whitespace-only markings carry no label: ignore them rather than
+  // treating blank as an unknown marking that wins and erases the real one.
+  // If both sides are blank, fail closed to the Internal floor.
+  const g = (global ?? '').trim();
+  const l = (local ?? '').trim();
+  if (!l) return g || 'Internal';
+  if (!g) return l;
+  const gRank = classificationRank(g);
+  const lRank = classificationRank(l);
+  if (gRank === UNKNOWN_CLASSIFICATION_RANK || lRank === UNKNOWN_CLASSIFICATION_RANK) {
+    console.warn(
+      `[export] Unrecognized classification "${gRank === UNKNOWN_CLASSIFICATION_RANK ? g : l}"; treating as above ITAR (fail-closed).`,
+    );
+  }
+  if (lRank > gRank) return l;
+  if (gRank > lRank) return g;
+  // Equal rank: two different unknown markings cannot be ordered, so
+  // preserve both labels rather than silently downgrading either one.
+  if (gRank === UNKNOWN_CLASSIFICATION_RANK && g.toUpperCase() !== l.toUpperCase()) {
+    return `${g} / ${l}`;
+  }
+  return g;
 }
 
 function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardIdentity: { boardName: string; sourceSha256: string | null } } {
@@ -291,7 +313,7 @@ export function downloadTextFile(
     content,
   );
   if (!prepared.ok) {
-    throw new Error(`${prepared.reason} (${prepared.hits.slice(0, 5).join(', ')})`);
+    throw new Error(prepared.reason); // reason is token-free; hits stay internal
   }
   const finalContent = prepared.content;
   const finalFilename = ctx.policy.redacted ? prepared.fileName : filename;
@@ -304,7 +326,19 @@ export function downloadTextFile(
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export async function copyToClipboard(text: string, opts?: DownloadTextOptions): Promise<boolean> {
+export interface CopyResult {
+  ok: boolean;
+  reason?: 'policy' | 'clipboard';
+  message?: string;
+}
+/** Toast text for a copy attempt: policy blocks surface their reason, never a download fallback hint. */
+export function copyResultToast(result: CopyResult, success: string, clipboardFailure = 'Copy failed'): string {
+  if (result.ok) return success;
+  return result.reason === 'policy'
+    ? (result.message ?? 'Copy blocked by redaction policy.')
+    : clipboardFailure;
+}
+export async function copyToClipboard(text: string, opts?: DownloadTextOptions): Promise<CopyResult> {
   const ctx = mergePolicy(opts);
   let toCopy = text;
   if (ctx.policy.redacted) {
@@ -317,13 +351,13 @@ export async function copyToClipboard(text: string, opts?: DownloadTextOptions):
       },
       text,
     );
-    if (!prepared.ok) return false;
+    if (!prepared.ok) return { ok: false, reason: 'policy', message: prepared.reason };
     toCopy = prepared.content;
   }
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       await navigator.clipboard.writeText(toCopy);
-      return true;
+      return { ok: true };
     }
   } catch {
     // fall through to textarea fallback
@@ -338,8 +372,8 @@ export async function copyToClipboard(text: string, opts?: DownloadTextOptions):
     ta.select();
     const ok = document.execCommand('copy');
     ta.remove();
-    return ok;
+    return ok ? { ok: true } : { ok: false, reason: 'clipboard', message: 'Clipboard unavailable.' };
   } catch {
-    return false;
+    return { ok: false, reason: 'clipboard', message: 'Clipboard unavailable.' };
   }
 }

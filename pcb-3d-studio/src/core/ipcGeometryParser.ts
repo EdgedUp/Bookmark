@@ -189,6 +189,134 @@ function appendArcPoints(
   pts.push({ x: ex, y: ey });
 }
 
+// Dielectric hint aligned with ipcStackupSanitizer's DIELECTRIC_HINT
+// (plus epoxy, which the geometry parser historically recognized).
+const DIELECTRIC_HINT =
+  /fr-?4|prepreg|bond\s*ply|bondply|\bcore\b|dielectric|laminate|substrate|polyimide|rogers|megtron|isola|nelco|taconic|ptfe|cyanate|bismaleimide|\bbt\b|epoxy/i;
+// Copper feature tags inside a LayerFeature, mirroring the sanitizer's
+// COPPER_FEATURE_TAG (exact local names, so fake tags like <PadFake> and
+// tags inside comments/CDATA/attribute values never count).
+const COPPER_FEATURE_TAGS = new Set([
+  'pad', 'layerpad', 'line', 'arc', 'polyline', 'polygon', 'rect',
+  'rectcenter', 'rectround', 'circle', 'oval', 'contour', 'fill',
+  'trace', 'via', 'hole', 'layerhole', 'slot', 'text',
+]);
+const COPPER_FUNCTION_HINTS = ['CONDUCTOR', 'SIGNAL', 'PLANE', 'POWER', 'MIXED'];
+
+/**
+ * Layers whose copper layerFunction is vetoed as misclassified dielectric.
+ * Aligned with the stackup sanitizer's guard: veto only when the layer is
+ * internal (INTERNAL, or NONE/undeclared as Altium writes for its
+ * "Dielectric 1"), has a copper function, has a StackupLayer entry whose
+ * material/spec hint is clearly dielectric, and its LayerFeature carries
+ * no copper features. Real copper layers — TOP/BOTTOM, or internal layers
+ * with traces/pads — keep their conductor status even when the substrate
+ * material is FR-4/Rogers/etc.
+ */
+function dielectricVetoLayers(xml: string): Set<string> {
+  const vetoed = new Set<string>();
+  if (!/stackuplayer/i.test(xml)) return vetoed;
+  const layerDecls = new Map<string, { fn: string; side: string }>();
+  const stackupEntries = new Map<string, { materials: string[]; specRefs: string[] }>();
+  const specHints = new Map<string, string>();
+  const layersWithCopperFeatures = new Set<string>();
+
+  const specStack: Array<{ name: string; pieces: string[] }> = [];
+  const stackupStack: Array<{ layerName: string; materialType: string; specRefs: string[] }> = [];
+  const layerFeatureStack: Array<string | null> = [];
+
+  const recordStackupEntry = (entry: { layerName: string; materialType: string; specRefs: string[] }) => {
+    if (!entry.layerName) return;
+    const prev = stackupEntries.get(entry.layerName) ?? { materials: [], specRefs: [] };
+    if (entry.materialType) prev.materials.push(entry.materialType);
+    prev.specRefs.push(...entry.specRefs);
+    stackupEntries.set(entry.layerName, prev);
+  };
+
+  forEachXmlTag(xml, (token) => {
+    const name = token.localName.toLowerCase();
+    if (token.isClose) {
+      if (name === 'spec') {
+        const spec = specStack.pop();
+        if (spec?.name) specHints.set(spec.name, spec.pieces.join(' '));
+      } else if (name === 'stackuplayer') {
+        const entry = stackupStack.pop();
+        if (entry) recordStackupEntry(entry);
+      } else if (name === 'layerfeature') {
+        layerFeatureStack.pop();
+      }
+      return;
+    }
+    if (COPPER_FEATURE_TAGS.has(name) && layerFeatureStack.length > 0) {
+      for (const layerRef of layerFeatureStack) {
+        if (layerRef) layersWithCopperFeatures.add(layerRef);
+      }
+    }
+    if (name === 'layer') {
+      const attrs = parseAttrs(token.rawAttrs);
+      if (attrs.name && !layerDecls.has(attrs.name)) {
+        layerDecls.set(attrs.name, {
+          fn: (attrs.layerFunction || '').toUpperCase(),
+          side: (attrs.side || '').toUpperCase(),
+        });
+      }
+    } else if (name === 'stackuplayer') {
+      const attrs = parseAttrs(token.rawAttrs);
+      const entry = {
+        layerName: attrs.layerOrGroupRef || attrs.name || '',
+        materialType: attrs.materialType || '',
+        specRefs: attrs.specRef ? [attrs.specRef] : [],
+      };
+      if (token.selfClosing) recordStackupEntry(entry);
+      else stackupStack.push(entry);
+    } else if (name === 'specref' && stackupStack.length > 0) {
+      const attrs = parseAttrs(token.rawAttrs);
+      if (attrs.id) stackupStack[stackupStack.length - 1].specRefs.push(attrs.id);
+    } else if (name === 'spec') {
+      const attrs = parseAttrs(token.rawAttrs);
+      const spec = { name: attrs.name || '', pieces: attrs.name ? [attrs.name] : [] };
+      if (token.selfClosing) {
+        if (spec.name) specHints.set(spec.name, spec.pieces.join(' '));
+      } else {
+        specStack.push(spec);
+      }
+    } else if (specStack.length > 0 && (name === 'property' || name === 'dielectric' || name === 'conductor' || name === 'general')) {
+      const attrs = parseAttrs(token.rawAttrs);
+      const pieces = specStack[specStack.length - 1].pieces;
+      for (const key of ['text', 'value', 'type']) {
+        if (attrs[key]) pieces.push(attrs[key]);
+      }
+    } else if (name === 'layerfeature' && !token.selfClosing) {
+      const attrs = parseAttrs(token.rawAttrs);
+      layerFeatureStack.push(attrs.layerRef || null);
+    }
+  });
+  // Unclosed blocks still count as declarations/entries.
+  for (const spec of specStack) {
+    if (spec.name) specHints.set(spec.name, spec.pieces.join(' '));
+  }
+  for (const entry of stackupStack) recordStackupEntry(entry);
+
+  for (const [layerName, decl] of layerDecls) {
+    if (!COPPER_FUNCTION_HINTS.some((hint) => decl.fn.includes(hint))) continue;
+    // TOP/BOTTOM (and ALL) are real copper surfaces; only internal layers
+    // (INTERNAL, or NONE/undeclared) can be misclassified dielectric.
+    if (decl.side !== 'INTERNAL' && decl.side !== 'NONE' && decl.side !== '') continue;
+    const entry = stackupEntries.get(layerName);
+    if (!entry) continue;
+    if (entry.materials.some((material) => /copper/i.test(material))) continue;
+    const hint = [
+      layerName,
+      ...entry.materials,
+      ...entry.specRefs.map((ref) => specHints.get(ref) ?? ref),
+    ].join(' ');
+    if (!DIELECTRIC_HINT.test(hint)) continue;
+    if (layersWithCopperFeatures.has(layerName)) continue;
+    vetoed.add(layerName);
+  }
+  return vetoed;
+}
+
 /**
  * Pure string-scanning IPC-2581 geometry extractor (no DOMParser).
  * Safe inside Main Thread, Web Workers, and Vitest Node environments.
@@ -205,6 +333,12 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
   // Extract DictionaryLineDesc & DictionaryStandard
   const lineWidths = new Map<string, number>();
   const stdPrims = new Map<string, PrimitiveSize>();
+
+  // Pre-scan for misclassified dielectric layers (see dielectricVetoLayers):
+  // some exporters (Altium) label a dielectric layerFunction="CONDUCTOR"
+  // while its StackupLayer material is FR-4, but real copper layers with
+  // features or a TOP/BOTTOM side keep their conductor status.
+  const dielectricMaterialLayers = dielectricVetoLayers(xml);
 
   // Parse blocks linearly using a lightweight tag tokenizer for open/close nesting
   const conductorLayers: string[] = [];
@@ -556,11 +690,8 @@ export function parseIpc2581Geometry(xml: string): IpcBoardGeometry {
         layerSides[layerName] = side || 'INTERNAL';
         currentDrillLayer = fn === 'DRILL' ? layerName : null;
         if (
-          fn.includes('CONDUCTOR') ||
-          fn.includes('SIGNAL') ||
-          fn.includes('PLANE') ||
-          fn.includes('POWER') ||
-          fn.includes('MIXED')
+          COPPER_FUNCTION_HINTS.some((hint) => fn.includes(hint)) &&
+          !dielectricMaterialLayers.has(layerName)
         ) {
           conductorSet.add(layerName);
           conductorLayers.push(layerName);

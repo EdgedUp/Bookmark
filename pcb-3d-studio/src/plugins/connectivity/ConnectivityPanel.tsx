@@ -12,7 +12,7 @@ import { loadPersistedConnectivityGraph } from '../../core/analysisIdbCache';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import type { ConnectivityWorkerResponse } from './connectivity.worker';
-import { copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import { copyResultToast, copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import { isValidBoardKey, readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
 import { nextHighlightColor } from '../search/commandIndex';
 import {
@@ -728,7 +728,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               if (kind === 'net') { const n = graph.netById.get(id); if (n) crossProbeNet(n); }
               else { onFocusElement(id); onSelectElement?.(id); onToast?.(label); }
             }}
-            onCopy={async (text) => { onToast?.(await copyToClipboard(text, { policy: { redacted: redact, classification: 'Internal' } }) ? 'Report copied' : 'Copy failed'); }}
+            onCopy={async (text) => { onToast?.(copyResultToast(await copyToClipboard(text, { policy: { redacted: redact, classification: 'Internal' } }), 'Report copied')); }}
           />
         )}
         {powerTreeModalOpen && powerTree?.found && (
@@ -741,7 +741,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               if (kind === 'net') { const n = graph.netById.get(id); if (n) crossProbeNet(n); }
               else { onFocusElement(id); onSelectElement?.(id); onToast?.(label); }
             }}
-            onCopy={async (text) => { onToast?.(await copyToClipboard(text, { policy: { redacted: redact, classification: 'Internal' } }) ? 'Report copied' : 'Copy failed'); }}
+            onCopy={async (text) => { onToast?.(copyResultToast(await copyToClipboard(text, { policy: { redacted: redact, classification: 'Internal' } }), 'Report copied')); }}
           />
         )}
         {tab === 'checks' && (

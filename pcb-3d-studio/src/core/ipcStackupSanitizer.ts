@@ -303,6 +303,7 @@ function scaleLabel(unit: IpcUnit, scale: number, copperOnly: boolean): string {
  * rewriting: no DOMParser and no innerHTML. Healthy boards are returned
  * byte-for-byte unchanged.
  */
+/** Unit repair is always on (no opt-out flag): mixed-unit thicknesses are rescaled when detected. */
 export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
   const ignored = ignoredRanges(xml);
   const findFirstActiveTag = (pattern: RegExp): RegExpExecArray | null => {

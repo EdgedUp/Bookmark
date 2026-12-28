@@ -169,7 +169,7 @@ export function useExportActions({
     });
     window.history.replaceState(null, '', url);
     const copied = await copyToClipboard(url);
-    showToast(copied ? 'Shareable URL copied to clipboard.' : 'Updated URL hash with current view.');
+    showToast(copied.ok ? 'Shareable URL copied to clipboard.' : (copied.reason === 'policy' ? (copied.message ?? 'Copy blocked by redaction policy.') : 'Updated URL hash with current view.'));
   }, [bareBoard, lightingPreset, polarityOverridesRef, showToast, viewerRef]);
 
   return { handleExport, handleShareView };

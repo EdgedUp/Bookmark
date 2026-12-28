@@ -452,9 +452,59 @@ interface PhysicalNetInfo {
 const CONTACT_EPS_MM = 0.015;
 const TRACE_CELL_MM = 1.0;
 
-function padAttachRadius(p: { widthMm?: number; heightMm?: number; diameterMm?: number }): number {
-  const span = Math.max(p.diameterMm ?? 0, p.widthMm ?? 0, p.heightMm ?? 0);
-  return span > 0 ? span / 2 : 0;
+interface PadContactShape {
+  /** Scalar contact radius: round diameter/2, else min(w,h)/2 (never circumradius). */
+  contactRadiusMm: number;
+  /** Spatial search radius: rect circumradius hypot(w,h)/2, else contact radius. */
+  searchRadiusMm: number;
+  /** Oriented rect for square/rect pads; absent for round pads (rotation-invariant). */
+  rect?: OrientedRect;
+}
+
+/**
+ * Pad shape inference from the geometry parser's width/height/diameter:
+ * a Circle primitive yields diameter == width == height (round, stays
+ * round under rotation); RectCenter/RectRound/Oval yield width/height
+ * with diameter max(w,h) (dictionary) or min(w,h) (inline), so a square
+ * pad is only distinguishable from round when diameter != width.
+ * Ambiguous w == h == diameter is treated as round: contact radius w/2
+ * is exact for round and conservative (no corner false-contact) for square.
+ */
+function padContactShape(p: {
+  x: number;
+  y: number;
+  widthMm?: number;
+  heightMm?: number;
+  diameterMm?: number;
+  rotationDeg?: number;
+}): PadContactShape {
+  const w = p.widthMm ?? 0;
+  const h = p.heightMm ?? 0;
+  const d = p.diameterMm ?? 0;
+  const hasRectDims = w > 0 && h > 0;
+  const tol = Math.max(0.01, 0.02 * Math.max(w, h, d));
+  const isRound = d > 0 && (!hasRectDims || (Math.abs(w - d) <= tol && Math.abs(h - d) <= tol));
+  if (isRound) {
+    return { contactRadiusMm: d / 2, searchRadiusMm: d / 2 };
+  }
+  if (hasRectDims) {
+    const theta = ((p.rotationDeg ?? 0) * Math.PI) / 180;
+    return {
+      contactRadiusMm: Math.min(w, h) / 2,
+      searchRadiusMm: Math.max(Math.hypot(w, h) / 2, d / 2),
+      rect: {
+        cx: p.x, cy: p.y, halfW: w / 2, halfH: h / 2,
+        cos: Math.cos(theta), sin: Math.sin(theta),
+      },
+    };
+  }
+  const only = Math.max(w, h, d);
+  return { contactRadiusMm: only / 2, searchRadiusMm: only / 2 };
+}
+
+/** Search/max radius only (circumradius); never use as a contact radius. */
+function padSearchRadius(p: { widthMm?: number; heightMm?: number; diameterMm?: number }): number {
+  return padContactShape({ x: 0, y: 0, ...p }).searchRadiusMm;
 }
 
 /**
@@ -474,8 +524,16 @@ function parseVendorLayerIndex(layerName: string, conductorCount: number): Index
   if (s === 'b.cu' || s === 'bot' || s === 'bottom' || s === 'gbl') {
     return { kind: 'index', idx: conductorCount - 1, inferred: true };
   }
+  const inMatch = /(?:^|[^a-z])(?:in|inner)_?(\d+)(?:\.cu|[^0-9]|$)/.exec(s);
+  if (inMatch) {
+    // KiCad In1.Cu is the second copper layer (F.Cu is first).
+    const num = Number(inMatch[1]);
+    if (!Number.isInteger(num) || num < 1 || num + 1 > conductorCount) {
+      return { kind: 'invalid', reason: `inner layer ${inMatch[1]} in "${layerName}" is outside stackup` };
+    }
+    return { kind: 'index', idx: num, inferred: true };
+  }
   const patterns = [
-    /(?:^|[^a-z])(?:in|inner)_?(\d+)(?:\.cu|[^0-9]|$)/,
     /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via|layer|cu|sig|signal|plane)_?(\d+)(?:[^0-9]|$)/,
     /(?:^|[^a-z])l(\d+)(?:\.cu|[^0-9]|$)/,
   ];
@@ -521,7 +579,15 @@ function parseVendorLayerRange(layerName: string, conductorCount: number): Range
 
 export interface SpanResolutionResult {
   layers: string[] | null;
-  status: 'explicit' | 'inferred-vendor' | 'pad-layer' | 'assumed-through' | 'unknown';
+  status: 'explicit' | 'inferred-vendor' | 'pad-layer' | 'partial-span' | 'assumed-through' | 'unknown';
+  /**
+   * Span provenance for duplicate-via union: 'fragment' = exporter pad-layer
+   * only (no declared from/to; complementary fragments at one XY are one
+   * physical via), 'partial' = declared span with a missing/unresolvable
+   * endpoint (must not union with another via unless known layers overlap),
+   * 'full' = both endpoints/range resolved, 'assumed'/'unknown' as labelled.
+   */
+  kind: 'full' | 'fragment' | 'partial' | 'assumed' | 'unknown';
   reason?: string;
 }
 
@@ -532,7 +598,10 @@ export function resolveSpanLayers(
   fallbackPadLayer?: string,
 ): SpanResolutionResult {
   const n = conductorLayers.length;
-  if (n === 0) return { layers: null, status: 'unknown', reason: 'no conductor layers in stackup' };
+  if (n === 0) return { layers: null, status: 'unknown', kind: 'unknown', reason: 'no conductor layers in stackup' };
+  fromLayer = fromLayer?.trim() || undefined;
+  toLayer = toLayer?.trim() || undefined;
+  fallbackPadLayer = fallbackPadLayer?.trim() || undefined;
 
   const resolveOne = (name: string | undefined): IndexParse => {
     if (!name) return { kind: 'none' };
@@ -541,14 +610,14 @@ export function resolveSpanLayers(
     if (exact >= 0) return { kind: 'index', idx: exact, inferred: false };
     return parseVendorLayerIndex(name, n);
   };
-  const unknown = (reason: string): SpanResolutionResult => ({ layers: [], status: 'unknown', reason });
+  const unknown = (reason: string): SpanResolutionResult => ({ layers: [], status: 'unknown', kind: 'unknown', reason });
 
   // Combined range name when from/to is the same drill layer (e.g. `d_1_4`).
   if (fromLayer && toLayer && fromLayer.trim().toLowerCase() === toLayer.trim().toLowerCase()) {
     const sameRange = parseVendorLayerRange(fromLayer, n);
     if (sameRange.kind === 'invalid') return unknown(sameRange.reason);
     if (sameRange.kind === 'range') {
-      return { layers: conductorLayers.slice(sameRange.range[0], sameRange.range[1] + 1), status: 'inferred-vendor' };
+      return { layers: conductorLayers.slice(sameRange.range[0], sameRange.range[1] + 1), status: 'inferred-vendor', kind: 'full' };
     }
   }
 
@@ -563,14 +632,29 @@ export function resolveSpanLayers(
       return {
         layers: conductorLayers.slice(lo, hi + 1),
         status: a.inferred || b.inferred ? 'inferred-vendor' : 'explicit',
+        kind: 'full',
       };
     }
     for (const name of [fromLayer, toLayer]) {
       const range = parseVendorLayerRange(name, n);
       if (range.kind === 'invalid') return unknown(range.reason);
       if (range.kind === 'range') {
-        return { layers: conductorLayers.slice(range.range[0], range.range[1] + 1), status: 'inferred-vendor' };
+        const other = name === fromLayer ? b : a;
+        if (other.kind === 'index' && (other.idx < range.range[0] || other.idx > range.range[1])) {
+          return unknown(`conflicting span: range in "${name}" excludes explicit layer ${conductorLayers[other.idx]}`);
+        }
+        return { layers: conductorLayers.slice(range.range[0], range.range[1] + 1), status: 'inferred-vendor', kind: 'full' };
       }
+    }
+    // One endpoint known: attach conservatively to that layer only.
+    const known = a.kind === 'index' ? a : b.kind === 'index' ? b : null;
+    if (known) {
+      return {
+        layers: [conductorLayers[known.idx]],
+        status: 'partial-span',
+        kind: 'partial',
+        reason: `partial span (${fromLayer} -> ${toLayer}); attached to known layer ${conductorLayers[known.idx]} only`,
+      };
     }
     return unknown(`unresolvable span (${fromLayer} -> ${toLayer})`);
   }
@@ -580,18 +664,43 @@ export function resolveSpanLayers(
     const range = parseVendorLayerRange(name, n);
     if (range.kind === 'invalid') return unknown(range.reason);
     if (range.kind === 'range') {
-      return { layers: conductorLayers.slice(range.range[0], range.range[1] + 1), status: 'inferred-vendor' };
+      return { layers: conductorLayers.slice(range.range[0], range.range[1] + 1), status: 'inferred-vendor', kind: 'full' };
     }
   }
 
-  // Single known pad layer: conservative, bridges that layer only. Duplicate
-  // VIA pads at the same XY on other layers are unioned by the caller.
+  // Single-ended declared span with one known layer: conservative
+  // single-layer attach. This is a declared partial span, not an exporter
+  // fragment, so duplicate-via union requires known-layer overlap.
+  const single = resolveOne(fromLayer ?? toLayer);
+  if (single.kind === 'invalid') return unknown(single.reason);
+  if (single.kind === 'index') {
+    return {
+      layers: [conductorLayers[single.idx]],
+      status: 'partial-span',
+      kind: 'partial',
+      reason: `single-ended partial span (${fromLayer ?? '?'} -> ${toLayer ?? '?'}); attached to known layer ${conductorLayers[single.idx]} only`,
+    };
+  }
+
+  // Single known pad layer: conservative, bridges that layer only. With no
+  // declared from/to this is an exporter fragment (duplicate VIA pads at
+  // the same XY on complementary layers are one physical via); with a
+  // declared but unresolvable endpoint it stays a partial span.
   const padRef = resolveOne(fallbackPadLayer);
   if (padRef.kind === 'invalid') return unknown(padRef.reason);
   if (padRef.kind === 'index') {
+    if (fromLayer || toLayer) {
+      return {
+        layers: [conductorLayers[padRef.idx]],
+        status: 'partial-span',
+        kind: 'partial',
+        reason: `partial span (${fromLayer ?? '?'} -> ${toLayer ?? '?'}); attached to pad layer ${conductorLayers[padRef.idx]} only`,
+      };
+    }
     return {
       layers: [conductorLayers[padRef.idx]],
       status: 'pad-layer',
+      kind: 'fragment',
       reason: `associated with pad layer ${fallbackPadLayer} only (no full span declared)`,
     };
   }
@@ -602,6 +711,7 @@ export function resolveSpanLayers(
     return {
       layers: conductorLayers.slice(),
       status: 'assumed-through',
+      kind: 'assumed',
       reason: 'no layer span declared; assumed through-via across all conductor layers',
     };
   }
@@ -730,6 +840,9 @@ function arcPolyline(t: {
   const cx = t.centerX, cy = t.centerY;
   const r = Math.hypot(t.x1 - cx, t.y1 - cy);
   if (r <= 1e-9) return null;
+  if (t.clockwise === undefined) return null; // direction unknown: diagnostic, no guessed major arc
+  const rEnd = Math.hypot(t.x2 - cx, t.y2 - cy);
+  if (Math.abs(rEnd - r) > Math.max(0.01, r * 0.01)) return null; // inconsistent radii
   const a1 = Math.atan2(t.y1 - cy, t.x1 - cx);
   const a2 = Math.atan2(t.y2 - cy, t.x2 - cx);
   let delta = t.clockwise ? a1 - a2 : a2 - a1;
@@ -754,9 +867,19 @@ function arcPolyline(t: {
 function segEntryDistance(
   a: { x1: number; y1: number; x2: number; y2: number; points?: ReadonlyArray<{ x: number; y: number }> },
   b: { x1: number; y1: number; x2: number; y2: number; points?: ReadonlyArray<{ x: number; y: number }> },
+  maxDist = Infinity,
 ): number {
   const pa = a.points ?? [{ x: a.x1, y: a.y1 }, { x: a.x2, y: a.y2 }];
   const pb = b.points ?? [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y2 }];
+  if (Number.isFinite(maxDist)) {
+    const bb = (pts: ReadonlyArray<{ x: number; y: number }>) => ({
+      minX: Math.min(...pts.map((q) => q.x)), maxX: Math.max(...pts.map((q) => q.x)),
+      minY: Math.min(...pts.map((q) => q.y)), maxY: Math.max(...pts.map((q) => q.y)),
+    });
+    const ba = bb(pa), bbb = bb(pb);
+    if (ba.maxX + maxDist < bbb.minX || bbb.maxX + maxDist < ba.minX ||
+        ba.maxY + maxDist < bbb.minY || bbb.maxY + maxDist < ba.minY) return maxDist + 1;
+  }
   let min = Infinity;
   for (let i = 0; i + 1 < pa.length; i++) {
     for (let j = 0; j + 1 < pb.length; j++) {
@@ -827,7 +950,8 @@ interface EndpointEntry {
   layer: string;
   x: number;
   y: number;
-  radiusMm: number;
+  /** Contact radius (never circumradius); rect endpoints use rect distance. */
+  contactRadiusMm: number;
   rect?: OrientedRect;
   anchorKey: string;
 }
@@ -836,13 +960,14 @@ function pointExcludedByHole(
   x: number,
   y: number,
   layer: string,
-  radiusMm: number,
+  contactRadiusMm: number,
   holes: readonly PolyBox[],
   layerSides: Record<string, string>,
   rect?: OrientedRect,
+  conductorLayers: readonly string[] = [],
 ): boolean {
   for (const h of holes) {
-    if (layer !== '*' && !layersCompatible(layer, h.layerName, layerSides)) continue;
+    if (layer !== '*' && !layersCompatible(layer, h.layerName, layerSides, conductorLayers)) continue;
     if (rect) {
       // Shape-aware: excluded only when the whole rect (corners + edge
       // midpoints + center) lies inside the cutout.
@@ -857,7 +982,7 @@ function pointExcludedByHole(
     }
     if (x < h.minX || x > h.maxX || y < h.minY || y > h.maxY) continue;
     if (!pointInRing(x, y, h.points)) continue;
-    if (radiusMm <= 0 || distPointToRingBoundary(x, y, h.points) > radiusMm + CONTACT_EPS_MM) {
+    if (contactRadiusMm <= 0 || distPointToRingBoundary(x, y, h.points) > contactRadiusMm + CONTACT_EPS_MM) {
       return true;
     }
   }
@@ -868,12 +993,16 @@ function pointInOrNearPolygon(
   x: number,
   y: number,
   poly: PolyBox,
-  radiusMm: number,
+  contactRadiusMm: number,
   cutoutHoles: readonly PolyBox[],
   layerSides: Record<string, string>,
   rect?: OrientedRect,
+  searchRadiusMm: number = contactRadiusMm,
+  conductorLayers: readonly string[] = [],
 ): boolean {
-  const tol = Math.max(0, radiusMm) + CONTACT_EPS_MM;
+  // Bounding-box rejection uses the search (circum) radius so a rect corner
+  // can still reach the polygon; contact tests below use contact radius/rect.
+  const tol = Math.max(0, searchRadiusMm, contactRadiusMm) + CONTACT_EPS_MM;
   if (
     x < poly.minX - tol ||
     x > poly.maxX + tol ||
@@ -882,8 +1011,31 @@ function pointInOrNearPolygon(
   ) {
     return false;
   }
-  if (cutoutHoles.length > 0 && pointExcludedByHole(x, y, poly.layerName, radiusMm, cutoutHoles, layerSides, rect)) {
-    return false;
+  if (cutoutHoles.length > 0) {
+    // Shape samples: attach only if some sample lies in solid copper outside
+    // every cutout (union of anti-pads counts, not just a single hole).
+    const samples: Array<{ x: number; y: number }> = [{ x, y }];
+    if (rect) {
+      const corners = rectCorners(rect);
+      samples.push(...corners);
+      for (let i = 0; i < 4; i++) {
+        const a = corners[i], b = corners[(i + 1) % 4];
+        samples.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+        samples.push({ x: x + (corners[i].x - x) / 2, y: y + (corners[i].y - y) / 2 });
+      }
+    } else if (contactRadiusMm > 0) {
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI) / 4;
+        samples.push({ x: x + contactRadiusMm * Math.cos(ang), y: y + contactRadiusMm * Math.sin(ang) });
+        samples.push({ x: x + (contactRadiusMm / 2) * Math.cos(ang), y: y + (contactRadiusMm / 2) * Math.sin(ang) });
+      }
+    }
+    const insideHole = (px: number, py: number) => cutoutHoles.some(
+      (h) => layersCompatible(poly.layerName, h.layerName, layerSides, conductorLayers) && pointInRing(px, py, h.points),
+    );
+    if (samples.some((pt) => pointInRing(pt.x, pt.y, poly.points) && !insideHole(pt.x, pt.y))) return true;
+    if (samples.every((pt) => insideHole(pt.x, pt.y))) return false;
+    if (pointExcludedByHole(x, y, poly.layerName, contactRadiusMm, cutoutHoles, layerSides, rect, conductorLayers)) return false;
   }
   const pts = poly.points;
   if (rect) {
@@ -896,7 +1048,8 @@ function pointInOrNearPolygon(
     return false;
   }
   if (pointInRing(x, y, pts)) return true;
-  const tolSq = tol * tol;
+  const contactTol = Math.max(0, contactRadiusMm) + CONTACT_EPS_MM;
+  const tolSq = contactTol * contactTol;
   const n = pts.length;
   for (let i = 0, j = n - 1; i < n; j = i++) {
     if (distPointToSegSq(x, y, pts[j].x, pts[j].y, pts[i].x, pts[i].y) <= tolSq) {
@@ -929,14 +1082,15 @@ function polygonsOverlapOutsideCutouts(
   b: PolyBox,
   cutoutHoles: readonly PolyBox[],
   layerSides: Record<string, string>,
+  conductorLayers: readonly string[] = [],
 ): boolean {
   const inBothOutsideHole = (x: number, y: number): boolean =>
-    pointInOrNearPolygon(x, y, a, 0, cutoutHoles, layerSides) &&
-    pointInOrNearPolygon(x, y, b, 0, cutoutHoles, layerSides);
+    pointInOrNearPolygon(x, y, a, 0, cutoutHoles, layerSides, undefined, 0, conductorLayers) &&
+    pointInOrNearPolygon(x, y, b, 0, cutoutHoles, layerSides, undefined, 0, conductorLayers);
   if (a.points.some((pt) => inBothOutsideHole(pt.x, pt.y))) return true;
   if (b.points.some((pt) => inBothOutsideHole(pt.x, pt.y))) return true;
   const relevantHoles = cutoutHoles.filter(
-    (h) => layersCompatible(a.layerName, h.layerName, layerSides) &&
+    (h) => layersCompatible(a.layerName, h.layerName, layerSides, conductorLayers) &&
       h.maxX >= Math.min(a.minX, b.minX) && h.minX <= Math.max(a.maxX, b.maxX) &&
       h.maxY >= Math.min(a.minY, b.minY) && h.minY <= Math.max(a.maxY, b.maxY),
   );
@@ -969,8 +1123,67 @@ function polygonsOverlapOutsideCutouts(
   return edgeSample(a, b) || edgeSample(b, a);
 }
 
-function layersCompatible(a: string, b: string, layerSides: Record<string, string>): boolean {
+/**
+ * Resolve a layer name to a conductor index for compatibility checks.
+ * Exact conductor names win; vendor pad/drill aliases resolve by encoded
+ * index (`top_pads_2` is layer 2, `bot_pads_27` is layer 27 -- never by
+ * side alone, which would leak a blind/partial via to the opposite outer
+ * layer). Unindexed `top_pads`/`bot_pads` resolve to first/last conductor.
+ * Returns null when unresolvable, -1 when an encoded index is out of range.
+ */
+function resolveLayerIndexForCompat(
+  name: string,
+  conductorLayers: readonly string[],
+): number | null {
+  const n = conductorLayers.length;
+  if (!name || n === 0) return null;
+  const low = name.trim().toLowerCase();
+  // Pad/drill aliases carry their layer in the name; that encoding wins
+  // even when an exporter also lists the alias itself among conductor
+  // layers (e.g. `top_pads_1` appended after TOP/BOTTOM is still layer 1).
+  const aliasIdx =
+    /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via)_?(\d+)(?:[^0-9]|$)/.exec(low);
+  if (aliasIdx) {
+    const idx = Number(aliasIdx[1]);
+    return idx >= 1 && idx <= n ? idx - 1 : -1;
+  }
+  if (/^(?:top_pads|pads_top)(?:_|$)/.test(low)) return 0;
+  if (/^(?:bot_pads|bottom_pads|pads_bot|pads_bottom)(?:_|$)/.test(low)) return n - 1;
+  const exact = conductorLayers.findIndex((l) => l.toLowerCase() === low);
+  if (exact >= 0) return exact;
+  if (low === 'f.cu' || low === 'top' || low === 'gtl') return 0;
+  if (low === 'b.cu' || low === 'bot' || low === 'bottom' || low === 'gbl') return n - 1;
+  const inMatch = /(?:^|[^a-z])(?:in|inner)_?(\d+)(?:\.cu|[^0-9]|$)/.exec(low);
+  if (inMatch) {
+    const num = Number(inMatch[1]);
+    return num >= 1 && num + 1 <= n ? num : -1;
+  }
+  const idxMatch =
+    /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via|layer|cu)_?(\d+)(?:[^0-9]|$)/.exec(low) ??
+    /(?:^|[^a-z])l(\d+)(?:\.cu|[^0-9]|$)/.exec(low);
+  if (idxMatch) {
+    const idx = Number(idxMatch[1]);
+    return idx >= 1 && idx <= n ? idx - 1 : -1;
+  }
+  if (/^top(?:_|$)/.test(low)) return 0;
+  if (/^(?:bot|bottom)(?:_|$)/.test(low)) return n - 1;
+  return null;
+}
+
+function layersCompatible(
+  a: string,
+  b: string,
+  layerSides: Record<string, string>,
+  conductorLayers: readonly string[] = [],
+): boolean {
   if (!a || !b || a === '*' || b === '*' || a === b) return true;
+  const idxA = resolveLayerIndexForCompat(a, conductorLayers);
+  const idxB = resolveLayerIndexForCompat(b, conductorLayers);
+  // An encoded index outside the stackup never matches another layer.
+  if (idxA === -1 || idxB === -1) return false;
+  if (idxA !== null && idxB !== null) return idxA === idxB;
+  // One side unresolvable: fall back to side matching only for pad-layer
+  // aliases with no encoded index (indexed aliases resolved above).
   if (/pads/i.test(a) || /pads/i.test(b)) {
     const sideA = layerSides[a]?.toUpperCase();
     const sideB = layerSides[b]?.toUpperCase();
@@ -1044,6 +1257,8 @@ interface PhysicalAnalysisResult {
   unknownSpanExamples: string[];
   assumedSpanCount: number;
   assumedSpanExamples: string[];
+  partialSpanCount: number;
+  partialSpanExamples: string[];
   arcTraceCount: number;
 }
 
@@ -1053,6 +1268,8 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
   const unknownSpanExamples: string[] = [];
   let assumedSpanCount = 0;
   const assumedSpanExamples: string[] = [];
+  let partialSpanCount = 0;
+  const partialSpanExamples: string[] = [];
   let arcTraceCount = 0;
 
   const get = (net: string): PhysicalNetInfo => {
@@ -1066,7 +1283,8 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
   // Per-net union-find over layer-qualified feature anchor points.
   const ufs = new Map<string, UnionFind>();
   const anchors = new Map<string, Set<string>>();
-  const maxRadiusByNet = new Map<string, number>();
+  const maxRadiusByNet = new Map<string, number>(); // max of trace half-width and pad radius
+  const maxTraceHalfWByNet = new Map<string, number>();
   const bumpMaxRadius = (net: string, r: number) => {
     const prev = maxRadiusByNet.get(net) ?? 0;
     if (r > prev) maxRadiusByNet.set(net, r);
@@ -1086,10 +1304,12 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
   for (const t of geom.traces) {
     if (!t.net) continue;
     bumpMaxRadius(t.net, Math.max(0, (t.widthMm ?? 0) / 2));
+    const hw = Math.max(0, (t.widthMm ?? 0) / 2);
+    if (hw > (maxTraceHalfWByNet.get(t.net) ?? 0)) maxTraceHalfWByNet.set(t.net, hw);
   }
   for (const p of geom.pads) {
     if (!p.net) continue;
-    bumpMaxRadius(p.net, padAttachRadius(p));
+    bumpMaxRadius(p.net, padSearchRadius(p));
   }
 
   // Separate solid copper pours from cutout/anti-pad holes (`isHole === true`).
@@ -1170,12 +1390,12 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       const key = a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`;
       if (seenPairs.has(key)) return;
       seenPairs.add(key);
-      if (!layersCompatible(a.layerName, b.layerName, geom.layerSides)) return;
+      if (!layersCompatible(a.layerName, b.layerName, geom.layerSides, geom.conductorLayers)) return;
       if (
         a.maxX + CONTACT_EPS_MM < b.minX || b.maxX + CONTACT_EPS_MM < a.minX ||
         a.maxY + CONTACT_EPS_MM < b.minY || b.maxY + CONTACT_EPS_MM < a.minY
       ) return;
-      if (polygonsOverlapOutsideCutouts(a, b, allCutoutHoles, geom.layerSides)) {
+      if (polygonsOverlapOutsideCutouts(a, b, allCutoutHoles, geom.layerSides, geom.conductorLayers)) {
         uf.union(a.anchorKey, b.anchorKey);
       }
     };
@@ -1195,8 +1415,47 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     }
   }
 
-  const attachPolygons = (net: string, layer: string, x: number, y: number, radiusMm: number, selfAnchor: string, rect?: OrientedRect) => {
-    const tol = Math.max(0, radiusMm) + CONTACT_EPS_MM;
+  const attachSegmentPolygons = (
+    net: string, layer: string,
+    x1: number, y1: number, x2: number, y2: number,
+    radiusMm: number, selfAnchor: string,
+  ) => {
+    const polys = polysByNet.get(net) ?? [];
+    if (polys.length === 0) return;
+    const uf = ufFor(net);
+    for (const poly of polys) {
+      if (!layersCompatible(layer, poly.layerName, geom.layerSides, geom.conductorLayers)) continue;
+      const tol = radiusMm + CONTACT_EPS_MM;
+      if (Math.max(x1, x2) + tol < poly.minX || Math.min(x1, x2) - tol > poly.maxX ||
+          Math.max(y1, y2) + tol < poly.minY || Math.min(y1, y2) - tol > poly.maxY) continue;
+      const rx = x2 - x1, ry = y2 - y1;
+      const ts = [0, 1];
+      const collect = (ring: ReadonlyArray<{ x: number; y: number }>) => {
+        for (let k = 0, l = ring.length - 1; k < ring.length; l = k++) {
+          const t = segIntersectT(x1, y1, rx, ry, ring[l].x, ring[l].y, ring[k].x - ring[l].x, ring[k].y - ring[l].y);
+          if (t !== null) ts.push(t);
+        }
+      };
+      collect(poly.points);
+      for (const h of allCutoutHoles) {
+        if (layersCompatible(layer, h.layerName, geom.layerSides, geom.conductorLayers)) collect(h.points);
+      }
+      ts.sort((m, n) => m - n);
+      const probes: number[] = [...ts];
+      for (let k = 0; k + 1 < ts.length; k++) probes.push((ts[k] + ts[k + 1]) / 2);
+      if (probes.some((t) => pointInOrNearPolygon(x1 + rx * t, y1 + ry * t, poly, radiusMm, allCutoutHoles, geom.layerSides, undefined, radiusMm, geom.conductorLayers))) {
+        uf.union(selfAnchor, poly.anchorKey);
+      }
+    }
+  };
+
+  const attachPolygons = (
+    net: string, layer: string, x: number, y: number,
+    contactRadiusMm: number, selfAnchor: string, rect?: OrientedRect,
+    searchRadiusMm: number = contactRadiusMm,
+  ) => {
+    // Grid search uses circumradius; polygon contact uses contact radius/rect.
+    const tol = Math.max(0, searchRadiusMm, contactRadiusMm) + CONTACT_EPS_MM;
     const minBx = Math.floor((x - tol) / POLY_CELL_MM);
     const maxBx = Math.floor((x + tol) / POLY_CELL_MM);
     const minBy = Math.floor((y - tol) / POLY_CELL_MM);
@@ -1204,6 +1463,15 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     const oversized = polyOversizedByNet.get(net);
     const uf = ufFor(net);
     const checked = new Set<string>();
+    if ((maxBx - minBx + 1) * (maxBy - minBy + 1) > 256) {
+      for (const poly of polysByNet.get(net) ?? []) {
+        if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides, geom.conductorLayers)) continue;
+        if (pointInOrNearPolygon(x, y, poly, contactRadiusMm, allCutoutHoles, geom.layerSides, rect, searchRadiusMm, geom.conductorLayers)) {
+          uf.union(selfAnchor, poly.anchorKey);
+        }
+      }
+      return;
+    }
     for (let bx = minBx; bx <= maxBx; bx++) {
       for (let by = minBy; by <= maxBy; by++) {
         const cell = polyGrid.get(`${net}|${bx}:${by}`);
@@ -1211,8 +1479,8 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
         for (const poly of cell) {
           if (checked.has(poly.anchorKey)) continue;
           checked.add(poly.anchorKey);
-          if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides)) continue;
-          if (pointInOrNearPolygon(x, y, poly, radiusMm, allCutoutHoles, geom.layerSides, rect)) {
+          if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides, geom.conductorLayers)) continue;
+          if (pointInOrNearPolygon(x, y, poly, contactRadiusMm, allCutoutHoles, geom.layerSides, rect, searchRadiusMm, geom.conductorLayers)) {
             uf.union(selfAnchor, poly.anchorKey);
           }
         }
@@ -1221,8 +1489,8 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     if (oversized) {
       for (const poly of oversized) {
         if (checked.has(poly.anchorKey)) continue;
-        if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides)) continue;
-        if (pointInOrNearPolygon(x, y, poly, radiusMm, allCutoutHoles, geom.layerSides, rect)) {
+        if (layer !== '*' && !layersCompatible(layer, poly.layerName, geom.layerSides, geom.conductorLayers)) continue;
+        if (pointInOrNearPolygon(x, y, poly, contactRadiusMm, allCutoutHoles, geom.layerSides, rect, searchRadiusMm, geom.conductorLayers)) {
           uf.union(selfAnchor, poly.anchorKey);
         }
       }
@@ -1233,8 +1501,8 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
   const EP_CELL_MM = 0.5;
   const endpointIndex = new Map<string, EndpointEntry[]>();
   const endpointsByNet = new Map<string, EndpointEntry[]>();
-  const addEndpoint = (net: string, layer: string, x: number, y: number, radiusMm: number, anchorKey: string, rect?: OrientedRect) => {
-    const entry: EndpointEntry = { layer, x, y, radiusMm, rect, anchorKey };
+  const addEndpoint = (net: string, layer: string, x: number, y: number, contactRadiusMm: number, anchorKey: string, rect?: OrientedRect) => {
+    const entry: EndpointEntry = { layer, x, y, contactRadiusMm, rect, anchorKey };
     const k = `${net}|${qKey(x, y, EP_CELL_MM)}`;
     const list = endpointIndex.get(k) ?? [];
     list.push(entry);
@@ -1243,9 +1511,9 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     all.push(entry);
     endpointsByNet.set(net, all);
   };
-  const endpointCandidates = (net: string, x: number, y: number, radiusMm: number): EndpointEntry[] => {
+  const endpointCandidates = (net: string, x: number, y: number, searchRadiusMm: number): EndpointEntry[] => {
     const maxOther = maxRadiusByNet.get(net) ?? 0;
-    const epRadius = Math.max(1, Math.ceil((radiusMm + maxOther + CONTACT_EPS_MM) / EP_CELL_MM));
+    const epRadius = Math.max(1, Math.ceil((searchRadiusMm + maxOther + CONTACT_EPS_MM) / EP_CELL_MM));
     if (epRadius > 32) return endpointsByNet.get(net) ?? [];
     const bx = Math.round(x / EP_CELL_MM);
     const by = Math.round(y / EP_CELL_MM);
@@ -1283,6 +1551,12 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       if (!arc || arc.capped) arcTraceCount += 1;
       if (arc) arcPoints = arc.points;
     }
+    {
+      const pts0 = arcPoints ?? [{ x: t.x1, y: t.y1 }, { x: t.x2, y: t.y2 }];
+      for (let i = 0; i + 1 < pts0.length; i++) {
+        attachSegmentPolygons(t.net, t.layerName, pts0[i].x, pts0[i].y, pts0[i + 1].x, pts0[i + 1].y, halfW, a1);
+      }
+    }
     const segEntry: TraceSegEntry = {
       id: nextTraceId++,
       layer: t.layerName,
@@ -1295,11 +1569,11 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       points: arcPoints,
     };
     const prior = traceEntriesByNet.get(t.net) ?? [];
-    const maxOtherHalfW = maxRadiusByNet.get(t.net) ?? halfW;
+    const maxOtherHalfW = maxTraceHalfWByNet.get(t.net) ?? halfW;
     const padCells = Math.max(1, Math.ceil((halfW + maxOtherHalfW + CONTACT_EPS_MM) / TRACE_CELL_MM));
     const checkOther = (other: TraceSegEntry) => {
-      if (!layersCompatible(t.layerName, other.layer, geom.layerSides)) return;
-      const dist = segEntryDistance(segEntry, other);
+      if (!layersCompatible(t.layerName, other.layer, geom.layerSides, geom.conductorLayers)) return;
+      const dist = segEntryDistance(segEntry, other, halfW + other.widthMm / 2 + CONTACT_EPS_MM);
       if (dist <= halfW + other.widthMm / 2 + CONTACT_EPS_MM) uf.union(a1, other.anchorKey);
     };
     if (padCells > 32) {
@@ -1342,13 +1616,15 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     layer: string,
     x: number,
     y: number,
-    radiusMm: number,
+    contactRadiusMm: number,
     selfAnchor: string,
     rect?: OrientedRect,
+    searchRadiusMm: number = contactRadiusMm,
   ) => {
     const uf = ufFor(net);
-    const maxOther = maxRadiusByNet.get(net) ?? 0;
-    const cellRadius = Math.max(1, Math.ceil((radiusMm + maxOther + CONTACT_EPS_MM) / TRACE_CELL_MM));
+    const maxOther = maxTraceHalfWByNet.get(net) ?? 0;
+    // Grid search uses circumradius; segment contact uses contact radius/rect.
+    const cellRadius = Math.max(1, Math.ceil((searchRadiusMm + maxOther + CONTACT_EPS_MM) / TRACE_CELL_MM));
     const candidates: TraceSegEntry[] = [];
     if (cellRadius > 32) {
       candidates.push(...(traceEntriesByNet.get(net) ?? []));
@@ -1367,35 +1643,35 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       }
     }
     for (const seg of candidates) {
-      if (layer !== '*' && !layersCompatible(layer, seg.layer, geom.layerSides)) continue;
+      if (layer !== '*' && !layersCompatible(layer, seg.layer, geom.layerSides, geom.conductorLayers)) continue;
       const segHalfW = seg.widthMm / 2;
       if (rect) {
         if (rectToSegEntryDist(rect, seg) <= segHalfW + CONTACT_EPS_MM) uf.union(selfAnchor, seg.anchorKey);
       } else {
-        const touchTol = radiusMm + segHalfW + CONTACT_EPS_MM;
+        const touchTol = contactRadiusMm + segHalfW + CONTACT_EPS_MM;
         if (pointToSegEntryDistSq(x, y, seg) <= touchTol * touchTol) uf.union(selfAnchor, seg.anchorKey);
       }
     }
   };
 
   const endpointTouches = (
-    x: number, y: number, radiusMm: number, rect: OrientedRect | undefined, e: EndpointEntry,
+    x: number, y: number, contactRadiusMm: number, rect: OrientedRect | undefined, e: EndpointEntry,
   ): boolean => {
     if (rect && e.rect) return orientedRectDistance(rect, e.rect) <= CONTACT_EPS_MM;
-    if (rect) return pointToOrientedRectDist(e.x, e.y, rect) <= e.radiusMm + CONTACT_EPS_MM;
-    if (e.rect) return pointToOrientedRectDist(x, y, e.rect) <= radiusMm + CONTACT_EPS_MM;
-    return Math.hypot(e.x - x, e.y - y) <= radiusMm + e.radiusMm + CONTACT_EPS_MM;
+    if (rect) return pointToOrientedRectDist(e.x, e.y, rect) <= e.contactRadiusMm + CONTACT_EPS_MM;
+    if (e.rect) return pointToOrientedRectDist(x, y, e.rect) <= contactRadiusMm + CONTACT_EPS_MM;
+    return Math.hypot(e.x - x, e.y - y) <= contactRadiusMm + e.contactRadiusMm + CONTACT_EPS_MM;
   };
 
-  const attachLayer = (net: string, layer: string, x: number, y: number, radiusMm: number, rect?: OrientedRect) => {
+  const attachLayer = (net: string, layer: string, x: number, y: number, shape: PadContactShape) => {
     const uf = ufFor(net);
     const self = anchor(net, layer, x, y);
-    for (const e of endpointCandidates(net, x, y, radiusMm)) {
-      if (!layersCompatible(e.layer, layer, geom.layerSides)) continue;
-      if (endpointTouches(x, y, radiusMm, rect, e)) uf.union(self, e.anchorKey);
+    for (const e of endpointCandidates(net, x, y, shape.searchRadiusMm)) {
+      if (!layersCompatible(e.layer, layer, geom.layerSides, geom.conductorLayers)) continue;
+      if (endpointTouches(x, y, shape.contactRadiusMm, shape.rect, e)) uf.union(self, e.anchorKey);
     }
-    attachMidSegments(net, layer, x, y, radiusMm, self, rect);
-    attachPolygons(net, layer, x, y, radiusMm, self, rect);
+    attachMidSegments(net, layer, x, y, shape.contactRadiusMm, self, shape.rect, shape.searchRadiusMm);
+    attachPolygons(net, layer, x, y, shape.contactRadiusMm, self, shape.rect, shape.searchRadiusMm);
     return self;
   };
 
@@ -1403,9 +1679,8 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     net: string,
     x: number,
     y: number,
-    radiusMm: number,
+    shape: PadContactShape,
     span: SpanResolutionResult,
-    rect?: OrientedRect,
   ) => {
     const uf = ufFor(net);
     if (span.status === 'unknown') {
@@ -1419,59 +1694,60 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       assumedSpanCount += 1;
       if (assumedSpanExamples.length < 8) assumedSpanExamples.push(`${net} @ (${x.toFixed(2)}, ${y.toFixed(2)}): ${span.reason ?? 'assumed through'}`);
     }
+    if (span.kind === 'partial') {
+      partialSpanCount += 1;
+      if (partialSpanExamples.length < 8) partialSpanExamples.push(`${net} @ (${x.toFixed(2)}, ${y.toFixed(2)}): ${span.reason ?? 'partial span'}`);
+    }
     const spanLayers = span.layers ?? [];
     if (spanLayers.length === 0) return anchor(net, 'span:empty', x, y);
     const layerAllowed = (candidate: string): boolean => {
       if (!candidate || candidate === '*') return true;
-      return spanLayers.some((l) => layersCompatible(candidate, l, geom.layerSides));
+      return spanLayers.some((l) => layersCompatible(candidate, l, geom.layerSides, geom.conductorLayers));
     };
     const self = anchor(net, `span:${spanLayers[0]}-${spanLayers[spanLayers.length - 1]}`, x, y);
-    for (const e of endpointCandidates(net, x, y, radiusMm)) {
+    for (const e of endpointCandidates(net, x, y, shape.searchRadiusMm)) {
       if (!layerAllowed(e.layer)) continue;
-      if (endpointTouches(x, y, radiusMm, rect, e)) uf.union(self, e.anchorKey);
+      if (endpointTouches(x, y, shape.contactRadiusMm, shape.rect, e)) uf.union(self, e.anchorKey);
     }
     for (const sl of spanLayers) {
-      attachMidSegments(net, sl, x, y, radiusMm, self, rect);
-      attachPolygons(net, sl, x, y, radiusMm, self, rect);
+      attachMidSegments(net, sl, x, y, shape.contactRadiusMm, self, shape.rect, shape.searchRadiusMm);
+      attachPolygons(net, sl, x, y, shape.contactRadiusMm, self, shape.rect, shape.searchRadiusMm);
     }
     return self;
   };
 
-  // Duplicate VIA pads at same XY: union only when spans overlap, or when
-  // both are pad-layer fragments of one physical via (exporter emits one
-  // VIA pad per layer with no span). Stacked blind vias (disjoint explicit
-  // spans, e.g. L1-L2 + L3-L4 at same XY) must stay separate; unknown
+  // Duplicate VIA pads at same XY: union only when known span layers
+  // overlap, or when both are exporter fragments (pad-layer only, no
+  // declared from/to) of one physical via on complementary layers.
+  // Declared partial/single-ended spans are NOT fragments: a partial
+  // L1->? via must not union with a partial ?->L4 via, and stacked blind
+  // vias (disjoint spans, e.g. L1-L2 + L3-L4) stay separate; unknown
   // spans never union; non-VIA pads never enter this map.
   const viaPadsByXy = new Map<string, Array<{ anchorKey: string; span: SpanResolutionResult }>>();
   const spansOverlap = (a: SpanResolutionResult, b: SpanResolutionResult): boolean => {
-    if (a.status === 'unknown' || b.status === 'unknown') return false;
-    if (a.status === 'pad-layer' && b.status === 'pad-layer') return true;
+    if (a.kind === 'unknown' || b.kind === 'unknown') return false;
+    if (a.kind === 'fragment' && b.kind === 'fragment') return true;
     const aLayers = a.layers ?? [];
     const bLayers = b.layers ?? [];
-    return aLayers.some((l) => bLayers.some((m) => layersCompatible(l, m, geom.layerSides)));
+    return aLayers.some((l) => bLayers.some((m) => layersCompatible(l, m, geom.layerSides, geom.conductorLayers)));
   };
   for (const p of geom.pads) {
     if (!p.net) continue;
     const info = get(p.net);
     info.pads += 1;
     if (p.layerName && !info.layers.has(p.layerName)) info.layers.set(p.layerName, 0);
-    const rad = padAttachRadius(p);
-    const isRect = p.widthMm > 0 && p.heightMm > 0 && Math.abs(p.widthMm - p.heightMm) > 0.01;
-    const theta = ((p.rotationDeg ?? 0) * Math.PI) / 180;
-    const rect: OrientedRect | undefined = isRect
-      ? { cx: p.x, cy: p.y, halfW: p.widthMm / 2, halfH: p.heightMm / 2, cos: Math.cos(theta), sin: Math.sin(theta) }
-      : undefined;
+    const shape = padContactShape(p);
     const isViaPad = (p.padUsage ?? '').toUpperCase() === 'VIA';
     if (p.layerName && !isViaPad) {
-      const a = attachLayer(p.net, p.layerName, p.x, p.y, rad, rect);
-      addEndpoint(p.net, p.layerName, p.x, p.y, rad, a, rect);
+      const a = attachLayer(p.net, p.layerName, p.x, p.y, shape);
+      addEndpoint(p.net, p.layerName, p.x, p.y, shape.contactRadiusMm, a, shape.rect);
     } else if (!isViaPad && !p.layerName && !p.fromLayer && !p.toLayer) {
       // Non-VIA pad with no layer/span: excluded from bridging and from
       // duplicate-via union; isolated anchor, no endpoint.
       anchor(p.net, `pad:no-layer:${info.pads}`, p.x, p.y);
     } else {
       const span = resolveSpanLayers(p.fromLayer, p.toLayer, geom.conductorLayers, p.layerName);
-      const a = attachSpanBridge(p.net, p.x, p.y, rad, span, rect);
+      const a = attachSpanBridge(p.net, p.x, p.y, shape, span);
       if (isViaPad && span.status !== 'unknown') {
         const viaKey = `${p.net}|${p.x.toFixed(3)}|${p.y.toFixed(3)}`;
         const priors = viaPadsByXy.get(viaKey) ?? [];
@@ -1481,10 +1757,23 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
         priors.push({ anchorKey: a, span });
         viaPadsByXy.set(viaKey, priors);
       }
-      // Endpoint layer is span-qualified, never '*': a stacked blind via
-      // must not be reachable from layers outside its span.
-      const endpointLayer = p.layerName || span.layers?.[0] || 'span:unknown';
-      if (span.status !== 'unknown') addEndpoint(p.net, endpointLayer, p.x, p.y, rad, a, rect);
+      // Endpoint layer is span-qualified, never '*': a stacked blind or
+      // partial via must not be reachable from layers outside its known
+      // span. A non-conductor pad-layer alias (top_pads_2, bot_pads) is
+      // registered only when it resolves (by encoded index, not side) to a
+      // conductor layer inside the known span; an opposite-side alias on a
+      // partial/blind via would otherwise leak the via to that outer layer
+      // for pads processed after it (order-dependent false bridge).
+      if (span.status !== 'unknown') {
+        const epLayers = new Set<string>(span.layers ?? []);
+        if (p.layerName && !geom.conductorLayers.includes(p.layerName)) {
+          const aliasIdx = resolveLayerIndexForCompat(p.layerName, geom.conductorLayers);
+          if (aliasIdx !== null && aliasIdx >= 0 && epLayers.has(geom.conductorLayers[aliasIdx])) {
+            epLayers.add(p.layerName);
+          }
+        }
+        for (const el of epLayers) addEndpoint(p.net, el, p.x, p.y, shape.contactRadiusMm, a, shape.rect);
+      }
     }
     if (p.componentRef && p.pin) {
       const key = `${p.componentRef}.${p.pin}`;
@@ -1511,7 +1800,10 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     if (isPlated) {
       const span = resolveSpanLayers(h.fromLayer, h.toLayer, geom.conductorLayers);
       const viaRad = Math.max(h.padDiameterMm ?? 0, h.diameterMm ?? 0) / 2;
-      attachSpanBridge(h.net, h.x, h.y, viaRad, span);
+      const ha = attachSpanBridge(h.net, h.x, h.y, { contactRadiusMm: viaRad, searchRadiusMm: viaRad }, span);
+      if (span.status !== 'unknown') {
+        for (const el of span.layers ?? []) addEndpoint(h.net, el, h.x, h.y, viaRad, ha);
+      }
     }
   }
   // Exporters that emit vias as padUsage="VIA" pads (one per layer, no
@@ -1528,7 +1820,7 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     const set = anchors.get(net);
     info.islands = uf && set && set.size > 0 ? uf.roots(set).size : null;
   }
-  return { byNet, unknownSpanCount, unknownSpanExamples, assumedSpanCount, assumedSpanExamples, arcTraceCount };
+  return { byNet, unknownSpanCount, unknownSpanExamples, assumedSpanCount, assumedSpanExamples, partialSpanCount, partialSpanExamples, arcTraceCount };
 }
 
 export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
@@ -1655,7 +1947,7 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
   if (geom) report?.('Analyzing copper & island connectivity…');
   const physicalResult = geom
     ? analyzePhysical(geom)
-    : { byNet: new Map<string, PhysicalNetInfo>(), unknownSpanCount: 0, unknownSpanExamples: [], assumedSpanCount: 0, assumedSpanExamples: [], arcTraceCount: 0 };
+    : { byNet: new Map<string, PhysicalNetInfo>(), unknownSpanCount: 0, unknownSpanExamples: [], assumedSpanCount: 0, assumedSpanExamples: [], partialSpanCount: 0, partialSpanExamples: [], arcTraceCount: 0 };
   const physical = physicalResult.byNet;
   for (const [netName, info] of physical) {
     const net = ensureNet(`net/${netName}`, netName, 'geometry');
@@ -1830,6 +2122,17 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
       title: `${physicalResult.assumedSpanCount} via/drill(s) assumed through-span (no span declared)`,
       detail: `These plated holes/vias declared no layer span and were assumed to bridge all conductor layers. Examples: ${physicalResult.assumedSpanExamples.join('; ')}`,
       evidence: physicalResult.assumedSpanExamples.map((label) => ({ kind: 'geometry', label, confidence: 'heuristic' })),
+    });
+  }
+  if (physicalResult.partialSpanCount > 0) {
+    graph.checks.push({
+      id: 'check/partial-via-span',
+      code: 'partial-via-span',
+      severity: 'info',
+      confidence: 'heuristic',
+      title: `${physicalResult.partialSpanCount} via/drill(s) have a partial layer span`,
+      detail: `These plated holes/vias declared only one resolvable span endpoint and were attached to that known layer only (not bridged to other layers, and not unioned with same-XY vias unless known layers overlap). Examples: ${physicalResult.partialSpanExamples.join('; ')}`,
+      evidence: physicalResult.partialSpanExamples.map((label) => ({ kind: 'geometry', label, confidence: 'heuristic' })),
     });
   }
   if (physicalResult.arcTraceCount > 0) {

@@ -191,7 +191,7 @@ describe('audit hardening — redaction, store undo, signals, routing, corpus', 
       </Ecad>
     </IPC-2581>`;
     const compat = normalizeIpc2581Compatibility(xml);
-    const san = sanitizeIpc2581Stackup(compat.xml, true);
+    const san = sanitizeIpc2581Stackup(compat.xml);
     const stackup = parseIpc2581Stackup(san.xml);
     const geom = parseIpc2581Geometry(san.xml);
     expect(stackup.overallThicknessMm).toBeCloseTo(30.0, 2);

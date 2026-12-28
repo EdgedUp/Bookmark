@@ -154,14 +154,11 @@ describe('Batch 1 — Board identity live in viewerStore', () => {
 
   it('store-level abort simulation (hook not mounted): stale session cannot commit', async () => {
     const store = useViewerStore.getState();
-    const controller = new AbortController();
     const tSample = store.beginSession('sample', 'SlowSample');
 
     // Simulate a new user load arriving while the sample fetch is still in flight
     const tNew = store.beginSession('ipc2581', 'UserDropBoard');
-    controller.abort();
 
-    expect(controller.signal.aborted).toBe(true);
     expect(store.isSessionCurrent(tSample)).toBe(false);
     expect(store.isSessionCurrent(tNew)).toBe(true);
     expect(store.commitBoardLoaded(tSample, makeLoadedPayload('SlowSample', SHA_A))).toBe(false);
