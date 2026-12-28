@@ -34,7 +34,7 @@ import {
   type ReworkTerminationMode,
 } from './reworkData';
 import { computeWireStackOffsets } from './reworkRouting';
-import { getRealDevicePixelRatio } from '../../utils/pixelRatioCap';
+import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
 import { VIEWER_CAMERA_FOV_DEG } from '../../core/cameraNavigation';
 
 export interface Rework3DOverlayProps {
@@ -787,7 +787,7 @@ export function Rework3DOverlay({
     // Real DPR (capped at 2 as authored), not the app-wide 1.5 render
     // cap: this canvas is composited into traveler screenshots, so its
     // resolution is export fidelity, not just on-screen fill cost.
-    renderer.setPixelRatio(Math.min(getRealDevicePixelRatio(), 2));
+    renderer.setPixelRatio(Math.min(getDevicePixelRatio(), 2));
     renderer.setClearColor(0x000000, 0);
 
     const scene = new Scene();

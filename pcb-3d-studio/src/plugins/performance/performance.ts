@@ -1,5 +1,5 @@
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
-import { getRealDevicePixelRatio } from '../../utils/pixelRatioCap';
+import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
 import { packageSpecKey, resolvePackageSpec, type PackageSpec } from '../models/packageSpec';
 import {
   buildProceduralPackageGeometry,
@@ -284,7 +284,7 @@ export function readDeviceSignals(componentCount: number, uniqueSpecs = 0): Devi
   return {
     componentCount,
     uniqueSpecs,
-    devicePixelRatio: typeof window !== 'undefined' ? getRealDevicePixelRatio() : null,
+    devicePixelRatio: typeof window !== 'undefined' ? getDevicePixelRatio() : null,
     hardwareConcurrency: nav?.hardwareConcurrency ?? null,
     deviceMemoryGb: nav?.deviceMemory ?? null,
   };

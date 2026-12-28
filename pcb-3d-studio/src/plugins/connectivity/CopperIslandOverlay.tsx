@@ -18,7 +18,7 @@ import type {
   CopperIslandOverlayData,
   CopperIslandOverlayPrimitive,
 } from './connectivity';
-import { getRealDevicePixelRatio } from '../../utils/pixelRatioCap';
+import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
 import { VIEWER_CAMERA_FOV_DEG } from '../../core/cameraNavigation';
 
 /**
@@ -114,7 +114,7 @@ export function CopperIslandOverlay({
     } catch {
       return;
     }
-    renderer.setPixelRatio(Math.min(getRealDevicePixelRatio(), 2));
+    renderer.setPixelRatio(Math.min(getDevicePixelRatio(), 2));
     renderer.setClearColor(0x000000, 0);
     const scene = new Scene();
     const root = new Group();
@@ -131,7 +131,7 @@ export function CopperIslandOverlay({
       const w = Math.max(1, Math.floor(rect.width));
       const h = Math.max(1, Math.floor(rect.height));
       if (pose && w > 1 && h > 1) {
-        const pixelRatio = Math.min(getRealDevicePixelRatio(), 2);
+        const pixelRatio = Math.min(getDevicePixelRatio(), 2);
         const renderKey = copperIslandOverlayRenderKey(
           pose, w, h, pixelRatio, geometryVersionRef.current,
         );

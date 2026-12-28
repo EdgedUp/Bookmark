@@ -759,6 +759,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L12:BOARD_STORAGE_SCHEMA_VERSION, L26:isValidBoardKey, L31:buildBoardStorageKey, L64:readBoardStorageJson, L85:onBoardStorageError, L90:writeBoardStorageJson, L117:removeBoardStorageKey
 ### pcb-3d-studio/src/utils/conversionTolerance.ts (71 lines)
 - L18:DEFAULT_TOLERANCE_M, L37:resolveConversionTolerance, L62:estimateFeatureCount
+### pcb-3d-studio/src/utils/devicePixelRatio.ts (15 lines)
+- L12:getDevicePixelRatio
 ### pcb-3d-studio/src/utils/exportGateway.ts (490 lines)
 - L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L230:scanExportForLeaks, L264:sanitizeExportStem
 - L345:scrubExportTokens, L379:prepareTextExport, L453:prepareBinaryExport
@@ -771,8 +773,6 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
 - L30:createManagedWorker
-### pcb-3d-studio/src/utils/pixelRatioCap.ts (81 lines)
-- L27:MAX_PIXEL_RATIO, L33:getRealDevicePixelRatio, L59:installPixelRatioCap
 ### pcb-3d-studio/src/utils/safeStorage.ts (36 lines)
 - L13:safeStorageSet
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
@@ -1198,6 +1198,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L68: real feature tags count in every opening form
 - L73: namespaced feature tags count; namespaced lookalikes do not
 - L78: closing tags and text mentions do not count
+### pcb-3d-studio/src/__tests__/devicePixelRatio.test.ts (24 lines, 3 cases)
+- L4: getDevicePixelRatio
+- L9: reads the live window DPR
+- L17: falls back to 1 for a missing or zero DPR
 ### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (717 lines, 23 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
@@ -1618,12 +1622,6 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L149: Phase 4 — Procrustes diff & exact pour DRC
 - L150: recovers 90-degree rigid transform and detects net renames
 - L166: flags annular ring violations and evaluates pour hole clearance
-### pcb-3d-studio/src/__tests__/pixelRatioCap.test.ts (45 lines, 5 cases)
-- L4: pixelRatioCap
-- L5: caps DPR above the max and preserves the real value
-- L12: is idempotent
-- L19: delegates to the original getter so monitor/zoom changes stay live
-- L38: fails cleanly on a non-configurable own property
 ### pcb-3d-studio/src/__tests__/polarityOverrides.test.ts (56 lines, 3 cases)
 - L20: polarityOverrides
 - L21: toggles, persists, and restores per-package/component polarity overrides
