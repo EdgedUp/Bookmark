@@ -1083,7 +1083,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L458: header-comment detection is unchanged
 - L465: delta (stream only): namespace-prefixed source tags match via localName
 - (+17 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (1555 lines, 96 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (1570 lines, 96 cases)
 - L93: classification
 - L94: classifies rails, clock, reset, control, test, NC with evidence
 - L108: infers component kinds from refdes/part
@@ -1115,10 +1115,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L448: component-to-component traverses nets and labels internal hops
 - L457: reports no path across islands and unresolvable endpoints
 - L465: avoidPowerGround prefers signal routes; alternates differ
-- L479: physical summary includes layers/vias/copper/manhattan
-- L492: queries
-- L493: filters by class/fanout/layer/kind/warnings
-- L505: neighborhood, common nets, layout are deterministic
+- L485: physical summary includes layers/vias/copper/manhattan
+- L498: queries
+- L499: filters by class/fanout/layer/kind/warnings
+- L511: neighborhood, common nets, layout are deterministic
 - (+61 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets

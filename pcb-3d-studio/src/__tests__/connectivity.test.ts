@@ -470,6 +470,12 @@ describe('pathfinding', () => {
     expect(alts.length).toBeGreaterThanOrEqual(2);
     const sigs = new Set(alts.map((p) => p.steps.map((s) => s.label).join('>')));
     expect(sigs.size).toBe(alts.length);
+    // Caller bans must survive into alternate searches (union, not replace).
+    const bannedAlts = findAlternatePaths(g, 'U1', 'U2', 3, { bannedNodeIds: new Set(['net:net/GND']) });
+    expect(bannedAlts.length).toBeGreaterThanOrEqual(1);
+    for (const alt of bannedAlts) {
+      expect(alt.steps.map((s) => s.label)).not.toContain('GND');
+    }
     const avoiding = findPath(g, 'U1', 'U2', { avoidPowerGround: true });
     const avoidingNets = avoiding.netIds.map((id) => g.netById.get(id)?.name);
     expect(avoidingNets).not.toContain('GND');
@@ -624,6 +630,15 @@ describe('power-tree and rail path mode', () => {
     expect(labels).not.toContain('U_BIG');
     expect(labels).not.toContain('C1');
     expect(labels).not.toContain('GND');
+    // Alternates must retain the power-mode bans, not just the primary path:
+    // banning an intermediate must never let a shortcut through GND, the
+    // decoupling cap, or the large digital IC appear as an "alternate".
+    for (const alt of railPaths) {
+      const altLabels = alt.steps.map((s) => s.label);
+      expect(altLabels).not.toContain('U_BIG');
+      expect(altLabels).not.toContain('C1');
+      expect(altLabels).not.toContain('GND');
+    }
 
     const tree = buildPowerTreeFromRail(g, 'VIN_5V', 4);
     expect(tree.found).toBe(true);

@@ -241,7 +241,7 @@ export function findAlternatePaths(
   const intermediates = primary.steps.slice(1, -1).filter((s) => s.kind !== 'pin');
   for (const mid of intermediates) {
     if (results.length >= k) break;
-    const banned = new Set([toNode(mid.kind, mid.id)]);
+    const banned = new Set([...(options.bannedNodeIds ?? []), toNode(mid.kind, mid.id)]);
     const alt = findPath(graph, fromSpec, toSpec, { ...options, bannedNodeIds: banned });
     if (!alt.found) continue;
     const sig = alt.steps.map((s) => `${s.kind}:${s.id}`).join('>');
