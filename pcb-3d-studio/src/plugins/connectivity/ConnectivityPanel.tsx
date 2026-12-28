@@ -12,7 +12,11 @@ import { loadPersistedConnectivityGraph } from '../../core/analysisIdbCache';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import { useViewerStore } from '../../state/viewerStore';
-import type { CopperPathOverlayData } from '../signals/CopperPathOverlay';
+import {
+  buildRouteOverlayData, buildRouteOverlayPlaceholderData,
+  COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
+  type CopperPathOverlayData, type CopperPathOverlayDepthMode,
+} from '../signals/CopperPathOverlay';
 import { sharedSignalsWorkerClient } from '../signals/signalsWorkerClient';
 import { stampsEqual } from '../signals/signalsWorkerCore';
 import {
@@ -398,6 +402,8 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [routeError, setRouteError] = useState<string | null>(null);
   const [routeActiveStep, setRouteActiveStep] = useState(0);
   const [routeHoverStep, setRouteHoverStep] = useState<number | null>(null);
+  const [routeDepthMode, setRouteDepthMode] =
+    useState<CopperPathOverlayDepthMode>(COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE);
   const routeGenerationRef = useRef(0);
   const routeSessionId = useViewerStore((st) => st.session.id);
   const routeContentHash = useViewerStore((st) => st.session.contentHash);
@@ -525,23 +531,18 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     if (!routeOutcome || routeOutcome.result.legs.length === 0) {
       // Claim the slot immediately (disposes island/copper-path) while
       // copper resolves; empty route data renders nothing.
-      onRouteOverlayChange({
-        legs: [], route: true, routeLegs: [], hovered: null,
-        depthMode: 'xray', totalHops: 0, renderedHops: 0, truncated: false,
-      });
+      onRouteOverlayChange(buildRouteOverlayPlaceholderData(routeDepthMode));
       return;
     }
-    onRouteOverlayChange({
-      legs: [],
-      route: true,
-      routeLegs: routeOutcome.result.legs,
-      hovered: routeHoverLegId ? { legId: routeHoverLegId, hopIndex: null } : null,
-      depthMode: 'xray',
-      totalHops: routeOutcome.result.totalHops,
-      renderedHops: routeOutcome.result.renderedHops,
-      truncated: routeOutcome.result.truncated,
-    });
-  }, [onRouteOverlayChange, routeSelectionKey, routeOutcome, routeHoverLegId]);
+    // Helper keeps legs === EMPTY_LEGS and routeLegs === result.legs,
+    // so hover/step/depth publishes recolor/re-depth in place and
+    // never rebuild geometry (see copperPathOverlayGeometryLegs).
+    onRouteOverlayChange(buildRouteOverlayData(
+      routeOutcome.result,
+      routeHoverLegId ? { legId: routeHoverLegId, hopIndex: null } : null,
+      routeDepthMode,
+    ));
+  }, [onRouteOverlayChange, routeSelectionKey, routeOutcome, routeHoverLegId, routeDepthMode]);
   const routeOverlayCallbackRef = useRef(onRouteOverlayChange);
   routeOverlayCallbackRef.current = onRouteOverlayChange;
   useEffect(() => () => routeOverlayCallbackRef.current?.(null), []);
@@ -599,6 +600,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     renderedHops: routeOutcome?.result.renderedHops ?? 0,
     warningCount: routeOutcome?.result.legs
       .filter((leg) => leg.tintOverride === 'warning').length ?? 0,
+    depthMode: routeDepthMode,
   } : null;
 
   const highlightedById = useMemo(
@@ -1009,6 +1011,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             onTogglePowerTreeRoute={() => toggleRouteOverlay('power-tree')}
             onTogglePowerEdgeRoute={(edgeIndex) => toggleRouteOverlay(`power-edge:${edgeIndex}`)}
             onCloseRoute={clearRouteOverlay}
+            onRouteDepthModeChange={setRouteDepthMode}
             onRouteStepHover={setRouteHoverStep}
             onRouteStepSelect={focusRouteStep}
             onRoutePrevStep={() => {

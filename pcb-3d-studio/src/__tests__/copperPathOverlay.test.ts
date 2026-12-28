@@ -9,6 +9,10 @@ import {
   copperPathLayerColor,
   COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
   buildRouteOverlayData,
+  buildRouteOverlayPlaceholderData,
+  copperPathOverlayGeometryLegs,
+  EMPTY_LEGS,
+  EMPTY_ROUTE_LEGS,
   ROUTE_OVERLAY_FALLBACK_COLOR,
   ROUTE_OVERLAY_WARNING_COLOR,
 } from '../plugins/signals/CopperPathOverlay';
@@ -384,5 +388,120 @@ describe('route overlay mesh (Milestone 2)', () => {
     expect(buildRouteOverlayData(result([leg({})]), { legId: 'x', hopIndex: 0 })!.hovered).toBeNull();
     expect(buildRouteOverlayData(result([leg({})]), { legId: 'route:0', hopIndex: 0 })!.hovered)
       .toEqual({ legId: 'route:0', hopIndex: 0 });
+  });
+
+  it('hover/step/depth publishes keep geometry-legs identity (no rebuild)', () => {
+    const res = result([
+      leg({ legId: 'a' }),
+      leg({ legId: 'b', legIndex: 1, segments: [seg({ from: { x: 10, y: 0 }, to: { x: 20, y: 0 } })] }),
+    ]);
+    const step1 = buildRouteOverlayData(res, { legId: 'a', hopIndex: null })!;
+    const step2 = buildRouteOverlayData(res, { legId: 'b', hopIndex: null }, 'occluded')!;
+    // Same shared empty legs + same routeLegs reference across
+    // hover/step/depth: geometry effect deps are unchanged, so the
+    // update is vertex-color / material only.
+    expect(step1.legs).toBe(EMPTY_LEGS);
+    expect(step2.legs).toBe(EMPTY_LEGS);
+    expect(step1.routeLegs).toBe(res.legs);
+    expect(step2.routeLegs).toBe(res.legs);
+    expect(copperPathOverlayGeometryLegs(step1)).toBe(EMPTY_LEGS);
+    expect(copperPathOverlayGeometryLegs(step2)).toBe(EMPTY_LEGS);
+    expect(step2.depthMode).toBe('occluded');
+    // Even a caller publishing a fresh [] literal in route mode is
+    // normalized to EMPTY_LEGS for the geometry dependency.
+    const freshLiteral = { ...step1, legs: [] };
+    expect(copperPathOverlayGeometryLegs(freshLiteral)).toBe(EMPTY_LEGS);
+    // Non-route data keeps its real legs identity.
+    const copper = buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({})]),
+    }])!;
+    expect(copperPathOverlayGeometryLegs(copper)).toBe(copper.legs);
+    expect(copperPathOverlayGeometryLegs(null)).toBeNull();
+    // Placeholder shares both empty references and carries depth mode.
+    const ph1 = buildRouteOverlayPlaceholderData();
+    const ph2 = buildRouteOverlayPlaceholderData('occluded');
+    expect(ph1.legs).toBe(EMPTY_LEGS);
+    expect(ph1.routeLegs).toBe(EMPTY_ROUTE_LEGS);
+    expect(ph2.legs).toBe(ph1.legs);
+    expect(ph2.routeLegs).toBe(ph1.routeLegs);
+    expect(ph1.depthMode).toBe('xray');
+    expect(ph2.depthMode).toBe('occluded');
+    expect(buildCopperPathOverlayMesh(ph1, opts)).toBeNull();
+  });
+
+  it('long narrow pour/fallback dashes scale period: full length, bounded', () => {
+    const mk = (kind: 'pour' | 'fallback-chord', lenMm: number) =>
+      buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+        leg({
+          segments: [seg({
+            kind, viaPour: kind === 'pour', widthMm: 0,
+            from: { x: 0, y: 0 }, to: { x: lenMm, y: 0 }, lengthMm: lenMm,
+          })],
+        }),
+      ]))!, opts)!;
+    for (const kind of ['pour', 'fallback-chord'] as const) {
+      // 500mm narrow hop: unscaled 240-dash cap truncated pour at
+      // ~163mm. Scaled period must draw dashes to near the far end.
+      const mesh = mk(kind, 500);
+      const pos = mesh.geometry.getAttribute('position');
+      let maxX = -Infinity;
+      for (let i = 0; i < pos.count; i++) maxX = Math.max(maxX, pos.getX(i));
+      expect(maxX).toBeGreaterThan(0.49); // metres: reaches ~500mm end
+      // Bounded: 10x longer hop adds only chevrons, not 10x dashes.
+      const longer = mk(kind, 5000);
+      const longerCount = longer.geometry.getAttribute('position').count;
+      expect(longerCount).toBeLessThan(pos.count * 1.6);
+      mesh.geometry.dispose(); longer.geometry.dispose();
+    }
+  });
+
+  it('endpoint rings respect warning/fallback tint of first/last leg', () => {
+    // First leg fallback (slate), last leg warning (yellow): rings at
+    // x=0 and x=20 must carry those tints, not progress cyan/orange.
+    const mesh = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({
+        legId: 'a',
+        segments: [seg({ kind: 'fallback-chord', estimated: true, dashed: true })],
+      }),
+      leg({
+        legId: 'b', legIndex: 1, tintOverride: 'warning',
+        segments: [seg({
+          tintOverride: 'warning',
+          from: { x: 10, y: 0 }, to: { x: 20, y: 0 },
+        })],
+      }),
+    ]))!, opts)!;
+    const pos = mesh.geometry.getAttribute('position');
+    const col = mesh.geometry.getAttribute('color');
+    // Ring vertices: annulus radius 0.23-0.43mm around the endpoint
+    // (segment ribbons/discs stay within ~0.21mm of the centreline).
+    const ringColors = (cxMm: number) => {
+      const out: Array<[number, number, number]> = [];
+      for (let i = 0; i < pos.count; i++) {
+        const dx = pos.getX(i) * 1000 - cxMm;
+        const dy = -pos.getZ(i) * 1000;
+        const r = Math.hypot(dx, dy);
+        if (r > 0.22 && r < 0.44) out.push([col.getX(i), col.getY(i), col.getZ(i)]);
+      }
+      return out;
+    };
+    const slate = new ThreeColor(ROUTE_OVERLAY_FALLBACK_COLOR);
+    const warn = new ThreeColor(ROUTE_OVERLAY_WARNING_COLOR);
+    const start = ringColors(0);
+    const end = ringColors(20);
+    expect(start.length).toBeGreaterThan(0);
+    expect(end.length).toBeGreaterThan(0);
+    for (const [r, g, b] of start) {
+      expect(Math.abs(r - slate.r)).toBeLessThan(0.01);
+      expect(Math.abs(g - slate.g)).toBeLessThan(0.01);
+      expect(Math.abs(b - slate.b)).toBeLessThan(0.01);
+    }
+    for (const [r, g, b] of end) {
+      expect(Math.abs(r - warn.r)).toBeLessThan(0.01);
+      expect(Math.abs(g - warn.g)).toBeLessThan(0.01);
+      expect(Math.abs(b - warn.b)).toBeLessThan(0.01);
+    }
+    mesh.geometry.dispose();
   });
 });

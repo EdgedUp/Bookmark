@@ -11,6 +11,7 @@ import {
 } from './connectivity';
 import { PowerTreeChainButtons, powerTreePillSegments } from './PowerTreeChain';
 import type { RouteOverlayStep } from './routeOverlayOrchestration';
+import type { CopperPathOverlayDepthMode } from '../signals/CopperPathOverlay';
 
 export interface RouteOverlayUiState {
   /** 'logical:<resultIndex>' | 'power-tree' | 'power-edge:<edgeIndex>' */
@@ -27,6 +28,7 @@ export interface RouteOverlayUiState {
   totalHops: number;
   renderedHops: number;
   warningCount: number;
+  depthMode: CopperPathOverlayDepthMode;
 }
 
 const btnCls = 'inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40';
@@ -62,6 +64,7 @@ export interface PathTabProps {
   onRouteStepSelect?: (stepIndex: number) => void;
   onRoutePrevStep?: () => void;
   onCloseRoute?: () => void;
+  onRouteDepthModeChange?: (mode: CopperPathOverlayDepthMode) => void;
   onRouteNextStep?: () => void;
   /** Hover/click sync for logical path step chips while its route is on. */
   onPathStepHover?: (resultIndex: number, pathStepIndex: number | null) => void;
@@ -100,6 +103,32 @@ function RouteOverlayControls(p: PathTabProps) {
             {label}
           </span>
         ))}
+        <span
+          role="group"
+          aria-label="3D route depth mode"
+          className="inline-flex items-center gap-0.5 text-[9px] text-slate-400"
+        >
+          <span>Depth</span>
+          {(['xray', 'occluded'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              data-testid={`route-overlay-depth-${mode}`}
+              aria-pressed={route.depthMode === mode}
+              title={mode === 'xray'
+                ? 'Draw the route through the board'
+                : 'Hide route segments behind the board'}
+              onClick={() => p.onRouteDepthModeChange?.(mode)}
+              className={`rounded border px-1.5 py-0.5 font-semibold ${
+                route.depthMode === mode
+                  ? 'border-cyan-500/60 bg-cyan-950/60 text-cyan-200'
+                  : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'
+              }`}
+            >
+              {mode === 'xray' ? 'X-ray' : 'Occluded'}
+            </button>
+          ))}
+        </span>
         <span className="text-slate-500">Esc exits</span>
         <button
           type="button" data-testid="route-overlay-close" className={`${btnCls} ml-auto`}

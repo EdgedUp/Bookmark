@@ -682,7 +682,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     );
     await evalJs(`document.querySelector('[data-testid="connectivity-logical-route-toggle"]').click()`);
     await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-overlay-kind') === 'route'`, 20000);
-    await waitFor(`Boolean(document.querySelector('[data-testid="route-overlay-legend"]')) && document.querySelectorAll('[data-testid="route-step-chip"]').length >= 3`, 20000);
+    await waitFor(`Boolean(document.querySelector('[data-testid="route-overlay-legend"]')) && document.querySelectorAll('[data-testid="route-step-chip"]').length >= 3 && Number(document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-route-legs')) >= 3`, 20000);
     const ldoRoute = await evalJs(`(() => {
       const el = document.querySelector('[data-testid="copper-path-overlay"]');
       return {
@@ -704,6 +704,19 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await evalJs(`document.querySelector('[data-testid="route-step-chip"][data-step-index="1"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
     await waitFor(`(document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-hovered') || '').includes(':leg')`, 5000);
     await evalJs(`document.querySelector('[data-testid="route-step-chip"][data-step-index="1"]').dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))`);
+    // Route depth toggle: X-ray default, Occluded flips overlay mode.
+    assert.equal(
+      await evalJs(`document.querySelector('[data-testid="copper-path-overlay"]').getAttribute('data-depth-mode')`),
+      'xray',
+    );
+    assert.equal(
+      await evalJs(`document.querySelector('[data-testid="route-overlay-depth-xray"]').getAttribute('aria-pressed')`),
+      'true',
+    );
+    await evalJs(`document.querySelector('[data-testid="route-overlay-depth-occluded"]').click()`);
+    await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-depth-mode') === 'occluded'`, 5000);
+    await evalJs(`document.querySelector('[data-testid="route-overlay-depth-xray"]').click()`);
+    await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-depth-mode') === 'xray'`, 5000);
     // Player Next advances and focuses camera.
     const poseBefore = await evalJs(`JSON.stringify(document.querySelector('board-viewer').getCameraState())`);
     await evalJs(`document.querySelector('[data-testid="route-step-next"]').click()`);
@@ -1144,7 +1157,9 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-power-edge-route-toggle"][data-edge-chain="F1->D2"]'))`, 20000);
       await evalJs(`document.querySelector('[data-testid="connectivity-power-edge-route-toggle"][data-edge-chain="F1->D2"]').click()`);
       await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-overlay-kind') === 'route'`, 30000);
-      await waitFor(`document.querySelectorAll('[data-testid="route-step-chip"]').length >= 5`, 30000);
+      // Chips render with the outcome; overlay legs publish in the
+      // following effect, so wait for both before reading legs.
+      await waitFor(`document.querySelectorAll('[data-testid="route-step-chip"]').length >= 5 && Number(document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-route-legs')) >= 5`, 30000);
       const miaoEdge = await evalJs(`(() => ({
         legs: Number(document.querySelector('[data-testid="copper-path-overlay"]').getAttribute('data-route-legs')),
         chips: [...document.querySelectorAll('[data-testid="route-step-chip"]')].map((c) => c.textContent.trim()),

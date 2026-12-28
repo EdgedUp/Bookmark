@@ -95,6 +95,48 @@ export const ROUTE_OVERLAY_WARNING_COLOR = '#facc15';
 /** Estimated fallback chord tint: muted slate, sparse long-gap dashes. */
 export const ROUTE_OVERLAY_FALLBACK_COLOR = '#94a3b8';
 
+/** Shared empty legs for route data: a fresh [] literal per publish
+ *  would change the geometry effect's dependency identity on every
+ *  hover/step update and rebuild the full mesh. Route geometry is
+ *  keyed by routeLegs alone; legs must stay this one reference. */
+export const EMPTY_LEGS: CopperPathOverlayLeg[] = [];
+/** Shared empty route legs for the loading placeholder (same reason). */
+export const EMPTY_ROUTE_LEGS: RouteOverlayLeg[] = [];
+
+/**
+ * The `legs` identity the geometry effect keys on. In route mode the
+ * copper-path legs are irrelevant (routeLegs drives geometry), so
+ * they are normalized to EMPTY_LEGS even if a caller published a
+ * fresh [] literal — hover/step/depth updates then cannot rebuild
+ * geometry; they only rewrite vertex colors / material flags.
+ */
+export function copperPathOverlayGeometryLegs(
+  data: CopperPathOverlayData | null | undefined,
+): CopperPathOverlayLeg[] | null {
+  if (!data) return null;
+  return data.route ? EMPTY_LEGS : data.legs;
+}
+
+/**
+ * Empty route data that claims App's single overlay slot while copper
+ * resolves (disposes island/copper-path overlays, renders nothing).
+ * Both leg arrays are the shared empty references.
+ */
+export function buildRouteOverlayPlaceholderData(
+  depthMode: CopperPathOverlayDepthMode = COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
+): CopperPathOverlayData {
+  return {
+    legs: EMPTY_LEGS,
+    route: true,
+    routeLegs: EMPTY_ROUTE_LEGS,
+    hovered: null,
+    depthMode,
+    totalHops: 0,
+    renderedHops: 0,
+    truncated: false,
+  };
+}
+
 /**
  * Build overlay data from a sequential route result. Legs keep their
  * builder identity/order; hover keys are (legId, segmentIndex) so the
@@ -113,7 +155,7 @@ export function buildRouteOverlayData(
       && (hovered.hopIndex === null || hovered.hopIndex < l.segments.length),
   ) ? hovered : null;
   return {
-    legs: [],
+    legs: EMPTY_LEGS,
     route: true,
     routeLegs: result.legs,
     hovered: hoverValid,
@@ -230,7 +272,7 @@ export function CopperPathOverlay({
   const boardBoundsKey = boardBounds
     ? [...boardBounds.min, ...boardBounds.max].join(',')
     : '';
-  const legs = data?.legs ?? null;
+  const legs = copperPathOverlayGeometryLegs(data);
   const routeLegs = data?.routeLegs ?? null;
   const hovered = data?.hovered ?? null;
   const depthMode = data?.depthMode ?? COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE;
@@ -619,10 +661,19 @@ export function buildCopperPathOverlayMesh(
   ) => {
     const len = Math.hypot(bx - ax, by - ay);
     if (len < 1e-9) { disc(ax, ay, halfWidthMm, heightMm, c, 10); return; }
-    const dashMm = pattern === 'pour' ? Math.max(0.4, halfWidthMm * 3) : 0.9;
-    const gapMm = pattern === 'pour' ? dashMm * 0.7 : 1.15;
+    let dashMm = pattern === 'pour' ? Math.max(0.4, halfWidthMm * 3) : 0.9;
+    let gapMm = pattern === 'pour' ? dashMm * 0.7 : 1.15;
+    // Bound triangles at 240 dashes without truncating the hop: a
+    // long narrow pour/fallback hop scales dash+gap period up so the
+    // same 240 dashes span the full length (dash:gap ratio kept).
+    const MAX_DASHES = 240;
+    if (len / (dashMm + gapMm) > MAX_DASHES) {
+      const scale = len / (dashMm + gapMm) / MAX_DASHES;
+      dashMm *= scale;
+      gapMm *= scale;
+    }
     const period = dashMm + gapMm;
-    const count = Math.min(240, Math.ceil(len / period));
+    const count = Math.min(MAX_DASHES, Math.ceil(len / period));
     for (let i = 0; i < count; i++) {
       const d0 = i * period;
       const d1 = Math.min(len, d0 + dashMm);
@@ -793,15 +844,20 @@ export function buildCopperPathOverlayMesh(
     const t = routeLegs.length <= 1 ? 0 : legIdx / (routeLegs.length - 1);
     return new Color('#22d3ee').lerp(new Color('#fb923c'), t);
   };
+  /** Segment tint: warning overrides fallback overrides progress.
+   *  Endpoint rings reuse this for the first/last segment so a
+   *  warning/fallback route never starts/ends in progress tint. */
+  const routeSegmentColor = (
+    leg: RouteOverlayLeg, seg: RouteOverlayLeg['segments'][number], legIdx: number,
+  ): Color => (seg.tintOverride === 'warning' || leg.tintOverride === 'warning'
+    ? new Color(ROUTE_OVERLAY_WARNING_COLOR)
+    : seg.kind === 'fallback-chord'
+      ? new Color(ROUTE_OVERLAY_FALLBACK_COLOR)
+      : progressColor(legIdx));
   routeLegs.forEach((leg, legIdx) => {
     leg.segments.forEach((seg) => {
       const rangeStart = positions.length / 3;
-      const warning = seg.tintOverride === 'warning' || leg.tintOverride === 'warning';
-      const color = warning
-        ? new Color(ROUTE_OVERLAY_WARNING_COLOR)
-        : seg.kind === 'fallback-chord'
-          ? new Color(ROUTE_OVERLAY_FALLBACK_COLOR)
-          : progressColor(legIdx);
+      const color = routeSegmentColor(leg, seg, legIdx);
       const from = seg.from ?? seg.points[0] ?? null;
       const to = seg.to ?? seg.points[seg.points.length - 1] ?? null;
       if (from && to) {
@@ -851,14 +907,14 @@ export function buildCopperPathOverlayMesh(
     const lastSeg = lastLeg.segments[lastLeg.segments.length - 1];
     if (firstSeg?.from) {
       const rangeStart = positions.length / 3;
-      const c = progressColor(0);
+      const c = routeSegmentColor(firstLeg, firstSeg, 0);
       const h = layerYMm(firstSeg.layerName ?? undefined);
       ring(firstSeg.from.x, firstSeg.from.y, 0.42, h + (h >= 0 ? 1 : -1) * (0.09 + Math.abs(firstSeg.zOffsetMm)), c);
       recordRange(firstLeg.legId, -1, rangeStart, c);
     }
     if (lastSeg?.to) {
       const rangeStart = positions.length / 3;
-      const c = progressColor(routeLegs.length - 1);
+      const c = routeSegmentColor(lastLeg, lastSeg, routeLegs.length - 1);
       const h = layerYMm(lastSeg.toLayerName ?? lastSeg.layerName ?? undefined);
       ring(lastSeg.to.x, lastSeg.to.y, 0.42, h + (h >= 0 ? 1 : -1) * (0.09 + Math.abs(lastSeg.zOffsetMm)), c);
       recordRange(lastLeg.legId, -1, rangeStart, c);

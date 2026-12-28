@@ -534,13 +534,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4289:allLayers, L4296:layoutNeighborhood, L4367:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1175 lines)
-- L106:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1178 lines)
+- L110:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (347 lines)
 - L45:resolveEndpoint, L64:POWER_SHORTCUT_PENALTY, L65:GROUND_SHORTCUT_PENALTY, L66:CAPACITOR_HOP_PENALTY, L151:toNode, L154:findPath, L276:findAlternatePaths
 - L297:formatPathReport, L316:findPowerRailPaths
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (751 lines)
-- L185:PathTab
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (780 lines)
+- L214:PathTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (334 lines)
 - L28:serializeConnectivityJson, L84:serializeGraphJson, L105:serializeNetlistCsv, L118:serializePinNetCsv, L134:serializeConnectivityMarkdown, L225:serializePowerTreeReport, L238:serializePowerTreeCsv
 - L280:serializePowerTreeJson
@@ -745,9 +745,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1588 lines)
 - L166:normalizePinRef, L330:buildCopperPathGraph, L1374:queryPinToPin, L1579:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (888 lines)
-- L47:COPPER_PATH_OVERLAY_HOP_CAP, L53:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L94:ROUTE_OVERLAY_WARNING_COLOR, L96:ROUTE_OVERLAY_FALLBACK_COLOR, L105:buildRouteOverlayData, L133:buildCopperPathOverlayData, L180:copperPathLayerColor
-- L204:CopperPathOverlay, L436:applyCopperPathOverlayHover, L468:applyCopperPathOverlayDepthMode, L485:buildCopperPathBoardOccluder, L510:buildCopperPathOverlayMesh
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (944 lines)
+- L47:COPPER_PATH_OVERLAY_HOP_CAP, L53:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L94:ROUTE_OVERLAY_WARNING_COLOR, L96:ROUTE_OVERLAY_FALLBACK_COLOR, L102:EMPTY_LEGS, L104:EMPTY_ROUTE_LEGS, L113:copperPathOverlayGeometryLegs
+- L125:buildRouteOverlayPlaceholderData, L147:buildRouteOverlayData, L175:buildCopperPathOverlayData, L222:copperPathLayerColor, L246:CopperPathOverlay, L478:applyCopperPathOverlayHover, L510:applyCopperPathOverlayDepthMode
+- L527:buildCopperPathBoardOccluder, L552:buildCopperPathOverlayMesh
 ### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (747 lines)
 - L89:copperResistanceOhm, L102:propagationDelayPs, L112:isInternalLayer, L122:resolveLayerCopperOz, L152:resolveLayerDielectricEr, L191:resolveLayerElectrical, L225:estimateImpedanceOhm
 - L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
@@ -933,7 +934,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (1185 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (1200 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -1244,28 +1245,31 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L504: miao single-net build+query
 - L509: LDO single-net build+query
 - L517: testcase10 bounded net query
-### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (389 lines, 21 cases)
-- L48: buildCopperPathOverlayData
-- L49: drops disconnected/missing legs and caps hops with truncation flag
-- L64: validates hover leg/hop
-- L75: returns null when nothing found
-- L82: copperPathLayerColor
-- L83: top cyan, bottom orange, inner distinct, unknown slate
-- L91: buildCopperPathOverlayMesh
-- L92: builds trace + via barrel + pour geometry with vertex colors
-- L124: diff P/N legs keep leg colors; hover dims other leg
-- L143: hover is color-only: positions/geometry untouched, clearing restores base
-- L179: built geometry is identical with and without hover
-- L198: depth mode defaults to xray; occluded depth-tests, toggle is material-only
-- L225: board occluder is a depth-only slab from bounds + thickness
-- L246: hidden viewer layers skip hops
-- L291: route overlay mesh (Milestone 2)
-- L292: component arch lifts toward body side: TOP above, BOTTOM below
-- L304: pour dashes denser than fallback sparse dashes; fallback slate
-- L323: warning tint overrides progress tint; chevrons add geometry on long trace
-- L346: parallel legs offset in Z only, XY identical
-- L367: route hover is color-only, geometry identity preserved
-- L381: buildRouteOverlayData validates hover and empty result
+### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (508 lines, 24 cases)
+- L52: buildCopperPathOverlayData
+- L53: drops disconnected/missing legs and caps hops with truncation flag
+- L68: validates hover leg/hop
+- L79: returns null when nothing found
+- L86: copperPathLayerColor
+- L87: top cyan, bottom orange, inner distinct, unknown slate
+- L95: buildCopperPathOverlayMesh
+- L96: builds trace + via barrel + pour geometry with vertex colors
+- L128: diff P/N legs keep leg colors; hover dims other leg
+- L147: hover is color-only: positions/geometry untouched, clearing restores base
+- L183: built geometry is identical with and without hover
+- L202: depth mode defaults to xray; occluded depth-tests, toggle is material-only
+- L229: board occluder is a depth-only slab from bounds + thickness
+- L250: hidden viewer layers skip hops
+- L295: route overlay mesh (Milestone 2)
+- L296: component arch lifts toward body side: TOP above, BOTTOM below
+- L308: pour dashes denser than fallback sparse dashes; fallback slate
+- L327: warning tint overrides progress tint; chevrons add geometry on long trace
+- L350: parallel legs offset in Z only, XY identical
+- L371: route hover is color-only, geometry identity preserved
+- L385: buildRouteOverlayData validates hover and empty result
+- L393: hover/step/depth publishes keep geometry-legs identity (no rebuild)
+- L433: long narrow pour/fallback dashes scale period: full length, bounded
+- L459: endpoint rings respect warning/fallback tint of first/last leg
 ### pcb-3d-studio/src/__tests__/devicePixelRatio.test.ts (24 lines, 3 cases)
 - L4: getDevicePixelRatio
 - L9: reads the live window DPR
