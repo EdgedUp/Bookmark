@@ -515,10 +515,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3172 lines)
-- L244:parseIpcConnectivityXml, L379:classifyNetName, L400:inferComponentKind, L598:resolveSpanLayers, L1858:buildConnectivity, L2257:articulationPoints, L2433:findShortCandidates
-- L2487:groundReturnDistances, L2743:buildPowerTreeFromRail, L2941:buildAllPowerTrees, L3008:filterNets, L3031:neighborhood, L3074:commonNets, L3086:netsOnLayer
-- L3090:allLayers, L3097:layoutNeighborhood, L3165:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3293 lines)
+- L244:parseIpcConnectivityXml, L379:classifyNetName, L400:inferComponentKind, L593:resolveSpanLayers, L1979:buildConnectivity, L2378:articulationPoints, L2554:findShortCandidates
+- L2608:groundReturnDistances, L2864:buildPowerTreeFromRail, L3062:buildAllPowerTrees, L3129:filterNets, L3152:neighborhood, L3195:commonNets, L3207:netsOnLayer
+- L3211:allLayers, L3218:layoutNeighborhood, L3286:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (870 lines)
@@ -1059,7 +1059,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L290: detects and warns when a repair is not idempotent
 - L303: hashes raw vs repaired and audits selected/unselected
 - L330: builds dated, sanitized export filenames
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (1327 lines, 85 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (1381 lines, 87 cases)
 - L89: classification
 - L90: classifies rails, clock, reset, control, test, NC with evidence
 - L104: infers component kinds from refdes/part
@@ -1095,7 +1095,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L470: redaction removes net names, refdes, parts and board name consistently
 - L487: benchmark: synthetic 5000-part / 2000-net board
 - L488: builds + analyses + paths within a generous bound
-- (+50 more)
+- (+52 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text

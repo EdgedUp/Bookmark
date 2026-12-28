@@ -1199,6 +1199,60 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
     expect(islandsOf(fragments, 'SE')).toBe(1);
   });
 
+  it('VIA fragment group bridges exactly its fragment layers, not assumed-through', () => {
+    const traces = ['L1', 'L2', 'L3', 'L4'].map((layerName) => ({
+      layerName, net: 'FG', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.2, lengthMm: 10,
+    }));
+    // Fragments only on L1+L2 (identical shape, deduped into one bridge):
+    // L3/L4 traces must stay separate -- grouping must not widen the span.
+    const partial = mkGeom({
+      traces,
+      pads: [
+        { layerName: 'L1', net: 'FG', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+        { layerName: 'L2', net: 'FG', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+      ],
+    });
+    expect(islandsOf(partial, 'FG')).toBe(3); // L1+L2, L3, L4
+    // Fragments on all layers (one differing shape => separate group, still
+    // fragment-unioned) bridge everything into one island.
+    const full = mkGeom({
+      traces,
+      pads: [
+        { layerName: 'L1', net: 'FG', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+        { layerName: 'L2', net: 'FG', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+        { layerName: 'L3', net: 'FG', x: 5, y: 0, widthMm: 0.8, heightMm: 0.8, diameterMm: 0.8, padUsage: 'VIA' },
+        { layerName: 'L4', net: 'FG', x: 5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6, padUsage: 'VIA' },
+      ],
+    });
+    expect(islandsOf(full, 'FG')).toBe(1);
+  });
+
+  it('per-pad radius tiers: oversized pad and wide trace remain reachable, small pads stay local', () => {
+    // Oversized pad (r=6, above top tier) endpoint must be found by a small
+    // pad 5.5mm away; a small pad 7mm away must not connect.
+    const big = mkGeom({
+      pads: [
+        { layerName: 'L1', net: 'RP', x: 0, y: 0, widthMm: 12, heightMm: 12, diameterMm: 12 },
+        { layerName: 'L1', net: 'RP', x: 5.5, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+        { layerName: 'L1', net: 'RP', x: -7, y: 0, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+      ],
+    });
+    expect(islandsOf(big, 'RP')).toBe(2);
+    // Wide trace (halfW=3) mid-segment must be found by a small pad near its
+    // edge, even though other traces on the net are narrow.
+    const wide = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'RP', x1: 0, y1: 0, x2: 20, y2: 0, widthMm: 6, lengthMm: 20 },
+        { layerName: 'L1', net: 'RP', x1: 0, y1: 30, x2: 20, y2: 30, widthMm: 0.2, lengthMm: 20 },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'RP', x: 10, y: 3.2, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+        { layerName: 'L1', net: 'RP', x: 10, y: 10, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6 },
+      ],
+    });
+    expect(islandsOf(wide, 'RP')).toBe(3); // wide trace+pad, narrow trace, lone pad
+  });
+
   it('partial via endpoint is not reachable from a conductor layer outside its known span', () => {
     const geom = mkGeom({
       traces: [
