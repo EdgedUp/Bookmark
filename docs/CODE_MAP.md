@@ -548,9 +548,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25:computeProcrustes2D, L91:computeProcrustesRobust2D, L130:detectNetRenames
 ### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1111 lines)
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1443 lines)
 - L34:ALL_DRC_RULES, L50:isDummyNetName, L56:DRC_PRESETS, L124:pointToSegmentDist, L161:segmentToSegmentDist, L180:pointToPolygonEdgeDist, L196:pointInPolygon
-- L214:runDrcChecks, L1077:serializeDrcReportCsv
+- L214:runDrcChecks, L1409:serializeDrcReportCsv
 ### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (702 lines)
 - L49:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/drcWaivers.ts (53 lines)
@@ -1143,7 +1143,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L48: estimateFeatureCount
 - L49: counts tessellating feature tags
 - L55: caps past the top tier instead of scanning forever
-### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (494 lines, 12 cases)
+### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (674 lines, 21 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
 - L63: computes structural BOM deltas and visual green/red copper raster diff
@@ -1156,6 +1156,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L351: ignores floating-copper warnings for unassigned copper text outside the board…
 - L381: uses composite cross-shaped footprints so corner passives next to quad flatpa…
 - L446: skips dummy/no-connect nets in ERC and enforces per-rule caps and disabledRul…
+- L495: pad-aware DRC clearance (P0-2)
+- L509: flags pad-pad, pad-trace with exact rect/circle shapes, ignores same net and …
+- L532: uses via pad diameter, not drill diameter, against foreign trace/pad/polygon
+- L548: flags trace-polygon and polygon-polygon, respects anti-pad cutouts
+- L574: resolves layer aliases and hole spans (blind via only on spanned layers)
+- L595: stays bounded on dense pad fields (spatial index, exact counts)
+- L611: pad-aware DRC review fixes
+- L623: keeps real via pad inside anti-pad cutout; blind endpoint pad diameter; NC pa…
+- L655: alias encoding wins over appended conductor listing; layerless pad not intern…
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly

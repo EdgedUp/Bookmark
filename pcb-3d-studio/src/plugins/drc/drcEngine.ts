@@ -381,9 +381,11 @@ export function runDrcChecks(
     }
   }
 
-  // 4. Trace-to-Trace Clearance Check per Conductor Layer via SpatialIndex R-Tree
-  // Arc segments with center/direction metadata are sampled into short chords
-  // so curved routing clearances are accurate rather than chord-approximated.
+  // 4. Pad-aware copper clearance per conductor layer: trace capsules,
+  // exact pad shapes (round vs oriented rect), polygon pours with anti-pad
+  // cutouts, and drill/via effective copper (pad diameter, not just drill).
+  // Every foreign-net pair on a shared layer is checked; a spatial index
+  // expanded by only the clearance limit bounds candidate pairs.
   const expandSegment = (seg: IpcTraceSegment): IpcTraceSegment[] => {
     if (!seg.isArc || seg.centerX === undefined || seg.centerY === undefined) return [seg];
     const cx = seg.centerX;
@@ -395,7 +397,7 @@ export function runDrcChecks(
     let delta = seg.clockwise ? a1 - a2 : a2 - a1;
     while (delta < 0) delta += Math.PI * 2;
     while (delta > Math.PI * 2) delta -= Math.PI * 2;
-    const steps = Math.max(2, Math.min(24, Math.ceil(delta / (Math.PI / 12))));
+    const steps = Math.max(2, Math.min(64, Math.ceil(delta / (Math.PI / 48))));
     const out: IpcTraceSegment[] = [];
     let px = seg.x1;
     let py = seg.y1;
@@ -403,239 +405,569 @@ export function runDrcChecks(
       const ang = seg.clockwise ? a1 - (delta * s) / steps : a1 + (delta * s) / steps;
       const nx = s === steps ? seg.x2 : cx + r * Math.cos(ang);
       const ny = s === steps ? seg.y2 : cy + r * Math.sin(ang);
-      out.push({
-        ...seg,
-        x1: px,
-        y1: py,
-        x2: nx,
-        y2: ny,
-        lengthMm: Math.hypot(nx - px, ny - py),
-        isArc: false,
-      });
+      out.push({ ...seg, x1: px, y1: py, x2: nx, y2: ny, lengthMm: Math.hypot(nx - px, ny - py), isArc: false });
       px = nx;
       py = ny;
     }
     return out;
   };
 
-  const byLayer = new Map<string, IpcTraceSegment[]>();
+  // Canonical layer resolution: exact conductor name, else vendor alias
+  // (top_pads_2 = layer 2, F.Cu/B.Cu/In1.Cu, L3, ...). Unknown names keep
+  // their own normalized key so same-name features still check together.
+  const conductorOrder = new Map<string, number>();
+  geometry.conductorLayers.forEach((name, idx) => conductorOrder.set(name.toLowerCase(), idx));
+  const resolveLayerIdx = (layerName: string | undefined): number | null => {
+    if (!layerName) return null;
+    const s = layerName.trim().toLowerCase();
+    if (/(?:mask|silk|paste|solder|legend|fab|assembly|courtyard)/.test(s)) return null;
+    const n = geometry.conductorLayers.length;
+    if (n === 0) return null;
+    // Encoded alias index wins over exact listing (exporters append e.g.
+    // top_pads_1 after TOP/BOTTOM in the conductor list).
+    const aliasM = /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via)_?(\d+)(?:[^0-9]|$)/.exec(s);
+    if (aliasM) {
+      const idx = Number(aliasM[1]);
+      if (idx >= 1 && idx <= n) return idx - 1;
+    }
+    const exact = conductorOrder.get(s);
+    if (exact !== undefined) return exact;
+    if (s === 'f.cu' || s === 'top' || s === 'gtl') return 0;
+    if (s === 'b.cu' || s === 'bot' || s === 'bottom' || s === 'gbl') return n - 1;
+    const inM = /(?:^|[^a-z])(?:in|inner)_?(\d+)(?:\.cu|[^0-9]|$)/.exec(s);
+    if (inM) {
+      const num = Number(inM[1]);
+      return num >= 1 && num < n ? num : null;
+    }
+    for (const re of [
+      /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via|layer|cu|sig|signal|plane)_?(\d+)(?:[^0-9]|$)/,
+      /(?:^|[^a-z])l(\d+)(?:\.cu|[^0-9]|$)/,
+    ]) {
+      const m = re.exec(s);
+      if (m) {
+        const idx = Number(m[1]);
+        return idx >= 1 && idx <= n ? idx - 1 : null;
+      }
+    }
+    if (/^top(?:_|$)/.test(s)) return 0;
+    if (/^(?:bot|bottom)(?:_|$)/.test(s)) return n - 1;
+    return null;
+  };
+  const layerKeyOf = (layerName: string | undefined): string => {
+    const idx = resolveLayerIdx(layerName);
+    if (idx !== null) return `L${idx}`;
+    return `N:${(layerName ?? '').trim().toLowerCase()}`;
+  };
+  const layerDisplayOf = (key: string, fallback: string): string =>
+    key.startsWith('L') ? geometry.conductorLayers[Number(key.slice(1))] ?? fallback : fallback;
+  const spanLayerKeys = (fromLayer?: string, toLayer?: string): string[] | null => {
+    if (!fromLayer && !toLayer) return null;
+    const i1 = resolveLayerIdx(fromLayer);
+    const i2 = resolveLayerIdx(toLayer);
+    if (fromLayer && toLayer && (i1 === null || i2 === null)) return null;
+    if (i1 === null && i2 === null) return null;
+    const lo = Math.min(i1 ?? i2!, i2 ?? i1!);
+    const hi = Math.max(i1 ?? i2!, i2 ?? i1!);
+    const keys: string[] = [];
+    for (let i = lo; i <= hi; i++) keys.push(`L${i}`);
+    return keys;
+  };
+  const allConductorKeys = geometry.conductorLayers.map((_, i) => `L${i}`);
+
+  interface OrientedRect { cx: number; cy: number; halfW: number; halfH: number; cos: number; sin: number }
+  const rectCorners = (r: OrientedRect) =>
+    [
+      { x: -r.halfW, y: -r.halfH }, { x: r.halfW, y: -r.halfH },
+      { x: r.halfW, y: r.halfH }, { x: -r.halfW, y: r.halfH },
+    ].map((p) => ({ x: r.cx + p.x * r.cos - p.y * r.sin, y: r.cy + p.x * r.sin + p.y * r.cos }));
+  const pointToRectDist = (px: number, py: number, r: OrientedRect): number => {
+    const dx = px - r.cx;
+    const dy = py - r.cy;
+    const lx = Math.abs(dx * r.cos + dy * r.sin) - r.halfW;
+    const ly = Math.abs(-dx * r.sin + dy * r.cos) - r.halfH;
+    if (lx <= 0 && ly <= 0) return 0;
+    return Math.hypot(Math.max(lx, 0), Math.max(ly, 0));
+  };
+  const segmentToRectDist = (x1: number, y1: number, x2: number, y2: number, r: OrientedRect): number => {
+    if (pointToRectDist(x1, y1, r) === 0 || pointToRectDist(x2, y2, r) === 0) return 0;
+    const c = rectCorners(r);
+    let min = Infinity;
+    for (let i = 0; i < 4; i++) {
+      const a = c[i];
+      const b = c[(i + 1) % 4];
+      min = Math.min(min, segmentToSegmentDist(x1, y1, x2, y2, a.x, a.y, b.x, b.y));
+      if (min === 0) return 0;
+    }
+    return min;
+  };
+  const rectToRectDist = (a: OrientedRect, b: OrientedRect): number => {
+    const ca = rectCorners(a);
+    const cb = rectCorners(b);
+    if (ca.some((p) => pointToRectDist(p.x, p.y, b) === 0)) return 0;
+    if (cb.some((p) => pointToRectDist(p.x, p.y, a) === 0)) return 0;
+    let min = Infinity;
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 4; j++) {
+        min = Math.min(min, segmentToSegmentDist(
+          ca[i].x, ca[i].y, ca[(i + 1) % 4].x, ca[(i + 1) % 4].y,
+          cb[j].x, cb[j].y, cb[(j + 1) % 4].x, cb[(j + 1) % 4].y,
+        ));
+        if (min === 0) return 0;
+      }
+    }
+    return min;
+  };
+
+  type CopperKind = 'trace' | 'pad' | 'polygon' | 'hole';
+  interface CopperItem {
+    kind: CopperKind;
+    net: string;
+    label: string;
+    layerKey: string;
+    layerName: string;
+    minX: number; minY: number; maxX: number; maxY: number;
+    cx: number; cy: number;
+    seg?: IpcTraceSegment;
+    circleR?: number;
+    rect?: OrientedRect;
+    points?: ReadonlyArray<{ x: number; y: number }>;
+    cutouts?: Array<ReadonlyArray<{ x: number; y: number }>>;
+    holeSpanTag?: string;
+    checkAllNets?: boolean;
+  }
+  const itemsByLayer = new Map<string, CopperItem[]>();
+  const addItem = (item: CopperItem) => {
+    const list = itemsByLayer.get(item.layerKey) ?? [];
+    list.push(item);
+    itemsByLayer.set(item.layerKey, list);
+  };
+  const bboxOfPoints = (pts: ReadonlyArray<{ x: number; y: number }>) => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return { minX, minY, maxX, maxY };
+  };
+
   for (const seg of geometry.traces) {
-    const list = byLayer.get(seg.layerName) ?? [];
-    for (const part of expandSegment(seg)) list.push(part);
-    byLayer.set(seg.layerName, list);
-  }
-  // Polygon-to-pad clearance for solid copper pours, respecting anti-pad cutout holes (isHole) on every layer.
-  if (geometry.polygons?.length && geometry.pads.length) {
-    type HoleEntry = {
-      points: ReadonlyArray<{ x: number; y: number }>;
-      minX: number;
-      minY: number;
-      maxX: number;
-      maxY: number;
-    };
-    const holesByLayer = new Map<string, HoleEntry[]>();
-    for (const h of geometry.polygons) {
-      if (!h.isHole || h.points.length < 3) continue;
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      for (const pt of h.points) {
-        if (pt.x < minX) minX = pt.x;
-        if (pt.y < minY) minY = pt.y;
-        if (pt.x > maxX) maxX = pt.x;
-        if (pt.y > maxY) maxY = pt.y;
-      }
-      const arr = holesByLayer.get(h.layerName) ?? [];
-      arr.push({ points: h.points, minX, minY, maxX, maxY });
-      holesByLayer.set(h.layerName, arr);
-    }
-
-    for (const p of geometry.polygons) {
-      if (p.isHole || !p.net || p.points.length < 3) continue;
-      let pMinX = Infinity;
-      let pMinY = Infinity;
-      let pMaxX = -Infinity;
-      let pMaxY = -Infinity;
-      for (const pt of p.points) {
-        if (pt.x < pMinX) pMinX = pt.x;
-        if (pt.y < pMinY) pMinY = pt.y;
-        if (pt.x > pMaxX) pMaxX = pt.x;
-        if (pt.y > pMaxY) pMaxY = pt.y;
-      }
-      const layerHoles = holesByLayer.get(p.layerName) ?? [];
-      const padTol = config.minTraceClearanceMm + 0.5;
-      for (const pad of geometry.pads) {
-        if (!pad.net || pad.net === p.net) continue;
-        if (pad.layerName && pad.layerName !== p.layerName) continue;
-        if (
-          pad.x < pMinX - padTol ||
-          pad.x > pMaxX + padTol ||
-          pad.y < pMinY - padTol ||
-          pad.y > pMaxY + padTol
-        ) {
-          continue;
-        }
-
-        let inCutout: HoleEntry | null = null;
-        for (const h of layerHoles) {
-          if (pad.x < h.minX || pad.x > h.maxX || pad.y < h.minY || pad.y > h.maxY) continue;
-          if (pointInPolygon(pad.x, pad.y, h.points)) {
-            inCutout = h;
-            break;
-          }
-        }
-
-        let edgeDist: number;
-        if (inCutout) {
-          edgeDist = pointToPolygonEdgeDist(pad.x, pad.y, inCutout.points) - pad.diameterMm / 2;
-        } else if (pointInPolygon(pad.x, pad.y, p.points)) {
-          edgeDist = -(pointToPolygonEdgeDist(pad.x, pad.y, p.points) + pad.diameterMm / 2);
-        } else {
-          edgeDist = pointToPolygonEdgeDist(pad.x, pad.y, p.points) - pad.diameterMm / 2;
-        }
-
-        if (edgeDist < config.minTraceClearanceMm - 1e-5) {
-          push({
-            rule: 'trace-clearance',
-            severity: edgeDist < 0 ? 'error' : 'warning',
-            message: `Pad (${pad.net}) clearance ${Math.max(0, edgeDist).toFixed(3)} mm to polygon (${p.net}) on ${p.layerName} < ${config.minTraceClearanceMm.toFixed(3)} mm`,
-            measuredMm: Math.max(0, edgeDist),
-            limitMm: config.minTraceClearanceMm,
-            layerName: p.layerName,
-            netName: pad.net,
-            xMm: pad.x,
-            yMm: pad.y,
-            targetIds: [`net/${pad.net}`, `net/${p.net}`],
-          });
-        }
-      }
-    }
-  }
-  const clearancePad = config.minTraceClearanceMm + 0.5;
-  for (const [layerName, segs] of byLayer.entries()) {
-    const indexed: SpatialEntry<{ idx: number; seg: IpcTraceSegment }>[] = segs.map((seg, idx) => ({
-      minX: Math.min(seg.x1, seg.x2) - seg.widthMm / 2,
-      minY: Math.min(seg.y1, seg.y2) - seg.widthMm / 2,
-      maxX: Math.max(seg.x1, seg.x2) + seg.widthMm / 2,
-      maxY: Math.max(seg.y1, seg.y2) + seg.widthMm / 2,
-      item: { idx, seg },
-    }));
-    const tree = SpatialIndex.bulkLoad(indexed);
-    for (let i = 0; i < indexed.length; i++) {
-      const a = indexed[i];
-      const candidates = tree.search({
-        minX: a.minX - clearancePad,
-        minY: a.minY - clearancePad,
-        maxX: a.maxX + clearancePad,
-        maxY: a.maxY + clearancePad,
+    if (!seg.net) continue;
+    for (const part of expandSegment(seg)) {
+      const hw = Math.max(0, part.widthMm) / 2;
+      const key = layerKeyOf(part.layerName);
+      addItem({
+        kind: 'trace', net: part.net, label: `Trace (${part.net})`,
+        layerKey: key, layerName: layerDisplayOf(key, part.layerName),
+        minX: Math.min(part.x1, part.x2) - hw, minY: Math.min(part.y1, part.y2) - hw,
+        maxX: Math.max(part.x1, part.x2) + hw, maxY: Math.max(part.y1, part.y2) + hw,
+        cx: (part.x1 + part.x2) / 2, cy: (part.y1 + part.y2) / 2, seg: part, checkAllNets: isDummyNetName(part.net),
       });
-      for (const b of candidates) {
-        if (b.item.idx <= i) continue;
-        const sa = a.item.seg;
-        const sb = b.item.seg;
-        if (!sa.net || !sb.net || sa.net === sb.net) continue;
-        const centerDist = segmentToSegmentDist(sa.x1, sa.y1, sa.x2, sa.y2, sb.x1, sb.y1, sb.x2, sb.y2);
-        const gap = centerDist - (sa.widthMm + sb.widthMm) / 2;
-        if (gap < config.minTraceClearanceMm - 1e-5) {
-          push({
-            rule: 'trace-clearance',
-            severity: gap < config.minTraceClearanceMm * 0.6 ? 'error' : 'warning',
-            message: `Clearance ${Math.max(0, gap).toFixed(3)} mm between ${sa.net} and ${sb.net} on ${layerName} < ${config.minTraceClearanceMm.toFixed(3)} mm`,
-            measuredMm: Math.max(0, gap),
-            limitMm: config.minTraceClearanceMm,
-            layerName,
-            netName: sa.net,
-            xMm: (sa.x1 + sb.x1) / 2,
-            yMm: (sa.y1 + sb.y1) / 2,
-            targetIds: [`net/${sa.net}`, `net/${sb.net}`],
-          });
-        }
+    }
+  }
+
+  // Pad shape inference mirrors connectivity: diameter == width == height
+  // is round (rotation-invariant); otherwise oriented rect from w/h.
+  const padShape = (pad: (typeof geometry.pads)[number]): { circleR?: number; rect?: OrientedRect; extent: number } | null => {
+    const w = pad.widthMm ?? 0;
+    const h = pad.heightMm ?? 0;
+    const d = pad.diameterMm ?? 0;
+    const tol = Math.max(0.01, 0.02 * Math.max(w, h, d));
+    // Ambiguous w==h==diameter (round vs square RectCenter indistinguishable
+    // in parser output): treated round; square-corner clearance needs shape
+    // kind carried through the parser (tracked P1 primitive coverage).
+    if (d > 0 && (!(w > 0 && h > 0) || (Math.abs(w - d) <= tol && Math.abs(h - d) <= tol))) {
+      return { circleR: d / 2, extent: d / 2 };
+    }
+    if (w > 0 && h > 0) {
+      const theta = ((pad.rotationDeg ?? 0) * Math.PI) / 180;
+      return {
+        rect: { cx: pad.x, cy: pad.y, halfW: w / 2, halfH: h / 2, cos: Math.cos(theta), sin: Math.sin(theta) },
+        extent: Math.hypot(w, h) / 2,
+      };
+    }
+    const only = Math.max(w, h, d);
+    return only > 0 ? { circleR: only / 2, extent: only / 2 } : null;
+  };
+  const knownLayerKeys = new Set<string>([
+    ...allConductorKeys,
+    ...geometry.traces.map((t) => layerKeyOf(t.layerName)),
+    ...(geometry.polygons ?? []).map((p) => layerKeyOf(p.layerName)),
+  ]);
+  const solidsByLayerKey = new Map<string, Array<{ net: string; points: ReadonlyArray<{x:number;y:number}>; bb: ReturnType<typeof bboxOfPoints> }>>();
+  const cutoutsByLayerKey = new Map<string, Array<{ points: ReadonlyArray<{x:number;y:number}>; bb: ReturnType<typeof bboxOfPoints> }>>();
+  for (const poly of geometry.polygons ?? []) {
+    if (poly.points.length < 3) continue;
+    const k = layerKeyOf(poly.layerName);
+    const entry = { net: poly.net, points: poly.points, bb: bboxOfPoints(poly.points) };
+    const map = poly.isHole ? cutoutsByLayerKey : solidsByLayerKey;
+    const list = map.get(k) ?? [];
+    list.push(entry);
+    map.set(k, list);
+  }
+  // 'cutout' = center inside an anti-pad cutout of a foreign pour (real pad
+  // copper); 'solid' = inside foreign pour with no cutout (anti-pad marker
+  // fragment / pad-removed); null = not covered.
+  const foreignPourState = (layerKey: string, net: string, x: number, y: number): 'cutout' | 'solid' | null => {
+    let covered = false;
+    for (const poly of solidsByLayerKey.get(layerKey) ?? []) {
+      if (poly.net && poly.net === net) continue;
+      const bb = poly.bb;
+      if (x < bb.minX || x > bb.maxX || y < bb.minY || y > bb.maxY) continue;
+      if (!pointInPolygon(x, y, poly.points)) continue;
+      covered = true;
+      for (const cut of cutoutsByLayerKey.get(layerKey) ?? []) {
+        const cb = cut.bb;
+        if (x < cb.minX || x > cb.maxX || y < cb.minY || y > cb.maxY) continue;
+        if (pointInPolygon(x, y, cut.points)) return 'cutout';
       }
     }
-
-    // Precompute vertical layer-span index map for blind/buried/back-drill filtering
-    // (holes without fromLayer/toLayer default to full through-hole span).
-    const conductorLayerOrder = new Map<string, number>();
-    geometry.conductorLayers.forEach((name, idx) => {
-      conductorLayerOrder.set(name.toLowerCase(), idx);
+    return covered ? 'solid' : null;
+  };
+  const padItemXY = new Set<string>();
+  for (const pad of geometry.pads) {
+    if (!pad.net) continue;
+    const shape = padShape(pad);
+    if (!shape) continue;
+    let keys: string[];
+    const span = spanLayerKeys(pad.fromLayer, pad.toLayer);
+    if (pad.layerName && resolveLayerIdx(pad.layerName) !== null) keys = [layerKeyOf(pad.layerName)];
+    else if (span) keys = span;
+    else if (pad.layerName) {
+      // Soldermask/silkscreen/paste pad copies are not copper.
+      if (!knownLayerKeys.has(layerKeyOf(pad.layerName))) continue;
+      keys = [layerKeyOf(pad.layerName)];
+    } else {
+      // Layerless pad: outer layers only, never replicated internally.
+      keys = allConductorKeys.length
+        ? [...new Set([allConductorKeys[0], allConductorKeys[allConductorKeys.length - 1]])]
+        : ['N:'];
+    }
+    // Pad fragments inside a foreign pour with no anti-pad cutout are
+    // clearance markers / pad-removed, not copper. Inside a cutout the
+    // pad is real copper and stays.
+    keys = keys.filter((key) => {
+      if (foreignPourState(key, pad.net, pad.x, pad.y) !== 'solid') return true;
+      const idx = key.startsWith('L') ? Number(key.slice(1)) : -1;
+      const isInternal = idx > 0 && idx < geometry.conductorLayers.length - 1;
+      return !((pad.padUsage ?? '').toUpperCase() === 'VIA' || isInternal);
     });
-    const lastLayerIdx = Math.max(0, geometry.conductorLayers.length - 1);
-    const resolveHoleSpan = (h: (typeof geometry.holes)[number]): [number, number] => {
-      if (!h.fromLayer && !h.toLayer) return [0, lastLayerIdx];
-      const i1 = h.fromLayer ? conductorLayerOrder.get(h.fromLayer.toLowerCase()) : undefined;
-      const i2 = h.toLayer ? conductorLayerOrder.get(h.toLayer.toLowerCase()) : undefined;
-      if (i1 === undefined && i2 === undefined) return [0, lastLayerIdx];
-      if (i1 !== undefined && i2 === undefined) return [i1, i1];
-      if (i1 === undefined && i2 !== undefined) return [i2, i2];
-      return [Math.min(i1!, i2!), Math.max(i1!, i2!)];
-    };
-    const holeSpansLayer = (h: (typeof geometry.holes)[number], targetLayer: string): boolean => {
-      if (!h.fromLayer && !h.toLayer) return true;
-      const idx = conductorLayerOrder.get(targetLayer.toLowerCase());
-      if (idx === undefined) return true;
-      const [lo, hi] = resolveHoleSpan(h);
-      return idx >= lo && idx <= hi;
-    };
-    const formatHoleSpan = (h: (typeof geometry.holes)[number]): string => {
-      if (!h.fromLayer && !h.toLayer) return '[TH]';
-      return `[${h.fromLayer ?? '?'}–${h.toLayer ?? '?'}]`;
-    };
+    if (!keys.length) continue;
+    for (const key of keys) {
+      padItemXY.add(`${key}|${Math.round(pad.x * 1000)}|${Math.round(pad.y * 1000)}`);
+      addItem({
+        kind: 'pad', net: pad.net,
+        label: `Pad (${pad.net})${pad.componentRef ? ` ${pad.componentRef}` : ''}`,
+        layerKey: key, layerName: layerDisplayOf(key, pad.layerName || 'all layers'),
+        minX: pad.x - shape.extent, minY: pad.y - shape.extent,
+        maxX: pad.x + shape.extent, maxY: pad.y + shape.extent,
+        cx: pad.x, cy: pad.y, circleR: shape.circleR, rect: shape.rect, checkAllNets: isDummyNetName(pad.net),
+      });
+    }
+  }
 
-    // Drill / via hole-to-copper trace clearance on this layer (NPTH checked against all nets).
-    // Only holes whose vertical span intersects `layerName` are checked, and multi-segment
-    // collisions for the same (hole, layer, traceNet) are deduplicated to the worst-case gap.
-    if (geometry.holes.length > 0 && indexed.length > 0) {
-      for (let hIdx = 0; hIdx < geometry.holes.length; hIdx++) {
-        const h = geometry.holes[hIdx];
-        if (!holeSpansLayer(h, layerName)) continue;
-        const holeRadius = h.diameterMm / 2;
-        if (holeRadius <= 0) continue;
-        const candidates = tree.search({
-          minX: h.x - holeRadius - clearancePad,
-          minY: h.y - holeRadius - clearancePad,
-          maxX: h.x + holeRadius + clearancePad,
-          maxY: h.y + holeRadius + clearancePad,
-        });
-        const isNonPlated = !h.net || h.platingStatus === 'NONPLATED';
-        const worstByNet = new Map<string, { seg: IpcTraceSegment; gap: number }>();
-        for (const cand of candidates) {
-          const seg = cand.item.seg;
-          if (!isNonPlated && h.net && seg.net && h.net === seg.net) continue;
-          const gap =
-            pointToSegmentDist(h.x, h.y, seg.x1, seg.y1, seg.x2, seg.y2) -
-            holeRadius -
-            seg.widthMm / 2;
-          if (gap < config.minTraceClearanceMm - 1e-5) {
-            const netKey = seg.net || '__unassigned__';
-            const prev = worstByNet.get(netKey);
-            if (!prev || gap < prev.gap) worstByNet.set(netKey, { seg, gap });
+  // Polygons with associated anti-pad cutouts. A cutout belongs to a solid
+  // on the same layer containing its center (net match when declared);
+  // unassociated cutouts apply layer-wide (legacy exporter shape).
+  const solidPolys = (geometry.polygons ?? []).filter((p) => !p.isHole && p.net && p.points.length >= 3);
+  const cutoutPolys = (geometry.polygons ?? []).filter((p) => p.isHole && p.points.length >= 3);
+  const cutoutsBySolid = new Map<number, Array<ReadonlyArray<{ x: number; y: number }>>>();
+  const layerWideCutouts = new Map<string, Array<ReadonlyArray<{ x: number; y: number }>>>();
+  for (const cut of cutoutPolys) {
+    const cutKey = layerKeyOf(cut.layerName);
+    const bb = bboxOfPoints(cut.points);
+    const ccx = (bb.minX + bb.maxX) / 2;
+    const ccy = (bb.minY + bb.maxY) / 2;
+    let assigned = false;
+    solidPolys.forEach((solid, si) => {
+      if (layerKeyOf(solid.layerName) !== cutKey) return;
+      if (cut.net && solid.net !== cut.net) return;
+      const sb = bboxOfPoints(solid.points);
+      if (ccx < sb.minX || ccx > sb.maxX || ccy < sb.minY || ccy > sb.maxY) return;
+      if (!pointInPolygon(ccx, ccy, solid.points)) return;
+      const list = cutoutsBySolid.get(si) ?? [];
+      list.push(cut.points);
+      cutoutsBySolid.set(si, list);
+      assigned = true;
+    });
+    if (!assigned) {
+      const list = layerWideCutouts.get(cutKey) ?? [];
+      list.push(cut.points);
+      layerWideCutouts.set(cutKey, list);
+    }
+  }
+  solidPolys.forEach((poly, si) => {
+    const key = layerKeyOf(poly.layerName);
+    const bb = bboxOfPoints(poly.points);
+    addItem({
+      kind: 'polygon', net: poly.net, label: `polygon (${poly.net})`,
+      layerKey: key, layerName: layerDisplayOf(key, poly.layerName),
+      ...bb, cx: (bb.minX + bb.maxX) / 2, cy: (bb.minY + bb.maxY) / 2,
+      points: poly.points,
+      cutouts: [...(cutoutsBySolid.get(si) ?? []), ...(layerWideCutouts.get(key) ?? [])], checkAllNets: isDummyNetName(poly.net),
+    });
+  });
+
+  // Holes: effective copper is the pad diameter for plated holes (the old
+  // drill-only radius passed foreign traces overlapping the via pad);
+  // NPTH has no pad and is checked against every net.
+  const padDiamByLayerXY = new Map<string, number>();
+  for (const pad of geometry.pads) {
+    if (!pad.layerName) continue;
+    const d = Math.max(pad.diameterMm ?? 0, pad.widthMm ?? 0, pad.heightMm ?? 0);
+    if (!(d > 0)) continue;
+    const k = `${layerKeyOf(pad.layerName)}|${Math.round(pad.x * 1000)}|${Math.round(pad.y * 1000)}`;
+    padDiamByLayerXY.set(k, Math.max(padDiamByLayerXY.get(k) ?? 0, d));
+  }
+  for (const hole of geometry.holes) {
+    const isNonPlated = !hole.net || hole.platingStatus === 'NONPLATED';
+    if (!(hole.diameterMm > 0)) continue;
+    const span = spanLayerKeys(hole.fromLayer, hole.toLayer);
+    const keys = span ?? [...new Set([...allConductorKeys, ...itemsByLayer.keys()])];
+    const spanTag = !hole.fromLayer && !hole.toLayer ? '[TH]' : `[${hole.fromLayer ?? '?'}–${hole.toLayer ?? '?'}]`;
+    for (const key of keys) {
+      // padDiameterMm is the max over all layers (often the plane anti-pad
+      // clearance). Per layer: matching pad feature wins; foreign plane
+      // layers see only the barrel; outer layers keep the pad; internal
+      // layers without a pad feature are pad-removed (drill only) when the
+      // export carries pad features at all.
+      let effD = hole.diameterMm;
+      if (!isNonPlated) {
+        const xyKey = `${key}|${Math.round(hole.x * 1000)}|${Math.round(hole.y * 1000)}`;
+        const matchD = padDiamByLayerXY.get(xyKey);
+        const idx = key.startsWith('L') ? Number(key.slice(1)) : -1;
+        const isOuter = idx === 0 || idx === geometry.conductorLayers.length - 1;
+        const spanLo = span?.[0];
+        const spanHi = span?.[span.length - 1];
+        const isSpanEndpoint = !!span && (key === spanLo || key === spanHi);
+        const pourState = foreignPourState(key, hole.net, hole.x, hole.y);
+        if (padItemXY.has(xyKey)) effD = hole.diameterMm; // exact pad item already checked
+        else if (pourState === 'solid') effD = hole.diameterMm;
+        else if (matchD && pourState !== 'cutout') effD = Math.max(hole.diameterMm, matchD);
+        else if (isOuter || isSpanEndpoint || geometry.pads.length === 0 || pourState === 'cutout') {
+          effD = Math.max(hole.diameterMm, hole.padDiameterMm ?? 0, matchD ?? 0);
+        }
+      }
+      addItem({
+        kind: 'hole', net: hole.net,
+        label: hole.net ? `Via/Hole (${hole.net}) ${spanTag}` : `NPTH drill ${spanTag}`,
+        layerKey: key, layerName: layerDisplayOf(key, key),
+        minX: hole.x - effD / 2, minY: hole.y - effD / 2,
+        maxX: hole.x + effD / 2, maxY: hole.y + effD / 2,
+        cx: hole.x, cy: hole.y, circleR: effD / 2,
+        holeSpanTag: spanTag, checkAllNets: isNonPlated || isDummyNetName(hole.net),
+      });
+    }
+  }
+
+  const cutoutBboxCache = new WeakMap<object, ReturnType<typeof bboxOfPoints>>();
+  const cachedBbox = (pts: ReadonlyArray<{ x: number; y: number }>) => {
+    let bb = cutoutBboxCache.get(pts);
+    if (!bb) { bb = bboxOfPoints(pts); cutoutBboxCache.set(pts, bb); }
+    return bb;
+  };
+  const inCutout = (item: CopperItem, x: number, y: number): ReadonlyArray<{ x: number; y: number }> | null => {
+    for (const cut of item.cutouts ?? []) {
+      const bb = cachedBbox(cut);
+      if (x < bb.minX || x > bb.maxX || y < bb.minY || y > bb.maxY) continue;
+      if (pointInPolygon(x, y, cut)) return cut;
+    }
+    return null;
+  };
+  const inRegion = (item: CopperItem, x: number, y: number): boolean =>
+    !!item.points && pointInPolygon(x, y, item.points) && !inCutout(item, x, y);
+  const edgeDistCapped = (
+    pts: ReadonlyArray<{ x: number; y: number }>,
+    distToEdge: (a: { x: number; y: number }, b: { x: number; y: number }) => number,
+  ): number => {
+    let min = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const d = distToEdge(pts[i], pts[(i + 1) % pts.length]);
+      if (d < min) min = d;
+      if (min === 0) return 0;
+    }
+    return min;
+  };
+  // Signed gap from a non-polygon shape to a polygon region (solid minus cutouts).
+  const shapeToPolygonGap = (shape: CopperItem, poly: CopperItem): number => {
+    const pts = poly.points!;
+    if (shape.kind === 'trace' && shape.seg) {
+      const s = shape.seg;
+      const hw = Math.max(0, s.widthMm) / 2;
+      const crosses = edgeDistCapped(pts, (a, b) => segmentToSegmentDist(s.x1, s.y1, s.x2, s.y2, a.x, a.y, b.x, b.y)) === 0;
+      if (inRegion(poly, s.x1, s.y1) || inRegion(poly, s.x2, s.y2) || (crosses && !inCutout(poly, shape.cx, shape.cy))) {
+        // Centerline in copper, or crossing the solid boundary outside a cutout.
+        if (inRegion(poly, s.x1, s.y1) || inRegion(poly, s.x2, s.y2)) return -hw;
+        // Crossing only through a cutout is not copper contact; verify a
+        // boundary crossing point lies outside every cutout.
+        let contact = false;
+        for (let i = 0; i < pts.length && !contact; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % pts.length];
+          if (segmentToSegmentDist(s.x1, s.y1, s.x2, s.y2, a.x, a.y, b.x, b.y) > 0) continue;
+          // Sample the crossing neighbourhood: midpoint of closest approach
+          // is on the boundary; nudge along the segment both ways.
+          for (const t of [0.25, 0.5, 0.75]) {
+            const x = s.x1 + (s.x2 - s.x1) * t;
+            const y = s.y1 + (s.y2 - s.y1) * t;
+            if (inRegion(poly, x, y)) { contact = true; break; }
+          }
+          if (!inCutout(poly, a.x, a.y) && !inCutout(poly, b.x, b.y)) contact = true;
+        }
+        if (contact) return -hw;
+      }
+      let min = edgeDistCapped(pts, (a, b) => segmentToSegmentDist(s.x1, s.y1, s.x2, s.y2, a.x, a.y, b.x, b.y));
+      for (const cut of (poly.cutouts ?? []).filter((c) => { const cb = cachedBbox(c); return cb.maxX >= shape.minX - 1 && cb.minX <= shape.maxX + 1 && cb.maxY >= shape.minY - 1 && cb.minY <= shape.maxY + 1; })) {
+        min = Math.min(min, edgeDistCapped(cut, (a, b) => segmentToSegmentDist(s.x1, s.y1, s.x2, s.y2, a.x, a.y, b.x, b.y)));
+      }
+      return min - hw;
+    }
+    if (shape.rect) {
+      const r = shape.rect;
+      const corners = rectCorners(r);
+      const overlaps =
+        corners.some((p) => inRegion(poly, p.x, p.y)) ||
+        pts.some((p) => pointToRectDist(p.x, p.y, r) === 0 && !inCutout(poly, p.x, p.y)) ||
+        edgeDistCapped(pts, (a, b) => segmentToRectDist(a.x, a.y, b.x, b.y, r)) === 0;
+      if (overlaps) {
+        // Rect wholly inside a cutout touches no copper.
+        const cut = inCutout(poly, r.cx, r.cy);
+        if (cut && corners.every((p) => pointInPolygon(p.x, p.y, cut))) {
+          return edgeDistCapped(cut, (a, b) => segmentToRectDist(a.x, a.y, b.x, b.y, r));
+        }
+        if (!cut || corners.some((p) => inRegion(poly, p.x, p.y))) return -Math.min(r.halfW, r.halfH);
+      }
+      let min = edgeDistCapped(pts, (a, b) => segmentToRectDist(a.x, a.y, b.x, b.y, r));
+      for (const cut of (poly.cutouts ?? []).filter((c) => { const cb = cachedBbox(c); return cb.maxX >= shape.minX - 1 && cb.minX <= shape.maxX + 1 && cb.maxY >= shape.minY - 1 && cb.minY <= shape.maxY + 1; })) {
+        min = Math.min(min, edgeDistCapped(cut, (a, b) => segmentToRectDist(a.x, a.y, b.x, b.y, r)));
+      }
+      return min;
+    }
+    const r = shape.circleR ?? 0;
+    const cut = inCutout(poly, shape.cx, shape.cy);
+    if (cut) return pointToPolygonEdgeDist(shape.cx, shape.cy, cut) - r;
+    if (pointInPolygon(shape.cx, shape.cy, pts)) return -(pointToPolygonEdgeDist(shape.cx, shape.cy, pts) + r);
+    let min = pointToPolygonEdgeDist(shape.cx, shape.cy, pts);
+    for (const c of poly.cutouts ?? []) min = Math.min(min, pointToPolygonEdgeDist(shape.cx, shape.cy, c));
+    return min - r;
+  };
+  const segSegCapped = (p:{x:number;y:number},q:{x:number;y:number},u:{x:number;y:number},v:{x:number;y:number}): number => {
+    const gx = Math.max(0, Math.max(Math.min(p.x,q.x)-Math.max(u.x,v.x), Math.min(u.x,v.x)-Math.max(p.x,q.x)));
+    const gy = Math.max(0, Math.max(Math.min(p.y,q.y)-Math.max(u.y,v.y), Math.min(u.y,v.y)-Math.max(p.y,q.y)));
+    if (Math.hypot(gx, gy) >= Math.max(config.minTraceClearanceMm, 0.001)) return Math.hypot(gx, gy);
+    return segmentToSegmentDist(p.x, p.y, q.x, q.y, u.x, u.y, v.x, v.y);
+  };
+  const polygonToPolygonGap = (a: CopperItem, b: CopperItem): number => {
+    const aPts = a.points!;
+    const bPts = b.points!;
+    const overlaps =
+      aPts.some((p) => inRegion(b, p.x, p.y)) ||
+      bPts.some((p) => inRegion(a, p.x, p.y)) ||
+      edgeDistCapped(aPts, (p, q) => edgeDistCapped(bPts, (u, v) => segSegCapped(p, q, u, v))) === 0;
+    if (overlaps) {
+      // Edge crossing confined to a cutout of either pour is not contact:
+      // require a vertex/edge sample in the other region.
+      const sampleIn = (from: CopperItem, to: CopperItem): boolean => {
+        const fp = from.points!;
+        for (let i = 0; i < fp.length; i++) {
+          const p = fp[i];
+          const q = fp[(i + 1) % fp.length];
+          for (const t of [0, 0.25, 0.5, 0.75]) {
+            if (inRegion(to, p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t)) return true;
           }
         }
-        const spanTag = formatHoleSpan(h);
-        for (const { seg, gap } of worstByNet.values()) {
-          const detail =
-            gap < 0
-              ? `overlap ${Math.abs(gap).toFixed(3)} mm`
-              : `clearance ${gap.toFixed(3)} mm`;
-          push({
-            rule: 'drill-clearance',
-            severity: gap < config.minTraceClearanceMm * 0.5 ? 'error' : 'warning',
-            message: `${h.net ? `Via/Hole (${h.net})` : 'NPTH drill'} ${spanTag} ${detail} to ${seg.net || 'copper'} on ${layerName} < ${config.minTraceClearanceMm.toFixed(3)} mm`,
-            measuredMm: Math.max(0, gap),
-            limitMm: config.minTraceClearanceMm,
-            layerName,
-            netName: seg.net || h.net || undefined,
-            xMm: h.x,
-            yMm: h.y,
-            targetIds: [
-              seg.net ? `net/${seg.net}` : '',
-              h.net ? `net/${h.net}` : '',
-            ].filter(Boolean),
-          });
-        }
+        return false;
+      };
+      if (sampleIn(a, b) || sampleIn(b, a)) return -0.001;
+    }
+    let min = edgeDistCapped(aPts, (p, q) => edgeDistCapped(bPts, (u, v) => segSegCapped(p, q, u, v)));
+    for (const cut of a.cutouts ?? []) {
+      min = Math.min(min, edgeDistCapped(cut, (p, q) => edgeDistCapped(bPts, (u, v) => segSegCapped(p, q, u, v))));
+    }
+    for (const cut of b.cutouts ?? []) {
+      min = Math.min(min, edgeDistCapped(aPts, (p, q) => edgeDistCapped(cut, (u, v) => segSegCapped(p, q, u, v))));
+    }
+    return min;
+  };
+  const copperGap = (a: CopperItem, b: CopperItem): number => {
+    if (a.kind === 'polygon' && b.kind === 'polygon') return polygonToPolygonGap(a, b);
+    if (a.kind === 'polygon') return shapeToPolygonGap(b, a);
+    if (b.kind === 'polygon') return shapeToPolygonGap(a, b);
+    if (a.kind === 'trace' && b.kind === 'trace') {
+      const sa = a.seg!;
+      const sb = b.seg!;
+      return segmentToSegmentDist(sa.x1, sa.y1, sa.x2, sa.y2, sb.x1, sb.y1, sb.x2, sb.y2) - (sa.widthMm + sb.widthMm) / 2;
+    }
+    if (a.kind === 'trace' || b.kind === 'trace') {
+      const trace = a.kind === 'trace' ? a : b;
+      const other = a.kind === 'trace' ? b : a;
+      const s = trace.seg!;
+      const hw = Math.max(0, s.widthMm) / 2;
+      if (other.rect) return segmentToRectDist(s.x1, s.y1, s.x2, s.y2, other.rect) - hw;
+      return pointToSegmentDist(other.cx, other.cy, s.x1, s.y1, s.x2, s.y2) - (other.circleR ?? 0) - hw;
+    }
+    if (a.rect && b.rect) return rectToRectDist(a.rect, b.rect);
+    if (a.rect) return pointToRectDist(b.cx, b.cy, a.rect) - (b.circleR ?? 0);
+    if (b.rect) return pointToRectDist(a.cx, a.cy, b.rect) - (a.circleR ?? 0);
+    return Math.hypot(a.cx - b.cx, a.cy - b.cy) - (a.circleR ?? 0) - (b.circleR ?? 0);
+  };
+
+  const minClear = config.minTraceClearanceMm;
+  // Worst gap per (layer, net pair, location) so replicated via pads/holes
+  // and arc chords report once instead of flooding counts.
+  const worst = new Map<string, { a: CopperItem; b: CopperItem; gap: number; x: number; y: number }>();
+  for (const items of itemsByLayer.values()) {
+    if (items.length < 2) continue;
+    const entries: SpatialEntry<{ idx: number; item: CopperItem }>[] = items.map((item, idx) => ({
+      minX: item.minX, minY: item.minY, maxX: item.maxX, maxY: item.maxY, item: { idx, item },
+    }));
+    const tree = SpatialIndex.bulkLoad(entries);
+    for (let i = 0; i < entries.length; i++) {
+      const a = entries[i].item.item;
+      const candidates = tree.search({
+        minX: a.minX - minClear, minY: a.minY - minClear,
+        maxX: a.maxX + minClear, maxY: a.maxY + minClear,
+      });
+      for (const cand of candidates) {
+        if (cand.item.idx <= i) continue;
+        const b = cand.item.item;
+        if (a.net && b.net && a.net === b.net && !a.checkAllNets && !b.checkAllNets) continue;
+        if (!a.net && !a.checkAllNets) continue;
+        if (!b.net && !b.checkAllNets) continue;
+        // Bbox lower bound already >= limit: exact gap cannot violate.
+        const bboxGap = Math.hypot(
+          Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX)),
+          Math.max(0, Math.max(a.minY - b.maxY, b.minY - a.maxY)),
+        );
+        if (bboxGap >= minClear && minClear > 0) continue;
+        const gap = copperGap(a, b);
+        if (!(gap < minClear - 1e-5)) continue;
+        const anchor = a.kind === 'pad' || a.kind === 'hole' ? a : b.kind === 'pad' || b.kind === 'hole' ? b : null;
+        const x = anchor ? anchor.cx : (a.cx + b.cx) / 2;
+        const y = anchor ? anchor.cy : (a.cy + b.cy) / 2;
+        const nets = [a.net || '__NPTH__', b.net || '__NPTH__'].sort();
+        const key = `${a.layerKey}|${nets[0]}|${nets[1]}|${Math.round(x * 10)}|${Math.round(y * 10)}`;
+        const prev = worst.get(key);
+        if (!prev || gap < prev.gap) worst.set(key, { a, b, gap, x, y });
       }
     }
+  }
+  for (const { a, b, gap, x, y } of worst.values()) {
+    const isDrill = a.kind === 'hole' || b.kind === 'hole';
+    const detail = gap < 0 ? `overlap ${Math.abs(gap).toFixed(3)} mm` : `clearance ${gap.toFixed(3)} mm`;
+    push({
+      rule: isDrill ? 'drill-clearance' : 'trace-clearance',
+      severity: gap < minClear * (isDrill ? 0.5 : 0.6) ? 'error' : 'warning',
+      message: `${a.label} ${detail} to ${b.label} on ${a.layerName} < ${minClear.toFixed(3)} mm`,
+      measuredMm: Math.max(0, gap),
+      limitMm: minClear,
+      layerName: a.layerName,
+      netName: a.net || b.net || undefined,
+      xMm: x,
+      yMm: y,
+      targetIds: [a.net ? `net/${a.net}` : '', b.net ? `net/${b.net}` : ''].filter(Boolean),
+    });
   }
 
   // 4b. Via-to-via / hole-to-hole wall spacing check (prevents drill breakout during fabrication)
