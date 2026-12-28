@@ -7,6 +7,7 @@ import {
 } from './ipcStackupSanitizer';
 import {
   computeIgnoredRanges,
+  createXmlTokenStream,
   decodeXmlEntities as decode,
   forEachXmlTag,
   forEachXmlToken,
@@ -168,10 +169,10 @@ const VENDOR_SOFTWARE_KEYS = ['software', 'vendor', 'name', 'createdBy', 'tool']
  * exact-case (`software`, not `SOFTWARE`) on both paths.
  *
  * A supplied stream must be bound to the raw document being profiled;
- * the board pipeline's stream is bound to the rewritten effective XML,
- * so analyzeIpc2581Conformance passes the raw string (legacy path) until
- * a later step migrates its main scan to a raw-bound shared stream, at
- * which point it can pass that stream here instead.
+ * the board pipeline's stream is bound to the rewritten effective XML
+ * and must never be passed here. Since step 7d,
+ * analyzeIpc2581Conformance passes its raw-bound shared stream (when it
+ * uses one — see its size cap) and the raw string otherwise.
  */
 export function detectVendorProfile(input: string | XmlTokenStream): VendorProfile {
   return isXmlTokenStream(input)
@@ -348,10 +349,42 @@ export interface PreparedConformanceInputs {
   stackup: StackupSanitizationSummary;
 }
 
+/**
+ * Size cap for building a raw {@link XmlTokenStream} inside
+ * {@link analyzeIpc2581Conformance} when the caller did not supply one
+ * (step 7d). Measured on testcase10-RevC-Full.xml (21M chars, 405k
+ * tokens): standalone tokenization costs ~240ms while the legacy
+ * TAG_RE main-scan skeleton it replaces costs ~40ms; interleaved A/B
+ * on the sample: legacy analyze median ~1100ms, tokenize+stream-walk
+ * ~1219ms, prebuilt-stream walk ~1030ms. Tokenizing a large document
+ * solely for conformance is a straight regression — the token walk
+ * only pays when the stream is shared with other parsers. Below this
+ * cap the absolute tokenization cost is bounded (~11ms at the sample's token
+ * density, ~3.4ms for the 702k-char bundled KiCad sample) and one raw
+ * stream is shared by the main scan and vendor-profile detection.
+ * Above the cap, string-only callers keep the legacy scan exactly;
+ * callers that already hold a raw-bound stream may pass it as
+ * `rawTokenStream` at any size and get the token walk with no extra
+ * tokenization.
+ */
+export const CONFORMANCE_RAW_STREAM_MAX_CHARS = 1_000_000;
+
 export function analyzeIpc2581Conformance(
   xml: string,
   prepared?: PreparedConformanceInputs,
+  rawTokenStream?: XmlTokenStream,
 ): ConformanceReport {
+  // One raw-bound shared stream for the main scan + vendor profile.
+  // A supplied stream is used only when bound to this exact raw string:
+  // the board pipeline's stream is bound to the rewritten effective XML,
+  // and using it here would silently diagnose the wrong document, so a
+  // mismatched stream is ignored (never trusted) rather than used.
+  const rawStream: XmlTokenStream | null =
+    rawTokenStream && rawTokenStream.xml === xml
+      ? rawTokenStream
+      : xml.length <= CONFORMANCE_RAW_STREAM_MAX_CHARS
+        ? createXmlTokenStream(xml)
+        : null;
   const findings: ConformanceFinding[] = [];
   const lineIndex = xml ? createLineIndex(xml) : null;
   let seq = 0;
@@ -375,7 +408,7 @@ export function analyzeIpc2581Conformance(
     });
   };
 
-  const vendor = detectVendorProfile(xml);
+  const vendor = detectVendorProfile(rawStream ?? xml);
   const lineStats = xmlLineStats(xml);
   const hasXml = xml.trim().length > 0;
 
@@ -467,17 +500,17 @@ export function analyzeIpc2581Conformance(
   }
 
   // --- Single tag scan ------------------------------------------------------
-  const ignored: Array<[number, number]> = [];
-  if (xml.includes('<!--') || xml.includes('<![CDATA[') || xml.includes('<?')) {
-    const rx = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g;
-    let im: RegExpExecArray | null;
-    while ((im = rx.exec(xml)) !== null) ignored.push([im.index, im.index + im[0].length]);
-  }
-  let ignoredIdx = 0;
-  const isIgnored = (offset: number) => {
-    while (ignoredIdx < ignored.length && ignored[ignoredIdx][1] <= offset) ignoredIdx++;
-    return ignoredIdx < ignored.length && ignored[ignoredIdx][0] <= offset;
-  };
+  // Step 7d: the scan body below consumes a normalized token shape from
+  // either the raw-bound shared XmlTokenStream (caller-supplied, or built
+  // above under CONFORMANCE_RAW_STREAM_MAX_CHARS) or, for large
+  // string-only documents, the legacy TAG_RE loop with comment/CDATA/PI
+  // ranges ignored — byte-for-byte the pre-7d scan. Stream-only deltas,
+  // all improvements and pinned in tests: namespace-prefixed tags match
+  // the switch via localName (tag balance still compares full names),
+  // `>` inside a quoted attribute value does not truncate the tag, fake
+  // tags inside DOCTYPE subsets / unterminated comments do not match,
+  // and `<x / >` counts as self-closing. Normal documents produce
+  // identical diagnostics on both paths (corpus + sample deep-equal).
 
   const layerNames = new Map<string, number>();
   const stackupGroupNames = new Set<string>();
@@ -521,26 +554,31 @@ export function analyzeIpc2581Conformance(
     dimensionIssues.set(attr, cur);
   };
 
-  TAG_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = TAG_RE.exec(xml)) !== null) {
-    if (ignored.length && isIgnored(m.index)) continue;
-    const tag = m[1];
-    const lower = tag.toLowerCase();
-    const isClose = m[0].startsWith('</');
-    const isSelfClosing = m[0].endsWith('/>');
-    const a = attrs(m[2]);
-    const get = (n: string) => { const v = a.get(n); return v == null ? null : decode(v); };
-    const getCI = (n: string) => {
-      for (const [k, v] of a) if (k.toLowerCase() === n) return decode(v);
-      return null;
-    };
+  const unitToMmFactor = (() => {
+    switch ((units ?? '').toUpperCase()) {
+      case 'INCH': return 25.4;
+      case 'MIL': return 0.0254;
+      case 'MICRON': return 0.001;
+      case 'MM':
+      case 'MILLIMETER':
+      default: return 1;
+    }
+  })();
 
+  const processTag = (
+    tag: string,
+    balanceLower: string,
+    lower: string,
+    isClose: boolean,
+    isSelfClosing: boolean,
+    rawAttrs: string,
+    offset: number,
+  ): void => {
     // Tag balance (first mismatch only, then resync).
     if (isClose) {
-      if (tagStack.length && tagStack[tagStack.length - 1].tag === lower) tagStack.pop();
+      if (tagStack.length && tagStack[tagStack.length - 1].tag === balanceLower) tagStack.pop();
       else {
-        const idx = tagStack.map((t) => t.tag).lastIndexOf(lower);
+        const idx = tagStack.map((t) => t.tag).lastIndexOf(balanceLower);
         if (!balanceReported && hasXml) {
           balanceReported = true;
           add({
@@ -549,13 +587,13 @@ export function analyzeIpc2581Conformance(
             detail: idx >= 0
               ? `</${tag}> closes while <${tagStack[tagStack.length - 1].tag}> is still open; the document is not well-formed XML.`
               : `</${tag}> has no matching opening tag; the document is not well-formed XML.`,
-            confidence: 0.9, repairId: null, proposedRepair: null, offset: m.index,
+            confidence: 0.9, repairId: null, proposedRepair: null, offset,
           });
         }
         if (idx >= 0) tagStack.length = idx;
       }
     } else if (!isSelfClosing) {
-      tagStack.push({ tag: lower, offset: m.index });
+      tagStack.push({ tag: balanceLower, offset });
     }
 
     if (isClose) {
@@ -565,28 +603,25 @@ export function analyzeIpc2581Conformance(
         if (currentBomItem.quantity != null && currentBomItem.refCount > 0 && currentBomItem.quantity !== currentBomItem.refCount) bomQuantityMismatch++;
         currentBomItem = null;
       }
-      continue;
+      return;
     }
+
+    const a = attrs(rawAttrs);
+    const get = (n: string) => { const v = a.get(n); return v == null ? null : decode(v); };
+    const getCI = (n: string) => {
+      for (const [k, v] of a) if (k.toLowerCase() === n) return decode(v);
+      return null;
+    };
 
     // Duplicate attributes are malformed XML.
     const attrNames: string[] = [];
     ATTR_RE.lastIndex = 0;
     let am: RegExpExecArray | null;
-    while ((am = ATTR_RE.exec(m[2])) !== null) attrNames.push(am[1]);
-    if (new Set(attrNames).size !== attrNames.length) duplicateAttrTags.push({ tag, offset: m.index });
+    while ((am = ATTR_RE.exec(rawAttrs)) !== null) attrNames.push(am[1]);
+    if (new Set(attrNames).size !== attrNames.length) duplicateAttrTags.push({ tag, offset });
     for (const [k, v] of a) {
-      if (DIMENSION_ATTRS.has(k.toLowerCase())) noteDimension(k, decode(v), m.index);
+      if (DIMENSION_ATTRS.has(k.toLowerCase())) noteDimension(k, decode(v), offset);
     }
-    const unitToMmFactor = (() => {
-      switch ((units ?? '').toUpperCase()) {
-        case 'INCH': return 25.4;
-        case 'MIL': return 0.0254;
-        case 'MICRON': return 0.001;
-        case 'MM':
-        case 'MILLIMETER':
-        default: return 1;
-      }
-    })();
     if (['content', 'ecad', 'step', 'bom'].includes(lower)) sections.add(lower);
 
     if (lower === 'layer' && get('name')) layerNames.set(get('name')!, (layerNames.get(get('name')!) ?? 0) + 1);
@@ -596,27 +631,27 @@ export function analyzeIpc2581Conformance(
     else if (lower === 'stackupgroup') {
       if (get('name')) stackupGroupNames.add(get('name')!);
       if (!isSelfClosing) {
-        const ctx = { seqs: [] as number[], offset: m.index };
+        const ctx = { seqs: [] as number[], offset };
         sequenceContexts.push(ctx);
         allSequenceContexts.push(ctx);
       }
     } else if (lower === 'stackup') {
-      stackupOffset = m.index;
+      stackupOffset = offset;
       overallThicknessRaw = get('overallThickness');
     } else if (lower === 'stackuplayer') {
       const ref = get('layerOrGroupRef') || get('layerRef');
-      if (ref) pendingRefs.push({ kind: 'stackup-layer', value: ref, offset: m.index });
+      if (ref) pendingRefs.push({ kind: 'stackup-layer', value: ref, offset });
       const seqRaw = get('sequence');
       if (seqRaw != null) {
         const n = Number(seqRaw);
         if (!Number.isInteger(n) || n < 0) {
-          add({ code: 'bad-stackup-sequence', severity: 'warning', category: 'stackup', title: 'Invalid stackup sequence value', detail: `StackupLayer sequence “${seqRaw}” is not a non-negative integer; layer ordering is ambiguous.`, confidence: 0.95, repairId: null, proposedRepair: null, offset: m.index });
+          add({ code: 'bad-stackup-sequence', severity: 'warning', category: 'stackup', title: 'Invalid stackup sequence value', detail: `StackupLayer sequence “${seqRaw}” is not a non-negative integer; layer ordering is ambiguous.`, confidence: 0.95, repairId: null, proposedRepair: null, offset });
         } else sequenceContexts[sequenceContexts.length - 1].seqs.push(n);
       }
     } else if (lower === 'package') {
       const name = get('name');
       if (!name) unnamedPackages++;
-      const scan: PackageScan = { name: name ?? '', offset: m.index, hasOutline: false, pinNumbers: new Map(), pinNames: new Map() };
+      const scan: PackageScan = { name: name ?? '', offset, hasOutline: false, pinNumbers: new Map(), pinNames: new Map() };
       packageScans.push(scan);
       if (name && !packageByName.has(name)) packageByName.set(name, scan);
       currentPackage = isSelfClosing ? null : scan;
@@ -624,7 +659,7 @@ export function analyzeIpc2581Conformance(
       const h = hRaw != null && hRaw.trim() !== '' ? Number(hRaw) : Number.NaN;
       const hMm = h * unitToMmFactor;
       if (Number.isFinite(hMm) && (hMm <= 0 || hMm > 50)) {
-        add({ code: 'implausible-package-height', severity: 'warning', category: 'dimensions', title: 'Implausible package height', detail: `Package height “${hRaw}” is outside the expected seated-height range.`, confidence: 0.85, repairId: null, proposedRepair: null, offset: m.index });
+        add({ code: 'implausible-package-height', severity: 'warning', category: 'dimensions', title: 'Implausible package height', detail: `Package height “${hRaw}” is outside the expected seated-height range.`, confidence: 0.85, repairId: null, proposedRepair: null, offset });
       }
     } else if (lower === 'outline' && currentPackage) currentPackage.hasOutline = true;
     else if (lower === 'pin' && currentPackage) {
@@ -638,33 +673,33 @@ export function analyzeIpc2581Conformance(
         componentRefs.set(refDes, (componentRefs.get(refDes) ?? 0) + 1);
         if (get('packageRef') && !componentPackage.has(refDes)) componentPackage.set(refDes, get('packageRef')!);
       } else missingRefDes++;
-      if (get('packageRef')) pendingRefs.push({ kind: 'package', value: get('packageRef')!, offset: m.index });
+      if (get('packageRef')) pendingRefs.push({ kind: 'package', value: get('packageRef')!, offset });
       else missingPackageRef.push(refDes ?? '(no refDes)');
-      if (get('layerRef')) pendingRefs.push({ kind: 'layer', value: get('layerRef')!, offset: m.index });
+      if (get('layerRef')) pendingRefs.push({ kind: 'layer', value: get('layerRef')!, offset });
       const hRaw = get('height');
       const h = hRaw != null && hRaw.trim() !== '' ? Number(hRaw) : Number.NaN;
       const hMm = h * unitToMmFactor;
       if (Number.isFinite(hMm) && hMm > 100) {
-        add({ code: 'implausible-component-height', severity: 'warning', category: 'dimensions', title: 'Implausible component height', detail: `Component height “${hRaw}” looks like a unit error.`, confidence: 0.8, repairId: null, proposedRepair: null, offset: m.index });
+        add({ code: 'implausible-component-height', severity: 'warning', category: 'dimensions', title: 'Implausible component height', detail: `Component height “${hRaw}” looks like a unit error.`, confidence: 0.8, repairId: null, proposedRepair: null, offset });
       }
     } else if (lower === 'pinref') {
-      pinRefs.push({ componentRef: getCI('componentref'), pin: getCI('pin'), offset: m.index });
+      pinRefs.push({ componentRef: getCI('componentref'), pin: getCI('pin'), offset });
     } else if (lower === 'layerfeature' && get('layerRef')) {
-      pendingRefs.push({ kind: 'layer', value: get('layerRef')!, offset: m.index });
+      pendingRefs.push({ kind: 'layer', value: get('layerRef')!, offset });
     } else if (lower === 'layerref' && get('name')) {
-      pendingRefs.push({ kind: 'layer', value: get('name')!, offset: m.index });
+      pendingRefs.push({ kind: 'layer', value: get('name')!, offset });
     } else if (lower === 'stepref' && get('name')) {
-      pendingRefs.push({ kind: 'step', value: get('name')!, offset: m.index });
+      pendingRefs.push({ kind: 'step', value: get('name')!, offset });
     } else if (lower === 'bomref' && get('name')) {
-      pendingRefs.push({ kind: 'bom', value: get('name')!, offset: m.index });
+      pendingRefs.push({ kind: 'bom', value: get('name')!, offset });
     } else if (lower === 'specref') {
       const ref = get('id') || get('name');
-      if (ref) pendingRefs.push({ kind: 'spec', value: ref, offset: m.index });
+      if (ref) pendingRefs.push({ kind: 'spec', value: ref, offset });
     } else if (lower === 'bomitem') {
       bomItemCount++;
       const qty = get('quantity') != null ? Number(get('quantity')) : null;
       if (qty != null && Number.isFinite(qty)) bomQuantityTotal += qty;
-      currentBomItem = { quantity: qty != null && Number.isFinite(qty) ? qty : null, refCount: 0, offset: m.index };
+      currentBomItem = { quantity: qty != null && Number.isFinite(qty) ? qty : null, refCount: 0, offset };
       const oem = get('OEMDesignatorRef');
       if (oem) { bomRefDes.set(oem, (bomRefDes.get(oem) ?? 0) + 1); currentBomItem.refCount++; }
       if (isSelfClosing) currentBomItem = null;
@@ -673,6 +708,47 @@ export function analyzeIpc2581Conformance(
       if (name) { bomRefDes.set(name, (bomRefDes.get(name) ?? 0) + 1); currentBomItem.refCount++; }
     } else if ((lower === 'phynet' || lower === 'logicalnet' || lower === 'net') && get('name')) {
       netNames.set(get('name')!, (netNames.get(get('name')!) ?? 0) + 1);
+    }
+  };
+
+  if (rawStream) {
+    for (const tok of rawStream.tokens) {
+      processTag(
+        tok.name,
+        tok.name.toLowerCase(),
+        tok.localName.toLowerCase(),
+        tok.isClose,
+        tok.selfClosing,
+        tok.rawAttrs,
+        tok.start,
+      );
+    }
+  } else {
+    const ignored: Array<[number, number]> = [];
+    if (xml.includes('<!--') || xml.includes('<![CDATA[') || xml.includes('<?')) {
+      const rx = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g;
+      let im: RegExpExecArray | null;
+      while ((im = rx.exec(xml)) !== null) ignored.push([im.index, im.index + im[0].length]);
+    }
+    let ignoredIdx = 0;
+    const isIgnored = (offset: number) => {
+      while (ignoredIdx < ignored.length && ignored[ignoredIdx][1] <= offset) ignoredIdx++;
+      return ignoredIdx < ignored.length && ignored[ignoredIdx][0] <= offset;
+    };
+    TAG_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = TAG_RE.exec(xml)) !== null) {
+      if (ignored.length && isIgnored(m.index)) continue;
+      const lower = m[1].toLowerCase();
+      processTag(
+        m[1],
+        lower,
+        lower,
+        m[0].startsWith('</'),
+        m[0].endsWith('/>'),
+        m[2],
+        m.index,
+      );
     }
   }
   if (hasXml && tagStack.length > 0 && !balanceReported) {

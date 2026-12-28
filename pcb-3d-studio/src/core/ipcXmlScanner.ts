@@ -330,7 +330,10 @@ export function extractTagBlocks(xml: string, tagName: string): string[] {
  * drop it once the parse pipeline that shares it has finished.
  * Migrated so far: `ipcStackupParser`, `ipcGeometryParser` (step 7b),
  * conformance vendor-profile detection when supplied a stream (step 7c;
- * its string input keeps the legacy regex fast path and never tokenizes).
+ * its string input keeps the legacy regex fast path and never tokenizes),
+ * and the conformance main scan (step 7d; raw-bound stream supplied by
+ * the caller, or built inside conformance under a measured size cap —
+ * large string-only documents keep the legacy TAG_RE scan).
  * Other parsers still scan the raw string and migrate one at a time
  * behind equivalence tests.
  */

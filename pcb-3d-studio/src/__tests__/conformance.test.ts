@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   analyzeIpc2581Conformance,
+  CONFORMANCE_RAW_STREAM_MAX_CHARS,
   applyConformanceRepairs,
   conformanceExportFileNames,
   detectVendorProfile,
@@ -574,5 +575,172 @@ describe('detectVendorProfile token-stream migration (step 7c)', () => {
     expect(profile.label).toBe('Cadence (Allegro/OrCAD)');
     expect(profile.confidence).toBe(0.95);
     expect(profile.evidence).toEqual(['HistoryRecord software="allegro_17.4S019(7/14/2021)"']);
+  }, 60_000);
+});
+
+describe('conformance main scan token-stream migration (step 7d)', () => {
+  // One raw-bound shared XmlTokenStream feeds the main scan and
+  // detectVendorProfile when the caller supplies it (any size) or when
+  // the document is at/under CONFORMANCE_RAW_STREAM_MAX_CHARS (built
+  // inside; standalone tokenization of a large document measured as a
+  // regression — see the cap's doc comment). Large string-only
+  // documents keep the legacy TAG_RE scan. Padding a fixture past the
+  // cap with a comment forces the legacy path on the identical
+  // document, so legacy-vs-stream reports are directly comparable.
+  const strip = (r: ReturnType<typeof analyzeIpc2581Conformance>) =>
+    ({ ...r, generatedAt: '' });
+  const padPastCap = (xml: string) => {
+    const need = CONFORMANCE_RAW_STREAM_MAX_CHARS + 10 - xml.length;
+    return xml.replace('\n', `\n<!--${'x'.repeat(Math.max(0, need))}-->\n`);
+  };
+  const legacyVsStream = (xml: string) => {
+    const padded = padPastCap(xml);
+    expect(padded.length).toBeGreaterThan(CONFORMANCE_RAW_STREAM_MAX_CHARS);
+    return {
+      legacy: analyzeIpc2581Conformance(padded),
+      stream: analyzeIpc2581Conformance(padded, undefined, createXmlTokenStream(padded)),
+    };
+  };
+  const head =
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<IPC-2581 revision="C" xmlns="http://webstds.ipc.org/2581">' +
+    '<Content><FunctionMode mode="FULL"/></Content>' +
+    '<HistoryRecord software="KiCad EDA"/>' +
+    '<Ecad><CadHeader units="MM"/><CadData>';
+  const tail =
+    '</CadData></Ecad><Bom name="B"><BomItem quantity="1">' +
+    '<RefDes name="R1"/></BomItem></Bom></IPC-2581>';
+  const normalBody =
+    '<Step name="B"/><Layer name="F.Cu"/><Layer name="B.Cu"/>' +
+    '<Package name="P1"><Outline/></Package>' +
+    '<Component refDes="R1" packageRef="P1" layerRef="F.Cu"/>';
+
+  it('normal document: legacy and stream reports are deep-equal', () => {
+    const { legacy, stream } = legacyVsStream(head + normalBody + tail);
+    expect(strip(stream)).toEqual(strip(legacy));
+    expect(stream.layerCount).toBe(2);
+    expect(stream.componentCount).toBe(1);
+    expect(stream.vendor.vendor).toBe('kicad');
+  });
+
+  it('fake tags in comments/CDATA/PIs are ignored on both paths', () => {
+    const xml = head +
+      '<!-- <Layer name="FAKE"/><Component refDes="RX"/> -->' +
+      '<![CDATA[<Layer name="FAKE2"/>]]><?pi <Layer name="FAKE3"/>?>' +
+      '<Layer name="F.Cu"/><Package name="P1"><Outline/></Package>' +
+      '<Component refDes="R1" packageRef="P1"/>' + tail;
+    const { legacy, stream } = legacyVsStream(xml);
+    expect(strip(stream)).toEqual(strip(legacy));
+    expect(stream.layerCount).toBe(1);
+    expect(stream.componentCount).toBe(1);
+  });
+
+  it('duplicate attributes, dimensions, and tag balance agree on both paths', () => {
+    const dup = legacyVsStream(head +
+      '<Layer name="F.Cu" name="F.Cu" thickness="-1"/>' +
+      '<Package name="P1"><Outline/></Package>' +
+      '<Component refDes="R1" packageRef="P1"/>' + tail);
+    expect(strip(dup.stream)).toEqual(strip(dup.legacy));
+    expect(dup.stream.findings.map((f) => f.code))
+      .toEqual(expect.arrayContaining(['duplicate-attributes', 'bad-dimension']));
+    const unbalanced = legacyVsStream(head +
+      '<Layer name="F.Cu"><Package name="P1"></Layer>' +
+      '<Component refDes="R1" packageRef="P1"/>' + tail);
+    expect(strip(unbalanced.stream)).toEqual(strip(unbalanced.legacy));
+    expect(unbalanced.stream.findings.map((f) => f.code)).toContain('unbalanced-tags');
+  });
+
+  it('delta (stream only): namespace-prefixed tags match via localName', () => {
+    const xml = head.replace('<IPC-2581', '<ipc:IPC-2581') +
+      '<ipc:Layer name="F.Cu"/>' +
+      '<ipc:Package name="P1"><ipc:Outline/></ipc:Package>' +
+      '<ipc:Component refDes="R1" packageRef="P1"/>' +
+      tail.replace('</IPC-2581>', '</ipc:IPC-2581>');
+    const { legacy, stream } = legacyVsStream(xml);
+    // Legacy TAG_RE switch compared the full prefixed name.
+    expect(legacy.layerCount).toBe(0);
+    expect(legacy.componentCount).toBe(0);
+    expect(stream.layerCount).toBe(1);
+    expect(stream.componentCount).toBe(1);
+    expect(stream.packageCount).toBe(1);
+  });
+
+  it('delta (stream only): `>` inside quoted attribute values does not truncate', () => {
+    const xml = head +
+      '<Layer name="F.Cu"/><Package name="P1"><Outline/></Package>' +
+      '<Component note="a > b" refDes="R1" packageRef="P1"/>' + tail;
+    const { legacy, stream } = legacyVsStream(xml);
+    expect(legacy.findings.map((f) => f.code))
+      .toEqual(expect.arrayContaining(['missing-refdes', 'missing-packageref']));
+    expect(stream.findings.map((f) => f.code))
+      .not.toEqual(expect.arrayContaining(['missing-refdes', 'missing-packageref']));
+    expect(stream.componentCount).toBe(1);
+  });
+
+  it('delta (stream only): fake tags in a DOCTYPE subset and `<x / >`', () => {
+    const doctype = legacyVsStream(
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      '<!DOCTYPE IPC-2581 [<!ENTITY x "<Layer name=\'FAKE\'/>">]>\n' +
+      head.split('\n')[1] +
+      '<Layer name="F.Cu"/><Package name="P1"><Outline/></Package>' +
+      '<Component refDes="R1" packageRef="P1"/>' + tail);
+    expect(doctype.legacy.layerCount).toBe(2);
+    expect(doctype.stream.layerCount).toBe(1);
+    const spaced = legacyVsStream(head +
+      '<Layer name="F.Cu"/><Package name="P1" / >' +
+      '<Component refDes="R1" packageRef="P1"/>' + tail);
+    expect(spaced.legacy.findings.map((f) => f.code)).toContain('unbalanced-tags');
+    expect(spaced.stream.findings.map((f) => f.code)).not.toContain('unbalanced-tags');
+  });
+
+  it('small string-only documents use the stream; large ones keep legacy', () => {
+    const xml = head +
+      '<ipc:Layer name="F.Cu"/><ipc:Component refDes="R1" packageRef="P1"/>' + tail;
+    // Under the cap the raw stream is built inside conformance.
+    expect(analyzeIpc2581Conformance(xml).layerCount).toBe(1);
+    // Past the cap, string-only input is the legacy scan exactly.
+    expect(analyzeIpc2581Conformance(padPastCap(xml)).layerCount).toBe(0);
+  });
+
+  it('a stream bound to another document is ignored, never trusted', () => {
+    // Simulates mistakenly passing the pipeline's rewritten-bound stream:
+    // diagnostics must describe the raw xml argument, not the stream.
+    const rewritten = head + '<Layer name="REWRITTEN"/>' + tail;
+    const report = analyzeIpc2581Conformance(
+      head + normalBody + tail, undefined, createXmlTokenStream(rewritten));
+    expect(report.layerCount).toBe(2);
+    expect(strip(report)).toEqual(strip(analyzeIpc2581Conformance(head + normalBody + tail)));
+  });
+
+  it('bundled corpus: stream and legacy reports are deep-equal', () => {
+    const samplesDir = path.resolve(__dirname, '../../public/samples');
+    const files = [
+      'hand-written/minimal-2layer/minimal-2layer.xml',
+      'hand-written/user-models/user-models.xml',
+      'altium-ldo-pcb/LDO-PCB.cvg',
+      'kicad-blind-buried-vias/blind-buried-vias.xml',
+      'kicad-miao/miao.xml',
+    ];
+    for (const file of files) {
+      const xml = fs.readFileSync(path.join(samplesDir, file), 'utf8');
+      const { legacy, stream } = legacyVsStream(xml);
+      expect(strip(stream), file).toEqual(strip(legacy));
+      // Default (under-cap, stream built inside) matches the stream path
+      // on the unpadded document too.
+      expect(strip(analyzeIpc2581Conformance(
+        xml, undefined, createXmlTokenStream(xml))), file)
+        .toEqual(strip(analyzeIpc2581Conformance(xml)));
+    }
+  }, 60_000);
+
+  it('testcase10-RevC-Full.xml: supplied raw stream deep-equals legacy default', () => {
+    const xml = fs.readFileSync(
+      path.resolve(__dirname, '../../public/samples/testcase10-RevC-Full.xml'),
+      'utf8',
+    );
+    expect(xml.length).toBeGreaterThan(CONFORMANCE_RAW_STREAM_MAX_CHARS);
+    const legacy = analyzeIpc2581Conformance(xml);
+    const stream = analyzeIpc2581Conformance(xml, undefined, createXmlTokenStream(xml));
+    expect(strip(stream)).toEqual(strip(legacy));
   }, 60_000);
 });
