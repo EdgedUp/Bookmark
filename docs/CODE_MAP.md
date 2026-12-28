@@ -310,6 +310,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## Scripts (scripts/)
 
+### scripts/check-pcb3d-assets.mjs (79 lines)
+- L15:findOrphanedPcb3dAssets
 ### scripts/gen-index.mjs (268 lines)
 - L10:toPosix, L14:readLines, L18:listFiles, L28:listFilesRecursive, L49:wrapItems, L57:truncate, L62:collectHtmlSection
 - L98:extractSymbolsFromModule, L134:collectModulesSection, L165:collectCssSection, L201:collectTestsSection, L233:buildCodeMap

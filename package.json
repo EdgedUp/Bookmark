@@ -21,12 +21,13 @@
     "build": "npm run build:ecad && npm run build:pcb3d && npm run sw:sync",
     "sw:sync": "node scripts/sync-sw.mjs",
     "sw:check": "node scripts/sync-sw.mjs --check",
+    "assets:check": "node scripts/check-pcb3d-assets.mjs",
     "index:gen": "node scripts/gen-index.mjs",
     "index:check": "node scripts/gen-index.mjs --check",
     "catalog:export": "node scripts/refresh-catalogs.mjs --export-json ./snapshots",
     "catalog:fetch-nasa": "node scripts/refresh-catalogs.mjs --fetch-nasa",
     "catalog:diff": "node scripts/refresh-catalogs.mjs --snapshot-summary",
-    "verify": "npm run sw:check && npm run test && npm run test:e2e",
+    "verify": "npm run sw:check && npm run assets:check && npm run test && npm run test:e2e",
     "serve": "node scripts/lessons-server.mjs",
     "serve:static": "npx --yes http-server . -p 8080 -c-1"
   }
