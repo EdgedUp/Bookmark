@@ -1409,8 +1409,16 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     if (!uf) { uf = new UnionFind(); ufs.set(net, uf); anchors.set(net, new Set()); }
     return uf;
   };
-  const anchor = (net: string, layer: string, x: number, y: number): string => {
-    const k = `${layer || '*'}|${qKey(x, y)}`;
+  // Anchors are unique per feature, never quantized by position: sharing
+  // an anchor IS a union, so keying by a 0.1 mm cell silently connected
+  // stub ends / pads up to ~0.1 mm apart on the same layer, bypassing
+  // the exact contact tests (half-widths + CONTACT_EPS_MM) below.
+  // Features now join only through those geometry checks (trace-vs-trace
+  // capsule distance, endpointTouches, attachMidSegments/Polygons, span
+  // overlap), which already cover coincident endpoints and pad-on-trace.
+  let nextAnchorId = 0;
+  const anchor = (net: string, layer: string, _x: number, _y: number): string => {
+    const k = `${layer || '*'}|#${nextAnchorId++}`;
     anchors.get(net)?.add(k);
     return k;
   };

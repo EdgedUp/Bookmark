@@ -516,10 +516,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3385 lines)
-- L256:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L277:parseIpcConnectivityXml, L445:classifyNetName, L466:inferComponentKind, L659:resolveSpanLayers, L2069:buildConnectivity, L2470:articulationPoints
-- L2646:findShortCandidates, L2700:groundReturnDistances, L2956:buildPowerTreeFromRail, L3154:buildAllPowerTrees, L3221:filterNets, L3244:neighborhood, L3287:commonNets
-- L3299:netsOnLayer, L3303:allLayers, L3310:layoutNeighborhood, L3378:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3393 lines)
+- L256:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L277:parseIpcConnectivityXml, L445:classifyNetName, L466:inferComponentKind, L659:resolveSpanLayers, L2077:buildConnectivity, L2478:articulationPoints
+- L2654:findShortCandidates, L2708:groundReturnDistances, L2964:buildPowerTreeFromRail, L3162:buildAllPowerTrees, L3229:filterNets, L3252:neighborhood, L3295:commonNets
+- L3307:netsOnLayer, L3311:allLayers, L3318:layoutNeighborhood, L3386:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (870 lines)
@@ -1083,7 +1083,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L458: header-comment detection is unchanged
 - L465: delta (stream only): namespace-prefixed source tags match via localName
 - (+17 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (1508 lines, 94 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (1555 lines, 96 cases)
 - L93: classification
 - L94: classifies rails, clock, reset, control, test, NC with evidence
 - L108: infers component kinds from refdes/part
@@ -1119,7 +1119,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L492: queries
 - L493: filters by class/fanout/layer/kind/warnings
 - L505: neighborhood, common nets, layout are deterministic
-- (+59 more)
+- (+61 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text

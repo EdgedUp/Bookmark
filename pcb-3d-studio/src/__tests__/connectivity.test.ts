@@ -855,6 +855,53 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
     expect(islandsOf(geom, 'NM')).toBe(2);
   });
 
+  it('stub ends inside one old 0.1mm anchor cell but not touching stay separate (2 islands)', () => {
+    // Regression: anchors were keyed by layer + 0.1mm quantized XY, so
+    // sharing a cell unioned features without any contact test. Ends at
+    // x=4.96 and x=5.04 round to the same old cell (50) yet the copper
+    // gap is 0.08mm, far beyond half-widths (0.01+0.01) + 0.015 eps.
+    const gap = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'STUB', x1: 0, y1: 0, x2: 4.96, y2: 0, widthMm: 0.02, lengthMm: 4.96 },
+        { layerName: 'L1', net: 'STUB', x1: 5.04, y1: 0, x2: 10, y2: 0, widthMm: 0.02, lengthMm: 4.96 },
+      ],
+    });
+    expect(islandsOf(gap, 'STUB')).toBe(2);
+    // Same geometry with ends within exact contact distance joins.
+    const touching = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'STUB', x1: 0, y1: 0, x2: 4.99, y2: 0, widthMm: 0.02, lengthMm: 4.99 },
+        { layerName: 'L1', net: 'STUB', x1: 5.01, y1: 0, x2: 10, y2: 0, widthMm: 0.02, lengthMm: 4.99 },
+      ],
+    });
+    expect(islandsOf(touching, 'STUB')).toBe(1);
+    // Coincident chain endpoints still join exactly.
+    const chain = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'STUB', x1: 0, y1: 0, x2: 5, y2: 0, widthMm: 0.02, lengthMm: 5 },
+        { layerName: 'L1', net: 'STUB', x1: 5, y1: 0, x2: 5, y2: 5, widthMm: 0.02, lengthMm: 5 },
+      ],
+    });
+    expect(islandsOf(chain, 'STUB')).toBe(1);
+  });
+
+  it('pads inside one old 0.1mm anchor cell but not touching stay separate (2 islands)', () => {
+    const gap = mkGeom({
+      pads: [
+        { layerName: 'L1', net: 'PADQ', x: 4.96, y: 0, widthMm: 0.02, heightMm: 0.02, diameterMm: 0.02 },
+        { layerName: 'L1', net: 'PADQ', x: 5.04, y: 0, widthMm: 0.02, heightMm: 0.02, diameterMm: 0.02 },
+      ],
+    });
+    expect(islandsOf(gap, 'PADQ')).toBe(2);
+    const touching = mkGeom({
+      pads: [
+        { layerName: 'L1', net: 'PADQ', x: 4.99, y: 0, widthMm: 0.02, heightMm: 0.02, diameterMm: 0.02 },
+        { layerName: 'L1', net: 'PADQ', x: 5.01, y: 0, widthMm: 0.02, heightMm: 0.02, diameterMm: 0.02 },
+      ],
+    });
+    expect(islandsOf(touching, 'PADQ')).toBe(1);
+  });
+
   it('long diagonal segment (60x60mm) is DDA-walked and connects end-to-end (1 island)', () => {
     const geom = mkGeom({
       traces: [
