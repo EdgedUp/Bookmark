@@ -1,14 +1,15 @@
 import { useMemo } from 'react';
-import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import {
   Copy, Download, Highlighter, Layers, Maximize2, Network, Route, Sparkles, Zap,
 } from 'lucide-react';
 import { downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
-  extractNominalVoltage, formatPathReport, formatPowerTreeReport,
+  extractNominalVoltage, formatPathReport,
   listVoltageSupplyRails,
+  serializePowerTreeCsv, serializePowerTreeJson, serializePowerTreeReport,
   type ConnectivityGraph, type PathResult, type PowerTreeResult,
 } from './connectivity';
+import { PowerTreeChainButtons, powerTreePillSegments } from './PowerTreeChain';
 
 const btnCls = 'inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40';
 const inputCls = 'rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
@@ -24,6 +25,7 @@ export interface PathTabProps {
   treeDepth: number; setTreeDepth: (v: number) => void;
   voltageRailsOnly: boolean; setVoltageRailsOnly: (v: boolean) => void;
   powerTree: PowerTreeResult | null;
+  redact?: boolean;
   onRunTree: (rootOverride?: string) => void;
   onAutoInput: () => void;
   onRunAllTrees: () => void;
@@ -240,7 +242,7 @@ export function PathTab(p: PathTabProps) {
                 <button
                   type="button"
                   className={btnCls}
-                  onClick={() => p.onCopy(formatPowerTreeReport(p.powerTree!))}
+                  onClick={() => p.onCopy(serializePowerTreeReport(p.graph, p.powerTree!, { redact: p.redact }))}
                 >
                   <Copy className="h-3 w-3" /> Copy
                 </button>
@@ -248,23 +250,31 @@ export function PathTab(p: PathTabProps) {
                   type="button"
                   className={btnCls}
                   onClick={() => {
-                    const rows = [
-                      ['Depth', 'Rail Net', 'Via Component', 'Role', 'Pins', 'Vias', 'Layers', 'Top Loads'].join(','),
-                      ...p.powerTree!.nodes.map((n) => [
-                        n.depth,
-                        n.netName,
-                        n.viaComponentRef ?? '',
-                        n.viaComponentRole ?? '',
-                        n.pinCount,
-                        n.viaCount,
-                        n.layers.join('/'),
-                        n.loadComponents.slice(0, 6).map((c) => c.refDes).join(' '),
-                      ].map(escapeCsvCell).join(',')),
-                    ];
-                    downloadTextFile(rows.join('\n'), `${safeFileStem(p.powerTree!.rootLabel || 'power-tree')}-rails.csv`, 'text/csv;charset=utf-8');
+                    const stem = p.redact ? 'power-tree' : safeFileStem(p.powerTree!.rootLabel || 'power-tree');
+                    downloadTextFile(
+                      serializePowerTreeCsv(p.graph, p.powerTree!, { redact: p.redact }),
+                      `${stem}-rails.csv`,
+                      'text/csv;charset=utf-8',
+                      { policy: { redacted: Boolean(p.redact), classification: 'Internal' } },
+                    );
                   }}
                 >
                   <Download className="h-3 w-3" /> CSV
+                </button>
+                <button
+                  type="button"
+                  className={btnCls}
+                  onClick={() => {
+                    const stem = p.redact ? 'power-tree' : safeFileStem(p.powerTree!.rootLabel || 'power-tree');
+                    downloadTextFile(
+                      serializePowerTreeJson(p.graph, p.powerTree!, { redact: p.redact }),
+                      `${stem}-tree.json`,
+                      'application/json',
+                      { policy: { redacted: Boolean(p.redact), classification: 'Internal' } },
+                    );
+                  }}
+                >
+                  <Download className="h-3 w-3" /> JSON
                 </button>
               </div>
               {p.powerTree.nodes.length > 1 && (() => {
@@ -311,18 +321,40 @@ export function PathTab(p: PathTabProps) {
                               strokeOpacity={0.65}
                               strokeWidth={1.6}
                             />
-                            <text
-                              x={mx}
-                              y={(y1 + y2) / 2 - 4}
-                              textAnchor="middle"
-                              fill="#fcd34d"
-                              fontSize="9"
-                              fontFamily="monospace"
-                              className="cursor-pointer"
-                              onClick={() => p.onStep('component', e.componentId, e.refDes)}
-                            >
-                              {e.refDes}
-                            </text>
+                            {(() => {
+                              const pill = powerTreePillSegments(e, 22);
+                              const truncated = pill.label !== e.viaComponents.map((c) => c.refDes).join(' → ');
+                              return (
+                                <text
+                                  x={mx}
+                                  y={(y1 + y2) / 2 - 4}
+                                  textAnchor="middle"
+                                  fill="#fcd34d"
+                                  fontSize="9"
+                                  fontFamily="monospace"
+                                >
+                                  <title>{pill.title}</title>
+                                  {truncated ? (
+                                    <tspan
+                                      className="cursor-pointer"
+                                      onClick={() => p.onStep('component', e.componentId, e.refDes)}
+                                    >
+                                      {pill.label}
+                                    </tspan>
+                                  ) : e.viaComponents.map((c, ci) => (
+                                    <tspan key={`${c.componentId}-${ci}`}>
+                                      {ci > 0 ? ' → ' : ''}
+                                      <tspan
+                                        className="cursor-pointer"
+                                        onClick={() => p.onStep('component', c.componentId, c.refDes)}
+                                      >
+                                        {c.refDes}
+                                      </tspan>
+                                    </tspan>
+                                  ))}
+                                </text>
+                              );
+                            })()}
                           </g>
                         );
                       })}
@@ -379,8 +411,25 @@ export function PathTab(p: PathTabProps) {
                     style={{ marginLeft: `${node.depth * 12}px` }}
                     className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[11px]"
                   >
+                    {(() => {
+                      const incoming = p.powerTree!.edges.filter((e) => e.toNetId === node.netId);
+                      if (incoming.length === 0) return null;
+                      return (
+                        <div className="space-y-0.5">
+                          {incoming.map((e, ei) => (
+                            <div key={`${e.fromNetId}-${ei}`} className="flex flex-wrap items-center gap-1">
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {p.powerTree!.nodes.find((n) => n.netId === e.fromNetId)?.netName ?? ''} -[
+                              </span>
+                              <PowerTreeChainButtons edge={e} onStep={p.onStep} trailingArrow={false} />
+                              <span className="font-mono text-[10px] text-slate-400">]-&gt; {node.netName}</span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                     <div className="flex flex-wrap items-center gap-1">
-                      {node.viaComponentRef && (
+                      {node.viaComponentRef && !p.powerTree!.edges.some((e) => e.toNetId === node.netId) && (
                         <>
                           <button
                             type="button"

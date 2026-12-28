@@ -1,5 +1,6 @@
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
-import type { ConnectivityGraph } from './connectivity';
+import type { ConnectivityGraph, PowerTreeEdge, PowerTreeResult } from './connectivity';
+import { formatPowerTreeReport } from './powerTree';
 
 export interface ExportOptions { boardName?: string; redact?: boolean }
 
@@ -174,4 +175,159 @@ export function serializeConnectivityMarkdown(graph: ConnectivityGraph, opts: Ex
     '_Heuristic findings are labelled as such and need CAD verification; logical connectivity does not prove copper continuity._',
   ];
   return lines.join('\n');
+}
+
+/* ------------------------------------------------------------- power tree */
+
+function redactPowerTree(graph: ConnectivityGraph, tree: PowerTreeResult, redact: boolean): PowerTreeResult {
+  if (!redact) return tree;
+  const r = redactor(graph, true);
+  // Fail closed: names absent from the graph maps (stale/mismatched tree)
+  // must not pass through raw.
+  const knownNets = new Set(graph.nets.map((n) => n.name));
+  const knownRefs = new Set(graph.components.map((c) => c.refDes));
+  const safeNet = (name: string): string => (knownNets.has(name) ? r.net(name) : 'REDACTED');
+  const safeRef = (refDes: string): string => (knownRefs.has(refDes) ? r.ref(refDes) : 'REDACTED');
+  const netName = (id: string, fallback: string): string =>
+    safeNet(graph.netById.get(id)?.name ?? fallback);
+  return {
+    ...tree,
+    rootLabel: tree.rootNetId ? netName(tree.rootNetId, tree.rootLabel) : 'REDACTED',
+    nodes: tree.nodes.map((n) => ({
+      ...n,
+      netName: safeNet(n.netName),
+      viaComponentId: n.viaComponentRef ? safeRef(n.viaComponentRef) : null,
+      viaComponentRef: n.viaComponentRef ? safeRef(n.viaComponentRef) : null,
+      viaComponentPart: n.viaComponentPart ? 'REDACTED' : n.viaComponentPart,
+      loadComponents: n.loadComponents.map((l) => ({
+        ...l, id: safeRef(l.refDes), refDes: safeRef(l.refDes), partNumber: 'REDACTED',
+      })),
+    })),
+    edges: tree.edges.map((e) => ({
+      ...e,
+      componentId: safeRef(e.refDes),
+      refDes: safeRef(e.refDes),
+      partNumber: e.partNumber ? 'REDACTED' : e.partNumber,
+      viaComponents: e.viaComponents.map((c) => ({
+        ...c,
+        componentId: safeRef(c.refDes),
+        refDes: safeRef(c.refDes),
+        partNumber: c.partNumber ? 'REDACTED' : c.partNumber,
+      })),
+      collapsedNetNames: e.collapsedNetNames.map((name) => safeNet(name)),
+    })),
+    // The note embeds the root rail name; replace it wholesale when redacted.
+    note: `Expanded ${tree.nodes.length} rail(s) and ${tree.edges.length} hop(s) (redacted).`,
+  };
+}
+
+/** Copy/report text for a power tree, with the full series chain per hop. */
+export function serializePowerTreeReport(
+  graph: ConnectivityGraph,
+  tree: PowerTreeResult,
+  opts: ExportOptions = {},
+): string {
+  return formatPowerTreeReport(redactPowerTree(graph, tree, Boolean(opts.redact)));
+}
+
+/**
+ * Rail CSV: legacy columns retained, plus the full via chain (`F1>D2`),
+ * collapsed intermediate nets, and the truncation flag. Nodes reached by
+ * parallel edges get one row per incoming edge so no path is dropped.
+ */
+export function serializePowerTreeCsv(
+  graph: ConnectivityGraph,
+  tree: PowerTreeResult,
+  opts: ExportOptions = {},
+): string {
+  const t = redactPowerTree(graph, tree, Boolean(opts.redact));
+  const incoming = new Map<string, PowerTreeEdge[]>();
+  for (const e of t.edges) {
+    const arr = incoming.get(e.toNetId) ?? [];
+    arr.push(e);
+    incoming.set(e.toNetId, arr);
+  }
+  const header = [
+    'Depth', 'Rail Net', 'Via Component', 'Role', 'Via Chain', 'Collapsed Nets',
+    'Chain Truncated', 'Pins', 'Vias', 'Decaps', 'Copper (mm)', 'Layers', 'Top Loads',
+  ];
+  const lines = [header.map(escapeCsvCell).join(',')];
+  for (const n of t.nodes) {
+    const edgesIn = incoming.get(n.netId) ?? [];
+    const rows: Array<PowerTreeEdge | null> = edgesIn.length ? edgesIn : [null];
+    for (const e of rows) {
+      lines.push([
+        n.depth,
+        n.netName,
+        e ? e.refDes : (n.viaComponentRef ?? ''),
+        e ? e.role : (n.viaComponentRole ?? ''),
+        e ? e.viaComponents.map((c) => c.refDes).join('>') : (n.viaComponentRef ?? ''),
+        e ? e.collapsedNetNames.join('>') : '',
+        e?.chainTruncated ? 'YES' : 'NO',
+        n.pinCount,
+        n.viaCount,
+        n.decapCount ?? 0,
+        n.copperLengthMm.toFixed(2),
+        n.layers.join('/'),
+        n.loadComponents.slice(0, 8).map((c) => c.refDes).join(' '),
+      ].map(escapeCsvCell).join(','));
+    }
+  }
+  return lines.join('\n');
+}
+
+/** Power-tree JSON: legacy scalar fields preserved alongside viaComponents/collapsedNetNames. */
+export function serializePowerTreeJson(
+  graph: ConnectivityGraph,
+  tree: PowerTreeResult,
+  opts: ExportOptions = {},
+): string {
+  const redact = Boolean(opts.redact);
+  const r = redactor(graph, redact);
+  const t = redactPowerTree(graph, tree, redact);
+  const netLabel = (id: string): string => {
+    const name = graph.netById.get(id)?.name;
+    return redact ? (name ? r.net(name) : 'REDACTED') : id;
+  };
+  const payload = {
+    version: 1,
+    kind: 'power-tree',
+    board: r.board(opts.boardName ?? ''),
+    exportedAt: new Date().toISOString(),
+    redacted: redact,
+    rootLabel: t.rootLabel,
+    rootNetId: t.rootNetId ? netLabel(t.rootNetId) : null,
+    maxDepth: t.maxDepth,
+    note: t.note,
+    nodes: t.nodes.map((n) => ({
+      netId: netLabel(n.netId),
+      netName: n.netName,
+      netClass: n.netClass,
+      depth: n.depth,
+      parentNetId: n.parentNetId ? netLabel(n.parentNetId) : null,
+      viaComponentId: n.viaComponentId,
+      viaComponentRef: n.viaComponentRef,
+      viaComponentPart: n.viaComponentPart,
+      viaComponentRole: n.viaComponentRole,
+      pinCount: n.pinCount,
+      decapCount: n.decapCount ?? 0,
+      layers: n.layers,
+      viaCount: n.viaCount,
+      copperLengthMm: n.copperLengthMm,
+      childrenNetIds: n.childrenNetIds.map(netLabel),
+      loadComponents: n.loadComponents,
+    })),
+    edges: t.edges.map((e) => ({
+      fromNetId: netLabel(e.fromNetId),
+      toNetId: netLabel(e.toNetId),
+      componentId: e.componentId,
+      refDes: e.refDes,
+      partNumber: e.partNumber,
+      role: e.role,
+      viaComponents: e.viaComponents,
+      collapsedNetNames: e.collapsedNetNames,
+      chainTruncated: e.chainTruncated,
+    })),
+  };
+  return JSON.stringify(payload, null, 2);
 }

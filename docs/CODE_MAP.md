@@ -521,31 +521,35 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (125 lines)
 - L41:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4285 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4376 lines)
 - L133:COPPER_ISLAND_FEATURE_CAP, L142:COPPER_ISLAND_CAP, L145:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L146:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L152:COPPER_ISLAND_COLORS, L160:copperIslandColor, L407:CONNECTIVITY_RAW_STREAM_MAX_CHARS
 - L429:parseIpcConnectivityXml, L723:classifyNetName, L744:inferComponentKind, L976:resolveSpanLayers, L2710:buildCopperIslandOverlay, L2923:buildConnectivity, L3370:articulationPoints
-- L3546:findShortCandidates, L3600:groundReturnDistances, L3856:buildPowerTreeFromRail, L4054:buildAllPowerTrees, L4121:filterNets, L4144:neighborhood, L4187:commonNets
-- L4199:netsOnLayer, L4203:allLayers, L4210:layoutNeighborhood, L4278:buildConnectivityMemo
+- L3546:findShortCandidates, L3600:groundReturnDistances, L3862:buildPowerTreeFromRail, L4142:buildAllPowerTrees, L4209:filterNets, L4232:neighborhood, L4275:commonNets
+- L4287:netsOnLayer, L4291:allLayers, L4298:layoutNeighborhood, L4369:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (909 lines)
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (911 lines)
 - L89:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (303 lines)
 - L40:resolveEndpoint, L134:toNode, L137:findPath, L234:findAlternatePaths, L255:formatPathReport, L272:findPowerRailPaths
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (486 lines)
-- L38:PathTab
-### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (178 lines)
-- L27:serializeConnectivityJson, L83:serializeGraphJson, L104:serializeNetlistCsv, L117:serializePinNetCsv, L133:serializeConnectivityMarkdown
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (535 lines)
+- L40:PathTab
+### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (334 lines)
+- L28:serializeConnectivityJson, L84:serializeGraphJson, L105:serializeNetlistCsv, L118:serializePinNetCsv, L134:serializeConnectivityMarkdown, L225:serializePowerTreeReport, L238:serializePowerTreeCsv
+- L280:serializePowerTreeJson
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivitySubTabs.tsx (612 lines)
 - L15:CLASS_COLORS, L20:CLASS_BADGE, L86:NetsTab, L477:GraphTab
 ### pcb-3d-studio/src/plugins/connectivity/CopperIslandOverlay.tsx (457 lines)
 - L31:copperIslandOverlayRenderKey, L71:CopperIslandOverlay, L224:buildOverlayMesh
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (171 lines)
-- L60:classifyPowerComponentRole, L72:isPowerPathComponent, L86:extractNominalVoltage, L112:isVoltageSupplyRailName, L124:listVoltageSupplyRails, L141:findPrimaryPowerInputRail, L158:formatPowerTreeReport
-### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (574 lines)
-- L43:PowerTreeModal
+### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (247 lines)
+- L45:POWER_TREE_CHAIN_CAP, L68:powerTreeChainLabel, L82:powerTreeCollapsedLabel, L112:classifyPowerComponentRole, L124:isPowerPathComponent, L138:extractNominalVoltage, L164:isVoltageSupplyRailName
+- L176:listVoltageSupplyRails, L193:findPrimaryPowerInputRail, L210:formatPowerTreeReport
+### pcb-3d-studio/src/plugins/connectivity/PowerTreeChain.tsx (76 lines)
+- L14:PowerTreeChainButtons, L63:powerTreePillSegments
+### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (644 lines)
+- L48:PowerTreeModal
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -1113,43 +1117,43 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L514: cap of 8 is checked per tag: later buckets are cut off once reached
 - L523: one tag may push past the cap (all its keys are collected)
 - (+20 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (2188 lines, 114 cases)
-- L98: classification
-- L99: classifies rails, clock, reset, control, test, NC with evidence
-- L113: infers component kinds from refdes/part
-- L123: graph build + analytics
-- L124: builds bipartite graph with fanout, hubs, islands, stubs
-- L143: detects diff pairs, buses, testpoint coverage, connector maps
-- L164: flags critical nets / articulation components in a chain
-- L177: articulationPoints handles a ring (none) and a star (center)
-- L184: detects duplicate pin refs and pins on multiple nets
-- L196: memoizes by input identity
-- L201: handles empty input
-- L209: geometry / physical connectivity
-- L210: aggregates layers, length, vias, pads and pin positions
-- L227: flags physical islands as open candidates (likely, not proven)
-- L237: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
-- L290: finds same-layer short candidates but not cross-layer crossings
-- L303: derives pins from geometry netPins without inventing others
-- L313: IPC-2581 XML parsing
-- L331: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
-- L342: decodes XML entities in attribute values (no phantom nets)
-- L364: builds graph from XML alone and flags missing/unknown PinRefs
-- L377: net.layers conductor-only (Phase 1 copper islands)
-- L388: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
-- L411: XML-only with no layer definitions: unknown layers preserved
-- L417: geometry conductorLayers is authoritative over XML layer functions
-- L443: copper island membership diagnostics (Phase 2)
-- L457: synthetic 2-island net: exact membership, layers, counts, bbox
-- L522: representative features are capped; counts and bbox cover all features
-- L544: VIA fragment pads and unknown-span holes record membership honestly
-- L581: empty geometry conductorLayers falls back to XML copper layers
-- L612: persisted islands cap at largest 64; total/truncated preserve true count
-- L646: representative feature layers are conductor-only in stackup order
-- L680: arc island bbox contains the bulge; zoom pose frames it
-- L722: overlay recompute: exact membership, colors, caps; single-island is null
-- L820: overlay mesh: pour cutout stays unfilled, draw order bottom-first, render key…
-- (+79 more)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (2399 lines, 123 cases)
+- L100: classification
+- L101: classifies rails, clock, reset, control, test, NC with evidence
+- L115: infers component kinds from refdes/part
+- L125: graph build + analytics
+- L126: builds bipartite graph with fanout, hubs, islands, stubs
+- L145: detects diff pairs, buses, testpoint coverage, connector maps
+- L166: flags critical nets / articulation components in a chain
+- L179: articulationPoints handles a ring (none) and a star (center)
+- L186: detects duplicate pin refs and pins on multiple nets
+- L198: memoizes by input identity
+- L203: handles empty input
+- L211: geometry / physical connectivity
+- L212: aggregates layers, length, vias, pads and pin positions
+- L229: flags physical islands as open candidates (likely, not proven)
+- L239: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
+- L292: finds same-layer short candidates but not cross-layer crossings
+- L305: derives pins from geometry netPins without inventing others
+- L315: IPC-2581 XML parsing
+- L333: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L344: decodes XML entities in attribute values (no phantom nets)
+- L366: builds graph from XML alone and flags missing/unknown PinRefs
+- L379: net.layers conductor-only (Phase 1 copper islands)
+- L390: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
+- L413: XML-only with no layer definitions: unknown layers preserved
+- L419: geometry conductorLayers is authoritative over XML layer functions
+- L445: copper island membership diagnostics (Phase 2)
+- L459: synthetic 2-island net: exact membership, layers, counts, bbox
+- L524: representative features are capped; counts and bbox cover all features
+- L546: VIA fragment pads and unknown-span holes record membership honestly
+- L583: empty geometry conductorLayers falls back to XML copper layers
+- L614: persisted islands cap at largest 64; total/truncated preserve true count
+- L648: representative feature layers are conductor-only in stackup order
+- L682: arc island bbox contains the bulge; zoom pose frames it
+- L724: overlay recompute: exact membership, colors, caps; single-island is null
+- L822: overlay mesh: pour cutout stays unfilled, draw order bottom-first, render key…
+- (+88 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text

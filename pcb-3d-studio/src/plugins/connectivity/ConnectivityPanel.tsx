@@ -756,7 +756,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
                 setPowerTree(buildPowerTreeFromRail(graph, pathFrom.trim(), treeDepth, { voltageRailsOnly: v }));
               }
             }}
-            powerTree={powerTree} onRunTree={runPowerTree}
+            powerTree={powerTree} redact={redact} onRunTree={runPowerTree}
             onAutoInput={runAutoInputRail}
             onRunAllTrees={runAllPowerTrees}
             onExpandModal={() => setPowerTreeModalOpen(true)}
@@ -773,6 +773,8 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         {powerTreeModalOpen && powerTree?.found && (
           <PowerTreeModal
             tree={powerTree}
+            graph={graph}
+            redact={redact}
             onClose={() => setPowerTreeModalOpen(false)}
             onReroot={(netName) => runPowerTree(netName)}
             onHighlightNets={highlightPathNets}

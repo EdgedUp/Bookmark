@@ -3826,10 +3826,12 @@ import {
   isPowerPathComponent,
   isVoltageSupplyRailName,
   listVoltageSupplyRails,
+  POWER_TREE_CHAIN_CAP,
   type PowerTreeEdge,
   type PowerTreeNode,
   type PowerTreeOptions,
   type PowerTreeResult,
+  type PowerTreeViaComponent,
 } from './powerTree';
 
 export {
@@ -3840,11 +3842,15 @@ export {
   isPowerPathComponent,
   isVoltageSupplyRailName,
   listVoltageSupplyRails,
+  powerTreeChainLabel,
+  powerTreeCollapsedLabel,
+  POWER_TREE_CHAIN_CAP,
   type PowerComponentRole,
   type PowerTreeEdge,
   type PowerTreeNode,
   type PowerTreeOptions,
   type PowerTreeResult,
+  type PowerTreeViaComponent,
 } from './powerTree';
 
 
@@ -3906,13 +3912,36 @@ export function buildPowerTreeFromRail(
   const visitedAll = new Set<string>();
   const shownNodes = new Map<string, PowerTreeNode>();
   const edges: PowerTreeEdge[] = [];
-  const queue: Array<{
+  const emittedEdgeKeys = new Set<string>();
+  const queuedStateKeys = new Set<string>();
+  interface BridgeEntry {
+    comp: ConnComponent;
+    fromPin: string | null;
+    toPin: string | null;
+  }
+  interface QueueItem {
     netId: string;
-    depth: number;
     anchorNetId: string;
     anchorDepth: number;
-    bridgeComp: ConnComponent | null;
-  }> = [];
+    /** Ordered series components collapsed since the anchor rail. */
+    bridgeChain: BridgeEntry[];
+    /** Non-V intermediate net names collapsed since the anchor rail. */
+    collapsedNets: string[];
+    chainTruncated: boolean;
+    /** Nets on this path (ancestors + collapsed intermediates) for cycle protection. */
+    pathNetIds: ReadonlySet<string>;
+  }
+  const queue: QueueItem[] = [];
+  const chainKeyOf = (chain: readonly BridgeEntry[]): string =>
+    chain.map((e) => `${e.comp.id}:${e.fromPin ?? ''}>${e.toPin ?? ''}`).join('|');
+  const enqueue = (item: QueueItem): void => {
+    // A collapsed net reached via a different series chain is a distinct
+    // parallel path and must expand separately; identical states dedupe.
+    const key = `${item.anchorNetId}\u0000${item.netId}\u0000${chainKeyOf(item.bridgeChain)}`;
+    if (queuedStateKeys.has(key)) return;
+    queuedStateKeys.add(key);
+    queue.push(item);
+  };
 
   const makeNode = (
     net: ConnNet,
@@ -3965,70 +3994,129 @@ export function buildPowerTreeFromRail(
   const rootNode = makeNode(rootNet, 0, null, null);
   shownNodes.set(rootNet.id, rootNode);
   visitedAll.add(rootNet.id);
-  queue.push({ netId: rootNet.id, depth: 0, anchorNetId: rootNet.id, anchorDepth: 0, bridgeComp: null });
+  enqueue({
+    netId: rootNet.id,
+    anchorNetId: rootNet.id,
+    anchorDepth: 0,
+    bridgeChain: [],
+    collapsedNets: [],
+    chainTruncated: false,
+    pathNetIds: new Set([rootNet.id]),
+  });
 
   const MAX_VISITED = voltageRailsOnly ? 220 : 80;
   const MAX_SHOWN = 80;
+  // Distinct collapsed chains re-expand shared intermediates (parallel paths),
+  // so bound total processed states independently of distinct-net count.
+  const MAX_STATES = 6000;
+  let processedStates = 0;
 
-  while (queue.length > 0 && shownNodes.size < MAX_SHOWN && visitedAll.size < MAX_VISITED) {
-    const { netId, depth, anchorNetId, anchorDepth, bridgeComp } = queue.shift()!;
-    if (depth >= maxDepth + (voltageRailsOnly ? 2 : 0)) continue;
+  while (queue.length > 0 && visitedAll.size < MAX_VISITED && processedStates < MAX_STATES) {
+    const item = queue.shift()!;
+    processedStates += 1;
+    const { netId, anchorNetId, anchorDepth, bridgeChain, collapsedNets, chainTruncated, pathNetIds } = item;
+    // Depth guard applies to rail hops only: a long collapsed series chain at
+    // a deep anchor is bounded by POWER_TREE_CHAIN_CAP, not by maxDepth.
+    if (anchorDepth >= maxDepth) continue;
     const net = graph.netById.get(netId);
     if (!net) continue;
 
-    // Collect unique power-path components attached to this rail.
-    const seenComps = new Set<string>();
+    // Collect unique power-path components attached to this net, keeping the
+    // first pin each component presents on this net as its entry pin.
+    const entryPinByComp = new Map<string, string>();
     for (const pid of net.pinIds) {
       const pin = graph.pinById.get(pid);
-      if (!pin || seenComps.has(pin.componentId)) continue;
-      seenComps.add(pin.componentId);
-      const comp = graph.componentById.get(pin.componentId);
+      if (!pin || entryPinByComp.has(pin.componentId)) continue;
+      entryPinByComp.set(pin.componentId, pin.number);
+    }
+    for (const [compId, fromPin] of entryPinByComp) {
+      const comp = graph.componentById.get(compId);
       if (!comp || !isPowerPathComponent(comp)) continue;
 
+      // One hop per component per destination net (first exit pin wins), so a
+      // multi-pin regulator with several pins on the same rail emits one edge.
+      const seenNextNets = new Set<string>();
       for (const cPid of comp.pinIds) {
         const cPin = graph.pinById.get(cPid);
-        if (!cPin?.netId || cPin.netId === netId) continue;
+        if (!cPin?.netId || cPin.netId === netId || seenNextNets.has(cPin.netId)) continue;
+        seenNextNets.add(cPin.netId);
         const nextNet = graph.netById.get(cPin.netId);
         if (!nextNet || nextNet.netClass === 'ground' || nextNet.netClass === 'no-connect') continue;
-        if (visitedAll.has(nextNet.id)) continue;
-        visitedAll.add(nextNet.id);
+        // Cycle protection: never revisit a net already on this path.
+        if (pathNetIds.has(nextNet.id)) continue;
+        // Dedupe the same component traversed through the same pins; the same
+        // component through genuinely different pins may appear again.
+        if (bridgeChain.some((e) => e.comp.id === comp.id && e.fromPin === fromPin && e.toPin === cPin.number)) continue;
 
+        const entry: BridgeEntry = { comp, fromPin, toPin: cPin.number };
+        const nextChain = [...bridgeChain, entry];
         const isVoltage = !voltageRailsOnly || isVoltageSupplyRailName(nextNet.name);
         if (isVoltage) {
-          if (anchorDepth >= maxDepth) continue;
-          const viaComp = bridgeComp ?? comp;
-          const parentNode = shownNodes.get(anchorNetId);
-          const childNode = makeNode(nextNet, anchorDepth + 1, anchorNetId, viaComp);
-          shownNodes.set(nextNet.id, childNode);
-          if (parentNode) parentNode.childrenNetIds.push(nextNet.id);
+          // Edge emission is separate from BFS expansion: a parallel path into
+          // an already-shown rail still emits its own edge, but the rail node
+          // is created/expanded only on first discovery.
+          const edgeKey = `${anchorNetId}\u0000${nextNet.id}\u0000${chainKeyOf(nextChain)}`;
+          if (emittedEdgeKeys.has(edgeKey)) continue;
+          const firstDiscovery = !shownNodes.has(nextNet.id);
+          if (firstDiscovery && shownNodes.size >= MAX_SHOWN) continue;
+          emittedEdgeKeys.add(edgeKey);
+          visitedAll.add(nextNet.id);
+          const keptChain = nextChain.slice(0, POWER_TREE_CHAIN_CAP);
+          const viaComponents: PowerTreeViaComponent[] = keptChain.map((e) => ({
+            componentId: e.comp.id,
+            refDes: e.comp.refDes,
+            partNumber: e.comp.partNumber,
+            role: classifyPowerComponentRole(e.comp),
+            fromPin: e.fromPin,
+            toPin: e.toPin,
+          }));
+          const first = viaComponents[0];
           edges.push({
             fromNetId: anchorNetId,
             toNetId: nextNet.id,
-            componentId: viaComp.id,
-            refDes: viaComp.refDes,
-            partNumber: viaComp.partNumber,
-            role: classifyPowerComponentRole(viaComp),
+            componentId: first.componentId,
+            refDes: first.refDes,
+            partNumber: first.partNumber,
+            role: first.role,
+            viaComponents,
+            collapsedNetNames: [...collapsedNets],
+            chainTruncated: chainTruncated || nextChain.length > POWER_TREE_CHAIN_CAP,
           });
-          queue.push({
+          if (firstDiscovery) {
+            const parentNode = shownNodes.get(anchorNetId);
+            const childNode = makeNode(nextNet, anchorDepth + 1, anchorNetId, keptChain[0].comp);
+            shownNodes.set(nextNet.id, childNode);
+            if (parentNode && !parentNode.childrenNetIds.includes(nextNet.id)) {
+              parentNode.childrenNetIds.push(nextNet.id);
+            }
+            enqueue({
+              netId: nextNet.id,
+              anchorNetId: nextNet.id,
+              anchorDepth: anchorDepth + 1,
+              bridgeChain: [],
+              collapsedNets: [],
+              chainTruncated: false,
+              pathNetIds: new Set([...pathNetIds, nextNet.id]),
+            });
+          }
+        } else {
+          // Collapse the intermediate non-V net: append the component and net
+          // name to the chain and keep BFS anchored at the last shown rail.
+          // Beyond the cap, traversal continues but the chain is flagged
+          // truncated and only the first POWER_TREE_CHAIN_CAP elements emit.
+          visitedAll.add(nextNet.id);
+          const truncated = chainTruncated || nextChain.length > POWER_TREE_CHAIN_CAP;
+          enqueue({
             netId: nextNet.id,
-            depth: depth + 1,
-            anchorNetId: nextNet.id,
-            anchorDepth: anchorDepth + 1,
-            bridgeComp: null,
-          });
-        } else if (anchorDepth < maxDepth) {
-          // Traverse through intermediate non-V switching/sense net without displaying it.
-          queue.push({
-            netId: nextNet.id,
-            depth: depth + 1,
             anchorNetId,
             anchorDepth,
-            bridgeComp: bridgeComp ?? comp,
+            bridgeChain: truncated ? nextChain.slice(0, POWER_TREE_CHAIN_CAP) : nextChain,
+            collapsedNets: [...collapsedNets, nextNet.name],
+            chainTruncated: truncated,
+            pathNetIds: new Set([...pathNetIds, nextNet.id]),
           });
         }
-        if (shownNodes.size >= MAX_SHOWN) break;
       }
-      if (shownNodes.size >= MAX_SHOWN) break;
     }
   }
 
@@ -4267,6 +4355,9 @@ export {
   serializeGraphJson,
   serializeNetlistCsv,
   serializePinNetCsv,
+  serializePowerTreeCsv,
+  serializePowerTreeJson,
+  serializePowerTreeReport,
   type ExportOptions,
 } from './connectivitySerializers';
 

@@ -15,9 +15,11 @@ import {
   resolveSpanLayers,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
   serializeNetlistCsv, serializePinNetCsv,
+  serializePowerTreeCsv, serializePowerTreeJson, serializePowerTreeReport,
   type ConnectivityInput,
 } from '../plugins/connectivity/connectivity';
 import { poseForBoardBboxMm } from '../core/cameraNavigation';
+import { prepareTextExport } from '../utils/exportGateway';
 import {
   buildOverlayMesh, copperIslandOverlayRenderKey,
 } from '../plugins/connectivity/CopperIslandOverlay';
@@ -1300,6 +1302,215 @@ describe('power-tree and rail path mode', () => {
     expect(names).toContain('3.3V_AUX');
     expect(names).toContain('1.8V_AUX');
     expect(new Set(overview.nodes.map((n) => n.netId)).size).toBe(overview.nodes.length);
+  });
+});
+
+
+describe('power tree series chains (collapsed non-V intermediates)', () => {
+  const graphFromPins = (pins: PinSummary[], parts: Record<string, string> = {}) => {
+    const refs = [...new Set(pins.map((p) => p.refDes))];
+    const netNames = [...new Set(pins.map((p) => p.netName).filter(Boolean))] as string[];
+    return buildConnectivity({
+      nets: netNames.map((n) => net(n)),
+      pins,
+      bomRows: refs.map((r) => bom(r, parts[r] ?? `PART-${r}`)),
+      ipcGeometry: null,
+    });
+  };
+  const series = (spec: Array<[string, string, string]>): PinSummary[] =>
+    spec.flatMap(([ref, a, b]) => [pin(ref, '1', a), pin(ref, '2', b)]);
+
+  it('Miao: VBUS -> F1 -> Net-(D2-A) -> D2 -> VCC keeps the full chain', () => {
+    const xml = fs.readFileSync(
+      path.resolve(__dirname, '../../public/samples/kicad-miao/miao.xml'), 'utf8');
+    const geom = parseIpc2581Geometry(xml);
+    const pins: PinSummary[] = [];
+    const refs = new Set<string>();
+    for (const [netName, keys] of Object.entries(geom.netPins)) {
+      for (const k of keys) {
+        const i = k.lastIndexOf('.');
+        const ref = k.slice(0, i);
+        refs.add(ref);
+        pins.push(pin(ref, k.slice(i + 1), netName));
+      }
+    }
+    const g = buildConnectivity({
+      nets: Object.keys(geom.netPins).map((n) => net(n)),
+      pins,
+      bomRows: [...refs].map((r) => bom(r)),
+      ipcGeometry: geom,
+      rawXml: xml,
+    });
+    const tree = buildPowerTreeFromRail(g, 'VBUS', 4, { voltageRailsOnly: true });
+    expect(tree.found).toBe(true);
+    const nameOf = (id: string) => g.netById.get(id)?.name;
+    const vbusVcc = tree.edges.find((e) => nameOf(e.fromNetId) === 'VBUS' && nameOf(e.toNetId) === 'VCC')!;
+    expect(vbusVcc).toBeDefined();
+    expect(vbusVcc.viaComponents.map((c) => c.refDes)).toEqual(['F1', 'D2']);
+    expect(vbusVcc.viaComponents.map((c) => c.role)).toEqual(['fuse/protection', 'diode/rectifier']);
+    expect(vbusVcc.collapsedNetNames).toEqual(['Net-(D2-A)']);
+    expect(vbusVcc.chainTruncated).toBe(false);
+    expect(vbusVcc.refDes).toBe('F1'); // legacy scalar = first chain element
+    // Downstream rail still reached through U1.
+    expect(tree.nodes.map((n) => n.netName)).toContain('+3.3V');
+    const vcc33 = tree.edges.find((e) => nameOf(e.fromNetId) === 'VCC' && nameOf(e.toNetId) === '+3.3V')!;
+    expect(vcc33.viaComponents.map((c) => c.refDes)).toContain('U1');
+  });
+
+  it('preserves order of a 3-element fuse -> diode -> bead chain', () => {
+    const g = graphFromPins(series([
+      ['F1', 'VBUS', 'MID_A'], ['D2', 'MID_A', 'MID_B'], ['FB1', 'MID_B', 'VCC'],
+    ]));
+    const tree = buildPowerTreeFromRail(g, 'VBUS', 4, { voltageRailsOnly: true });
+    expect(tree.nodes.map((n) => n.netName)).toEqual(['VBUS', 'VCC']);
+    expect(tree.edges).toHaveLength(1);
+    expect(tree.edges[0].viaComponents.map((c) => c.refDes)).toEqual(['F1', 'D2', 'FB1']);
+    expect(tree.edges[0].viaComponents.map((c) => c.role))
+      .toEqual(['fuse/protection', 'diode/rectifier', 'inductor/choke']);
+    expect(tree.edges[0].viaComponents.map((c) => [c.fromPin, c.toPin]))
+      .toEqual([['1', '2'], ['1', '2'], ['1', '2']]);
+    expect(tree.edges[0].collapsedNetNames).toEqual(['MID_A', 'MID_B']);
+  });
+
+  it('parallel paths emit separate edges, never a merged chain', () => {
+    const direct = graphFromPins(series([
+      ['F1', 'VBUS', 'VCC'], ['F2', 'VBUS', 'VCC'],
+    ]));
+    const t1 = buildPowerTreeFromRail(direct, 'VBUS', 4, { voltageRailsOnly: true });
+    expect(t1.nodes.map((n) => n.netName)).toEqual(['VBUS', 'VCC']);
+    expect(t1.edges.map((e) => e.viaComponents.map((c) => c.refDes)))
+      .toEqual(expect.arrayContaining([['F1'], ['F2']]));
+    expect(t1.edges).toHaveLength(2);
+    expect(t1.nodes[0].childrenNetIds).toHaveLength(1);
+
+    const collapsed = graphFromPins(series([
+      ['F1', 'VBUS', 'MID_X'], ['D1', 'MID_X', 'VCC'],
+      ['F2', 'VBUS', 'MID_Y'], ['D2', 'MID_Y', 'VCC'],
+      // Shared collapsed net fed by two fuses, drained by one diode.
+      ['F3', 'VBUS', 'MID_Z'], ['F4', 'VBUS', 'MID_Z'], ['D3', 'MID_Z', 'VCC'],
+    ]));
+    const t2 = buildPowerTreeFromRail(collapsed, 'VBUS', 4, { voltageRailsOnly: true });
+    const chains = t2.edges.map((e) => e.viaComponents.map((c) => c.refDes).join('>')).sort();
+    expect(chains).toEqual(['F1>D1', 'F2>D2', 'F3>D3', 'F4>D3']);
+    expect(t2.nodes.filter((n) => n.netName === 'VCC')).toHaveLength(1);
+    expect(t2.nodes[0].childrenNetIds).toHaveLength(1);
+  });
+
+  it('collapsed cycle terminates and still reaches the downstream rail', () => {
+    const g = graphFromPins(series([
+      ['F1', 'VBUS', 'LOOP_A'], ['D1', 'LOOP_A', 'LOOP_B'],
+      ['R1', 'LOOP_B', 'LOOP_A'], ['R2', 'LOOP_B', 'VBUS'],
+      ['D2', 'LOOP_B', 'VCC'],
+    ]));
+    const tree = buildPowerTreeFromRail(g, 'VBUS', 4, { voltageRailsOnly: true });
+    expect(tree.nodes.map((n) => n.netName)).toEqual(['VBUS', 'VCC']);
+    const edge = tree.edges.find((e) => e.viaComponents.length === 3)!;
+    expect(edge.viaComponents.map((c) => c.refDes)).toEqual(['F1', 'D1', 'D2']);
+    expect(edge.collapsedNetNames).toEqual(['LOOP_A', 'LOOP_B']);
+  });
+
+  it('long collapsed chain at a deep anchor is bounded by chain cap, not maxDepth', () => {
+    const pins = series([
+      ['U1', '12V', '5V'], ['U2', '5V', '3V3'], ['U3', '3V3', '2V5'],
+    ]);
+    const refs = ['F1', 'D1', 'FB1', 'R1', 'D2', 'FB2', 'R2', 'D3', 'FB3', 'R3'];
+    let prev = '2V5';
+    refs.forEach((ref, i) => {
+      const next = i === refs.length - 1 ? '1V1' : `DEEP_${i}`;
+      pins.push(pin(ref, '1', prev), pin(ref, '2', next));
+      prev = next;
+    });
+    const g = graphFromPins(pins);
+    const tree = buildPowerTreeFromRail(g, '12V', 4, { voltageRailsOnly: true });
+    expect(tree.nodes.map((n) => n.netName)).toEqual(['12V', '5V', '3V3', '2V5', '1V1']);
+    const deep = tree.edges[tree.edges.length - 1];
+    expect(deep.viaComponents.map((c) => c.refDes)).toEqual(refs);
+    expect(deep.collapsedNetNames).toHaveLength(9);
+    expect(deep.chainTruncated).toBe(false);
+  });
+
+  it('caps the retained chain at 16 with the truncation flag', () => {
+    const prefixes = ['F', 'D', 'FB', 'R'];
+    const pins: PinSummary[] = [];
+    let prev = 'VBUS';
+    for (let i = 0; i < 18; i++) {
+      const ref = `${prefixes[i % 4]}${Math.floor(i / 4) + 1}`;
+      const next = i === 17 ? 'VCC' : `CAP_${i}`;
+      pins.push(pin(ref, '1', prev), pin(ref, '2', next));
+      prev = next;
+    }
+    const g = graphFromPins(pins);
+    const tree = buildPowerTreeFromRail(g, 'VBUS', 4, { voltageRailsOnly: true });
+    expect(tree.nodes.map((n) => n.netName)).toEqual(['VBUS', 'VCC']);
+    expect(tree.edges).toHaveLength(1);
+    expect(tree.edges[0].viaComponents).toHaveLength(16);
+    expect(tree.edges[0].chainTruncated).toBe(true);
+    expect(tree.edges[0].collapsedNetNames).toHaveLength(17);
+  });
+
+  it('non-collapsed mode is unchanged: single-component edges, no collapsed nets', () => {
+    const g = graphFromPins(series([
+      ['U1', '5V', 'SW_NODE'], ['L1', 'SW_NODE', '1.1V'],
+    ]));
+    const full = buildPowerTreeFromRail(g, '5V', 4, { voltageRailsOnly: false });
+    expect(full.nodes.map((n) => n.netName)).toEqual(['5V', 'SW_NODE', '1.1V']);
+    for (const e of full.edges) {
+      expect(e.viaComponents).toHaveLength(1);
+      expect(e.viaComponents[0].refDes).toBe(e.refDes);
+      expect(e.collapsedNetNames).toEqual([]);
+      expect(e.chainTruncated).toBe(false);
+    }
+    const vOnly = buildPowerTreeFromRail(g, '5V', 4, { voltageRailsOnly: true });
+    expect(vOnly.edges[0].viaComponents.map((c) => c.refDes)).toEqual(['U1', 'L1']);
+    expect(vOnly.edges[0].collapsedNetNames).toEqual(['SW_NODE']);
+  });
+
+  it('exports carry the chain; redacted exports leak nothing through the gateway', () => {
+    const g = graphFromPins(
+      series([['F1', 'VBUS', 'Net-(D2-A)'], ['D2', 'Net-(D2-A)', 'VCC'], ['U1', 'VCC', '+3.3V']]),
+      { F1: 'FUSE-SECRET-1', D2: 'DIODE-SECRET-2' },
+    );
+    const tree = buildPowerTreeFromRail(g, 'VBUS', 4, { voltageRailsOnly: true });
+
+    const report = serializePowerTreeReport(g, tree);
+    expect(report).toContain('VBUS -[F1 → D2]-> VCC (via Net-(D2-A))');
+    expect(formatPowerTreeReport(tree)).toContain('F1 (fuse/protection) → D2 (diode/rectifier)');
+
+    const csv = serializePowerTreeCsv(g, tree);
+    expect(csv.split('\n')[0]).toContain('Via Component');
+    expect(csv.split('\n')[0]).toContain('Via Chain');
+    expect(csv.split('\n')[0]).toContain('Collapsed Nets');
+    expect(csv).toContain('F1>D2');
+    expect(csv).toContain('Net-(D2-A)');
+
+    const json = JSON.parse(serializePowerTreeJson(g, tree));
+    expect(json.edges[0].refDes).toBe('F1');
+    expect(json.edges[0].viaComponents.map((c: { refDes: string }) => c.refDes)).toEqual(['F1', 'D2']);
+    expect(json.edges[0].collapsedNetNames).toEqual(['Net-(D2-A)']);
+    expect(json.edges[0].chainTruncated).toBe(false);
+
+    const secrets = ['VBUS', 'VCC', 'Net-(D2-A)', 'F1', 'D2', 'U1', 'FUSE-SECRET-1', 'DIODE-SECRET-2'];
+    const redacted = [
+      serializePowerTreeReport(g, tree, { redact: true }),
+      serializePowerTreeCsv(g, tree, { redact: true }),
+      serializePowerTreeJson(g, tree, { redact: true, boardName: 'secret-board' }),
+    ];
+    for (const text of redacted) {
+      for (const secret of secrets) expect(text).not.toContain(secret);
+      expect(text).toMatch(/COMP_\d{4}/);
+      expect(text).toMatch(/NET_\d{4}/);
+      const gate = prepareTextExport(
+        {
+          format: 'txt',
+          label: 'power-tree',
+          policy: { redacted: true, classification: 'Internal', forbiddenTokens: secrets },
+          boardIdentity: { boardName: 'secret-board', sourceSha256: null },
+        },
+        text,
+      );
+      expect(gate.ok).toBe(true);
+      if (gate.ok) for (const secret of secrets) expect(gate.content).not.toContain(secret);
+    }
   });
 });
 

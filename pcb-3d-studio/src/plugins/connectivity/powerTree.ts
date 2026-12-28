@@ -29,13 +29,65 @@ export interface PowerTreeNode {
   loadComponents: Array<{ id: string; refDes: string; partNumber: string; pinCount: number }>;
 }
 
-export interface PowerTreeEdge {
-  fromNetId: string;
-  toNetId: string;
+/** One series element of a (possibly collapsed) power-tree hop, in traversal order. */
+export interface PowerTreeViaComponent {
   componentId: string;
   refDes: string;
   partNumber: string;
   role: PowerComponentRole;
+  /** Pin number on the net the hop entered this component from, when known. */
+  fromPin: string | null;
+  /** Pin number on the net the hop left this component to, when known. */
+  toPin: string | null;
+}
+
+/** Maximum series elements retained per collapsed hop; longer chains set `chainTruncated`. */
+export const POWER_TREE_CHAIN_CAP = 16;
+
+export interface PowerTreeEdge {
+  fromNetId: string;
+  toNetId: string;
+  /** Legacy scalar = first element of `viaComponents` (back-compat). */
+  componentId: string;
+  refDes: string;
+  partNumber: string;
+  role: PowerComponentRole;
+  /**
+   * Full ordered series chain for this hop. In voltage-rails-only mode a hop
+   * may collapse several non-V intermediate nets, e.g. VBUS -[F1 -> D2]-> VCC;
+   * in non-collapsed mode this is always the single bridging component.
+   */
+  viaComponents: PowerTreeViaComponent[];
+  /** Non-V intermediate net names collapsed into this hop, in traversal order. */
+  collapsedNetNames: string[];
+  /** True when the series chain exceeded POWER_TREE_CHAIN_CAP and was truncated. */
+  chainTruncated: boolean;
+}
+
+/** Ordered chain label, e.g. `F1 → D2`; optionally truncated for display pills. */
+export function powerTreeChainLabel(
+  viaComponents: readonly Pick<PowerTreeViaComponent, 'refDes'>[],
+  maxChars?: number,
+): string {
+  const full = viaComponents.map((c) => c.refDes).join(' → ');
+  if (maxChars === undefined || full.length <= maxChars) return full;
+  if (viaComponents.length > 2) {
+    const ends = `${viaComponents[0].refDes} → … → ${viaComponents[viaComponents.length - 1].refDes}`;
+    if (ends.length <= maxChars) return ends;
+  }
+  return `${full.slice(0, Math.max(1, maxChars - 1))}…`;
+}
+
+/** Tooltip/detail text naming every collapsed intermediate net of an edge. */
+export function powerTreeCollapsedLabel(edge: Pick<PowerTreeEdge, 'collapsedNetNames' | 'chainTruncated'>): string {
+  const parts: string[] = [];
+  if (edge.collapsedNetNames.length > 0) {
+    parts.push(`Collapsed via ${edge.collapsedNetNames.join(' → ')}`);
+  }
+  if (edge.chainTruncated) {
+    parts.push(`Series chain truncated at ${POWER_TREE_CHAIN_CAP} elements`);
+  }
+  return parts.join(' · ');
 }
 
 export interface PowerTreeResult {
@@ -157,13 +209,37 @@ export function findPrimaryPowerInputRail(graph: ConnectivityGraph): ConnNet | n
 
 export function formatPowerTreeReport(tree: PowerTreeResult): string {
   if (!tree.found) return `Power tree unavailable for ${tree.rootLabel}: ${tree.note}`;
+  const nameById = new Map(tree.nodes.map((n) => [n.netId, n.netName]));
+  const incoming = new Map<string, PowerTreeEdge[]>();
+  for (const e of tree.edges) {
+    const arr = incoming.get(e.toNetId) ?? [];
+    arr.push(e);
+    incoming.set(e.toNetId, arr);
+  }
+  const chainWithRoles = (e: PowerTreeEdge): string =>
+    e.viaComponents.map((c) => `${c.refDes} (${c.role})`).join(' → ');
+  const collapsedSuffix = (e: PowerTreeEdge): string =>
+    e.collapsedNetNames.length ? ` (via ${e.collapsedNetNames.join(' → ')})` : '';
   const lines = [`Power Tree from ${tree.rootLabel} (${tree.nodes.length} rails, ${tree.edges.length} hops):`];
   for (const n of tree.nodes) {
     const indent = '  '.repeat(n.depth);
-    const via = n.viaComponentRef ? `via ${n.viaComponentRef} (${n.viaComponentRole}) -> ` : '';
+    const edgesIn = incoming.get(n.netId) ?? [];
+    // Row detail reads the full chain from incoming edge(s); the node scalar
+    // viaComponent* fields are only a legacy fallback when no edge is present.
+    const via = edgesIn.length
+      ? `via ${edgesIn.map((e) => `${chainWithRoles(e)}${collapsedSuffix(e)}`).join(' | ')} -> `
+      : n.viaComponentRef
+        ? `via ${n.viaComponentRef} (${n.viaComponentRole}) -> `
+        : '';
     const decap = n.decapCount ? `, ${n.decapCount}C` : '';
     const loads = n.loadComponents.length ? ` | loads: ${n.loadComponents.map((l) => l.refDes).join(', ')}` : '';
     lines.push(`${indent}- ${via}${n.netName} (${n.pinCount} pins, ${n.viaCount} vias${decap}, layers: ${n.layers.join('/') || '?'})${loads}`);
+  }
+  for (const e of tree.edges) {
+    const from = nameById.get(e.fromNetId) ?? e.fromNetId;
+    const to = nameById.get(e.toNetId) ?? e.toNetId;
+    const truncated = e.chainTruncated ? ' [chain truncated]' : '';
+    lines.push(`  ${from} -[${powerTreeChainLabel(e.viaComponents)}]-> ${to}${collapsedSuffix(e)}${truncated}`);
   }
   lines.push(tree.note);
   return lines.join('\n');

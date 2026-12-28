@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import {
   Copy, Download, Eye, GitBranch, Highlighter, Image as ImageIcon,
   Maximize2, RotateCcw, Search, X, Zap, ZoomIn, ZoomOut,
@@ -7,13 +6,19 @@ import {
 import { downloadDataUrl, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
   extractNominalVoltage,
-  formatPowerTreeReport,
+  serializePowerTreeCsv,
+  serializePowerTreeJson,
+  serializePowerTreeReport,
+  type ConnectivityGraph,
   type PowerTreeNode,
   type PowerTreeResult,
 } from './connectivity';
+import { PowerTreeChainButtons, powerTreePillSegments } from './PowerTreeChain';
 
 export interface PowerTreeModalProps {
   tree: PowerTreeResult;
+  graph: ConnectivityGraph;
+  redact?: boolean;
   onClose: () => void;
   onReroot?: (netName: string) => void;
   onHighlightNets: (netIds: readonly string[], focusCompId?: string) => void;
@@ -42,6 +47,8 @@ function formatVoltageBadge(name: string): string | null {
 
 export function PowerTreeModal({
   tree,
+  graph,
+  redact,
   onClose,
   onReroot,
   onHighlightNets,
@@ -78,8 +85,18 @@ export function PowerTreeModal({
         n.loadComponents.some((l) => l.refDes.toLowerCase().includes(q));
       if (hit) set.add(n.netId);
     }
+    for (const e of tree.edges) {
+      const hit =
+        e.viaComponents.some((c) =>
+          c.refDes.toLowerCase().includes(q) || c.partNumber.toLowerCase().includes(q)) ||
+        e.collapsedNetNames.some((name) => name.toLowerCase().includes(q));
+      if (hit) {
+        set.add(e.fromNetId);
+        set.add(e.toNetId);
+      }
+    }
     return set;
-  }, [tree.nodes, q]);
+  }, [tree.nodes, tree.edges, q]);
 
   const summary = useMemo(() => {
     const layers = new Set<string>();
@@ -143,12 +160,15 @@ export function PowerTreeModal({
     setZoom(Math.max(0.35, Math.min(1.5, Math.min(zx, zy))));
   };
 
+  const exportStem = redact ? 'power-tree' : safeFileStem(tree.rootLabel || 'power-tree');
+  const exportPolicy = { policy: { redacted: Boolean(redact), classification: 'Internal' as const } };
+
   const handleExportSvg = () => {
     const svg = svgRef.current;
     if (!svg) return;
     const serializer = new XMLSerializer();
     const raw = serializer.serializeToString(svg);
-    downloadTextFile(raw, `${safeFileStem(tree.rootLabel || 'power-tree')}-diagram.svg`, 'image/svg+xml;charset=utf-8');
+    downloadTextFile(raw, `${exportStem}-diagram.svg`, 'image/svg+xml;charset=utf-8', exportPolicy);
   };
 
   const handleExportPng = () => {
@@ -174,7 +194,7 @@ export function PowerTreeModal({
         ctx.scale(scale, scale);
         ctx.drawImage(img, 0, 0);
         const pngUrl = canvas.toDataURL('image/png');
-        downloadDataUrl(pngUrl, `${safeFileStem(tree.rootLabel || 'power-tree')}-diagram.png`, { format: 'png' });
+        downloadDataUrl(pngUrl, `${exportStem}-diagram.png`, { format: 'png', ...exportPolicy });
       } finally {
         URL.revokeObjectURL(url);
       }
@@ -184,23 +204,21 @@ export function PowerTreeModal({
   };
 
   const handleExportCsv = () => {
-    const rows = [
-      ['Depth', 'Rail Net', 'Nominal V', 'Via Component', 'Role', 'Pins', 'Vias', 'Decaps', 'Copper (mm)', 'Layers', 'Top Loads'].join(','),
-      ...tree.nodes.map((n) => [
-        n.depth,
-        n.netName,
-        formatVoltageBadge(n.netName) ?? '',
-        n.viaComponentRef ?? '',
-        n.viaComponentRole ?? '',
-        n.pinCount,
-        n.viaCount,
-        n.decapCount ?? 0,
-        n.copperLengthMm.toFixed(2),
-        n.layers.join('/'),
-        n.loadComponents.slice(0, 8).map((c) => c.refDes).join(' '),
-      ].map(escapeCsvCell).join(',')),
-    ];
-    downloadTextFile(rows.join('\n'), `${safeFileStem(tree.rootLabel || 'power-tree')}-rails.csv`, 'text/csv;charset=utf-8');
+    downloadTextFile(
+      serializePowerTreeCsv(graph, tree, { redact }),
+      `${exportStem}-rails.csv`,
+      'text/csv;charset=utf-8',
+      exportPolicy,
+    );
+  };
+
+  const handleExportJson = () => {
+    downloadTextFile(
+      serializePowerTreeJson(graph, tree, { redact }),
+      `${exportStem}-tree.json`,
+      'application/json',
+      exportPolicy,
+    );
   };
 
   return (
@@ -253,7 +271,7 @@ export function PowerTreeModal({
             </button>
             <button
               type="button"
-              onClick={() => onCopy(formatPowerTreeReport(tree))}
+              onClick={() => onCopy(serializePowerTreeReport(graph, tree, { redact }))}
               className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
             >
               <Copy className="h-3 w-3" /> Copy
@@ -264,6 +282,13 @@ export function PowerTreeModal({
               className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
             >
               <Download className="h-3 w-3" /> CSV
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+            >
+              <Download className="h-3 w-3" /> JSON
             </button>
             <button
               type="button"
@@ -363,33 +388,54 @@ export function PowerTreeModal({
                     strokeWidth={1.8}
                   />
                   <circle cx={x2} cy={y2} r={2.5} fill="#f59e0b" />
-                  <g
-                    className="cursor-pointer"
-                    onClick={() => onStep('component', e.componentId, e.refDes)}
-                  >
-                    <title>{`${e.refDes} (${e.role})${e.partNumber ? ` — ${e.partNumber}` : ''}`}</title>
-                    <rect
-                      x={mx - 24}
-                      y={(y1 + y2) / 2 - 11}
-                      width={48}
-                      height={15}
-                      rx={3}
-                      fill="#1e293b"
-                      stroke="#b45309"
-                      strokeWidth={0.9}
-                    />
-                    <text
-                      x={mx}
-                      y={(y1 + y2) / 2 - 0.5}
-                      textAnchor="middle"
-                      fill="#fde68a"
-                      fontSize="9.5"
-                      fontFamily="monospace"
-                      fontWeight="600"
-                    >
-                      {e.refDes.length > 7 ? `${e.refDes.slice(0, 6)}…` : e.refDes}
-                    </text>
-                  </g>
+                  {(() => {
+                    const pill = powerTreePillSegments(e, 26);
+                    const pillW = Math.max(48, Math.min(150, pill.label.length * 5.8 + 12));
+                    const truncated = pill.label !== e.viaComponents.map((c) => c.refDes).join(' → ');
+                    return (
+                      <g>
+                        <title>{pill.title}</title>
+                        <rect
+                          x={mx - pillW / 2}
+                          y={(y1 + y2) / 2 - 11}
+                          width={pillW}
+                          height={15}
+                          rx={3}
+                          fill="#1e293b"
+                          stroke="#b45309"
+                          strokeWidth={0.9}
+                        />
+                        <text
+                          x={mx}
+                          y={(y1 + y2) / 2 - 0.5}
+                          textAnchor="middle"
+                          fill="#fde68a"
+                          fontSize="9.5"
+                          fontFamily="monospace"
+                          fontWeight="600"
+                        >
+                          {truncated ? (
+                            <tspan
+                              className="cursor-pointer"
+                              onClick={() => onStep('component', e.componentId, e.refDes)}
+                            >
+                              {pill.label}
+                            </tspan>
+                          ) : e.viaComponents.map((c, ci) => (
+                            <tspan key={`${c.componentId}-${ci}`}>
+                              {ci > 0 ? ' → ' : ''}
+                              <tspan
+                                className="cursor-pointer"
+                                onClick={() => onStep('component', c.componentId, c.refDes)}
+                              >
+                                {c.refDes}
+                              </tspan>
+                            </tspan>
+                          ))}
+                        </text>
+                      </g>
+                    );
+                  })()}
                 </g>
               );
             })}
@@ -412,7 +458,13 @@ export function PowerTreeModal({
                     {[
                       n.netName,
                       badge ? `Nominal: ${badge}` : '',
-                      n.viaComponentRef ? `Via: ${n.viaComponentRef} (${n.viaComponentRole ?? 'power element'})` : 'Root rail',
+                      (() => {
+                        const incoming = tree.edges.filter((e) => e.toNetId === n.netId);
+                        if (incoming.length) {
+                          return incoming.map((e) => `Via: ${powerTreePillSegments(e, Number.MAX_SAFE_INTEGER).title}`).join('\n');
+                        }
+                        return n.viaComponentRef ? `Via: ${n.viaComponentRef} (${n.viaComponentRole ?? 'power element'})` : 'Root rail';
+                      })(),
                       `${n.pinCount} pins · ${n.viaCount} vias · ${n.copperLengthMm.toFixed(1)} mm`,
                       n.layers.length ? `Layers: ${n.layers.join(', ')}` : '',
                       n.loadComponents.length ? `Loads: ${n.loadComponents.slice(0, 8).map((l) => l.refDes).join(', ')}` : '',
@@ -481,24 +533,42 @@ export function PowerTreeModal({
         {selectedNode && (
           <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 bg-slate-950 px-3 py-2 text-[11px] text-slate-300">
             <span className="font-mono font-semibold text-cyan-300">{selectedNode.netName}</span>
-            {selectedNode.viaComponentRef && (
-              <span className="text-slate-400">
-                via{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!selectedNode.viaComponentId) return;
-                    onStep('component', selectedNode.viaComponentId, selectedNode.viaComponentRef!);
-                    onClose();
-                  }}
-                  className="rounded border border-amber-700/60 bg-amber-950/60 px-1 py-0.5 font-mono text-[10px] text-amber-200 hover:bg-amber-900/70"
-                  title="Focus bridge component in 3D"
-                >
-                  {selectedNode.viaComponentRef}
-                </button>{' '}
-                ({selectedNode.viaComponentRole})
-              </span>
-            )}
+            {(() => {
+              const incoming = tree.edges.filter((e) => e.toNetId === selectedNode.netId);
+              if (incoming.length) {
+                return (
+                  <span className="inline-flex flex-col gap-0.5">
+                    {incoming.map((e, ei) => (
+                      <span key={`${e.fromNetId}-${ei}`} className="inline-flex flex-wrap items-center gap-1 text-slate-400">
+                        <span className="font-mono text-[10px]">
+                          {tree.nodes.find((n) => n.netId === e.fromNetId)?.netName ?? ''} -[
+                        </span>
+                        <PowerTreeChainButtons edge={e} onStep={onStep} onClose={onClose} trailingArrow={false} />
+                        <span className="font-mono text-[10px]">]-&gt; {selectedNode.netName}</span>
+                      </span>
+                    ))}
+                  </span>
+                );
+              }
+              return selectedNode.viaComponentRef ? (
+                <span className="text-slate-400">
+                  via{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!selectedNode.viaComponentId) return;
+                      onStep('component', selectedNode.viaComponentId, selectedNode.viaComponentRef!);
+                      onClose();
+                    }}
+                    className="rounded border border-amber-700/60 bg-amber-950/60 px-1 py-0.5 font-mono text-[10px] text-amber-200 hover:bg-amber-900/70"
+                    title="Focus bridge component in 3D"
+                  >
+                    {selectedNode.viaComponentRef}
+                  </button>{' '}
+                  ({selectedNode.viaComponentRole})
+                </span>
+              ) : null;
+            })()}
             <span className="text-slate-400">
               {selectedNode.pinCount} pins · {selectedNode.viaCount} vias
               {' · '}
