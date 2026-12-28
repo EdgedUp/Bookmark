@@ -478,8 +478,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (821 lines)
-- L80:useBoardLoader
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (872 lines)
+- L90:warmBoardAnalyses, L146:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
 ### pcb-3d-studio/src/hooks/useExportActions.ts (177 lines)
@@ -516,10 +516,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3361 lines)
-- L256:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L277:parseIpcConnectivityXml, L445:classifyNetName, L466:inferComponentKind, L659:resolveSpanLayers, L2045:buildConnectivity, L2446:articulationPoints
-- L2622:findShortCandidates, L2676:groundReturnDistances, L2932:buildPowerTreeFromRail, L3130:buildAllPowerTrees, L3197:filterNets, L3220:neighborhood, L3263:commonNets
-- L3275:netsOnLayer, L3279:allLayers, L3286:layoutNeighborhood, L3354:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3385 lines)
+- L256:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L277:parseIpcConnectivityXml, L445:classifyNetName, L466:inferComponentKind, L659:resolveSpanLayers, L2069:buildConnectivity, L2470:articulationPoints
+- L2646:findShortCandidates, L2700:groundReturnDistances, L2956:buildPowerTreeFromRail, L3154:buildAllPowerTrees, L3221:filterNets, L3244:neighborhood, L3287:commonNets
+- L3299:netsOnLayer, L3303:allLayers, L3310:layoutNeighborhood, L3378:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (870 lines)
@@ -1003,6 +1003,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L119: Batch 7 — Synthetic Xpedition 28-layer corpus gate & same-name isolation
 - L120: runs synthetic INCH/mil/Pad-drill 28-layer Xpedition board through compat → s…
 - L141: isolates same-name boards strictly by SHA-256 in boardStorage
+### pcb-3d-studio/src/__tests__/boardLoaderWarm.test.ts (132 lines, 5 cases)
+- L19: warmBoardAnalyses (loader warm cache)
+- L20: cached graph resolves immediately while conformance warm is in flight
+- L58: stale generation prevents detached conformance from populating the cache
+- L84: stale generation prevents awaited connectivity warm from populating caches
+- L113: detached conformance failure is swallowed, cached graph still resolves
 ### pcb-3d-studio/src/__tests__/boardParseHandler.test.ts (246 lines, 7 cases)
 - L34: handleBoardParseRequest worker protocol
 - L35: emits decoding/normalizing/sanitizing stages for prepareBytes and returns rep…
@@ -1078,7 +1084,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L458: header-comment detection is unchanged
 - L465: delta (stream only): namespace-prefixed source tags match via localName
 - (+17 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (1454 lines, 92 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (1481 lines, 93 cases)
 - L93: classification
 - L94: classifies rails, clock, reset, control, test, NC with evidence
 - L108: infers component kinds from refdes/part
@@ -1114,7 +1120,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L492: queries
 - L493: filters by class/fanout/layer/kind/warnings
 - L505: neighborhood, common nets, layout are deterministic
-- (+57 more)
+- (+58 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text

@@ -62,6 +62,72 @@ function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
   });
 }
 
+export interface WarmBoardAnalysesDeps<Report, Graph> {
+  loadCachedReport: () => Promise<Report | null>;
+  loadCachedGraph: () => Promise<Graph | null>;
+  hasNets: boolean;
+  isCurrentGeneration: () => boolean;
+  cacheReport: (report: Report) => void;
+  cacheGraph: (graph: Graph) => void;
+  runWarm: (args: {
+    includeConformance: boolean;
+    includeConnectivity: boolean;
+  }) => Promise<{ report?: Report | null; graph?: Graph | null } | null>;
+}
+
+/**
+ * Warm conformance + connectivity caches after a board load, resolving
+ * with the connectivity graph for the pending-connectivity memo.
+ *
+ * When the graph is already in IDB but the conformance report is not,
+ * the pending connectivity promise resolves immediately after the cached
+ * graph is memoized; conformance warming continues detached in the
+ * background instead of holding connectivity hostage. The warm job is
+ * awaited only when connectivity itself still needs building.
+ * Generation guards run in both branches, in particular before caching
+ * a report/graph produced by a superseded load.
+ */
+export async function warmBoardAnalyses<Report, Graph>(
+  deps: WarmBoardAnalysesDeps<Report, Graph>,
+): Promise<Graph | null> {
+  const [cachedReport, cachedGraph] = await Promise.all([
+    deps.loadCachedReport().catch(() => null),
+    deps.loadCachedGraph().catch(() => null),
+  ]);
+  if (!deps.isCurrentGeneration()) return null;
+  if (cachedReport) deps.cacheReport(cachedReport);
+  if (cachedGraph) deps.cacheGraph(cachedGraph);
+  const needConformance = !cachedReport;
+  const needConnectivity = deps.hasNets && !cachedGraph;
+  if (!needConformance && !needConnectivity) return cachedGraph;
+  if (!needConnectivity) {
+    // Only conformance is missing: warm it detached and resolve the
+    // pending connectivity promise now (cachedGraph may be null when
+    // the board has no nets, in which case nobody is waiting on it).
+    void (async () => {
+      const res = await deps.runWarm({
+        includeConformance: needConformance,
+        includeConnectivity: false,
+      });
+      if (!deps.isCurrentGeneration() || !res) return;
+      if (res.report) deps.cacheReport(res.report);
+      if (res.graph) deps.cacheGraph(res.graph);
+    })().catch(() => {});
+    return cachedGraph;
+  }
+  const res = await deps.runWarm({
+    includeConformance: needConformance,
+    includeConnectivity: true,
+  });
+  if (!deps.isCurrentGeneration() || !res) return null;
+  if (res.report) deps.cacheReport(res.report);
+  if (res.graph) {
+    deps.cacheGraph(res.graph);
+    return res.graph;
+  }
+  return cachedGraph;
+}
+
 export interface UseBoardLoaderOptions {
   viewerRef: RefObject<BoardViewerElement | null>;
   pendingXmlRef: RefObject<string | null>;
@@ -550,66 +616,51 @@ export function useBoardLoader({
           // when both analyses are missing, the worker tokenizes the raw
           // XML once and shares that raw-bound stream between them
           // (activating the 7d/7e token walks on large boards); when only
-          // one is missing, that parser's measured size cap decides.
+          // one is missing, that parser's measured size cap decides. A
+          // cached connectivity graph resolves the pending memo at once
+          // even while conformance warming continues in the background
+          // (see warmBoardAnalyses).
           if (!isLargeXml && /^[0-9a-f]{64}$/i.test(canonicalSha)) {
             const boardKey = canonicalSha;
-            const warmPromise = (async () => {
-              const [cachedReport, cachedGraph] = await Promise.all([
-                loadPersistedConformanceReport(boardKey).catch(() => null),
-                data.nets.length > 0
-                  ? loadPersistedConnectivityGraph(boardKey).catch(() => null)
-                  : Promise.resolve(null),
-              ]);
-              if (boardParseGenerationRef.current !== loadGen) return null;
-              if (cachedReport) setCachedConformanceReport(boardKey, xmlText, cachedReport);
-              if (cachedGraph) {
-                setCachedConnectivityMemo({
-                  boardKey,
-                  nets: data.nets,
-                  pins: data.pins,
-                  bomRows: data.bomRows,
-                  ipcGeometry,
-                  rawXml: xmlText,
-                  value: cachedGraph,
+            const warmPromise = warmBoardAnalyses({
+              loadCachedReport: () => loadPersistedConformanceReport(boardKey),
+              loadCachedGraph: () => data.nets.length > 0
+                ? loadPersistedConnectivityGraph(boardKey)
+                : Promise.resolve(null),
+              hasNets: data.nets.length > 0,
+              isCurrentGeneration: () => boardParseGenerationRef.current === loadGen,
+              cacheReport: (report) => setCachedConformanceReport(boardKey, xmlText, report),
+              cacheGraph: (graph) => setCachedConnectivityMemo({
+                boardKey,
+                nets: data.nets,
+                pins: data.pins,
+                bomRows: data.bomRows,
+                ipcGeometry,
+                rawXml: xmlText,
+                value: graph,
+              }),
+              runWarm: async ({ includeConformance, includeConnectivity }) => {
+                const res = await runBoardParseTask({
+                  type: 'warmAnalyses',
+                  xmlText,
+                  prepared: compatCounts && stackupSanitization
+                    ? { compatibility: compatCounts, stackup: stackupSanitization }
+                    : undefined,
+                  includeConformance,
+                  connectivity: includeConnectivity
+                    ? {
+                        nets: data.nets,
+                        pins: data.pins,
+                        bomRows: data.bomRows,
+                        ipcGeometry,
+                      }
+                    : null,
                 });
-              }
-              const needConformance = !cachedReport;
-              const needConnectivity = data.nets.length > 0 && !cachedGraph;
-              if (!needConformance && !needConnectivity) return cachedGraph;
-              const res = await runBoardParseTask({
-                type: 'warmAnalyses',
-                xmlText,
-                prepared: compatCounts && stackupSanitization
-                  ? { compatibility: compatCounts, stackup: stackupSanitization }
-                  : undefined,
-                includeConformance: needConformance,
-                connectivity: needConnectivity
-                  ? {
-                      nets: data.nets,
-                      pins: data.pins,
-                      bomRows: data.bomRows,
-                      ipcGeometry,
-                    }
-                  : null,
-              });
-              if (boardParseGenerationRef.current !== loadGen || res.type !== 'warmAnalyses') {
-                return null;
-              }
-              if (res.report) setCachedConformanceReport(boardKey, xmlText, res.report);
-              if (res.graph) {
-                setCachedConnectivityMemo({
-                  boardKey,
-                  nets: data.nets,
-                  pins: data.pins,
-                  bomRows: data.bomRows,
-                  ipcGeometry,
-                  rawXml: xmlText,
-                  value: res.graph,
-                });
-                return res.graph;
-              }
-              return cachedGraph;
-            })().catch(() => null);
+                return res.type === 'warmAnalyses'
+                  ? { report: res.report, graph: res.graph }
+                  : null;
+              },
+            }).catch(() => null);
             if (data.nets.length > 0) {
               registerPendingConnectivityMemo({
                 boardKey,

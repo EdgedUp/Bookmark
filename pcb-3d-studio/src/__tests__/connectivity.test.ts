@@ -770,6 +770,33 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
     expect(islandsOf(geom, 'SIG')).toBe(1);
   });
 
+  it('oversized widthMm=80 trace + many narrow same-net traces: exact islands, edge connection', () => {
+    // One oversized trace must not change narrow-trace island accounting:
+    // a narrow trace exactly at its copper edge (centerline distance =
+    // 40 + 0.1) joins it, one just beyond stays separate, and every
+    // far-away narrow trace is its own island. No wall-clock assertion;
+    // exact island count is the contract.
+    const many = 2000;
+    const traces: IpcBoardGeometry['traces'] = [
+      { layerName: 'L1', net: 'WIDE_NET', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 80, lengthMm: 10 },
+      // Edge connection: touches the oversized capsule exactly.
+      { layerName: 'L1', net: 'WIDE_NET', x1: 2, y1: 40.1, x2: 8, y2: 40.1, widthMm: 0.2, lengthMm: 6 },
+      // Just beyond the edge (and clear of the edge trace): isolated.
+      { layerName: 'L1', net: 'WIDE_NET', x1: 2, y1: 41, x2: 8, y2: 41, widthMm: 0.2, lengthMm: 6 },
+    ];
+    for (let i = 0; i < many; i++) {
+      const x = 200 + (i % 50) * 10;
+      const y = -500 + Math.floor(i / 50) * 10;
+      traces.push({
+        layerName: 'L1', net: 'WIDE_NET',
+        x1: x, y1: y, x2: x + 2, y2: y, widthMm: 0.2, lengthMm: 2,
+      });
+    }
+    const geom = mkGeom({ traces });
+    // many isolated + (oversized + edge) as one + just-beyond as one.
+    expect(islandsOf(geom, 'WIDE_NET')).toBe(many + 2);
+  });
+
   it('pad inside anti-pad cutout (isHole: true) stays isolated from surrounding plane (2 islands)', () => {
     const geom = mkGeom({
       polygons: [

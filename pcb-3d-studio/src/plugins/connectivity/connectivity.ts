@@ -1008,6 +1008,9 @@ interface TraceSegEntry {
   x2: number;
   y2: number;
   widthMm: number;
+  /** Radius tier of the half-width (radiusTier(widthMm / 2)), precomputed
+   * so per-tier searches never recompute it per candidate. */
+  tier: number;
   anchorKey: string;
 }
 
@@ -1111,8 +1114,17 @@ function pointInOrNearPolygon(
         samples.push({ x: x + (contactRadiusMm / 2) * Math.cos(ang), y: y + (contactRadiusMm / 2) * Math.sin(ang) });
       }
     }
-    const insideHole = (px: number, py: number) => cutoutHoles.some(
-      (h) => layersCompatible(poly.layerName, h.layerName, layerSides, conductorLayers) && pointInRing(px, py, h.points),
+    // Pre-filter cutouts by bbox against the tol square around (x, y):
+    // tol is the search radius (+ eps), so every sample lies inside
+    // [x-tol, x+tol] x [y-tol, y+tol] and a hole whose bbox misses that
+    // square cannot contain any sample. Exact, not point-only.
+    const relevantHoles = cutoutHoles.filter(
+      (h) => layersCompatible(poly.layerName, h.layerName, layerSides, conductorLayers) &&
+        h.maxX >= x - tol && h.minX <= x + tol &&
+        h.maxY >= y - tol && h.minY <= y + tol,
+    );
+    const insideHole = (px: number, py: number) => relevantHoles.some(
+      (h) => pointInRing(px, py, h.points),
     );
     if (samples.some((pt) => pointInRing(pt.x, pt.y, poly.points) && !insideHole(pt.x, pt.y))) return true;
     if (samples.every((pt) => insideHole(pt.x, pt.y))) return false;
@@ -1392,7 +1404,6 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
   // Per-net union-find over layer-qualified feature anchor points.
   const ufs = new Map<string, UnionFind>();
   const anchors = new Map<string, Set<string>>();
-  const maxTraceHalfWByNet = new Map<string, number>();
   const ufFor = (net: string) => {
     let uf = ufs.get(net);
     if (!uf) { uf = new UnionFind(); ufs.set(net, uf); anchors.set(net, new Set()); }
@@ -1403,14 +1414,6 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     anchors.get(net)?.add(k);
     return k;
   };
-
-  // Pre-compute max trace half-width per net (trace-trace search bound).
-  // Pad/endpoint searches are radius-tiered per feature instead.
-  for (const t of geom.traces) {
-    if (!t.net) continue;
-    const hw = Math.max(0, (t.widthMm ?? 0) / 2);
-    if (hw > (maxTraceHalfWByNet.get(t.net) ?? 0)) maxTraceHalfWByNet.set(t.net, hw);
-  }
 
   // Separate solid copper pours from cutout/anti-pad holes (`isHole === true`).
   // Cutouts apply across ALL nets on compatible layers (empty/different-net anti-pads still exclude copper).
@@ -1523,11 +1526,19 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
     const polys = polysByNet.get(net) ?? [];
     if (polys.length === 0) return;
     const uf = ufFor(net);
+    // Segment bbox expanded by tol; PolyBox min/max are precomputed, so
+    // polygons and cutouts whose bbox misses it are skipped before any
+    // per-edge collect / point-in-ring work. A cutout outside the expanded
+    // bbox cannot intersect the segment, so collect would add nothing.
+    const tol = radiusMm + CONTACT_EPS_MM;
+    const segMinX = Math.min(x1, x2) - tol;
+    const segMaxX = Math.max(x1, x2) + tol;
+    const segMinY = Math.min(y1, y2) - tol;
+    const segMaxY = Math.max(y1, y2) + tol;
     for (const poly of polys) {
       if (!layersCompatible(layer, poly.layerName, geom.layerSides, geom.conductorLayers)) continue;
-      const tol = radiusMm + CONTACT_EPS_MM;
-      if (Math.max(x1, x2) + tol < poly.minX || Math.min(x1, x2) - tol > poly.maxX ||
-          Math.max(y1, y2) + tol < poly.minY || Math.min(y1, y2) - tol > poly.maxY) continue;
+      if (segMaxX < poly.minX || segMinX > poly.maxX ||
+          segMaxY < poly.minY || segMinY > poly.maxY) continue;
       const rx = x2 - x1, ry = y2 - y1;
       const ts = [0, 1];
       const collect = (ring: ReadonlyArray<{ x: number; y: number }>) => {
@@ -1538,7 +1549,10 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       };
       collect(poly.points);
       for (const h of allCutoutHoles) {
-        if (layersCompatible(layer, h.layerName, geom.layerSides, geom.conductorLayers)) collect(h.points);
+        if (!layersCompatible(layer, h.layerName, geom.layerSides, geom.conductorLayers)) continue;
+        if (segMaxX < h.minX || segMinX > h.maxX ||
+            segMaxY < h.minY || segMinY > h.maxY) continue;
+        collect(h.points);
       }
       ts.sort((m, n) => m - n);
       const probes: number[] = [...ts];
@@ -1690,6 +1704,7 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
         attachSegmentPolygons(t.net, t.layerName, pts0[i].x, pts0[i].y, pts0[i + 1].x, pts0[i + 1].y, halfW, a1);
       }
     }
+    const segTier = radiusTier(halfW);
     const segEntry: TraceSegEntry = {
       id: nextTraceId++,
       layer: t.layerName,
@@ -1698,28 +1713,40 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       x2: t.x2,
       y2: t.y2,
       widthMm: Math.max(0, t.widthMm ?? 0),
+      tier: segTier,
       anchorKey: a1,
       points: arcPoints,
     };
     const prior = traceEntriesByNet.get(t.net) ?? [];
-    const maxOtherHalfW = maxTraceHalfWByNet.get(t.net) ?? halfW;
-    const padCells = Math.max(1, Math.ceil((halfW + maxOtherHalfW + CONTACT_EPS_MM) / TRACE_CELL_MM));
     const checkOther = (other: TraceSegEntry) => {
       if (!layersCompatible(t.layerName, other.layer, geom.layerSides, geom.conductorLayers)) return;
       const dist = segEntryDistance(segEntry, other, halfW + other.widthMm / 2 + CONTACT_EPS_MM);
       if (dist <= halfW + other.widthMm / 2 + CONTACT_EPS_MM) uf.union(a1, other.anchorKey);
     };
-    if (padCells > 32) {
-      // Oversized feature: exact check against every prior segment of the net.
-      for (const other of prior) checkOther(other);
-    } else {
-      const seenOther = new Set<number>();
-      const pts = arcPoints ?? [{ x: t.x1, y: t.y1 }, { x: t.x2, y: t.y2 }];
+    // Trace-vs-trace search is per radius tier: each tier is scanned only
+    // as far as this segment's half-width plus that tier's cap can reach,
+    // so one oversized trace on the net no longer forces every narrow
+    // trace into a full prior-segment scan. seenOther is shared across
+    // tiers and cells so each prior segment is checked at most once.
+    const seenOther = new Set<number>();
+    const pts = arcPoints ?? [{ x: t.x1, y: t.y1 }, { x: t.x2, y: t.y2 }];
+    for (const tier of traceTiersByNet.get(t.net) ?? []) {
+      const tierCap = tier < RADIUS_TIER_CAPS_MM.length ? RADIUS_TIER_CAPS_MM[tier] : Infinity;
+      const padCells = Math.max(1, Math.ceil((halfW + tierCap + CONTACT_EPS_MM) / TRACE_CELL_MM));
+      if (padCells > 32) {
+        // Oversized tier (or oversized self): exact check against every
+        // prior segment of this tier only.
+        for (const other of prior) {
+          if (other.tier !== tier || seenOther.has(other.id)) continue;
+          seenOther.add(other.id);
+          checkOther(other);
+        }
+        continue;
+      }
       for (let i = 0; i + 1 < pts.length; i++) {
         walkSegmentGridCells(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, TRACE_CELL_MM, (bx, by) => {
           for (let dx = -padCells; dx <= padCells; dx++) {
             for (let dy = -padCells; dy <= padCells; dy++) {
-              for (const tier of traceTiersByNet.get(t.net) ?? []) {
               const list = traceGrid.get(`${t.net}|${tier}|${bx + dx}:${by + dy}`);
               if (!list) continue;
               for (const other of list) {
@@ -1727,14 +1754,11 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
                 seenOther.add(other.id);
                 checkOther(other);
               }
-              }
             }
           }
         });
       }
     }
-    const pts = arcPoints ?? [{ x: t.x1, y: t.y1 }, { x: t.x2, y: t.y2 }];
-    const segTier = radiusTier(halfW);
     const segTiers = traceTiersByNet.get(t.net) ?? new Set<number>();
     segTiers.add(segTier);
     traceTiersByNet.set(t.net, segTiers);
@@ -1773,7 +1797,7 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       const cellRadius = Math.max(1, Math.ceil((searchRadiusMm + tierCap + CONTACT_EPS_MM) / TRACE_CELL_MM));
       if (cellRadius > 32) {
         for (const seg of traceEntriesByNet.get(net) ?? []) {
-          if (radiusTier(seg.widthMm / 2) !== tier || seen.has(seg.id)) continue;
+          if (seg.tier !== tier || seen.has(seg.id)) continue;
           seen.add(seg.id);
           candidates.push(seg);
         }
