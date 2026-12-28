@@ -53,6 +53,9 @@ export interface IpcPadFeature {
   heightMm: number;
   diameterMm: number;
   rotationDeg?: number;
+  /** True when the pad's total transform mirrors (det < 0); rotationDeg is
+   * then the top-view axis angle and chirality needs this flag. */
+  mirror?: boolean;
   fromLayer?: string;
   toLayer?: string;
   componentRef?: string;
@@ -105,7 +108,11 @@ export interface IpcComponentPlacement {
   heightMm: number | null;
   x: number;
   y: number;
+  /** IPC-2581 rotation: CCW viewed from board TOP, even for bottom parts.
+   * Local package point p maps to R(rotationDeg) * M * p, where M negates
+   * x when mirror is true (bottom-side placement). */
   rotationDeg: number;
+  mirror?: boolean;
 }
 
 export interface IpcBoardGeometry {
@@ -150,12 +157,62 @@ function unionPrims(shapes:PrimitiveSize[]):PrimitiveSize|undefined{
   return prim(maxX-minX,maxY-minY,'polygon',(minX+maxX)/2,(minY+maxY)/2);
 }
 
-function rotate2d(x: number, y: number, deg: number): IpcPoint2D {
-  if (!deg) return { x, y };
+/**
+ * 2D affine transform, x' = a*x + c*y + e, y' = b*x + d*y + f.
+ * IPC-2581 placement is Location + Xform(rotation, mirror): a local point
+ * maps to location + R(rotation) * M * p, where M negates x when mirror
+ * is true (rotation is CCW viewed from the board top, mirror applied
+ * first). Features/Group frames compose outside-in, so an outer mirror
+ * flips the sign of an inner rotation, as matrix composition requires.
+ */
+interface Affine { a: number; b: number; c: number; d: number; e: number; f: number }
+const IDENTITY_AFFINE: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+
+function isIdentityAffine(t: Affine): boolean {
+  return Math.abs(t.a - 1) <= 1e-12 && Math.abs(t.b) <= 1e-12 &&
+    Math.abs(t.c) <= 1e-12 && Math.abs(t.d - 1) <= 1e-12 &&
+    Math.abs(t.e) <= 1e-12 && Math.abs(t.f) <= 1e-12;
+}
+function affineFromLocRotMirror(x: number, y: number, deg: number, mirror: boolean): Affine {
+  if (!x && !y && !deg && !mirror) return IDENTITY_AFFINE;
   const rad = (deg * Math.PI) / 180;
   const c = Math.cos(rad);
-  const s = Math.sin(rad);
-  return { x: x * c - y * s, y: x * s + y * c };
+  const sn = Math.sin(rad);
+  // R(deg) * M, M = diag(-1, 1) when mirrored.
+  return mirror
+    ? { a: -c, b: -sn, c: -sn, d: c, e: x, f: y }
+    : { a: c, b: sn, c: -sn, d: c, e: x, f: y };
+}
+function composeAffine(outer: Affine, inner: Affine): Affine {
+  if (isIdentityAffine(outer)) return inner;
+  if (isIdentityAffine(inner)) return outer;
+  return {
+    a: outer.a * inner.a + outer.c * inner.b,
+    b: outer.b * inner.a + outer.d * inner.b,
+    c: outer.a * inner.c + outer.c * inner.d,
+    d: outer.b * inner.c + outer.d * inner.d,
+    e: outer.a * inner.e + outer.c * inner.f + outer.e,
+    f: outer.b * inner.e + outer.d * inner.f + outer.f,
+  };
+}
+function applyAffine(t: Affine, x: number, y: number): IpcPoint2D {
+  if (isIdentityAffine(t)) return { x, y };
+  return { x: t.a * x + t.c * y + t.e, y: t.b * x + t.d * y + t.f };
+}
+function applyAffineLinear(t: Affine, x: number, y: number): IpcPoint2D {
+  if (isIdentityAffine(t)) return { x, y };
+  return { x: t.a * x + t.c * y, y: t.b * x + t.d * y };
+}
+function affineDet(t: Affine): number {
+  return t.a * t.d - t.b * t.c;
+}
+function normalizeDeg(deg: number): number {
+  const n = ((deg % 360) + 360) % 360;
+  return n === 360 ? 0 : n + 0; // +0 folds -0
+}
+function parseMirrorAttr(v: string | undefined): boolean {
+  const t = String(v ?? '').trim().toLowerCase();
+  return t === 'true' || t === '1' || t === 'yes';
 }
 
 function arcLengthMm(
@@ -517,8 +574,6 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     setNet: string;
     setPadUsage: string;
     inFeatures: boolean;
-    featOffsetX: number;
-    featOffsetY: number;
     inPad: boolean;
     inPadStackNet: string | null;
     padStackHoles: IpcHoleFeature[];
@@ -554,7 +609,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   let curPadStackDef: {name:string;byLayer:Map<string,string>;firstRef:string;holeDiaMm:number}|null=null;
   let curPadStackPadLayer = '';
   let curPadStackPadUse = '';
-  const deferredPads: Array<{entry:IpcPadFeature;primRef:string;padStackRef:string;baseX:number;baseY:number;rot:number}> = [];
+  const deferredPads: Array<{entry:IpcPadFeature;primRef:string;padStackRef:string;baseX:number;baseY:number;linear:Affine}> = [];
 
   let inProfile = false;
   let profileStarted = false;
@@ -572,11 +627,38 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   let layerFeatureNegative = false;
   let activeSetNegative = false;
   let featuresNegative = false;
-  const featuresStack: Array<{ offsetX: number; offsetY: number; negative: boolean }> = [];
+  // Transform frames for <Features> and <Group>: each frame's Location /
+  // Xform (or x/y/rotation/mirror attributes) compose onto the parent
+  // frame, so nested frames accumulate and closing one restores the
+  // parent transform exactly. Geometry inside a frame is in that frame's
+  // local coordinates.
+  interface XformFrame {
+    kind: string;
+    parent: Affine;
+    parentNegative: boolean;
+    locX: number;
+    locY: number;
+    rotDeg: number;
+    mirror: boolean;
+    negativeOwn: boolean;
+    affine: Affine;
+  }
+  const xformStack: XformFrame[] = [];
+  const curAffine = (): Affine => (xformStack.length ? xformStack[xformStack.length - 1].affine : IDENTITY_AFFINE);
+  const syncXformState = () => {
+    const top = xformStack[xformStack.length - 1];
+    inFeatures = xformStack.length > 0;
+    featuresNegative = top ? top.parentNegative || top.negativeOwn : false;
+  };
+  const recomputeFrame = (frame: XformFrame) => {
+    frame.affine = composeAffine(
+      frame.parent,
+      affineFromLocRotMirror(frame.locX, frame.locY, frame.rotDeg, frame.mirror),
+    );
+    syncXformState();
+  };
   const isNegativePolarity = () => layerFeatureNegative || activeSetNegative || featuresNegative;
   let inFeatures = false;
-  let featOffsetX = 0;
-  let featOffsetY = 0;
 
   let inPadStackNet: string | null = null;
   let padStackHoles: IpcHoleFeature[] = [];
@@ -591,6 +673,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   let padCompRef = '';
   let padPin = '';
   let padRotDeg = 0;
+  let padMirror = false;
+  let padParentAffine: Affine = IDENTITY_AFFINE;
   let padInlineWidth = 0;
   let padInlineHeight = 0;
   let padInlineDia = 0;
@@ -624,6 +708,11 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
 
   let inComponent = false;
   let curComp: IpcComponentPlacement | null = null;
+  let compLocX = 0;
+  let compLocY = 0;
+  let compRotDeg = 0;
+  let compMirror = false;
+  let compParentAffine: Affine = IDENTITY_AFFINE;
   let inPackage = false;
   let curPackage: IpcPackageDefinition | null = null;
   let packageDepth = 0;
@@ -703,19 +792,33 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const baseW = shape?.widthMm ?? (padInlineWidth || padInlineDia || 0.4);
       const baseH = shape?.heightMm ?? (padInlineHeight || padInlineDia || 0.4);
       const dia = shape?.diameterMm ?? (padInlineDia || Math.max(baseW, baseH));
-      const off = shape ? rotate2d(shape.offsetXMm, shape.offsetYMm, padRotDeg) : {x:0,y:0};
+      // Pad Location is in the enclosing Features/Group frame; its own
+      // Xform orients the primitive. Total linear = frame * R(rot) * M.
+      const center = applyAffine(padParentAffine, padX, padY);
+      const totalLinear = composeAffine(
+        padParentAffine,
+        affineFromLocRotMirror(0, 0, padRotDeg, padMirror),
+      );
+      const off = shape ? applyAffineLinear(totalLinear, shape.offsetXMm, shape.offsetYMm) : {x:0,y:0};
+      const padMirrored = affineDet(totalLinear) < 0;
+      // Untransformed pads keep their raw rotation (e.g. 360) verbatim;
+      // transformed/mirrored pads report the top-view axis angle.
+      const padRotOut = isIdentityAffine(padParentAffine) && !padMirror
+        ? padRotDeg
+        : normalizeDeg((Math.atan2(totalLinear.b, totalLinear.a) * 180) / Math.PI);
       const targetLayer = padLayerRef || activeLayerFeature || '';
       const net = inPadStackNet !== null ? inPadStackNet : activeSetNet;
       const span = targetLayer ? drillLayerSpans.get(targetLayer) : undefined;
       const entry: IpcPadFeature = {
         layerName: targetLayer,
         net,
-        x: padX + off.x,
-        y: padY + off.y,
+        x: center.x + off.x,
+        y: center.y + off.y,
         widthMm: baseW,
         heightMm: baseH,
         diameterMm: dia,
-        ...(padRotDeg ? { rotationDeg: padRotDeg } : {}),
+        ...(padRotOut ? { rotationDeg: padRotOut } : {}),
+        ...(padMirrored ? { mirror: true } : {}),
         ...(span ? { fromLayer: span.fromLayer, toLayer: span.toLayer } : {}),
         ...(padCompRef ? { componentRef: padCompRef } : {}),
         ...(padPin ? { pin: padPin } : {}),
@@ -723,7 +826,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         ...(shape ? { shapeKind: shape.shapeKind } : {}),
         ...(padStackDefRef ? { padStackDefRef } : {}),
       };
-      if (!shape && (padPrimRef || padStackDefRef)) deferredPads.push({entry,primRef:padPrimRef,padStackRef:padStackDefRef,baseX:padX,baseY:padY,rot:padRotDeg});
+      if (!shape && (padPrimRef || padStackDefRef)) deferredPads.push({entry,primRef:padPrimRef,padStackRef:padStackDefRef,baseX:center.x,baseY:center.y,linear:totalLinear});
       if (inPadStackNet !== null) {
         padStackLayerPads.push(entry);
       }
@@ -738,7 +841,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       // is a drill hit with the layer's declared span.
       if (targetLayer && drillLayerSpans.has(targetLayer)) {
         holes.push({
-          name: '', net, x: padX, y: padY, diameterMm: dia, padDiameterMm: null,
+          name: '', net, x: center.x, y: center.y, diameterMm: dia, padDiameterMm: null,
           platingStatus: 'VIA', ...drillLayerSpans.get(targetLayer),
         });
       }
@@ -753,6 +856,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     padCompRef = '';
     padPin = '';
     padRotDeg = 0;
+    padMirror = false;
+    padParentAffine = IDENTITY_AFFINE;
     padInlineWidth = 0;
     padInlineHeight = 0;
     padInlineDia = 0;
@@ -925,6 +1030,11 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
           ? 'BOTTOM'
           : 'OTHER';
       const hRaw = num(attrs.height, NaN);
+      compParentAffine = curAffine();
+      compLocX = unitToMm(num(attrs.x, 0), globalUnit);
+      compLocY = unitToMm(num(attrs.y, 0), globalUnit);
+      compRotDeg = num(attrs.rotation, 0);
+      compMirror = parseMirrorAttr(attrs.mirror);
       curComp = {
         refDes: attrs.refDes || '',
         part: attrs.part || '',
@@ -955,18 +1065,27 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       activeSetPadUsage = '';
       layerFeatureNegative = String(attrs.polarity || '').toUpperCase() === 'NEGATIVE';
       activeSetNegative = false;
-      featuresNegative = false;
     } else if (name === 'set') {
       setStack.push({ net: activeSetNet, padUsage: activeSetPadUsage, negative: activeSetNegative });
       activeSetNet = attrs.net ?? '';
       activeSetPadUsage = attrs.padUsage ?? '';
       activeSetNegative = String(attrs.polarity || '').toUpperCase() === 'NEGATIVE';
-    } else if (name === 'features') {
-      featuresStack.push({ offsetX: featOffsetX, offsetY: featOffsetY, negative: featuresNegative });
-      inFeatures = true;
-      featOffsetX = 0;
-      featOffsetY = 0;
-      featuresNegative = String(attrs.polarity || '').toUpperCase() === 'NEGATIVE';
+    } else if (name === 'features' || name === 'group') {
+      // Child <Location>/<Xform> refine this frame before its geometry;
+      // x/y/rotation/mirror attributes are accepted as the same fields.
+      const frame: XformFrame = {
+        kind: name,
+        parent: curAffine(),
+        parentNegative: featuresNegative,
+        locX: unitToMm(num(attrs.x, 0), globalUnit),
+        locY: unitToMm(num(attrs.y, 0), globalUnit),
+        rotDeg: num(attrs.rotation, 0),
+        mirror: parseMirrorAttr(attrs.mirror),
+        negativeOwn: String(attrs.polarity || '').toUpperCase() === 'NEGATIVE',
+        affine: IDENTITY_AFFINE,
+      };
+      xformStack.push(frame);
+      recomputeFrame(frame);
     } else if (name === 'pad' || name === 'layerpad') {
       inPad = true;
       padLayerRef = attrs.layerRef || '';
@@ -976,7 +1095,14 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       padPrimRef = '';
       padCompRef = '';
       padPin = '';
-      padRotDeg = 0;
+      padRotDeg = num(attrs.rotation, 0);
+      padMirror = parseMirrorAttr(attrs.mirror);
+      padParentAffine = curAffine();
+      if (attrs.x !== undefined || attrs.y !== undefined) {
+        padX = unitToMm(num(attrs.x, 0), globalUnit);
+        padY = unitToMm(num(attrs.y, 0), globalUnit);
+        padHasLoc = true;
+      }
       padInlineWidth = 0;
       padInlineHeight = 0;
       padInlineDia = 0;
@@ -988,11 +1114,14 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const d = unitToMm(num(attrs.diameter, 0), globalUnit);
       if (Number.isFinite(d) && d > 0) {
         // x/y may arrive via a child <Location> instead of attributes.
+        const holePt = Number.isFinite(x) && Number.isFinite(y)
+          ? applyAffine(curAffine(), x, y)
+          : { x: NaN, y: NaN };
         curHole = {
           name: attrs.name || '',
           net: inPadStackNet !== null ? inPadStackNet : activeSetNet,
-          x: Number.isFinite(x) ? x + (inFeatures ? featOffsetX : 0) : NaN,
-          y: Number.isFinite(y) ? y + (inFeatures ? featOffsetY : 0) : NaN,
+          x: holePt.x,
+          y: holePt.y,
           diameterMm: d,
           padDiameterMm: null,
           platingStatus: (attrs.platingStatus || 'VIA').toUpperCase(),
@@ -1023,9 +1152,38 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         padPin = attrs.pin || '';
       }
     } else if (name === 'xform') {
-      const rot = num(attrs.rotation, 0);
-      if (inComponent && curComp) curComp.rotationDeg = rot;
-      else if (inPad) padRotDeg = rot;
+      // Only a direct child Xform places its parent: Xforms nested in
+      // dictionary polygons, package outlines, holes, etc. must not leak
+      // into the enclosing Features/Group frame.
+      const parent = stack[stack.length - 1];
+      const hasRot = attrs.rotation !== undefined;
+      const hasMirror = attrs.mirror !== undefined;
+      const hasLoc = attrs.x !== undefined || attrs.y !== undefined;
+      if (inComponent && curComp && parent === 'component') {
+        if (hasRot) compRotDeg = num(attrs.rotation, 0);
+        if (hasMirror) compMirror = parseMirrorAttr(attrs.mirror);
+        if (hasLoc) {
+          compLocX = unitToMm(num(attrs.x, 0), globalUnit);
+          compLocY = unitToMm(num(attrs.y, 0), globalUnit);
+        }
+      } else if (inPad && (parent === 'pad' || parent === 'layerpad')) {
+        if (hasRot) padRotDeg = num(attrs.rotation, 0);
+        if (hasMirror) padMirror = parseMirrorAttr(attrs.mirror);
+        if (hasLoc) {
+          padX = unitToMm(num(attrs.x, 0), globalUnit);
+          padY = unitToMm(num(attrs.y, 0), globalUnit);
+          padHasLoc = true;
+        }
+      } else if ((parent === 'features' || parent === 'group') && xformStack.length > 0) {
+        const frame = xformStack[xformStack.length - 1];
+        if (hasRot) frame.rotDeg = num(attrs.rotation, 0);
+        if (hasMirror) frame.mirror = parseMirrorAttr(attrs.mirror);
+        if (hasLoc) {
+          frame.locX = unitToMm(num(attrs.x, 0), globalUnit);
+          frame.locY = unitToMm(num(attrs.y, 0), globalUnit);
+        }
+        recomputeFrame(frame);
+      }
     } else if (name === 'location') {
       const x = unitToMm(num(attrs.x, 0), globalUnit);
       const y = unitToMm(num(attrs.y, 0), globalUnit);
@@ -1033,25 +1191,31 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         curPackagePin.x = x;
         curPackagePin.y = y;
       } else if (inComponent && curComp) {
-        curComp.x = x;
-        curComp.y = y;
+        compLocX = x;
+        compLocY = y;
       } else if (inPad) {
         padX = x;
         padY = y;
         padHasLoc = true;
       } else if (curHole) {
-        curHole.x = x + (inFeatures ? featOffsetX : 0);
-        curHole.y = y + (inFeatures ? featOffsetY : 0);
-      } else if (inFeatures && !inPolyline) {
-        featOffsetX = x;
-        featOffsetY = y;
+        const holePt = applyAffine(curAffine(), x, y);
+        curHole.x = holePt.x;
+        curHole.y = holePt.y;
+      } else if (
+        (stack[stack.length - 1] === 'features' || stack[stack.length - 1] === 'group') &&
+        xformStack.length > 0
+      ) {
+        const frame = xformStack[xformStack.length - 1];
+        frame.locX = x;
+        frame.locY = y;
+        recomputeFrame(frame);
       }
     } else if (name === 'line') {
       if (inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
-        const sx = unitToMm(num(attrs.startX, NaN), globalUnit) + featOffsetX;
-        const sy = unitToMm(num(attrs.startY, NaN), globalUnit) + featOffsetY;
-        const ex = unitToMm(num(attrs.endX, NaN), globalUnit) + featOffsetX;
-        const ey = unitToMm(num(attrs.endY, NaN), globalUnit) + featOffsetY;
+        const t = curAffine();
+        const sp = applyAffine(t, unitToMm(num(attrs.startX, NaN), globalUnit), unitToMm(num(attrs.startY, NaN), globalUnit));
+        const ep = applyAffine(t, unitToMm(num(attrs.endX, NaN), globalUnit), unitToMm(num(attrs.endY, NaN), globalUnit));
+        const sx = sp.x; const sy = sp.y; const ex = ep.x; const ey = ep.y;
         if ([sx, sy, ex, ey].every(Number.isFinite)) {
           const len = Math.hypot(ex - sx, ey - sy);
           if (len > 1e-6) {
@@ -1061,13 +1225,14 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       }
     } else if (name === 'arc') {
       if (inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
-        const sx = unitToMm(num(attrs.startX, NaN), globalUnit) + featOffsetX;
-        const sy = unitToMm(num(attrs.startY, NaN), globalUnit) + featOffsetY;
-        const ex = unitToMm(num(attrs.endX, NaN), globalUnit) + featOffsetX;
-        const ey = unitToMm(num(attrs.endY, NaN), globalUnit) + featOffsetY;
-        const cx = unitToMm(num(attrs.centerX, NaN), globalUnit) + featOffsetX;
-        const cy = unitToMm(num(attrs.centerY, NaN), globalUnit) + featOffsetY;
-        const cw = String(attrs.clockwise || '').toLowerCase() === 'true';
+        const t = curAffine();
+        const sp = applyAffine(t, unitToMm(num(attrs.startX, NaN), globalUnit), unitToMm(num(attrs.startY, NaN), globalUnit));
+        const ep = applyAffine(t, unitToMm(num(attrs.endX, NaN), globalUnit), unitToMm(num(attrs.endY, NaN), globalUnit));
+        const cp = applyAffine(t, unitToMm(num(attrs.centerX, NaN), globalUnit), unitToMm(num(attrs.centerY, NaN), globalUnit));
+        const sx = sp.x; const sy = sp.y; const ex = ep.x; const ey = ep.y;
+        const cx = cp.x; const cy = cp.y;
+        // Mirroring reverses arc handedness.
+        const cw = (String(attrs.clockwise || '').toLowerCase() === 'true') !== (affineDet(t) < 0);
         if ([sx, sy, ex, ey, cx, cy].every(Number.isFinite)) {
           const len = arcLengthMm(sx, sy, ex, ey, cx, cy, cw);
           if (len > 1e-6) {
@@ -1111,13 +1276,14 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
           const u = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
           contourPts.push({x:unitToMm(num(attrs.x,0),u),y:unitToMm(num(attrs.y,0),u)});
         } else if (inProfile && !profileStarted) {
-          curProfilePts = [{ x, y }];
+          curProfilePts = [applyAffine(curAffine(), x, y)];
         } else if (inPolyline) {
-          polySteps = [{ x: x + featOffsetX, y: y + featOffsetY, isArc: false, cx: 0, cy: 0, cw: false }];
+          const pt = applyAffine(curAffine(), x, y);
+          polySteps = [{ x: pt.x, y: pt.y, isArc: false, cx: 0, cy: 0, cw: false }];
         } else if (inCopperPolygon) {
-          copperPolyPts = [{ x: x + featOffsetX, y: y + featOffsetY }];
+          copperPolyPts = [applyAffine(curAffine(), x, y)];
         } else if (inCutout) {
-          cutoutPts = [{ x: x + featOffsetX, y: y + featOffsetY }];
+          cutoutPts = [applyAffine(curAffine(), x, y)];
         }
       }
     } else if (name === 'polystepsegment') {
@@ -1129,13 +1295,14 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
           const u = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
           contourPts.push({x:unitToMm(num(attrs.x,0),u),y:unitToMm(num(attrs.y,0),u)});
         } else if (inProfile && !profileStarted) {
-          curProfilePts.push({ x, y });
+          curProfilePts.push(applyAffine(curAffine(), x, y));
         } else if (inPolyline) {
-          polySteps.push({ x: x + featOffsetX, y: y + featOffsetY, isArc: false, cx: 0, cy: 0, cw: false });
+          const pt = applyAffine(curAffine(), x, y);
+          polySteps.push({ x: pt.x, y: pt.y, isArc: false, cx: 0, cy: 0, cw: false });
         } else if (inCopperPolygon) {
-          copperPolyPts.push({ x: x + featOffsetX, y: y + featOffsetY });
+          copperPolyPts.push(applyAffine(curAffine(), x, y));
         } else if (inCutout) {
-          cutoutPts.push({ x: x + featOffsetX, y: y + featOffsetY });
+          cutoutPts.push(applyAffine(curAffine(), x, y));
         }
       }
     } else if (name === 'polystepcurve') {
@@ -1150,20 +1317,19 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
           const u = dictEntryStack.length ? dictEntryStack[dictEntryStack.length-1].unit : globalUnit;
           appendArcPoints(contourPts, unitToMm(num(attrs.x,0),u), unitToMm(num(attrs.y,0),u), unitToMm(num(attrs.centerX,0),u), unitToMm(num(attrs.centerY,0),u), cw);
         } else if (inProfile && !profileStarted) {
-          curProfilePts.push({ x, y });
-        } else if (inPolyline) {
-          polySteps.push({
-            x: x + featOffsetX,
-            y: y + featOffsetY,
-            isArc: true,
-            cx: cx + featOffsetX,
-            cy: cy + featOffsetY,
-            cw,
-          });
-        } else if (inCopperPolygon) {
-          appendArcPoints(copperPolyPts, x + featOffsetX, y + featOffsetY, cx + featOffsetX, cy + featOffsetY, cw);
-        } else if (inCutout) {
-          appendArcPoints(cutoutPts, x + featOffsetX, y + featOffsetY, cx + featOffsetX, cy + featOffsetY, cw);
+          curProfilePts.push(applyAffine(curAffine(), x, y));
+        } else if (inPolyline || inCopperPolygon || inCutout) {
+          const t = curAffine();
+          const pt = applyAffine(t, x, y);
+          const cp = applyAffine(t, cx, cy);
+          const cwOut = cw !== (affineDet(t) < 0);
+          if (inPolyline) {
+            polySteps.push({ x: pt.x, y: pt.y, isArc: true, cx: cp.x, cy: cp.y, cw: cwOut });
+          } else if (inCopperPolygon) {
+            appendArcPoints(copperPolyPts, pt.x, pt.y, cp.x, cp.y, cwOut);
+          } else {
+            appendArcPoints(cutoutPts, pt.x, pt.y, cp.x, cp.y, cwOut);
+          }
         }
       }
     }
@@ -1261,11 +1427,39 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       }
     } else if (name === 'component') {
       if (inComponent && curComp && curComp.refDes) {
+        const pt = applyAffine(compParentAffine, compLocX, compLocY);
+        curComp.x = pt.x;
+        curComp.y = pt.y;
+        // Total linear = frame * R(rot) * M. Decompose back to the IPC
+        // convention R(rotationDeg) * M(mirror): an outer rotation adds
+        // to rotationDeg, an outer mirror flips its sign and toggles
+        // mirror. A component's own mirror (bottom side) keeps its raw
+        // rotation, matching downstream side/mirror handling.
+        const total = composeAffine(
+          compParentAffine,
+          affineFromLocRotMirror(0, 0, compRotDeg, compMirror),
+        );
+        const mirrored = affineDet(total) < 0;
+        curComp.rotationDeg = isIdentityAffine(compParentAffine)
+          ? compRotDeg
+          : normalizeDeg(
+              (Math.atan2(mirrored ? -total.b : total.b, mirrored ? -total.a : total.a) * 180) /
+                Math.PI,
+            );
+        if (mirrored) {
+          curComp.mirror = true;
+          if (curComp.side === 'OTHER') curComp.side = 'BOTTOM';
+        }
         components.push(curComp);
         if (currentStep) currentStep.componentCount++;
       }
       inComponent = false;
       curComp = null;
+      compLocX = 0;
+      compLocY = 0;
+      compRotDeg = 0;
+      compMirror = false;
+      compParentAffine = IDENTITY_AFFINE;
     } else if (name === 'pad' || name === 'layerpad') {
       flushPad();
     } else if (name === 'hole' || name === 'layerhole') {
@@ -1280,14 +1474,17 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       flushTrace();
     } else if (name === 'polyline') {
       flushPolyline();
-    } else if (name === 'features') {
+    } else if (name === 'features' || name === 'group') {
       flushTrace();
       flushPolyline();
-      const prev = featuresStack.pop();
-      inFeatures = featuresStack.length > 0;
-      featOffsetX = prev ? prev.offsetX : 0;
-      featOffsetY = prev ? prev.offsetY : 0;
-      featuresNegative = prev ? prev.negative : false;
+      // Restore the parent frame (accumulated transform and polarity).
+      for (let i = xformStack.length - 1; i >= 0; i--) {
+        if (xformStack[i].kind === name) {
+          xformStack.length = i;
+          break;
+        }
+      }
+      syncXformState();
     } else if (name === 'set') {
       flushTrace();
       flushPolyline();
@@ -1305,7 +1502,6 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         activeSetNet = '';
         activeSetPadUsage = '';
         activeSetNegative = false;
-        featuresNegative = false;
       }
     }
   };
@@ -1328,7 +1524,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     }
     const shape=ref?stdPrims.get(ref):undefined;
     if (shape) {
-      const off=rotate2d(shape.offsetXMm,shape.offsetYMm,d.rot);
+      const off=applyAffineLinear(d.linear,shape.offsetXMm,shape.offsetYMm);
       d.entry.x=d.baseX+off.x; d.entry.y=d.baseY+off.y;
       d.entry.widthMm=shape.widthMm; d.entry.heightMm=shape.heightMm;
       d.entry.diameterMm=shape.diameterMm; d.entry.shapeKind=shape.shapeKind;

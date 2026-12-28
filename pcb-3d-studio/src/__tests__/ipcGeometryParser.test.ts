@@ -305,4 +305,187 @@ describe('ipcGeometryParser', () => {
     expect(pads[2].diameterMm).toBe(1);
   });
 
+  describe('Features/Group/Component transforms (P1-9)', () => {
+    const board = (inner: string, extra = '') => `<IPC-2581 revision="C"><Ecad><CadHeader units="MILLIMETER"/>
+      <Layer name="TOP" layerFunction="SIGNAL" side="TOP"/>
+      <Layer name="BOTTOM" layerFunction="SIGNAL" side="BOTTOM"/>
+      <DictionaryStandard units="MILLIMETER">
+        <EntryStandard id="SQ"><RectCenter width="2" height="1"/></EntryStandard>
+        <EntryStandard id="CONT"><Contour><Polygon><PolyBegin x="0" y="0"/><PolyStepSegment x="2" y="0"/><PolyStepSegment x="2" y="1"/><PolyStepSegment x="0" y="1"/></Polygon></Contour></EntryStandard>
+      </DictionaryStandard>
+      <Step name="s">${extra}<LayerFeature layerRef="TOP"><Set net="N">${inner}</Set></LayerFeature></Step>
+      </Ecad></IPC-2581>`;
+    const padAt = (x: number, y: number, xform = '') =>
+      `<Pad>${xform}<Location x="${x}" y="${y}"/><StandardPrimitiveRef id="SQ"/></Pad>`;
+
+    it('Features Location offset applies to pads, holes, lines, arcs, polygons, components', () => {
+      const geom = parseIpc2581Geometry(board(
+        `<Features><Location x="10" y="20"/>${padAt(1, 2)}
+          <Hole name="h" diameter="0.5" platingStatus="VIA" x="3" y="4"/>
+          <Line startX="0" startY="0" endX="1" endY="0"><LineDesc lineWidth="0.2"/></Line>
+          <Arc startX="1" startY="0" endX="0" endY="1" centerX="0" centerY="0" clockwise="false"><LineDesc lineWidth="0.2"/></Arc>
+          <Polygon><PolyBegin x="0" y="0"/><PolyStepSegment x="2" y="0"/><PolyStepSegment x="2" y="2"/></Polygon>
+          <Component refDes="U1" part="P" packageRef="QFN" layerRef="TOP" mountType="SMT"><Location x="1" y="1"/></Component>
+        </Features>`,
+      ));
+      expect(geom.pads[0]).toMatchObject({ x: 11, y: 22 });
+      expect(geom.holes[0]).toMatchObject({ x: 13, y: 24 });
+      expect(geom.traces[0]).toMatchObject({ x1: 10, y1: 20, x2: 11, y2: 20 });
+      expect(geom.traces[1]).toMatchObject({ x1: 11, y1: 20, x2: 10, y2: 21, centerX: 10, centerY: 20, clockwise: false });
+      expect(geom.polygons?.[0].points[1]).toEqual({ x: 12, y: 20 });
+      expect(geom.components[0]).toMatchObject({ refDes: 'U1', x: 11, y: 21, rotationDeg: 0 });
+    });
+
+    it('nested Features accumulate offsets and restore the parent frame on close', () => {
+      const geom = parseIpc2581Geometry(board(
+        `<Features><Location x="10" y="0"/>
+           <Features><Location x="0" y="5"/>${padAt(1, 1)}</Features>
+           ${padAt(1, 1)}
+         </Features>${padAt(1, 1)}`,
+      ));
+      expect(geom.pads.map((p) => [p.x, p.y])).toEqual([[11, 6], [11, 1], [1, 1]]);
+    });
+
+    it('nested Features inherit outer negative polarity', () => {
+      const geom = parseIpc2581Geometry(board(
+        `<Features polarity="NEGATIVE"><Location x="0" y="0"/>
+           <Features><Location x="0" y="0"/>
+             <Line startX="0" startY="0" endX="1" endY="0"><LineDesc lineWidth="0.2"/></Line>
+           </Features>
+         </Features>`,
+      ));
+      expect(geom.traces).toHaveLength(0);
+    });
+
+    it('Features rotation 90 transforms pads, holes, lines, polygons and pad rotation', () => {
+      const geom = parseIpc2581Geometry(board(
+        `<Features><Xform rotation="90"/><Location x="10" y="10"/>${padAt(1, 0)}
+          <Hole name="h" diameter="0.5" platingStatus="VIA"><Location x="2" y="0"/></Hole>
+          <Line startX="0" startY="0" endX="1" endY="0"><LineDesc lineWidth="0.2"/></Line>
+          <Polygon><PolyBegin x="1" y="1"/><PolyStepSegment x="2" y="1"/><PolyStepSegment x="2" y="2"/></Polygon>
+        </Features>`,
+      ));
+      expect(geom.pads[0].x).toBeCloseTo(10, 9);
+      expect(geom.pads[0].y).toBeCloseTo(11, 9);
+      expect(geom.pads[0].rotationDeg).toBeCloseTo(90, 9);
+      expect(geom.holes[0].x).toBeCloseTo(10, 9);
+      expect(geom.holes[0].y).toBeCloseTo(12, 9);
+      expect(geom.traces[0].x2).toBeCloseTo(10, 9);
+      expect(geom.traces[0].y2).toBeCloseTo(11, 9);
+      expect(geom.polygons?.[0].points[0].x).toBeCloseTo(9, 9);
+      expect(geom.polygons?.[0].points[0].y).toBeCloseTo(11, 9);
+    });
+
+    it('Features mirror flips x, pad rotation sign, and arc handedness', () => {
+      const geom = parseIpc2581Geometry(board(
+        `<Features><Location x="10" y="0"/><Xform mirror="true"/>
+          ${padAt(1, 2, '<Xform rotation="30"/>')}
+          <Line startX="0" startY="0" endX="1" endY="1"><LineDesc lineWidth="0.2"/></Line>
+          <Arc startX="1" startY="0" endX="0" endY="1" centerX="0" centerY="0" clockwise="false"><LineDesc lineWidth="0.2"/></Arc>
+        </Features>`,
+      ));
+      expect(geom.pads[0]).toMatchObject({ x: 9, y: 2, mirror: true });
+      expect(geom.pads[0].rotationDeg).toBeCloseTo(150, 9);
+      expect(geom.traces[0]).toMatchObject({ x1: 10, y1: 0, x2: 9, y2: 1 });
+      expect(geom.traces[1]).toMatchObject({ x1: 9, y1: 0, x2: 10, y2: 1, centerX: 10, centerY: 0, clockwise: true });
+    });
+
+    it('combined offset + rotation + mirror composes as T * R * M', () => {
+      const geom = parseIpc2581Geometry(board(
+        `<Features><Location x="10" y="20"/><Xform rotation="90" mirror="true"/>
+          ${padAt(1, 0, '<Xform rotation="30"/>')}
+          <Hole name="h" diameter="0.5" platingStatus="VIA" x="0" y="1"/>
+        </Features>`,
+      ));
+      // (1,0) -> mirror (-1,0) -> rot90 (0,-1) -> +(10,20)
+      expect(geom.pads[0].x).toBeCloseTo(10, 9);
+      expect(geom.pads[0].y).toBeCloseTo(19, 9);
+      expect(geom.pads[0].mirror).toBe(true);
+      expect(geom.pads[0].rotationDeg).toBeCloseTo(240, 9);
+      // (0,1) -> mirror (0,1) -> rot90 (-1,0) -> +(10,20)
+      expect(geom.holes[0].x).toBeCloseTo(9, 9);
+      expect(geom.holes[0].y).toBeCloseTo(20, 9);
+    });
+
+    it('pad own mirror keeps center, flips contour offset and axis angle', () => {
+      const geom = parseIpc2581Geometry(board(
+        `<Features><Location x="0" y="0"/>
+          <Pad><Xform rotation="90" mirror="true"/><Location x="5" y="5"/><StandardPrimitiveRef id="SQ"/></Pad>
+          <Pad><Xform mirror="true"/><Location x="10" y="10"/><StandardPrimitiveRef id="CONT"/></Pad>
+        </Features>`,
+      ));
+      expect(geom.pads[0]).toMatchObject({ x: 5, y: 5, mirror: true });
+      expect(geom.pads[0].rotationDeg).toBeCloseTo(270, 9);
+      // Contour shape offset (1, 0.5) mirrors to (-1, 0.5).
+      expect(geom.pads[1]).toMatchObject({ x: 9, y: 10.5, mirror: true });
+      expect(geom.pads[1].rotationDeg).toBeCloseTo(180, 9);
+    });
+
+    it('bottom component mirror=true keeps IPC rotation and flags mirror', () => {
+      const geom = parseIpc2581Geometry(board(
+        `<Features><Location x="0" y="0"/>${padAt(0, 0)}</Features>`,
+        `<Component refDes="C1" part="P" packageRef="C0805" layerRef="BOTTOM" mountType="SMT">
+           <Xform rotation="90" mirror="true"/><Location x="5" y="6"/>
+         </Component>
+         <Component refDes="C2" part="P" packageRef="C0805" layerRef="" mountType="SMT">
+           <Xform mirror="true"/><Location x="7" y="8"/>
+         </Component>`,
+      ));
+      expect(geom.components[0]).toMatchObject({
+        refDes: 'C1', side: 'BOTTOM', x: 5, y: 6, rotationDeg: 90, mirror: true,
+      });
+      // Mirror alone implies bottom side when the layer does not say.
+      expect(geom.components[1]).toMatchObject({ refDes: 'C2', side: 'BOTTOM', rotationDeg: 0, mirror: true });
+    });
+
+    it('Group rotation/mirror transform nested components and layer features, then restore', () => {
+      const geom = parseIpc2581Geometry(
+        `<IPC-2581 revision="C"><Ecad><CadHeader units="MILLIMETER"/>
+        <Layer name="TOP" layerFunction="SIGNAL" side="TOP"/>
+        <Step name="s">
+          <Group name="g1"><Location x="100" y="0"/><Xform rotation="90"/>
+            <Component refDes="U1" part="P" packageRef="QFN" layerRef="TOP" mountType="SMT">
+              <Location x="1" y="0"/>
+            </Component>
+            <LayerFeature layerRef="TOP"><Set net="N"><Features><Location x="0" y="0"/>
+              <Line startX="1" startY="0" endX="2" endY="0"><LineDesc lineWidth="0.2"/></Line>
+            </Features></Set></LayerFeature>
+          </Group>
+          <Group name="g2"><Xform mirror="true"/>
+            <Component refDes="U2" part="P" packageRef="QFN" layerRef="TOP" mountType="SMT">
+              <Xform rotation="90"/><Location x="1" y="2"/>
+            </Component>
+          </Group>
+          <LayerFeature layerRef="TOP"><Set net="N"><Features><Location x="0" y="0"/>
+            <Line startX="1" startY="0" endX="2" endY="0"><LineDesc lineWidth="0.2"/></Line>
+          </Features></Set></LayerFeature>
+        </Step></Ecad></IPC-2581>`,
+      );
+      expect(geom.components[0].x).toBeCloseTo(100, 9);
+      expect(geom.components[0].y).toBeCloseTo(1, 9);
+      expect(geom.components[0].rotationDeg).toBeCloseTo(90, 9);
+      expect(geom.traces[0].x1).toBeCloseTo(100, 9);
+      expect(geom.traces[0].y1).toBeCloseTo(1, 9);
+      expect(geom.traces[0].y2).toBeCloseTo(2, 9);
+      // Outer mirror flips the component rotation sign and toggles mirror.
+      expect(geom.components[1]).toMatchObject({ x: -1, y: 2, mirror: true });
+      expect(geom.components[1].rotationDeg).toBeCloseTo(270, 9);
+      // Frame restored after Group close.
+      expect(geom.traces[1]).toMatchObject({ x1: 1, y1: 0, x2: 2, y2: 0 });
+    });
+
+    it('untransformed pad/component rotation is preserved verbatim', () => {
+      const geom = parseIpc2581Geometry(board(
+        `<Features><Location x="0" y="0"/>${padAt(1, 1, '<Xform rotation="360"/>')}</Features>`,
+        `<Component refDes="U9" part="P" packageRef="QFN" layerRef="TOP" mountType="SMT">
+           <Xform rotation="360"/><Location x="3" y="4"/>
+         </Component>`,
+      ));
+      expect(geom.pads[0]).toMatchObject({ x: 1, y: 1, rotationDeg: 360 });
+      expect(geom.pads[0].mirror).toBeUndefined();
+      expect(geom.components[0]).toMatchObject({ x: 3, y: 4, rotationDeg: 360 });
+      expect(geom.components[0].mirror).toBeUndefined();
+    });
+  });
+
 });

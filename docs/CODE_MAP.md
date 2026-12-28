@@ -450,8 +450,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (488 lines)
 - L146:transformDrillPadsToHoles, L303:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (1413 lines)
-- L464:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (1609 lines)
+- L521:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (256 lines)
 - L147:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1316 lines)
@@ -1264,7 +1264,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L184: handles ${sample.name} without throwing and preserves valid conformance previ…
 - L197: never throws on malformed, truncated, or adversarial fuzz strings
 - L220: matches reference semantics for transformDrillPadsToHoles across tricky XML l…
-### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (309 lines, 22 cases)
+### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (492 lines, 33 cases)
 - L9: ipcGeometryParser
 - L10: parses minimal-2layer.xml traces, pads, via hole, profile, and component
 - L32: keeps padUsage="VIA" pads on non-conductor pad layers (Cadence-style vias)
@@ -1287,6 +1287,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L246: no stackup keeps declaration order; duplicate Layer declarations dedupe
 - L256: resolves User/Contour/RectCham/Donut/Thermal/padstackDefRef primitives with r…
 - L289: arc contour bbox, nested self-closing donut, padUse REGULAR preference
+- L308: Features/Group/Component transforms (P1-9)
+- L321: Features Location offset applies to pads, holes, lines, arcs, polygons, compo…
+- L339: nested Features accumulate offsets and restore the parent frame on close
+- L349: nested Features inherit outer negative polarity
+- L360: Features rotation 90 transforms pads, holes, lines, polygons and pad rotation
+- L379: Features mirror flips x, pad rotation sign, and arc handedness
+- L393: combined offset + rotation + mirror composes as T * R * M
+- L410: pad own mirror keeps center, flips contour offset and axis angle
+- L424: bottom component mirror=true keeps IPC rotation and flags mirror
+- L441: Group rotation/mirror transform nested components and layer features, then re…
+- L477: untransformed pad/component rotation is preserved verbatim
 ### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (62 lines, 5 cases)
 - L8: ipcStackupParser
 - L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted
