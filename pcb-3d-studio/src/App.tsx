@@ -32,6 +32,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { PendingFindingDraft } from './plugins/review/ReviewPanel';
+import type { CopperIslandOverlayData } from './plugins/connectivity/connectivity';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { AppGlobalOverlays } from './components/AppGlobalOverlays';
 import { BoardMiniMapHud } from './components/BoardMiniMapHud';
@@ -176,6 +177,9 @@ const PerformancePanel = lazy(() =>
 );
 const ConnectivityPanel = lazy(() =>
   import('./plugins/connectivity/ConnectivityPanel').then((m) => ({ default: m.ConnectivityPanel })),
+);
+const CopperIslandOverlay = lazy(() =>
+  import('./plugins/connectivity/CopperIslandOverlay').then((m) => ({ default: m.CopperIslandOverlay })),
 );
 const ReviewTabView = lazy(() => import('./plugins/review/ReviewTabView'));
 const ReworkPanel = lazy(() =>
@@ -358,6 +362,14 @@ export default function App() {
   }, []);
   const [pendingFindingDraft, setPendingFindingDraft] = useState<PendingFindingDraft | null>(null);
   const [connectivityFocus, setConnectivityFocus] = useState<{ netName: string; token: number } | null>(null);
+  const [copperIslandOverlay, setCopperIslandOverlay] = useState<{
+    netId: string; netName: string; data: CopperIslandOverlayData;
+  } | null>(null);
+  const handleCopperIslandOverlayChange = useCallback((
+    payload: { netId: string; netName: string; data: CopperIslandOverlayData } | null,
+  ) => {
+    setCopperIslandOverlay((prev) => (prev === payload ? prev : payload));
+  }, []);
   const [drcPinsHidden, setDrcPinsHidden] = useState(false);
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
@@ -396,6 +408,11 @@ export default function App() {
     }),
   );
   const hasBoard = Boolean(state.boardName);
+  // Board/session change disposes any copper-island overlay (the panel
+  // also turns its toggle off; this covers panel-unmounted board loads).
+  useEffect(() => {
+    setCopperIslandOverlay(null);
+  }, [state.boardSha256, state.session.id]);
   const [reworkMods, setReworkMods] = useState<ReworkMod[]>([]);
   const reworkRenderNowRef = useRef<(() => void) | null>(null);
   const [activeReworkModId, setActiveReworkModId] = useState<string | null>(null);
@@ -2679,6 +2696,29 @@ export default function App() {
             }}
           />
 
+          {copperIslandOverlay && (
+            <Suspense fallback={null}>
+              <CopperIslandOverlay
+                key={`${state.session.id}:${copperIslandOverlay.netId}`}
+                visible={hasBoard}
+                data={copperIslandOverlay.data}
+                boardThicknessMm={state.boardThicknessMm}
+                conductorLayers={state.ipcGeometry?.conductorLayers ?? []}
+                layerSides={state.ipcGeometry?.layerSides ?? {}}
+                viewerLayers={state.layers}
+                boardBounds={
+                  viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
+                }
+                getCameraPose={() => {
+                  const v = viewerRef.current;
+                  if (!v?.loaded) return null;
+                  const pose = v.getCameraState();
+                  return pose ? { position: pose.position, target: pose.target } : null;
+                }}
+              />
+            </Suspense>
+          )}
+
           <BoardMiniMapHud
             visible={hasBoard}
             boardBounds={
@@ -3264,6 +3304,7 @@ export default function App() {
                         + ` (${island.layers.join(', ') || 'layer unknown'})`,
                       );
                     }}
+                    onCopperIslandOverlayChange={handleCopperIslandOverlayChange}
                     onCreateFinding={(draft) => {
                       setPendingFindingDraft({
                         ...draft,

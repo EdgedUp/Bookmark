@@ -132,6 +132,87 @@ export interface CopperIsland {
 /** Cap on representative features exported per copper island. */
 export const COPPER_ISLAND_FEATURE_CAP = 8;
 
+/**
+ * Cap on copper islands persisted/exported per net (largest first).
+ * A fragmented plane net can have thousands of islands; persisting all
+ * of them (each with representative features) would blow the worker/IDB
+ * payload. `physicalIslands` and `copperIslandsTotal` keep the true
+ * total and `copperIslandsTruncated` the omitted count.
+ */
+export const COPPER_ISLAND_CAP = 64;
+
+/** Caps for the on-demand color overlay (never persisted). */
+export const COPPER_ISLAND_OVERLAY_ISLAND_CAP = 64;
+export const COPPER_ISLAND_OVERLAY_FEATURE_CAP = 6000;
+
+/**
+ * Island overlay palette (colorblind-leaning categorical set, cycled
+ * with the island index label distinguishing repeats past its length).
+ */
+export const COPPER_ISLAND_COLORS: readonly string[] = [
+  '#f43f5e', '#22d3ee', '#facc15', '#4ade80', '#e879f9', '#fb923c',
+  '#818cf8', '#2dd4bf', '#f472b6', '#a3e635', '#38bdf8', '#fbbf24',
+  '#c084fc', '#34d399', '#f87171', '#60a5fa', '#eab308', '#00c2a8',
+  '#fb7185', '#67e8f9', '#fde047', '#86efac', '#d8b4fe', '#fdba74',
+];
+
+/** Overlay/legend color for a 1-based copper island index. */
+export function copperIslandColor(islandIndex: number): string {
+  const i = Math.max(1, Math.floor(islandIndex) || 1) - 1;
+  return COPPER_ISLAND_COLORS[i % COPPER_ISLAND_COLORS.length];
+}
+
+/**
+ * One drawable feature of the copper-island color overlay, built on
+ * demand from parsed geometry coordinates (never persisted, no viewer
+ * element ids). Traces/polygons carry a polyline/ring in `points`;
+ * pads/holes carry a centre plus size. `layers` is conductor-only in
+ * stackup order when resolvable, else the raw feature layer(s) so
+ * layer-visibility matching still has a name to work with.
+ */
+export interface CopperIslandOverlayPrimitive {
+  islandIndex: number;
+  color: string;
+  type: CopperIslandFeatureType;
+  /** Index into the matching IpcBoardGeometry array. */
+  featureIndex: number;
+  layers: string[];
+  points?: Array<{ x: number; y: number }>;
+  x?: number;
+  y?: number;
+  widthMm?: number;
+  heightMm?: number;
+  diameterMm?: number;
+  rotationDeg?: number;
+  shapeKind?: string;
+}
+
+export interface CopperIslandOverlayIsland {
+  index: number;
+  color: string;
+  featureCount: number;
+  renderedFeatureCount: number;
+  layers: string[];
+  bboxMm: { minX: number; minY: number; maxX: number; maxY: number };
+}
+
+/**
+ * Bounded overlay payload for one multi-island net, recomputed from
+ * geometry for the selected net only (see buildCopperIslandOverlay).
+ * Totals are true counts; rendered/truncated report the caps honestly.
+ */
+export interface CopperIslandOverlayData {
+  netName: string;
+  totalIslands: number;
+  renderedIslands: number;
+  truncatedIslands: number;
+  totalFeatures: number;
+  renderedFeatures: number;
+  truncatedFeatures: number;
+  islands: CopperIslandOverlayIsland[];
+  primitives: CopperIslandOverlayPrimitive[];
+}
+
 export interface ConnNet {
   id: string;
   name: string;
@@ -161,11 +242,16 @@ export interface ConnNet {
   /** Physical copper islands, or null when geometry cannot tell. */
   physicalIslands: number | null;
   /**
-   * Per-island membership diagnostics. Present only when
-   * physicalIslands > 1; absent (not empty) for single-island/unknown
-   * nets to bound worker/IDB payload.
+   * Per-island membership diagnostics, largest first, capped at
+   * COPPER_ISLAND_CAP. Present only when physicalIslands > 1; absent
+   * (not empty) for single-island/unknown nets to bound worker/IDB
+   * payload.
    */
   copperIslands?: CopperIsland[];
+  /** True island total (= physicalIslands); present with copperIslands. */
+  copperIslandsTotal?: number;
+  /** Islands omitted by the COPPER_ISLAND_CAP (0 when none omitted). */
+  copperIslandsTruncated?: number;
   physicalConfidence: Confidence;
   warnings: string[];
   sources: string[];
@@ -699,8 +785,18 @@ interface PhysicalNetInfo {
   pads: number;
   vias: number;
   islands: number | null;
-  /** Membership diagnostics; set only when islands > 1. */
+  /** Membership diagnostics (capped); set only when islands > 1. */
   copperIslands?: CopperIsland[];
+  copperIslandsTotal?: number;
+  copperIslandsTruncated?: number;
+  /**
+   * Full per-island member metadata (largest first, uncapped), retained
+   * only when analyzePhysical is asked for overlay membership of one
+   * net. Transient: never copied onto ConnNet / persisted.
+   */
+  islandMembers?: AnchorFeatureMeta[][];
+  /** Uncapped island summaries aligned with islandMembers (transient). */
+  islandSummaries?: CopperIsland[];
   padLayerByPinKey: Map<string, string[]>;
   padPosByPinKey: Map<string, { x: number; y: number }>;
 }
@@ -1140,6 +1236,71 @@ function arcPolyline(t: {
   }
   points.push({ x: t.x2, y: t.y2 });
   return { points, capped };
+}
+
+/**
+ * Bounding box of an arc trace (centreline), for island bbox / Zoom
+ * framing. The sampled arc polyline can miss the true bulge extremum
+ * (segment cap on large radii, or no polyline at all when the centre /
+ * direction is unusable), which would clip the arc when framing.
+ * With a consistent centre + direction the exact cardinal extrema on
+ * the swept arc are included; otherwise the chord bbox is padded by a
+ * sagitta estimate (from centre+chord, or from arc length vs chord)
+ * so framing still contains the likely bulge.
+ */
+function arcTraceBboxMm(t: {
+  x1: number; y1: number; x2: number; y2: number;
+  centerX?: number; centerY?: number; clockwise?: boolean; lengthMm?: number;
+}): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = Math.min(t.x1, t.x2), maxX = Math.max(t.x1, t.x2);
+  let minY = Math.min(t.y1, t.y2), maxY = Math.max(t.y1, t.y2);
+  const chord = Math.hypot(t.x2 - t.x1, t.y2 - t.y1);
+  const cx = t.centerX, cy = t.centerY;
+  if (cx !== undefined && cy !== undefined && Number.isFinite(cx) && Number.isFinite(cy)) {
+    const r1 = Math.hypot(t.x1 - cx, t.y1 - cy);
+    const r2 = Math.hypot(t.x2 - cx, t.y2 - cy);
+    const r = (r1 + r2) / 2;
+    if (r > 1e-9 && t.clockwise !== undefined
+      && Math.abs(r2 - r1) <= Math.max(0.01, r1 * 0.01)) {
+      // Exact: endpoints plus any cardinal extremum the sweep passes.
+      const a1 = Math.atan2(t.y1 - cy, t.x1 - cx);
+      const a2 = Math.atan2(t.y2 - cy, t.x2 - cx);
+      const dir = t.clockwise ? -1 : 1;
+      let delta = dir > 0 ? a2 - a1 : a1 - a2;
+      while (delta < 0) delta += Math.PI * 2;
+      while (delta > Math.PI * 2) delta -= Math.PI * 2;
+      if (delta <= 1e-7 && chord <= 1e-5) delta = Math.PI * 2;
+      for (const theta of [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2]) {
+        let swept = dir * (theta - a1);
+        while (swept < 0) swept += Math.PI * 2;
+        while (swept >= Math.PI * 2) swept -= Math.PI * 2;
+        if (swept > delta + 1e-9) continue;
+        const px = cx + r1 * Math.cos(theta);
+        const py = cy + r1 * Math.sin(theta);
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
+      return { minX, minY, maxX, maxY };
+    }
+    if (r > 1e-9) {
+      // Centre known but direction/radii unusable: pad by the minor-arc
+      // sagitta on every side (bulge direction unknown).
+      const half = Math.min(chord / 2, r);
+      const sagitta = r - Math.sqrt(Math.max(0, r * r - half * half));
+      const pad = Math.max(sagitta, 0.05);
+      return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+    }
+  }
+  // No usable centre: estimate sagitta from arc length vs chord
+  // (L ≈ chord + 8s²/(3·chord)); fall back to a small fixed margin.
+  let pad = 0.1;
+  if (t.lengthMm !== undefined && chord > 1e-9 && t.lengthMm > chord) {
+    pad = Math.min(chord / 2, Math.sqrt((3 * chord * (t.lengthMm - chord)) / 8));
+    pad = Math.max(pad, 0.05);
+  }
+  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
 }
 
 function segEntryDistance(
@@ -1596,7 +1757,10 @@ interface PhysicalAnalysisResult {
   arcTraceCount: number;
 }
 
-function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
+function analyzePhysical(
+  geom: IpcBoardGeometry,
+  opts: { retainIslandMembers?: boolean } = {},
+): PhysicalAnalysisResult {
   const byNet = new Map<string, PhysicalNetInfo>();
   let unknownSpanCount = 0;
   const unknownSpanExamples: string[] = [];
@@ -1948,10 +2112,29 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
         if (pt.x > maxX) maxX = pt.x;
         if (pt.y > maxY) maxY = pt.y;
       }
+      if (t.isArc) {
+        // Exact/sagitta-padded arc bbox: the sampled polyline (or bare
+        // chord when no polyline) can miss the bulge extremum, so Zoom
+        // framing on the island bbox would clip the arc.
+        const ab = arcTraceBboxMm(t);
+        minX = Math.min(minX, ab.minX);
+        minY = Math.min(minY, ab.minY);
+        maxX = Math.max(maxX, ab.maxX);
+        maxY = Math.max(maxY, ab.maxY);
+      }
+      const midPt = arcPoints && arcPoints.length > 2
+        ? (() => {
+          const at = (arcPoints.length - 1) / 2;
+          const lo = arcPoints[Math.floor(at)];
+          const hi = arcPoints[Math.ceil(at)];
+          const f = at - Math.floor(at);
+          return { x: lo.x + (hi.x - lo.x) * f, y: lo.y + (hi.y - lo.y) * f };
+        })()
+        : { x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2 };
       recordFeature(t.net, {
         anchorKey: a1, type: 'trace', index: traceIndex,
         layers: t.layerName ? [t.layerName] : [],
-        x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2,
+        x: midPt.x, y: midPt.y,
         minX: minX - halfW, minY: minY - halfW, maxX: maxX + halfW, maxY: maxY + halfW,
       });
     }
@@ -2356,6 +2539,16 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
   const typeRank: Record<CopperIslandFeatureType, number> = {
     pad: 0, hole: 1, trace: 2, polygon: 3,
   };
+  // Conductor-only layers in stackup order (exact names), matching
+  // ConnNet.layers / island.layers. With no conductor layers declared,
+  // keep the raw layers (deduped) rather than wiping them.
+  const normalizeLayers = (layers: Iterable<string>): string[] => {
+    const unique = [...new Set(layers)];
+    if (geom.conductorLayers.length === 0) return unique;
+    return unique
+      .filter((l) => conductorOrder.has(l))
+      .sort((a, b) => (conductorOrder.get(a) ?? 0) - (conductorOrder.get(b) ?? 0));
+  };
   for (const [net, info] of byNet) {
     const uf = ufs.get(net);
     const set = anchors.get(net);
@@ -2376,7 +2569,8 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
       list.push(meta);
       byRoot.set(root, list);
     }
-    const islands: CopperIsland[] = [...byRoot.values()].map((metas) => {
+    const grouped: Array<{ island: CopperIsland; metas: AnchorFeatureMeta[] }> =
+      [...byRoot.values()].map((metas) => {
       const featureCounts: Record<CopperIslandFeatureType, number> = {
         trace: 0, pad: 0, hole: 0, polygon: 0,
       };
@@ -2390,14 +2584,7 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
         if (m.maxX > maxX) maxX = m.maxX;
         if (m.maxY > maxY) maxY = m.maxY;
       }
-      // Island layers are conductor-only (exact names, stackup order),
-      // matching ConnNet.layers. With no conductor layers declared,
-      // keep the raw feature layers rather than wiping them.
-      const layers = geom.conductorLayers.length > 0
-        ? [...layerSet]
-          .filter((l) => conductorOrder.has(l))
-          .sort((a, b) => (conductorOrder.get(a) ?? 0) - (conductorOrder.get(b) ?? 0))
-        : [...layerSet];
+      const layers = normalizeLayers(layerSet);
       // Representative features: pin pads first (most diagnostic), then
       // holes, traces, polygons; stable by geometry index within a type.
       const features = [...metas]
@@ -2407,34 +2594,268 @@ function analyzePhysical(geom: IpcBoardGeometry): PhysicalAnalysisResult {
           || a.index - b.index)
         .slice(0, COPPER_ISLAND_FEATURE_CAP)
         .map((m): CopperIslandFeature => ({
-          type: m.type, index: m.index, layers: m.layers,
+          // Same conductor-only, stackup-order normalization as
+          // island.layers, so feature tooltips never name DRILL/alias
+          // layers the island itself does not claim.
+          type: m.type, index: m.index, layers: normalizeLayers(m.layers),
           x: roundMm(m.x), y: roundMm(m.y),
           ...(m.refDes ? { refDes: m.refDes } : {}),
           ...(m.pin ? { pin: m.pin } : {}),
           ...(m.name ? { name: m.name } : {}),
         }));
       return {
-        index: 0, // assigned after sorting, largest first
-        featureCount: metas.length,
-        layers,
-        bboxMm: {
-          minX: floorMm(minX), minY: floorMm(minY),
-          maxX: ceilMm(maxX), maxY: ceilMm(maxY),
+        metas,
+        island: {
+          index: 0, // assigned after sorting, largest first
+          featureCount: metas.length,
+          layers,
+          bboxMm: {
+            minX: floorMm(minX), minY: floorMm(minY),
+            maxX: ceilMm(maxX), maxY: ceilMm(maxY),
+          },
+          featureCounts,
+          features,
         },
-        featureCounts,
-        features,
       };
-    });
-    islands.sort((a, b) =>
-      b.featureCount - a.featureCount
-      || a.bboxMm.minX - b.bboxMm.minX
-      || a.bboxMm.minY - b.bboxMm.minY
-      || a.bboxMm.maxX - b.bboxMm.maxX
-      || a.bboxMm.maxY - b.bboxMm.maxY);
-    islands.forEach((island, i) => { island.index = i + 1; });
-    info.copperIslands = islands;
+      });
+    grouped.sort((a, b) =>
+      b.island.featureCount - a.island.featureCount
+      || a.island.bboxMm.minX - b.island.bboxMm.minX
+      || a.island.bboxMm.minY - b.island.bboxMm.minY
+      || a.island.bboxMm.maxX - b.island.bboxMm.maxX
+      || a.island.bboxMm.maxY - b.island.bboxMm.maxY);
+    grouped.forEach(({ island }, i) => { island.index = i + 1; });
+    // Persist only the largest COPPER_ISLAND_CAP islands; the true
+    // total (physicalIslands) and omitted count ride along so the UI
+    // can say exactly what was truncated.
+    info.copperIslands = grouped.slice(0, COPPER_ISLAND_CAP).map((g) => g.island);
+    info.copperIslandsTotal = info.islands;
+    info.copperIslandsTruncated = Math.max(0, info.islands - info.copperIslands.length);
+    if (opts.retainIslandMembers) {
+      info.islandMembers = grouped.map((g) => g.metas);
+      info.islandSummaries = grouped.map((g) => g.island);
+    }
   }
   return { byNet, unknownSpanCount, unknownSpanExamples, assumedSpanCount, assumedSpanExamples, partialSpanCount, partialSpanExamples, arcTraceCount };
+}
+
+/**
+ * Recompute island membership for ONE net and build the bounded color
+ * overlay payload. Full membership is never persisted (a fragmented
+ * plane net would carry thousands of islands × features in IDB); this
+ * runs analyzePhysical on a geometry subset containing only the net's
+ * own traces/pads/holes/polygons plus every polygon cutout (cutouts
+ * exclude copper across nets). Physical analysis is per-net except for
+ * cutouts, so the subset yields the same islands as the full board.
+ * Returns null for single-island/unknown nets (no overlay payload).
+ */
+export function buildCopperIslandOverlay(
+  geom: IpcBoardGeometry | null,
+  netName: string,
+  opts: { islandCap?: number; featureCap?: number } = {},
+): CopperIslandOverlayData | null {
+  if (!geom || !netName) return null;
+  // Geometry net names are exact, but a netlist-declared ConnNet name
+  // can differ in case from the geometry spelling; resolve to the
+  // geometry's own spelling (exact match preferred).
+  const geometryNetNames = new Set<string>();
+  for (const t of geom.traces) if (t.net) geometryNetNames.add(t.net);
+  for (const p of geom.pads) if (p.net) geometryNetNames.add(p.net);
+  for (const h of geom.holes) if (h.net) geometryNetNames.add(h.net);
+  for (const p of geom.polygons ?? []) if (p.net && !p.isHole) geometryNetNames.add(p.net);
+  const resolvedNetName = geometryNetNames.has(netName)
+    ? netName
+    : [...geometryNetNames].find((n) => n.toLowerCase() === netName.toLowerCase());
+  if (!resolvedNetName) return null;
+  const islandCap = Math.max(1, Math.floor(opts.islandCap ?? COPPER_ISLAND_OVERLAY_ISLAND_CAP));
+  const featureCap = Math.max(1, Math.floor(opts.featureCap ?? COPPER_ISLAND_OVERLAY_FEATURE_CAP));
+
+  const traceOrig: number[] = [];
+  const padOrig: number[] = [];
+  const holeOrig: number[] = [];
+  const polyOrig: number[] = [];
+  const subset: IpcBoardGeometry = {
+    ...geom,
+    traces: geom.traces.filter((t, i) => {
+      if (t.net !== resolvedNetName) return false;
+      traceOrig.push(i);
+      return true;
+    }),
+    pads: geom.pads.filter((p, i) => {
+      if (p.net !== resolvedNetName) return false;
+      padOrig.push(i);
+      return true;
+    }),
+    holes: geom.holes.filter((h, i) => {
+      if (h.net !== resolvedNetName) return false;
+      holeOrig.push(i);
+      return true;
+    }),
+    polygons: (geom.polygons ?? []).filter((p, i) => {
+      if (!p.isHole && p.net !== resolvedNetName) return false;
+      polyOrig.push(i);
+      return true;
+    }),
+    components: [],
+    netPins: {},
+  };
+  if (subset.traces.length + subset.pads.length + subset.holes.length
+    + (subset.polygons?.filter((p) => !p.isHole).length ?? 0) === 0) return null;
+
+  const info = analyzePhysical(subset, { retainIslandMembers: true }).byNet.get(resolvedNetName);
+  if (!info || info.islands === null || info.islands <= 1
+    || !info.islandMembers || !info.islandSummaries
+    || info.islandSummaries.length <= 1) return null;
+
+  const conductorOrder = new Map(geom.conductorLayers.map((l, i) => [l, i]));
+  const normalizeLayers = (layers: readonly string[]): string[] => {
+    const unique = [...new Set(layers)];
+    if (geom.conductorLayers.length === 0) return unique;
+    const conductor = unique
+      .filter((l) => conductorOrder.has(l))
+      .sort((a, b) => (conductorOrder.get(a) ?? 0) - (conductorOrder.get(b) ?? 0));
+    // Fall back to raw names (alias layers) so visibility matching works.
+    return conductor.length > 0 ? conductor : unique;
+  };
+  const origIndex = (meta: AnchorFeatureMeta): number =>
+    meta.type === 'trace' ? traceOrig[meta.index] ?? meta.index
+      : meta.type === 'pad' ? padOrig[meta.index] ?? meta.index
+        : meta.type === 'hole' ? holeOrig[meta.index] ?? meta.index
+          : polyOrig[meta.index] ?? meta.index;
+
+  // Interleave feature types within an island so a capped island still
+  // shows pads/holes/traces/polygons, not just the first-recorded type.
+  const interleave = (metas: AnchorFeatureMeta[]): AnchorFeatureMeta[] => {
+    const byType = new Map<CopperIslandFeatureType, AnchorFeatureMeta[]>();
+    for (const m of [...metas].sort((a, b) => a.index - b.index)) {
+      const list = byType.get(m.type) ?? [];
+      list.push(m);
+      byType.set(m.type, list);
+    }
+    const order: CopperIslandFeatureType[] = ['pad', 'hole', 'trace', 'polygon'];
+    const out: AnchorFeatureMeta[] = [];
+    let added = true;
+    for (let round = 0; added; round++) {
+      added = false;
+      for (const type of order) {
+        const m = byType.get(type)?.[round];
+        if (m) { out.push(m); added = true; }
+      }
+    }
+    return out;
+  };
+
+  const renderedIslandCount = Math.min(info.islandSummaries.length, islandCap);
+  const ordered = info.islandMembers.slice(0, renderedIslandCount).map(interleave);
+  // Fair feature allocation: equal quota per rendered island first,
+  // then leftover budget to the largest islands with features remaining.
+  const take = ordered.map(() => 0);
+  let budget = featureCap;
+  const quota = Math.floor(featureCap / Math.max(1, renderedIslandCount));
+  for (let i = 0; i < ordered.length && budget > 0; i++) {
+    const extra = i < featureCap % Math.max(1, renderedIslandCount) ? 1 : 0;
+    take[i] = Math.min(ordered[i].length, quota + extra, budget);
+    budget -= take[i];
+  }
+  for (let i = 0; i < ordered.length && budget > 0; i++) {
+    const add = Math.min(ordered[i].length - take[i], budget);
+    take[i] += add;
+    budget -= add;
+  }
+
+  const samplePoints = (
+    points: Array<{ x: number; y: number }>, cap: number,
+  ): Array<{ x: number; y: number }> => {
+    if (points.length <= cap) return points.map((p) => ({ x: p.x, y: p.y }));
+    const stride = (points.length - 1) / (cap - 1);
+    const out: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < cap; i++) {
+      const p = points[Math.round(i * stride)];
+      out.push({ x: p.x, y: p.y });
+    }
+    return out;
+  };
+
+  // Adaptive point sampling: arc/polygon rings must not turn the
+  // feature cap into an unbounded vertex count on trace-heavy nets.
+  let selectedTraces = 0;
+  let selectedPolygons = 0;
+  for (let i = 0; i < renderedIslandCount; i++) {
+    for (const meta of ordered[i].slice(0, take[i])) {
+      if (meta.type === 'trace') selectedTraces += 1;
+      else if (meta.type === 'polygon') selectedPolygons += 1;
+    }
+  }
+  const tracePointCap = Math.max(9, Math.min(97, Math.floor(120_000 / Math.max(1, selectedTraces))));
+  const polygonPointCap = Math.max(32, Math.min(1024, Math.floor(120_000 / Math.max(1, selectedPolygons))));
+
+  const primitives: CopperIslandOverlayPrimitive[] = [];
+  const islands: CopperIslandOverlayIsland[] = [];
+  let totalFeatures = 0;
+  for (const summary of info.islandSummaries) totalFeatures += summary.featureCount;
+
+  for (let i = 0; i < renderedIslandCount; i++) {
+    const summary = info.islandSummaries[i];
+    const color = copperIslandColor(summary.index);
+    let rendered = 0;
+    for (const meta of ordered[i].slice(0, take[i])) {
+      const featureIndex = origIndex(meta);
+      const base = {
+        islandIndex: summary.index, color, type: meta.type,
+        featureIndex, layers: normalizeLayers(meta.layers),
+      };
+      if (meta.type === 'trace') {
+        const t = geom.traces[featureIndex];
+        if (!t) continue;
+        const arc = t.isArc ? arcPolyline(t) : null;
+        primitives.push({
+          ...base,
+          points: samplePoints(
+            arc?.points ?? [{ x: t.x1, y: t.y1 }, { x: t.x2, y: t.y2 }], tracePointCap),
+          widthMm: Math.max(0, t.widthMm ?? 0),
+        });
+      } else if (meta.type === 'pad') {
+        const p = geom.pads[featureIndex];
+        if (!p) continue;
+        primitives.push({
+          ...base, x: p.x, y: p.y,
+          widthMm: p.widthMm, heightMm: p.heightMm, diameterMm: p.diameterMm,
+          rotationDeg: p.rotationDeg ?? 0, shapeKind: p.shapeKind,
+        });
+      } else if (meta.type === 'hole') {
+        const h = geom.holes[featureIndex];
+        if (!h) continue;
+        primitives.push({
+          ...base, x: h.x, y: h.y,
+          diameterMm: Math.max(h.padDiameterMm ?? 0, h.diameterMm ?? 0),
+        });
+      } else {
+        const poly = geom.polygons?.[featureIndex];
+        if (!poly || poly.points.length < 3) continue;
+        primitives.push({ ...base, points: samplePoints(poly.points, polygonPointCap) });
+      }
+      rendered += 1;
+    }
+    islands.push({
+      index: summary.index, color,
+      featureCount: summary.featureCount,
+      renderedFeatureCount: rendered,
+      layers: summary.layers,
+      bboxMm: summary.bboxMm,
+    });
+  }
+
+  return {
+    netName,
+    totalIslands: info.islands,
+    renderedIslands: islands.length,
+    truncatedIslands: Math.max(0, info.islands - islands.length),
+    totalFeatures,
+    renderedFeatures: primitives.length,
+    truncatedFeatures: Math.max(0, totalFeatures - primitives.length),
+    islands,
+    primitives,
+  };
 }
 
 export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
@@ -2574,7 +2995,11 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
     net.padCount = info.pads;
     net.viaCount = info.vias;
     net.physicalIslands = info.islands;
-    if (info.copperIslands) net.copperIslands = info.copperIslands;
+    if (info.copperIslands) {
+      net.copperIslands = info.copperIslands;
+      net.copperIslandsTotal = info.copperIslandsTotal;
+      net.copperIslandsTruncated = info.copperIslandsTruncated;
+    }
     net.physicalConfidence = info.segments > 0 ? 'likely' : info.pads > 0 ? 'heuristic' : 'unknown';
     for (const [key, layers] of info.padLayerByPinKey) {
       for (const pin of pinByKey.get(key) ?? []) {

@@ -6,7 +6,7 @@ import { sanitizeIpc2581Stackup } from '../core/ipcStackupSanitizer';
 import { parseIpc2581Stackup } from '../core/ipcStackupParser';
 import { parseIpc2581Geometry, type IpcBoardGeometry } from '../core/ipcGeometryParser';
 import { analyzeIpc2581Conformance } from '../core/conformance';
-import { buildConnectivity } from '../plugins/connectivity/connectivity';
+import { buildConnectivity, buildCopperIslandOverlay } from '../plugins/connectivity/connectivity';
 import { computeBoardDiff } from '../plugins/diff/boardDiffEngine';
 import { buildDeck } from '../plugins/presentation/deck';
 import { buildPresentationData } from '../plugins/presentation/data';
@@ -384,6 +384,11 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     // miao net is single-island, so no net exports copperIslands.
     expect(rail.copperIslands).toBeUndefined();
     for (const n of r.conn.nets) expect(n.copperIslands).toBeUndefined();
+    // Phase 3: +3.3V is 1 island, so no total/truncated fields and no
+    // overlay payload is built for it.
+    expect(rail.copperIslandsTotal).toBeUndefined();
+    expect(rail.copperIslandsTruncated).toBeUndefined();
+    expect(buildCopperIslandOverlay(r.geom, '+3.3V')).toBeNull();
     for (const n of r.conn.nets) {
       for (const l of n.layers) expect(r.geom.conductorLayers).toContain(l);
     }

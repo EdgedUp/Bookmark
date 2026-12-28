@@ -6,16 +6,18 @@ import { parseIpc2581Geometry, type IpcBoardGeometry } from '../core/ipcGeometry
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import {
   allLayers, articulationPoints, buildAllPowerTrees, buildConnectivity, buildConnectivityMemo,
-  buildPowerTreeFromRail, classifyNetName, commonNets, extractNominalVoltage, filterNets,
+  buildCopperIslandOverlay, buildPowerTreeFromRail, classifyNetName, commonNets,
+  copperIslandColor, extractNominalVoltage, filterNets,
   findAlternatePaths, findPath, findPowerRailPaths, findPrimaryPowerInputRail, findShortCandidates,
   formatPathReport, formatPowerTreeReport, inferComponentKind, isVoltageSupplyRailName,
-  CONNECTIVITY_RAW_STREAM_MAX_CHARS, COPPER_ISLAND_FEATURE_CAP,
+  CONNECTIVITY_RAW_STREAM_MAX_CHARS, COPPER_ISLAND_CAP, COPPER_ISLAND_FEATURE_CAP,
   layoutNeighborhood, listVoltageSupplyRails, neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
   resolveSpanLayers,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
   serializeNetlistCsv, serializePinNetCsv,
   type ConnectivityInput,
 } from '../plugins/connectivity/connectivity';
+import { poseForBoardBboxMm } from '../core/cameraNavigation';
 
 function bom(refDes: string, partNumber = 'PART-1', packageName = 'QFN-32'): BomRow {
   return {
@@ -504,10 +506,14 @@ describe('copper island membership diagnostics (Phase 2)', () => {
         ],
       },
     ]);
+    expect(sig.copperIslandsTotal).toBe(2);
+    expect(sig.copperIslandsTruncated).toBe(0);
     const one = g.nets.find((n) => n.name === 'ONE')!;
     expect(one.physicalIslands).toBe(1);
     expect(one.copperIslands).toBeUndefined();
     expect('copperIslands' in one).toBe(false);
+    expect(one.copperIslandsTotal).toBeUndefined();
+    expect(one.copperIslandsTruncated).toBeUndefined();
   });
 
   it('representative features are capped; counts and bbox cover all features', () => {
@@ -600,6 +606,195 @@ describe('copper island membership diagnostics (Phase 2)', () => {
     expect(bare.traceLengthMm).toBe(17);
   });
 
+  it('persisted islands cap at largest 64; total/truncated preserve true count', () => {
+    const traces: IpcBoardGeometry['traces'] = [
+      // Largest island: 3 connected traces.
+      { layerName: 'L1', net: 'FRAG70', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.25, lengthMm: 10, isArc: false },
+      { layerName: 'L1', net: 'FRAG70', x1: 10, y1: 0, x2: 20, y2: 0, widthMm: 0.25, lengthMm: 10, isArc: false },
+      { layerName: 'L1', net: 'FRAG70', x1: 20, y1: 0, x2: 30, y2: 0, widthMm: 0.25, lengthMm: 10, isArc: false },
+    ];
+    for (let i = 0; i < 69; i++) {
+      traces.push({
+        layerName: 'L1', net: 'FRAG70',
+        x1: i * 10, y1: 50 + i * 10, x2: i * 10 + 5, y2: 50 + i * 10,
+        widthMm: 0.25, lengthMm: 5, isArc: false,
+      });
+    }
+    const geom = mkGeom({ traces });
+    const net = build(geom).nets.find((n) => n.name === 'FRAG70')!;
+    expect(net.physicalIslands).toBe(70);
+    expect(net.copperIslandsTotal).toBe(70);
+    expect(net.copperIslands).toHaveLength(COPPER_ISLAND_CAP);
+    expect(net.copperIslandsTruncated).toBe(6);
+    expect(net.copperIslands![0].featureCount).toBe(3);
+    expect(net.copperIslands!.map((i) => i.index))
+      .toEqual(Array.from({ length: COPPER_ISLAND_CAP }, (_, i) => i + 1));
+    // Overlay recompute sees the same totals and caps rendered islands.
+    const overlay = buildCopperIslandOverlay(geom, 'FRAG70')!;
+    expect(overlay.totalIslands).toBe(70);
+    expect(overlay.renderedIslands).toBe(COPPER_ISLAND_CAP);
+    expect(overlay.truncatedIslands).toBe(6);
+    expect(overlay.totalFeatures).toBe(72);
+    expect(overlay.renderedFeatures).toBe(66);
+    expect(overlay.truncatedFeatures).toBe(6);
+    expect(overlay.primitives.every((p) => p.color === copperIslandColor(p.islandIndex))).toBe(true);
+  });
+
+  it('representative feature layers are conductor-only in stackup order', () => {
+    const g = build(mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'NORM', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.25, lengthMm: 10, isArc: false },
+        { layerName: 'L2', net: 'NORM', x1: 10, y1: 0, x2: 10, y2: 5, widthMm: 0.25, lengthMm: 5, isArc: false },
+        // Non-conductor layer names must not leak into feature layers.
+        { layerName: 'MASK', net: 'NORM', x1: 40, y1: 40, x2: 45, y2: 40, widthMm: 0.25, lengthMm: 5, isArc: false },
+      ],
+      pads: [
+        { layerName: 'DRILL', net: 'NORM', x: 60, y: 60, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5, componentRef: 'U9', pin: '1' },
+      ],
+      holes: [
+        // Reversed span declaration: feature layers sort to stackup order.
+        { name: 'V1', net: 'NORM', x: 10, y: 0, diameterMm: 0.25, padDiameterMm: 0.5, platingStatus: 'VIA', fromLayer: 'L2', toLayer: 'L1' },
+      ],
+    }));
+    const net = g.nets.find((n) => n.name === 'NORM')!;
+    expect(net.physicalIslands).toBe(3);
+    const main = net.copperIslands!.find((i) => i.featureCounts.hole === 1)!;
+    expect(main.layers).toEqual(['L1', 'L2']);
+    expect(main.features.find((f) => f.type === 'hole')!.layers).toEqual(['L1', 'L2']);
+    for (const island of net.copperIslands!) {
+      for (const f of island.features) {
+        for (const l of f.layers) expect(island.layers).toContain(l);
+      }
+    }
+    const drillPad = net.copperIslands!.flatMap((i) => i.features)
+      .find((f) => f.type === 'pad')!;
+    expect(drillPad.layers).toEqual([]);
+    const maskTrace = net.copperIslands!.flatMap((i) => i.features)
+      .find((f) => f.type === 'trace' && f.index === 2)!;
+    expect(maskTrace.layers).toEqual([]);
+  });
+
+  it('arc island bbox contains the bulge; zoom pose frames it', () => {
+    const g = build(mkGeom({
+      traces: [
+        // Semicircle bulging to y=+5 (centre (5,0), r=5, clockwise).
+        {
+          layerName: 'L1', net: 'ARCB', x1: 0, y1: 0, x2: 10, y2: 0,
+          widthMm: 0.2, lengthMm: 15.71, isArc: true,
+          centerX: 5, centerY: 0, clockwise: true,
+        },
+        // Direction unknown: sagitta-padded bbox must cover either bulge.
+        {
+          layerName: 'L1', net: 'ARCB', x1: 0, y1: 20, x2: 10, y2: 20,
+          widthMm: 0.2, lengthMm: 15.71, isArc: true,
+          centerX: 5, centerY: 20,
+        },
+        { layerName: 'L1', net: 'ARCB', x1: 40, y1: 40, x2: 45, y2: 40, widthMm: 0.2, lengthMm: 5, isArc: false },
+      ],
+    }));
+    const net = g.nets.find((n) => n.name === 'ARCB')!;
+    expect(net.physicalIslands).toBe(3);
+    const arcIsland = net.copperIslands!.find(
+      (i) => i.features.some((f) => f.type === 'trace' && f.index === 0),
+    )!;
+    expect(arcIsland.bboxMm).toEqual({ minX: -0.1, minY: -0.1, maxX: 10.1, maxY: 5.1 });
+    const arcFeature = arcIsland.features.find((f) => f.index === 0)!;
+    expect(arcFeature.x).toBeCloseTo(5, 1);
+    expect(arcFeature.y).toBeGreaterThan(4.5);
+    const unknownIsland = net.copperIslands!.find(
+      (i) => i.features.some((f) => f.type === 'trace' && f.index === 1),
+    )!;
+    expect(unknownIsland.bboxMm.minY).toBeLessThanOrEqual(15);
+    expect(unknownIsland.bboxMm.maxY).toBeGreaterThanOrEqual(25);
+    // Zoom pose targets the bulge-inclusive bbox centre and fits its span.
+    const pose = poseForBoardBboxMm(arcIsland.bboxMm, 0, 1)!;
+    expect(pose.target[0]).toBeCloseTo(0.005, 6);
+    expect(pose.target[2]).toBeCloseTo(-0.0025, 6);
+    const spanM = Math.hypot(10.2, 5.2) / 1000;
+    expect(pose.position[1]).toBeCloseTo(
+      Math.max(0.018, (spanM / 2 / Math.tan((35 * Math.PI) / 360)) * 1.15), 9,
+    );
+  });
+
+  it('overlay recompute: exact membership, colors, caps; single-island is null', () => {
+    const geom = mkGeom({
+      traces: [
+        { layerName: 'L1', net: 'SIG', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.25, lengthMm: 10, isArc: false },
+        { layerName: 'L2', net: 'SIG', x1: 10, y1: 0, x2: 10, y2: 5, widthMm: 0.25, lengthMm: 5, isArc: false },
+        { layerName: 'L4', net: 'SIG', x1: 25, y1: 23, x2: 35, y2: 23, widthMm: 0.5, lengthMm: 10, isArc: false },
+        { layerName: 'L1', net: 'ONE', x1: 0, y1: 50, x2: 5, y2: 50, widthMm: 0.25, lengthMm: 5, isArc: false },
+        // Other-net copper must not leak into the subset recompute.
+        { layerName: 'L1', net: 'OTHER', x1: 0, y1: 0, x2: 35, y2: 23, widthMm: 0.25, lengthMm: 42, isArc: false },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'SIG', x: 0, y: 0, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5, componentRef: 'U1', pin: '1' },
+        { layerName: 'L4', net: 'SIG', x: 25, y: 23, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5, componentRef: 'U2', pin: '2' },
+      ],
+      holes: [
+        { name: 'V1', net: 'SIG', x: 10, y: 0, diameterMm: 0.25, padDiameterMm: 0.5, platingStatus: 'VIA', fromLayer: 'L1', toLayer: 'L2' },
+      ],
+      polygons: [
+        {
+          layerName: 'L4', net: 'SIG',
+          points: [{ x: 20, y: 20 }, { x: 30, y: 20 }, { x: 30, y: 26 }, { x: 20, y: 26 }],
+        },
+      ],
+    });
+    const overlay = buildCopperIslandOverlay(geom, 'SIG')!;
+    expect(overlay.totalIslands).toBe(2);
+    expect(overlay.renderedIslands).toBe(2);
+    expect(overlay.truncatedIslands).toBe(0);
+    expect(overlay.totalFeatures).toBe(7);
+    expect(overlay.renderedFeatures).toBe(7);
+    expect(overlay.truncatedFeatures).toBe(0);
+    const membersOf = (idx: number) => overlay.primitives
+      .filter((p) => p.islandIndex === idx)
+      .map((p) => `${p.type}:${p.featureIndex}`)
+      .sort();
+    expect(membersOf(1)).toEqual(['hole:0', 'pad:0', 'trace:0', 'trace:1']);
+    expect(membersOf(2)).toEqual(['pad:1', 'polygon:0', 'trace:2']);
+    expect(overlay.islands[0].color).not.toBe(overlay.islands[1].color);
+    for (const p of overlay.primitives) {
+      expect(p.color).toBe(copperIslandColor(p.islandIndex));
+      for (const l of p.layers) expect(geom.conductorLayers).toContain(l);
+    }
+    const tracePrim = overlay.primitives.find((p) => p.type === 'trace' && p.featureIndex === 0)!;
+    expect(tracePrim.points).toEqual([{ x: 0, y: 0 }, { x: 10, y: 0 }]);
+    expect(tracePrim.widthMm).toBe(0.25);
+    const polyPrim = overlay.primitives.find((p) => p.type === 'polygon')!;
+    expect(polyPrim.points).toHaveLength(4);
+    const holePrim = overlay.primitives.find((p) => p.type === 'hole')!;
+    expect(holePrim.layers).toEqual(['L1', 'L2']);
+    // Single-island and unknown nets carry no overlay payload.
+    expect(buildCopperIslandOverlay(geom, 'ONE')).toBeNull();
+    expect(buildCopperIslandOverlay(geom, 'NOPE')).toBeNull();
+    expect(buildCopperIslandOverlay(null, 'SIG')).toBeNull();
+
+    // Feature cap: fair quota per island, leftover to the largest.
+    const manyTraces: IpcBoardGeometry['traces'] = [];
+    for (let i = 0; i < 15; i++) {
+      manyTraces.push({
+        layerName: 'L1', net: 'MANY', x1: i * 10, y1: 0, x2: i * 10 + 10, y2: 0,
+        widthMm: 0.25, lengthMm: 10, isArc: false,
+      });
+    }
+    manyTraces.push({
+      layerName: 'L1', net: 'MANY', x1: 0, y1: 50, x2: 5, y2: 50,
+      widthMm: 0.25, lengthMm: 5, isArc: false,
+    });
+    const capped = buildCopperIslandOverlay(mkGeom({ traces: manyTraces }), 'MANY', {
+      featureCap: 4,
+    })!;
+    expect(capped.totalFeatures).toBe(16);
+    expect(capped.renderedFeatures).toBe(4);
+    expect(capped.truncatedFeatures).toBe(12);
+    expect(capped.islands.map((i) => i.renderedFeatureCount)).toEqual([3, 1]);
+    const islandCapped = buildCopperIslandOverlay(geom, 'SIG', { islandCap: 1 })!;
+    expect(islandCapped.renderedIslands).toBe(1);
+    expect(islandCapped.truncatedIslands).toBe(1);
+    expect(islandCapped.primitives.every((p) => p.islandIndex === 1)).toBe(true);
+  });
+
   it('testcase10: island count invariant and membership payload bounded', () => {
     const xml = fs.readFileSync(
       path.resolve(__dirname, '../../public/samples/testcase10-RevC-Full.xml'),
@@ -619,7 +814,13 @@ describe('copper island membership diagnostics (Phase 2)', () => {
       multiIslandNets += 1;
       exportedIslands += n.copperIslands.length;
       payloadBytes += JSON.stringify(n.copperIslands).length;
-      expect(n.copperIslands.length, n.name).toBe(n.physicalIslands);
+      // Persisted islands capped at largest COPPER_ISLAND_CAP; total /
+      // truncated counts preserve the true physicalIslands total.
+      expect(n.copperIslands.length, n.name)
+        .toBe(Math.min(n.physicalIslands!, COPPER_ISLAND_CAP));
+      expect(n.copperIslandsTotal, n.name).toBe(n.physicalIslands);
+      expect(n.copperIslandsTruncated, n.name)
+        .toBe(n.physicalIslands! - n.copperIslands.length);
       n.copperIslands.forEach((island, i) => {
         expect(island.index).toBe(i + 1);
         expect(island.features.length).toBeLessThanOrEqual(COPPER_ISLAND_FEATURE_CAP);
@@ -628,6 +829,16 @@ describe('copper island membership diagnostics (Phase 2)', () => {
         expect(counted, n.name).toBe(island.featureCount);
         expect(island.featureCount).toBeGreaterThanOrEqual(island.features.length);
         for (const l of island.layers) expect(geom.conductorLayers).toContain(l);
+        for (const f of island.features) {
+          // Representative feature layers: conductor-only, stackup
+          // order, subset of the island's layers (tooltip consistency).
+          for (const l of f.layers) {
+            expect(geom.conductorLayers).toContain(l);
+            expect(island.layers).toContain(l);
+          }
+          const order = f.layers.map((l) => geom.conductorLayers.indexOf(l));
+          expect(order).toEqual([...order].sort((a, b) => a - b));
+        }
         const b = island.bboxMm;
         expect([b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite), n.name).toBe(true);
         expect(b.minX).toBeLessThanOrEqual(b.maxX);
@@ -640,9 +851,10 @@ describe('copper island membership diagnostics (Phase 2)', () => {
     // membership recording must not change physical connectivity).
     expect(totalIslands).toBe(4805);
     // Bounded payload: capped representatives, multi-island nets only,
-    // µm-rounded coordinates. Measured ~1.93 MB JSON-equivalent across
-    // 459 multi-island nets / 4750 islands on this sample.
-    expect(payloadBytes).toBeLessThan(2_000_000);
+    // µm-rounded coordinates, largest 64 islands per net. Measured
+    // ~1.35 MB JSON-equivalent across 459 multi-island nets / 3156
+    // exported islands (of 4805 total; VSS alone has 1019) here.
+    expect(payloadBytes).toBeLessThan(1_500_000);
   }, 120_000);
 });
 

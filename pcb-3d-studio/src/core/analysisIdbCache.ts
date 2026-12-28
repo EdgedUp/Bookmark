@@ -16,8 +16,15 @@ import type { ConnectivityGraph } from '../plugins/connectivity/connectivity';
  * but they would never gain island diagnostics (or corrected layers)
  * until evicted; the bump forces one recompute. As with v3, the
  * shared version also invalidates persisted ConformanceReports.
+ *
+ * v5: copperIslands capped at the largest 64 per net with
+ * copperIslandsTotal/copperIslandsTruncated counts, representative
+ * feature layers normalized conductor-only/stackup-order, and arc
+ * traces contributing exact/sagitta-padded bbox. v4 entries would
+ * parse but keep uncapped islands and stale layers/bboxes until
+ * evicted, so both caches recompute once.
  */
-export const ANALYSIS_IDB_SCHEMA_VERSION = 4;
+export const ANALYSIS_IDB_SCHEMA_VERSION = 5;
 
 const DB_NAME = 'pcb-3d-analysis-cache-v1';
 const DB_VERSION = 1;

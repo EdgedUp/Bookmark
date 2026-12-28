@@ -403,6 +403,67 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`document.querySelectorAll('[data-testid="connectivity-net-row"]').length >= 1`, 10000);
     await evalJs(`document.querySelector('[data-testid="connectivity-net-row"]').click()`);
     await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-net-detail"]'))`, 10000);
+    // 19b2. Copper-island color overlay: LDO 'No Net' has 5 physical
+    // islands. Toggle on -> legend + 3D overlay canvas with colored
+    // pixels; toggle off -> overlay disposed.
+    await evalJs(`(() => {
+      const input = document.querySelector('[data-testid="connectivity-net-search"]');
+      input.focus();
+      document.execCommand('selectAll', false, null);
+      document.execCommand('insertText', false, 'No Net');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor(`[...document.querySelectorAll('[data-testid="connectivity-net-row"]')].some((r) => r.textContent.includes('No Net'))`, 10000);
+    await evalJs(`[...document.querySelectorAll('[data-testid="connectivity-net-row"]')].find((r) => r.textContent.includes('No Net')).click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-copper-island-overlay-toggle"]'))`, 10000);
+    const islandRows = await evalJs(`document.querySelectorAll('[data-testid="connectivity-copper-island"]').length`);
+    assert.equal(islandRows, 5, `Expected 5 copper island rows for No Net, got ${islandRows}`);
+    await evalJs(`document.querySelector('[data-testid="connectivity-copper-island-overlay-toggle"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="copper-island-overlay"]')) && Boolean(document.querySelector('[data-testid="connectivity-copper-island-legend"]'))`, 10000);
+    const overlayState = await evalJs(`({
+      checked: document.querySelector('[data-testid="connectivity-copper-island-overlay-toggle"]').checked,
+      legend: document.querySelector('[data-testid="connectivity-copper-island-legend"]').textContent,
+      netName: document.querySelector('[data-testid="copper-island-overlay"]').getAttribute('data-net-name'),
+      renderedIslands: Number(document.querySelector('[data-testid="copper-island-overlay"]').getAttribute('data-rendered-islands')),
+      renderedFeatures: Number(document.querySelector('[data-testid="copper-island-overlay"]').getAttribute('data-rendered-features')),
+    })`);
+    assert.equal(overlayState.checked, true, 'Island overlay toggle should be checked');
+    assert.equal(overlayState.netName, 'No Net');
+    assert.equal(overlayState.renderedIslands, 5);
+    assert.ok(overlayState.renderedFeatures >= 5, `Expected overlay features, got ${overlayState.renderedFeatures}`);
+    assert.match(overlayState.legend, /Island 1/);
+    assert.match(overlayState.legend, /Island 5/);
+    // Screenshot/pixel assertion: overlay canvas must contain colored
+    // (non-transparent, saturated) pixels, not just exist in the DOM.
+    await waitFor(`(() => {
+      const canvas = document.querySelector('[data-testid="copper-island-canvas"]');
+      if (!canvas || canvas.width === 0 || canvas.height === 0) return false;
+      const probe = document.createElement('canvas');
+      probe.width = canvas.width;
+      probe.height = canvas.height;
+      const ctx = probe.getContext('2d');
+      ctx.drawImage(canvas, 0, 0);
+      const px = ctx.getImageData(0, 0, probe.width, probe.height).data;
+      let colored = 0;
+      for (let i = 0; i < px.length; i += 16) {
+        if (px[i + 3] > 40 && Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) > 60) colored += 1;
+      }
+      return colored > 20;
+    })()`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-copper-island-overlay-toggle"]').click()`);
+    await waitFor(`!document.querySelector('[data-testid="copper-island-overlay"]')`, 10000);
+    assert.equal(
+      await evalJs(`document.querySelector('[data-testid="connectivity-copper-island-overlay-toggle"]').checked`),
+      false,
+      'Island overlay toggle should be unchecked after toggling off',
+    );
+    await evalJs(`(() => {
+      const input = document.querySelector('[data-testid="connectivity-net-search"]');
+      input.focus();
+      document.execCommand('selectAll', false, null);
+      document.execCommand('delete', false, null);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
     await evalJs(`document.querySelector('[data-testid="connectivity-tab-graph"]').click()`);
     await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-graph"] svg, [data-testid="connectivity-graph"]'))`, 10000);
     assert.equal(await evalJs(`Boolean(document.querySelector('[data-testid="connectivity-tab-power"]'))`), true, 'missing connectivity-tab-power');

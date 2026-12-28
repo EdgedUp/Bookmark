@@ -5,9 +5,9 @@ import {
 } from 'lucide-react';
 import { downloadBlobFile, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
 import {
-  layoutNeighborhood, neighborhood,
+  copperIslandColor, layoutNeighborhood, neighborhood,
   type ConnNet, type ConnectivityGraph, type CopperIsland, type CopperIslandFeature,
-  type NetClass,
+  type CopperIslandOverlayData, type NetClass,
 } from './connectivity';
 
 export type SortKey = 'fanout' | 'name' | 'length' | 'vias' | 'warnings';
@@ -68,6 +68,11 @@ export interface NetsTabProps {
   onSelectElement?: (id: string) => void;
   onIsolateLayerNames?: (layerNames: string[]) => void;
   onZoomToCopperIsland?: (net: ConnNet, island: CopperIsland) => void;
+  /** Color-overlay toggle state for the selected multi-island net. */
+  copperIslandOverlayOn?: boolean;
+  onToggleCopperIslandOverlay?: (on: boolean) => void;
+  /** Bounded overlay payload when on (legend counts / truncation). */
+  copperIslandOverlayData?: CopperIslandOverlayData | null;
   onToggleBookmark: (netId: string) => void;
   onPathEndpoint: (spec: string, which: 'from' | 'to') => void;
 }
@@ -253,10 +258,64 @@ export function NetsTab(p: NetsTabProps) {
           {selectedNet.physicalIslands !== null && selectedNet.physicalIslands > 1 && (
             selectedNet.copperIslands && selectedNet.copperIslands.length > 0 ? (
               <div data-testid="connectivity-copper-islands">
-                <div className="text-[10px] font-semibold uppercase text-slate-400">
-                  Copper islands ({selectedNet.copperIslands.length}) — disconnected physical copper, largest first
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-[10px] font-semibold uppercase text-slate-400">
+                    Copper islands ({selectedNet.copperIslandsTotal ?? selectedNet.physicalIslands}) — disconnected physical copper, largest first
+                  </span>
+                  {p.onToggleCopperIslandOverlay && (
+                    <label className="ml-auto inline-flex cursor-pointer items-center gap-1 text-[10px] text-slate-300">
+                      <input
+                        type="checkbox"
+                        data-testid="connectivity-copper-island-overlay-toggle"
+                        checked={Boolean(p.copperIslandOverlayOn)}
+                        onChange={(e) => p.onToggleCopperIslandOverlay!(e.target.checked)}
+                        aria-label={`Color copper islands of net ${selectedNet.name} in 3D view`}
+                      />
+                      Color islands in 3D
+                    </label>
+                  )}
                 </div>
-                {/* Scroll-bounded: a net can have hundreds of islands. */}
+                {(selectedNet.copperIslandsTruncated ?? 0) > 0 && (
+                  <p className="mt-0.5 text-[10px] text-amber-300" data-testid="connectivity-copper-islands-truncated">
+                    Showing largest {selectedNet.copperIslands.length} of {selectedNet.copperIslandsTotal ?? selectedNet.physicalIslands} islands
+                    {' '}({selectedNet.copperIslandsTruncated} smaller islands omitted from this list).
+                  </p>
+                )}
+                {p.copperIslandOverlayOn && (
+                  <div data-testid="connectivity-copper-island-legend" className="mt-1 rounded border border-slate-800 bg-slate-950/70 px-1.5 py-1">
+                    <div className="flex max-h-24 flex-wrap gap-x-2 gap-y-0.5 overflow-y-auto">
+                      {(p.copperIslandOverlayData?.islands
+                        ?? selectedNet.copperIslands.map((island) => ({
+                          index: island.index,
+                          color: copperIslandColor(island.index),
+                          featureCount: island.featureCount,
+                          renderedFeatureCount: island.featureCount,
+                          layers: island.layers,
+                        }))).map((entry) => (
+                        <span key={entry.index} className="inline-flex items-center gap-1 text-[10px] text-slate-300"
+                          title={`Island ${entry.index}: ${entry.featureCount} features${entry.layers.length ? ` · ${entry.layers.join(', ')}` : ''}`}>
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-slate-600"
+                            style={{ background: entry.color }} aria-hidden />
+                          Island {entry.index} ({entry.featureCount})
+                        </span>
+                      ))}
+                    </div>
+                    {p.copperIslandOverlayData
+                      && (p.copperIslandOverlayData.truncatedIslands > 0
+                        || p.copperIslandOverlayData.truncatedFeatures > 0) && (
+                      <p className="mt-0.5 text-[10px] text-amber-300">
+                        Overlay renders {p.copperIslandOverlayData.renderedIslands} of {p.copperIslandOverlayData.totalIslands} islands,
+                        {' '}{p.copperIslandOverlayData.renderedFeatures} of {p.copperIslandOverlayData.totalFeatures} features (caps applied).
+                      </p>
+                    )}
+                    {p.copperIslandOverlayOn && !p.copperIslandOverlayData && (
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        Overlay geometry unavailable for this net (no parsed copper geometry).
+                      </p>
+                    )}
+                  </div>
+                )}
+                {/* Scroll-bounded list (persisted islands cap at 64). */}
                 <div className="mt-1 max-h-64 space-y-1 overflow-y-auto pr-0.5">
                 {selectedNet.copperIslands.map((island) => {
                   const { bboxMm, featureCounts } = island;
@@ -276,8 +335,10 @@ export function NetsTab(p: NetsTabProps) {
                       className="rounded border border-slate-800 bg-slate-950/70 px-1.5 py-1 text-[10px] text-slate-300"
                     >
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-slate-600"
+                          style={{ background: copperIslandColor(island.index) }} aria-hidden />
                         <span className="font-semibold text-slate-100">
-                          Island {island.index} of {selectedNet.copperIslands!.length}
+                          Island {island.index} of {selectedNet.copperIslandsTotal ?? selectedNet.physicalIslands}
                         </span>
                         <span>{island.layers.join(', ') || 'layer unknown'}</span>
                         <span className="text-slate-500">{counts}</span>

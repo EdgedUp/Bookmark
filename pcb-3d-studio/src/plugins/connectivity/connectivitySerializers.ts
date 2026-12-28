@@ -45,6 +45,13 @@ export function serializeConnectivityJson(graph: ConnectivityGraph, opts: Export
       name: r.net(n.name), class: n.netClass, classes: n.classes, confidence: n.confidence,
       fanout: n.fanout, degree: n.degree, layers: n.layers, traceLengthMm: n.traceLengthMm,
       vias: n.viaCount, pads: n.padCount, physicalIslands: n.physicalIslands,
+      ...(n.copperIslands
+        ? {
+          copperIslandsExported: n.copperIslands.length,
+          copperIslandsTotal: n.copperIslandsTotal ?? n.physicalIslands,
+          copperIslandsTruncated: n.copperIslandsTruncated ?? 0,
+        }
+        : {}),
       hasTestpoint: n.hasTestpoint, warnings: n.warnings,
       pins: n.pinIds.map((pid) => {
         const p = graph.pinById.get(pid);

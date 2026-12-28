@@ -16,12 +16,14 @@ import { copyResultToast, copyToClipboard, downloadTextFile, safeFileStem } from
 import { isValidBoardKey, readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
 import { nextHighlightColor } from '../search/commandIndex';
 import {
-  allLayers, buildAllPowerTrees, buildPowerTreeFromRail, filterNets, findAlternatePaths,
+  allLayers, buildAllPowerTrees, buildCopperIslandOverlay, buildPowerTreeFromRail,
+  filterNets, findAlternatePaths,
   findPowerRailPaths, findPrimaryPowerInputRail,
   resolveEndpoint,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
   serializeNetlistCsv, serializePinNetCsv,
-  type ConnNet, type ConnectivityGraph, type CopperIsland, type NetClass, type PathResult,
+  type ConnNet, type ConnectivityGraph, type CopperIsland, type CopperIslandOverlayData,
+  type NetClass, type PathResult,
   type PowerTreeResult,
 } from './connectivity';
 import { PathTab } from './ConnectivityPathTab';
@@ -55,6 +57,10 @@ export interface ConnectivityPanelProps {
   onSelectElement?: (id: string) => void;
   onIsolateLayerNames?: (layerNames: string[]) => void;
   onZoomToCopperIsland?: (net: ConnNet, island: CopperIsland) => void;
+  /** Island color overlay for the selected net; null disposes it. */
+  onCopperIslandOverlayChange?: (
+    payload: { netId: string; netName: string; data: CopperIslandOverlayData } | null,
+  ) => void;
   onCreateFinding?: (draft: ConnectivityFindingDraft) => void;
   onToast?: (msg: string) => void;
   focusNetName?: string | null;
@@ -340,6 +346,33 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   }, [onToast, persistedState, storageKey]);
 
   const selectedNet: ConnNet | null = selectedNetId ? graph.netById.get(selectedNetId) ?? null : null;
+
+  // Copper-island color overlay: opt-in per selected net. Turning it on
+  // recomputes membership from parsed geometry for that net only
+  // (bounded payload, never persisted). Net/board change turns it off
+  // so the previous overlay geometry is disposed, not carried over.
+  const [copperIslandOverlayOn, setCopperIslandOverlayOn] = useState(false);
+  useEffect(() => {
+    setCopperIslandOverlayOn(false);
+  }, [selectedNetId, effectiveBoardKey]);
+  const copperIslandOverlayData = useMemo<CopperIslandOverlayData | null>(() => {
+    if (!copperIslandOverlayOn || !selectedNet || !ipcGeometry) return null;
+    if (selectedNet.physicalIslands === null || selectedNet.physicalIslands <= 1) return null;
+    return buildCopperIslandOverlay(ipcGeometry, selectedNet.name);
+  }, [copperIslandOverlayOn, selectedNet, ipcGeometry]);
+  const onCopperIslandOverlayChange = props.onCopperIslandOverlayChange;
+  useEffect(() => {
+    if (!onCopperIslandOverlayChange) return;
+    if (copperIslandOverlayOn && selectedNet && copperIslandOverlayData) {
+      onCopperIslandOverlayChange({
+        netId: selectedNet.id, netName: selectedNet.name, data: copperIslandOverlayData,
+      });
+    } else {
+      onCopperIslandOverlayChange(null);
+    }
+    return () => onCopperIslandOverlayChange(null);
+  }, [onCopperIslandOverlayChange, copperIslandOverlayOn, selectedNet, copperIslandOverlayData]);
+
   const highlightedById = useMemo(
     () => new Map(highlightedNets.map((h) => [h.netId, h.color])),
     [highlightedNets],
@@ -690,6 +723,9 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             onFocusElement={onFocusElement} onSelectElement={onSelectElement}
             onIsolateLayerNames={props.onIsolateLayerNames}
             onZoomToCopperIsland={props.onZoomToCopperIsland}
+            copperIslandOverlayOn={copperIslandOverlayOn}
+            onToggleCopperIslandOverlay={setCopperIslandOverlayOn}
+            copperIslandOverlayData={copperIslandOverlayData}
             onToggleBookmark={toggleBookmark}
             onPathEndpoint={(spec, which) => { if (which === 'from') setPathFrom(spec); else setPathTo(spec); setTab('path'); }}
           />
