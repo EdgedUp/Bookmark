@@ -448,8 +448,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
-### pcb-3d-studio/src/core/ipc2581Compatibility.ts (465 lines)
-- L146:transformDrillPadsToHoles, L280:normalizeIpc2581Compatibility
+### pcb-3d-studio/src/core/ipc2581Compatibility.ts (488 lines)
+- L146:transformDrillPadsToHoles, L303:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryParser.ts (1200 lines)
 - L348:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (256 lines)
@@ -460,10 +460,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L79:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/ipcUnits.ts (63 lines)
 - L19:parseIpcUnit, L40:unitFactorMm, L45:unitToMm, L50:mmToUnit, L56:parseIpcNumber
-### pcb-3d-studio/src/core/ipcXmlScanner.ts (434 lines)
-- L49:decodeXmlEntities, L65:escapeXmlAttribute, L73:stripXmlPrefix, L82:computeIgnoredRanges, L123:isOffsetIgnored, L141:findTagEnd, L161:scanXmlAttrs
-- L185:parseXmlAttrs, L196:parseXmlAttrsMap, L211:forEachXmlTag, L291:extractTagBlocks, L349:createXmlTokenStream, L358:isXmlTokenStream, L370:tokenStreamTagBlocks
-- L408:forEachXmlToken, L422:findFirstTag
+### pcb-3d-studio/src/core/ipcXmlScanner.ts (436 lines)
+- L49:decodeXmlEntities, L65:escapeXmlAttribute, L73:stripXmlPrefix, L82:computeIgnoredRanges, L125:isOffsetIgnored, L143:findTagEnd, L163:scanXmlAttrs
+- L187:parseXmlAttrs, L198:parseXmlAttrsMap, L213:forEachXmlTag, L293:extractTagBlocks, L351:createXmlTokenStream, L360:isXmlTokenStream, L372:tokenStreamTagBlocks
+- L410:forEachXmlToken, L424:findFirstTag
 ### pcb-3d-studio/src/core/pluginTypes.ts (97 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
@@ -1216,7 +1216,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
 - L45: IPC-2581 20k-trace / 10-layer benchmark regression
 - L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…
-### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (176 lines, 12 cases)
+### pcb-3d-studio/src/__tests__/ipc2581Compatibility.test.ts (228 lines, 15 cases)
 - L14: normalizeIpc2581Compatibility
 - L15: returns canonical documents unchanged
 - L25: normalizes PinRef element and attribute casing at the same length
@@ -1229,6 +1229,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L123: ignores PinRef-looking text inside comments
 - L133: uses only the immediate first direct Circle child inside EntryStandard
 - L152: resolves DictionaryStandard units per block and regardless of CadHeader order
+- L177: drill scan length-gated tag dispatch (prepare scan)
+- L178: preserves case-variant, namespace, quoted->, and EntryStandard depth behavior
+- L207: does not dispatch Unicode look-alike tag names as drill layers
 ### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (266 lines, 14 cases)
 - L25: ipcUnits
 - L26: parses canonical names and vendor aliases
@@ -1284,22 +1287,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L276: repairs mil copper values in an inch stackup with dielectric layers omitted
 - L308: synthesizes omitted dielectrics without rescaling correct inch copper
 - L324: is idempotent when dielectrics are omitted with too few copper layers to synt…
-### pcb-3d-studio/src/__tests__/ipcXmlTokenStream.test.ts (340 lines, 15 cases)
-- L95: XmlTokenStream (step 7a shared tokenization)
-- L96: emits exactly the forEachXmlTag token sequence, with offsets into stream.xml
-- L113: tokenStreamTagBlocks is identical to legacy extractTagBlocks on adversarial c…
-- L123: parseIpc2581Stackup token-stream migration equivalence
-- L124: string input and shared-stream input return identical output on corpus fixtur…
-- L130: matches the pre-migration snapshot for the synthetic INCH fixture
-- L168: matches pre-migration snapshots on the bundled sample boards
-- L187: testcase10-RevC-Full.xml: identical output via string and shared stream, matc…
-- L257: forEachXmlToken / findFirstTag stream equivalence (step 7b)
-- L258: iterates identical tokens from string and stream, honoring early stop
-- L280: parseIpc2581Geometry token-stream migration equivalence (step 7b)
-- L281: string input and shared-stream input return identical output on corpus fixtur…
-- L293: one shared stream feeds stackup + geometry identically to separate string par…
-- L309: testcase10-RevC-Full.xml: geometry identical via string and shared stream
-- L327: wired parseIpc handler output equals direct string-path parses
+### pcb-3d-studio/src/__tests__/ipcXmlTokenStream.test.ts (449 lines, 19 cases)
+- L96: XmlTokenStream (step 7a shared tokenization)
+- L97: emits exactly the forEachXmlTag token sequence, with offsets into stream.xml
+- L114: tokenStreamTagBlocks is identical to legacy extractTagBlocks on adversarial c…
+- L124: parseIpc2581Stackup token-stream migration equivalence
+- L125: string input and shared-stream input return identical output on corpus fixtur…
+- L131: matches the pre-migration snapshot for the synthetic INCH fixture
+- L169: matches pre-migration snapshots on the bundled sample boards
+- L188: testcase10-RevC-Full.xml: identical output via string and shared stream, matc…
+- L258: forEachXmlToken / findFirstTag stream equivalence (step 7b)
+- L259: iterates identical tokens from string and stream, honoring early stop
+- L281: parseIpc2581Geometry token-stream migration equivalence (step 7b)
+- L282: string input and shared-stream input return identical output on corpus fixtur…
+- L294: one shared stream feeds stackup + geometry identically to separate string par…
+- L310: testcase10-RevC-Full.xml: geometry identical via string and shared stream
+- L328: wired parseIpc handler output equals direct string-path parses
+- L342: computeIgnoredRanges without includes() pre-scans (prepare scan)
+- L404: matches the legacy implementation on adversarial inputs
+- L413: matches the legacy implementation on seeded fragment fuzz
+- L434: matches the legacy implementation on corpus samples and the 21 MB sample
 ### pcb-3d-studio/src/__tests__/kicadAliasSource.test.ts (269 lines, 16 cases)
 - L26: KiCad alias matching
 - L27: strictly matches a standard chip but rejects the nearest model for exact CAPC…

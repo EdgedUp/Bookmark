@@ -157,7 +157,30 @@ export function transformDrillPadsToHoles(xml: string): { xml: string; count: nu
   const drillFeatureRanges: Array<[number, number]> = [];
 
   forEachXmlTag(xml, (token) => {
-    const low = token.localName.toLowerCase();
+    // Length gate before toLowerCase: this handler only branches on
+    // cadheader(9)/dictionarystandard(18)/layer(5)/entrystandard(13)/
+    // layerfeature(12)/circle(6), and lowercasing an ASCII target name
+    // preserves length, so any other length can never match (same
+    // pre-filter as tokenStreamTagBlocks). Irrelevant tags still fall
+    // through to the EntryStandard child-depth tracking below via the
+    // '' sentinel. Saves ~11 ms on the 21 MB sample (405k tags), where
+    // this scan is the largest remaining prepare cost; a shared
+    // XmlTokenStream was measured slower than the whole prepare pass
+    // (~310 ms to tokenize vs ~205 ms prepare), so it is not used here.
+    const localName = token.localName;
+    let low = '';
+    switch (localName.length) {
+      case 5:
+      case 6:
+      case 9:
+      case 12:
+      case 13:
+      case 18:
+        low = localName.toLowerCase();
+        break;
+      default:
+        break;
+    }
     if (!token.isClose) {
       if (low === 'cadheader') {
         if (headerUnit === null) {

@@ -173,3 +173,55 @@ describe('normalizeIpc2581Compatibility', () => {
     expect(result.xml).not.toContain('name="drill4"');
   });
 });
+
+describe('drill scan length-gated tag dispatch (prepare scan)', () => {
+  it('preserves case-variant, namespace, quoted->, and EntryStandard depth behavior', () => {
+    const xml = `<IPC-2581><Ecad><CadHeader units="MM"/>
+      <DictionaryStandard units="MM">
+        <EntryStandard id="nested"><LongIrrelevantTagName><Circle diameter="9"/></LongIrrelevantTagName></EntryStandard>
+        <EntryStandard id="direct"><CIRCLE diameter="0.3"/></EntryStandard>
+      </DictionaryStandard>
+      <LAYER name="d_drill" layerFunction="DRILL" note="a > b"/>
+      <ipc:Layer name="ns_drill" layerFunction="DRILL"/>
+      <Step>
+      <layerfeature layerRef="d_drill"><Set net="GND">
+        <Pad><Location x="1" y="2"/><StandardPrimitiveRef id="direct"/></Pad>
+        <Pad><Location x="3" y="4"/><StandardPrimitiveRef id="nested"/></Pad>
+      </Set></layerfeature>
+      <ipc:LayerFeature layerRef="ns_drill"><Set net="GND">
+        <Pad><Location x="5" y="6"/><StandardPrimitiveRef id="direct"/></Pad>
+      </Set></ipc:LayerFeature>
+      </Step></Ecad></IPC-2581>`;
+    const result = normalizeIpc2581Compatibility(xml);
+    // Direct CIRCLE primitive resolves; the nested one does not (first
+    // child of its EntryStandard is the long irrelevant tag, whose
+    // length is outside the dispatch gate but must still count depth).
+    expect(result.drillPadsRewritten).toBe(2);
+    expect(result.xml).toContain('<Hole name="drill1" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="1" y="2"/>');
+    expect(result.xml).toContain('<Hole name="drill2" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="5" y="6"/>');
+    expect(result.xml).not.toContain('name="drill3"');
+    expect(result.xml).not.toMatch(/<Hole[^>]*diameter="9"/);
+    expect(result.xml).toContain('<StandardPrimitiveRef id="nested"/>');
+  });
+
+  it('does not dispatch Unicode look-alike tag names as drill layers', () => {
+    // No non-ASCII character lowercases to a letter in the dispatched
+    // names, so look-alikes never registered a drill layer before the
+    // length gate and must not now; the real Layer still does.
+    const xml = `<IPC-2581><Ecad><CadHeader units="MM"/>
+      <DictionaryStandard units="MM"><EntryStandard id="p"><Circle diameter="0.3"/></EntryStandard></DictionaryStandard>
+      <Lay\u212Er name="u_drill" layerFunction="DRILL"/>
+      <Layer name="d_drill" layerFunction="DRILL"/>
+      <Step>
+      <LayerFeature layerRef="u_drill"><Set net="GND">
+        <Pad><Location x="9" y="9"/><StandardPrimitiveRef id="p"/></Pad>
+      </Set></LayerFeature>
+      <LayerFeature layerRef="d_drill"><Set net="GND">
+        <Pad><Location x="1" y="2"/><StandardPrimitiveRef id="p"/></Pad>
+      </Set></LayerFeature>
+      </Step></Ecad></IPC-2581>`;
+    const result = normalizeIpc2581Compatibility(xml);
+    expect(result.drillPadsRewritten).toBe(1);
+    expect(result.xml).toContain('<Hole name="drill1" diameter="0.3" platingStatus="VIA" plusTol="0" minusTol="0" x="1" y="2"/>');
+  });
+});

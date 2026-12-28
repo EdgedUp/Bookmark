@@ -5,6 +5,7 @@ import { handleBoardParseRequest, type BoardParseWorkerResponse } from '../core/
 import { parseIpc2581Geometry } from '../core/ipcGeometryParser';
 import { parseIpc2581Stackup } from '../core/ipcStackupParser';
 import {
+  computeIgnoredRanges,
   createXmlTokenStream,
   extractTagBlocks,
   findFirstTag,
@@ -336,4 +337,112 @@ describe('parseIpc2581Geometry token-stream migration equivalence (step 7b)', ()
       }
     }
   });
+});
+
+describe('computeIgnoredRanges without includes() pre-scans (prepare scan)', () => {
+  // Verbatim pre-change implementation, kept as the equivalence oracle:
+  // the production loop is unchanged, only the three full-document
+  // includes() pre-scans were removed.
+  function legacyIgnoredRanges(xml: string): Array<[number, number]> {
+    if (!xml.includes('<!--') && !xml.includes('<![CDATA[') && !xml.includes('<?')) {
+      return [];
+    }
+    const ranges: Array<[number, number]> = [];
+    const len = xml.length;
+    let i = 0;
+    while (i < len) {
+      const next = xml.indexOf('<', i);
+      if (next < 0) break;
+      const c1 = xml.charCodeAt(next + 1);
+      if (c1 === 33) {
+        if (xml.startsWith('<!--', next)) {
+          const end = xml.indexOf('-->', next + 4);
+          const stop = end < 0 ? len : end + 3;
+          ranges.push([next, stop]);
+          i = stop;
+          continue;
+        }
+        if (xml.startsWith('<![CDATA[', next)) {
+          const end = xml.indexOf(']]>', next + 9);
+          const stop = end < 0 ? len : end + 3;
+          ranges.push([next, stop]);
+          i = stop;
+          continue;
+        }
+      } else if (c1 === 63) {
+        const end = xml.indexOf('?>', next + 2);
+        const stop = end < 0 ? len : end + 2;
+        ranges.push([next, stop]);
+        i = stop;
+        continue;
+      }
+      i = next + 1;
+    }
+    return ranges;
+  }
+
+  const ADVERSARIAL_IGNORED = [
+    '',
+    'no markup at all',
+    '<IPC-2581><CadHeader units="MM"/></IPC-2581>',
+    '<?xml version="1.0"?><IPC-2581/>',
+    '<!-- unclosed comment <Layer/>',
+    '<![CDATA[unclosed <Layer/>',
+    '<?pi unclosed <Layer/>',
+    '<!-- <?pi?> <![CDATA[x]]> --><Layer/><!--tail-->',
+    '<![CDATA[<!-- fake --> <?pi?>]]><Layer/>',
+    '<?pi <!-- fake --> ?><Layer/>',
+    '<!DOCTYPE IPC-2581 [ <!ENTITY x "<!--"> ]><IPC-2581/>',
+    '<Layer note="<!-- not a comment -->"/><Layer note="<?pi?>"/>',
+    '<!----><!-----><!-->-->',
+    '<<<>>><!--x--><![CDATA[y]]><?z?><',
+    '<!--a--><!--b--><![CDATA[c]]><![CDATA[d]]><?e?><?f?>',
+    '<![cdata[lowercase is not a marker]]><!--real-->',
+    '< ? not a pi ?><!--real-->',
+  ];
+
+  it('matches the legacy implementation on adversarial inputs', () => {
+    for (const xml of ADVERSARIAL_IGNORED) {
+      expect(computeIgnoredRanges(xml), xml).toEqual(legacyIgnoredRanges(xml));
+    }
+    for (const { name, xml } of ADVERSARIAL) {
+      expect(computeIgnoredRanges(xml), name).toEqual(legacyIgnoredRanges(xml));
+    }
+  });
+
+  it('matches the legacy implementation on seeded fragment fuzz', () => {
+    const fragments = [
+      '<', '>', '<!--', '-->', '<![CDATA[', ']]>', '<?', '?>', '<Layer ',
+      'name="x"', '--', '<!', '<![', 'a', '"', "'", '<!-->', '<!---->',
+      '</Layer>', '<![CDATA', ']]', '?', '!', '-',
+    ];
+    let seed = 0x2581;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    for (let trial = 0; trial < 2000; trial++) {
+      let xml = '';
+      const parts = 1 + Math.floor(rand() * 40);
+      for (let p = 0; p < parts; p++) {
+        xml += fragments[Math.floor(rand() * fragments.length)];
+      }
+      expect(computeIgnoredRanges(xml), xml).toEqual(legacyIgnoredRanges(xml));
+    }
+  });
+
+  it('matches the legacy implementation on corpus samples and the 21 MB sample', () => {
+    const samplesDir = path.resolve(__dirname, '../../public/samples');
+    for (const file of [
+      'hand-written/minimal-2layer/minimal-2layer.xml',
+      'hand-written/user-models/user-models.xml',
+      'altium-ldo-pcb/LDO-PCB.cvg',
+      'kicad-blind-buried-vias/blind-buried-vias.xml',
+      'kicad-miao/miao.xml',
+      'testcase10-RevC-Full.xml',
+    ]) {
+      const xml = fs.readFileSync(path.join(samplesDir, file), 'utf8');
+      expect(computeIgnoredRanges(xml), file).toEqual(legacyIgnoredRanges(xml));
+    }
+  }, 60_000);
 });
