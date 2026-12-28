@@ -557,6 +557,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L14:PowerTreeChainButtons, L63:powerTreePillSegments
 ### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (644 lines)
 - L48:PowerTreeModal
+### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (761 lines)
+- L157:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L158:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L166:routeOverlayNetEdgeKey, L506:buildLogicalRouteOverlay, L656:buildPowerTreeRouteOverlay, L696:buildPowerEdgeRouteOverlay, L718:buildPowerChainRouteOverlay
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -1910,6 +1912,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L307: a new edit clears redo; empty stacks report disabled
 - L318: typing coalesces into one snapshot; distinct edits do not
 - L337: stack is capped
+### pcb-3d-studio/src/__tests__/routeOverlayBuilder.test.ts (358 lines, 10 cases)
+- L100: buildLogicalRouteOverlay
+- L101: LDO +5V -> J2: [+5V copper, U1 hop, +3V3 copper] in step order
+- L144: alternate through GND + C1 carries shortcut and capacitor warnings
+- L167: disconnected, dense and missing copper degrade to estimated dashed chords
+- L191: hop cap truncates in traversal order with flag (custom and 6000 default)
+- L246: power tree route overlay
+- L247: miao VBUS -> VCC: bridge, F1 hop, collapsed Net-(D2-A), D2 hop, VCC exit
+- L291: whole tree is BFS depth order; root-to-node chain follows parents
+- L315: parallel edges stay separate legs with Z-only offset, XY untouched
+- L348: edge cap truncates whole-tree output in BFS order with flag
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay
