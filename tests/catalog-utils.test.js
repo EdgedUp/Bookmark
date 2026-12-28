@@ -375,6 +375,16 @@ test('sw.js uses tiered precaching with lean CORE_ASSETS (<4.5 MB) and site-shel
     assert.ok(optUrls.some((u) => u.includes(needle)), `Expected ${needle} in OPTIONAL_APP_ASSETS`);
   }
   assert.match(swText, /sanitizeLessonsCatalogForCache/);
+  // Large sample fixtures (>5 MiB) stay out of the optional offline
+  // pack (lazy-loaded on demand) but remain served from disk.
+  assert.ok(!optUrls.some((u) => u.includes('testcase10-RevC-Full.xml')),
+    'testcase10 sample must not be precached in OPTIONAL_APP_ASSETS');
+  for (const u of optUrls.filter((x) => x.includes('/samples/'))) {
+    const rel = decodeURIComponent(u.replace(/^\.\//, ''));
+    assert.ok(fs.statSync(path.join(rootDir, rel)).size <= 5 * 1024 * 1024,
+      `precached sample exceeds 5 MiB: ${u}`);
+  }
+  assert.ok(fs.statSync(path.join(rootDir, 'pcb-3d-viewer/samples/testcase10-RevC-Full.xml')).size > 5 * 1024 * 1024);
 
   const pagesYml = fs.readFileSync(path.join(rootDir, '.github', 'workflows', 'pages.yml'), 'utf8');
   assert.match(pagesYml, /OPTIONAL_APP_ASSETS/);

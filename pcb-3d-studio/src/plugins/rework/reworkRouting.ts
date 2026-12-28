@@ -17,6 +17,7 @@ import {
   isModPlaced,
   reworkTravelerBlockers,
   unresolvedReworkTargets,
+  visibleReworkMods,
   resolveWireSpec,
   type AerospaceWireSpec,
   type NetBridgeWarning,
@@ -793,10 +794,10 @@ export interface ContinuityCheckRow {
   notes: string;
 }
 
-/** Builds a pre-power DMM buzz-out / continuity & isolation matrix for all rework mods. */
-export function buildContinuityMatrix(mods: readonly ReworkMod[]): ContinuityCheckRow[] {
+/** Builds a pre-power DMM buzz-out / continuity & isolation matrix for visible rework mods. */
+export function buildContinuityMatrix(allMods: readonly ReworkMod[]): ContinuityCheckRow[] {
   const rows: ContinuityCheckRow[] = [];
-  for (const m of mods) {
+  for (const m of visibleReworkMods(allMods)) {
     if (unresolvedReworkTargets(m).length > 0) continue;
     const fromLbl = m.fromDisplayLabel || m.fromTarget.replace(/^(pin|comp|via|hole)\//i, '') || 'A';
     const toLbl = m.toDisplayLabel || m.toTarget.replace(/^(pin|comp|via|hole)\//i, '') || 'B';
@@ -1072,10 +1073,11 @@ export interface ReworkTravelerSnapshot {
 
 export function exportReworkHtml(
   boardName: string,
-  mods: readonly ReworkMod[],
+  allMods: readonly ReworkMod[],
   outlinePts: ReadonlyArray<{ x: number; y: number }> = [],
   snapshots: readonly ReworkTravelerSnapshot[] = [],
 ): string {
+  const mods = visibleReworkMods(allMods);
   const summary = summarizeReworkCutList(mods);
   const dmmRows = buildContinuityMatrix(mods);
   const locatorSvg = buildRouteSvgMarkup(mods, outlinePts, 240, 260, { mode: 'board', showCallout: true });
@@ -1191,9 +1193,10 @@ export function exportReworkHtml(
  */
 export function exportReworkMarkdownWithSteps(
   _boardName: string,
-  mods: readonly ReworkMod[],
+  allMods: readonly ReworkMod[],
   baseMarkdown: string,
 ): string {
+  const mods = visibleReworkMods(allMods);
   if (mods.length === 0) return baseMarkdown;
   const summary = summarizeReworkCutList(mods);
   const dmmRows = buildContinuityMatrix(mods);
@@ -1310,7 +1313,8 @@ export function computeWireStackOffsets(mods: readonly ReworkMod[]): WireStackAn
  * Generates a concise ECO / rework patch diff summary suitable for change orders,
  * email sign-off, or design review tickets.
  */
-export function exportReworkEcoSummary(boardName: string, mods: readonly ReworkMod[]): string {
+export function exportReworkEcoSummary(boardName: string, allMods: readonly ReworkMod[]): string {
+  const mods = visibleReworkMods(allMods);
   const wires = mods.filter((m) => m.kind === 'white-wire' || m.kind === 'wire-and-deadbug');
   const dnps = mods.filter((m) => m.kind === 'remove-component');
   const deadbugs = mods.filter((m) => m.kind === 'deadbug' || m.kind === 'wire-and-deadbug');

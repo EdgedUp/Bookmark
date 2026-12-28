@@ -146,16 +146,30 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
  */
 export function parseIpc2581Stackup(input: string | XmlTokenStream): IpcStackupData {
   const stream = isXmlTokenStream(input) ? input : createXmlTokenStream(input);
-  const xml = stream.xml;
   // Slice header and stackup sections from the token stream to stay fast
   // on large files (previously two full-document extractTagBlocks scans).
   const cadHeaderBlocks = tokenStreamTagBlocks(stream, 'CadHeader');
   const headerXml = cadHeaderBlocks.join('\n');
 
+  // Units come from the token stream, never a raw-text regex: a
+  // commented-out or CDATA-embedded `<CadHeader units="INCH">` must not
+  // win over the real header (or invent one when none exists), and
+  // quoted `>` inside attribute values must not truncate the tag. The
+  // first CadHeader opening tag carrying a units attribute wins; an
+  // unclosed CadHeader (no block) is still honoured. No header at all
+  // keeps the MILLIMETER default.
   let unit: IpcUnit = 'MILLIMETER';
-  const unitsMatch = /<(?:[\w.-]+:)?CadHeader\b[^>]*\bunits\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(headerXml || xml.slice(0, 8192));
-  if (unitsMatch) {
-    unit = parseUnit(unitsMatch[1] ?? unitsMatch[2]);
+  for (const token of stream.tokens) {
+    if (token.isClose || token.localName.toLowerCase() !== 'cadheader') continue;
+    const attrs = parseAttrs(token.rawAttrs);
+    // Attribute-name case/prefix tolerance the old regex had (`Units=`,
+    // `ipc:units=`), without its comment/CDATA blindness.
+    const unitsKey = Object.keys(attrs).find((k) => k.split(':').pop()?.toLowerCase() === 'units');
+    const units = unitsKey ? attrs[unitsKey] : undefined;
+    if (units?.trim()) {
+      unit = parseUnit(units);
+      break;
+    }
   }
 
   const specsByName = parseSpecs(headerXml);

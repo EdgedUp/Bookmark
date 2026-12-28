@@ -131,7 +131,9 @@ export function fnv1a32BytesHex(bytes: Uint8Array): string {
  * separated by more than four separators is still caught fail-closed by
  * the leak scanner's squashed comparison for long tokens.
  */
-const SEP_PATTERN = String.raw`(?:[-_\s./\\]|%5f|%2d|%20|&#95;|&#x5f;|&#45;|&#x2d;|&nbsp;)`;
+// Double-encoded spellings (%255f = %5f) come first so the scrubber
+// removes them too, matching the scanner's bounded second decode pass.
+const SEP_PATTERN = String.raw`(?:[-_\s./\\]|%255f|%252d|%2520|%5f|%2d|%20|&#95;|&#x5f;|&#45;|&#x2d;|&nbsp;)`;
 const SEP_RUN = `${SEP_PATTERN}{0,4}`;
 
 function escapeRegExpLiteral(text: string): string {
@@ -147,12 +149,63 @@ function escapeRegExpLiteral(text: string): string {
  */
 function tokenVariantPattern(tok: string): string {
   if (/[-_\s./\\]/.test(tok)) {
-    return escapeRegExpLiteral(tok).replace(/(?:[-_\s./\\])+/g, SEP_RUN);
+    // Split on separator runs BEFORE escaping: escaping first would let
+    // the separator replacement match inside escape sequences (the `.`
+    // in `+3\.3V`, the `[` in `DATA\[0\]-N`) and corrupt the pattern
+    // into one that throws or matches the wrong text. Empty segments
+    // from leading/trailing separators are dropped (the edge separator
+    // is ignored) rather than joined to an optional SEP_RUN, which
+    // would eat surrounding separator characters from the payload. A
+    // token made only of separators has no literal segment: match it
+    // literally, never as an empty-string pattern.
+    const segments = tok.split(/[-_\s./\\]+/).filter((seg) => seg !== '');
+    if (segments.length === 0) return escapeRegExpLiteral(tok);
+    return segments.map(escapeRegExpLiteral).join(SEP_RUN);
   }
   if (tok.length >= 4) {
+    // Per-character escaping: regex metachars in separator-free tokens
+    // (e.g. `CLK(100M)`) stay literal between the optional separators.
     return [...tok].map(escapeRegExpLiteral).join(SEP_RUN);
   }
   return escapeRegExpLiteral(tok);
+}
+
+/**
+ * Decodes a payload for leak scanning: percent-escapes and numeric HTML
+ * entities, in at most two passes (so double-encoded `%255F` and
+ * entity-encoded percents `&#37;5F` are caught, but decoding always
+ * terminates; triple-encoded separators are still caught by the
+ * variant pattern's `%255f` spelling). Percent decoding is per escape
+ * run, never whole-payload: a literal `%` (e.g. `100% pass`) cannot
+ * abort decoding of an encoded token elsewhere in the payload. Runs
+ * decode as UTF-8 when valid (`%C3%A9` -> é); invalid UTF-8 runs fall
+ * back to per-byte Latin-1 so no byte is dropped. Entity code points
+ * outside U+0000..U+10FFFF are left as literal text, never thrown on.
+ */
+function decodeForLeakScan(payload: string): string {
+  let out = payload;
+  for (let pass = 0; pass < 2; pass++) {
+    const next = out
+      .replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+        try {
+          return decodeURIComponent(run);
+        } catch {
+          return run.replace(/%([0-9a-f]{2})/gi, (_m, h: string) =>
+            String.fromCharCode(parseInt(h, 16)));
+        }
+      })
+      .replace(/&#x([0-9a-f]+);/gi, (m, h: string) => {
+        const cp = parseInt(h, 16);
+        return cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+      })
+      .replace(/&#(\d+);/g, (m, d: string) => {
+        const cp = Number(d);
+        return Number.isSafeInteger(cp) && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+      });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
 }
 
 /**
@@ -180,10 +233,7 @@ export function scanExportForLeaks(
 ): LeakScanResult {
   if (!policy.redacted) return { clean: true, hits: [] };
   const hits: string[] = [];
-  let decoded = payload;
-  try { decoded = decodeURIComponent(payload); } catch { /* keep raw */ }
-  decoded = decoded.replace(/&#x([0-9a-f]+);/gi, (_m,h)=>String.fromCharCode(parseInt(h,16)))
-    .replace(/&#(\d+);/g, (_m,d)=>String.fromCharCode(Number(d)));
+  const decoded = decodeForLeakScan(payload);
   const lower = decoded.toLowerCase();
   const squashed = lower.replace(/[-_\s]+/g, '');
   for (const tok of policy.forbiddenTokens ?? []) {
@@ -193,11 +243,20 @@ export function scanExportForLeaks(
       // Same word-boundary variant the scrubber uses, tested against the
       // decoded payload so percent/entity spellings cannot slip past.
       if (shortTokenRegExp(t, 'i').test(decoded)) hits.push(t);
-    } else if (lower.includes(t.toLowerCase()) || squashed.includes(t.toLowerCase().replace(/[-_\s]+/g,''))) {
+    } else if (
+      lower.includes(t.toLowerCase()) ||
+      squashed.includes(t.toLowerCase().replace(/[-_\s]+/g, '')) ||
+      // Same separator-variant pattern the scrubber uses, so spellings
+      // the squashed comparison misses (SECRET.BOARD, DATA[0]/N) and
+      // metachar net names still scan as leaks.
+      new RegExp(tokenVariantPattern(t), 'i').test(decoded)
+    ) {
       hits.push(t);
     }
   }
-  const rawSha = /\b[0-9a-f]{40,64}\b/i.exec(payload);
+  // Raw SHAs count in decoded form too: percent/entity encoding a hex
+  // digit must not smuggle a SHA past the scanner.
+  const rawSha = /\b[0-9a-f]{40,64}\b/i.exec(payload) ?? /\b[0-9a-f]{40,64}\b/i.exec(decoded);
   if (rawSha) hits.push(`raw-sha:${rawSha[0].slice(0, 8)}…`);
   return { clean: hits.length === 0, hits };
 }

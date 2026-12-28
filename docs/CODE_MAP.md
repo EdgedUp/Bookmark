@@ -325,8 +325,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### scripts/refresh-catalogs.mjs (471 lines)
 - L29:loadBrowserCatalog, L35:sanitizeCatalogText, L56:compileDlaJs, L113:compileJedecJs, L209:compileNasaJs, L243:updateHtmlSnapshotDate, L254:runCli
 - L386:computeCatalogDiffStats, L429:compareSnapshotDirs, L450:formatCatalogDiffMarkdown
-### scripts/sync-sw.mjs (367 lines)
-- L11:listFilesSorted, L20:listFilesRecursiveSorted, L36:buildSwSource, L162:isResponseCacheable, L168:isLessonsCatalogPath, L172:sanitizeLessonsCatalogForCache, L241:replyToClient
+### scripts/sync-sw.mjs (377 lines)
+- L11:listFilesSorted, L20:listFilesRecursiveSorted, L36:buildSwSource, L172:isResponseCacheable, L178:isLessonsCatalogPath, L182:sanitizeLessonsCatalogForCache, L251:replyToClient
 
 ## ECAD Studio (ecad-studio/src/)
 
@@ -452,7 +452,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143:transformDrillPadsToHoles, L516:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryParser.ts (2353 lines)
 - L587:parseIpc2581Geometry
-### pcb-3d-studio/src/core/ipcStackupParser.ts (262 lines)
+### pcb-3d-studio/src/core/ipcStackupParser.ts (276 lines)
 - L147:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1316 lines)
 - L312:sanitizeIpc2581Stackup
@@ -673,16 +673,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L19:escapeHtml, L26:escapeReviewCsvCell, L36:reviewReportFileName, L65:buildFindingsCsv, L85:buildEcoCsv, L102:buildMarkdownReport, L268:buildHtmlReport
 ### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (96 lines)
 - L33:ReviewTabView
-### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (966 lines)
-- L609:Rework3DOverlay
+### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (970 lines)
+- L610:Rework3DOverlay
 ### pcb-3d-studio/src/plugins/rework/ReworkComplianceCard.tsx (54 lines)
 - L17:ReworkComplianceCard
-### pcb-3d-studio/src/plugins/rework/reworkData.ts (1434 lines)
+### pcb-3d-studio/src/plugins/rework/reworkData.ts (1447 lines)
 - L24:TERMINATION_MODES, L81:AEROSPACE_WIRES, L244:COMMON_PASSIVE_VALUES, L257:REWORK_PACKAGES, L261:ADHESIVE_SPECS, L269:WIRE_COLORS, L279:IPC_REWORK_GUIDELINES
 - L410:isChipPassivePackage, L435:resolveWireSpec, L485:buildReworkRoute, L636:buildReworkFilletedCenterline, L708:computeEffectiveBendRadii, L720:autoFixModBendRadius, L750:checkNetBridgeWarning
-- L777:unresolvedReworkTargets, L784:reworkTravelerBlockers, L798:validateBusReworkPairs, L810:evaluateReworkCompliance, L1166:validateReworkModsArray, L1248:loadReworkMods, L1256:saveReworkMods
-- L1261:exportReworkMarkdown, L1317:exportReworkCsv, L1353:isModPlaced, L1365:isExactPadOrViaTarget, L1382:formatReworkTarget, L1395:createDefaultReworkMod
-### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (414 lines)
+- L777:unresolvedReworkTargets, L791:visibleReworkMods, L795:reworkTravelerBlockers, L809:validateBusReworkPairs, L821:evaluateReworkCompliance, L1177:validateReworkModsArray, L1259:loadReworkMods
+- L1267:saveReworkMods, L1272:exportReworkMarkdown, L1329:exportReworkCsv, L1366:isModPlaced, L1378:isExactPadOrViaTarget, L1395:formatReworkTarget, L1408:createDefaultReworkMod
+### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (419 lines)
 - L40:ReworkExportTab
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
@@ -694,10 +694,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L6:ReworkReferenceTab
 ### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (612 lines)
 - L51:ReworkRoutePreview
-### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (1536 lines)
-- L32:REWORK_STATUSES, L47:generateTechnicianSteps, L215:recommendWireSpec, L310:checkRouteObstacles, L390:autoRouteAvoidingObstacles, L580:autoRouteWithStatus, L626:computeRouteCorners
-- L647:buildFilletedSvgPath, L706:summarizeReworkCutList, L744:duplicateReworkMod, L769:computeAutoClearLiftMm, L797:buildContinuityMatrix, L880:buildRouteSvgMarkup, L1073:exportReworkHtml
-- L1192:exportReworkMarkdownWithSteps, L1255:computeWireStackOffsets, L1313:exportReworkEcoSummary, L1367:analyzeAffectedNets, L1420:classifyHolePlating, L1428:classifyHoleSpan, L1459:findNearestClearVia
+### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (1540 lines)
+- L33:REWORK_STATUSES, L48:generateTechnicianSteps, L216:recommendWireSpec, L311:checkRouteObstacles, L391:autoRouteAvoidingObstacles, L581:autoRouteWithStatus, L627:computeRouteCorners
+- L648:buildFilletedSvgPath, L707:summarizeReworkCutList, L745:duplicateReworkMod, L770:computeAutoClearLiftMm, L798:buildContinuityMatrix, L881:buildRouteSvgMarkup, L1074:exportReworkHtml
+- L1194:exportReworkMarkdownWithSteps, L1258:computeWireStackOffsets, L1316:exportReworkEcoSummary, L1371:analyzeAffectedNets, L1424:classifyHolePlating, L1432:classifyHoleSpan, L1463:findNearestClearVia
 ### pcb-3d-studio/src/plugins/rework/ReworkWidgets.tsx (94 lines)
 - L16:ReworkWidgets
 ### pcb-3d-studio/src/plugins/rework/ReworkWireSection.tsx (95 lines)
@@ -733,11 +733,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L22:isAbortError, L33:createAsyncTaskRunner
 ### pcb-3d-studio/src/utils/boardStorage.ts (129 lines)
 - L12:BOARD_STORAGE_SCHEMA_VERSION, L26:isValidBoardKey, L31:buildBoardStorageKey, L64:readBoardStorageJson, L85:onBoardStorageError, L90:writeBoardStorageJson, L117:removeBoardStorageKey
-### pcb-3d-studio/src/utils/conversionTolerance.ts (66 lines)
-- L18:DEFAULT_TOLERANCE_M, L37:resolveConversionTolerance, L54:estimateFeatureCount
-### pcb-3d-studio/src/utils/exportGateway.ts (431 lines)
-- L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L177:scanExportForLeaks, L205:sanitizeExportStem
-- L286:scrubExportTokens, L320:prepareTextExport, L394:prepareBinaryExport
+### pcb-3d-studio/src/utils/conversionTolerance.ts (71 lines)
+- L18:DEFAULT_TOLERANCE_M, L37:resolveConversionTolerance, L62:estimateFeatureCount
+### pcb-3d-studio/src/utils/exportGateway.ts (490 lines)
+- L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L230:scanExportForLeaks, L264:sanitizeExportStem
+- L345:scrubExportTokens, L379:prepareTextExport, L453:prepareBinaryExport
 ### pcb-3d-studio/src/utils/exportPipeline.ts (414 lines)
 - L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L210:CrossBoardExportError, L277:downloadDataUrl
 - L299:downloadBlobFile, L324:downloadTextFile, L361:copyResultToast, L367:copyToClipboard
@@ -747,8 +747,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
 - L30:createManagedWorker
-### pcb-3d-studio/src/utils/pixelRatioCap.ts (70 lines)
-- L16:MAX_PIXEL_RATIO, L22:getRealDevicePixelRatio, L48:installPixelRatioCap
+### pcb-3d-studio/src/utils/pixelRatioCap.ts (81 lines)
+- L27:MAX_PIXEL_RATIO, L33:getRealDevicePixelRatio, L59:installPixelRatioCap
 ### pcb-3d-studio/src/utils/safeStorage.ts (36 lines)
 - L13:safeStorageSet
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
@@ -782,7 +782,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## Test Suites Map
 
-### tests/catalog-utils.test.js (433 lines, 24 cases)
+### tests/catalog-utils.test.js (443 lines, 24 cases)
 - L22: reorderArray fixes downward drag-and-drop by 1 and to last position
 - L34: buildJedecDocuments preserves direct catalog URLs and only fills fallback URLs
 - L52: csvValue escapes quotes and neutralizes spreadsheet formula injection
@@ -805,8 +805,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L261: validateWorkspaceBackup preserves obsolescenceNotes and Section 5 drafts and …
 - L293: refresh-catalogs diff stats helpers, root package.json scripts, and scheduled…
 - L340: sw.js uses tiered precaching with lean CORE_ASSETS (<4.5 MB) and site-shell.j…
-- L396: token-efficiency config (.rgignore, quiet/index scripts, compact AGENTS.md, s…
-- L422: ci.yml enforces index:check, zero innerHTML, ECAD diff check, and site-shell …
+- L406: token-efficiency config (.rgignore, quiet/index scripts, compact AGENTS.md, s…
+- L432: ci.yml enforces index:check, zero innerHTML, ECAD diff check, and site-shell …
 ### tests/ce-quiz-e2e.test.js (195 lines, 1 cases)
 - L11: Headless Chrome E2E: CE Quiz Arena (120 Qs, Lifelines, Right/Wrong Teaching C…
 ### tests/csam-3d-e2e.test.js (496 lines, 1 cases)
@@ -967,7 +967,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/assemblyStorage.test.ts (33 lines, 2 cases)
 - L8: assemblyStorage
 - L9: groups BOM items by side/part/package in SMT-passive → SMT-IC → THMT order
-### pcb-3d-studio/src/__tests__/auditHardening.test.ts (392 lines, 14 cases)
+### pcb-3d-studio/src/__tests__/auditHardening.test.ts (491 lines, 24 cases)
 - L21: audit hardening — redaction, store undo, signals, routing, corpus
 - L22: scrubs forbidden tokens to deterministic aliases without mutating non-redacte…
 - L97: stores redaction policy and clears session-scoped BOM/annotation undo on boar…
@@ -982,6 +982,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L290: separator runs are bounded to four; longer runs fail closed in scan
 - L307: short tokens (<6) scrub/scan only as whole words
 - L346: manifest boilerplate keys do not false-positive the final scan
+- L393: metachar net names + leak-scanner decoding
+- L396: real net names with regex metachars scrub literally and scan as leaks
+- L413: separator variants of metachar nets match; near-miss literals do not
+- L434: separator-free and short metachar tokens stay literal
+- L443: leading/trailing-separator and all-separator tokens never match empty text
+- L451: literal % does not abort decoding of an encoded token in the same payload
+- L458: double-encoded separators are caught by scan and removed by scrub
+- L468: entity decoding handles >0xFFFF and invalid code points without throwing
+- L477: UTF-8 percent runs decode; invalid UTF-8 bytes are not dropped
+- L483: percent-encoded raw SHA is caught after decoding
 ### pcb-3d-studio/src/__tests__/batch1BoardIdentity.test.ts (236 lines, 9 cases)
 - L57: Batch 1 — Board identity live in viewerStore
 - L58: validates branded BoardKey strictly as 64-hex SHA-256 only
@@ -1144,7 +1154,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L147: redacts file, net, component, and part names while preserving structure and v…
 - L168: extracts BOARDUI_board layer Z-ranges from a GLB JSON chunk
 - L198: formats compact badge counts
-### pcb-3d-studio/src/__tests__/conversionTolerance.test.ts (60 lines, 9 cases)
+### pcb-3d-studio/src/__tests__/conversionTolerance.test.ts (82 lines, 14 cases)
 - L10: resolveConversionTolerance
 - L11: small boards keep the converter default exactly
 - L17: scales by byte size
@@ -1154,6 +1164,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L48: estimateFeatureCount
 - L49: counts tessellating feature tags
 - L55: caps past the top tier instead of scanning forever
+- L61: estimateFeatureCount tag-name boundaries
+- L62: definition lookalikes do not count as features
+- L68: real feature tags count in every opening form
+- L73: namespaced feature tags count; namespaced lookalikes do not
+- L78: closing tags and text mentions do not count
 ### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (717 lines, 23 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…
@@ -1327,7 +1342,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L493: P1-10 Step selection / StepRepeat / SlotCavity / profile
 - L505: Content StepRef wins; unrelated Step geometry/netPins/profile excluded
 - (+15 more)
-### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (97 lines, 8 cases)
+### pcb-3d-studio/src/__tests__/ipcStackupParser.test.ts (127 lines, 14 cases)
 - L8: ipcStackupParser
 - L9: parses minimal-2layer.xml gracefully when <Stackup> is omitted
 - L17: parses Altium LDO-PCB.cvg without throwing
@@ -1336,6 +1351,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L63: namespace + unit plurals
 - L64: non-self-closing namespaced StackupLayer SpecRef/material resolve
 - L86: unit plurals parse
+- L98: CadHeader units via token stream (comment/CDATA safety)
+- L99: commented INCH header before real MM header does not win
+- L104: comment-only or CDATA-only fake header invents no units
+- L109: no header at all keeps the MILLIMETER default
+- L115: quoted > before units, single quotes, namespace, and unclosed header parse
+- L122: first CadHeader carrying units wins
 ### pcb-3d-studio/src/__tests__/ipcStackupSanitizer.test.ts (758 lines, 42 cases)
 - L81: ipcStackupSanitizer
 - L82: leaves all bundled healthy samples untouched
@@ -1713,30 +1734,34 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: reviewIntegration
 - L6: maps analyser outputs to stable auto-findings
 - L29: maps diff report to ECO changes with impact inputs
-### pcb-3d-studio/src/__tests__/reworkData.test.ts (598 lines, 23 cases)
-- L23: reworkData
-- L24: ships an aerospace wire gauge database and supports manual override
-- L48: routes orthogonal wires, calculates bond points, and checks sharp bends
-- L70: flags ampacity derating, voltage overrating, and deadbug/traveler warnings
-- L129: reworkRouting
-- L130: auto-sizes lightest aerospace wire for air vs vacuum derating
-- L139: detects obstacle crossings and auto-routes around them
-- L156: builds rounded fillet paths and flags sharp corners
-- L163: flags conflicting power/ground net bridges without cut trace
-- L169: generates technician checklist, cut-list summary, duplicate, and HTML/SVG tra…
-- L191: flags heavy wire on small SMT packages and keeps remove-component exports cle…
-- L216: validates lifted-lead termination modes, heat-shrink sleeving, and steps
-- L246: classifies exact pad/via targets and formats readable rework labels
-- L259: routes around connector bodies and holes via A* and ignores opposite-side par…
-- L286: builds deterministic shared centerline for 2D/3D parity and auto-stacks cross…
-- L312: computes effective bend radii, auto-fixes tight corners, estimates parasitics…
-- L369: flags lifted leads on chip passives, resets lifted leads on duplicate, checks…
-- L440: enforces audit safety fixes: via net/plating ranking, DNP parallel caveat, li…
-- L536: unresolved rework targets (P0-3)
-- L537: bus wizard validation rejects unresolved/self pairs atomically, accepts resol…
-- L550: unresolved mod fails compliance, is not placed, and traveler/steps/DMM are bl…
-- L575: net check fails rail-to-rail without cut, warns cross-net and unknown net
-- L591: import validation rejects malformed resolution/net fields
+### pcb-3d-studio/src/__tests__/reworkData.test.ts (666 lines, 27 cases)
+- L24: reworkData
+- L25: ships an aerospace wire gauge database and supports manual override
+- L49: routes orthogonal wires, calculates bond points, and checks sharp bends
+- L71: flags ampacity derating, voltage overrating, and deadbug/traveler warnings
+- L130: reworkRouting
+- L131: auto-sizes lightest aerospace wire for air vs vacuum derating
+- L140: detects obstacle crossings and auto-routes around them
+- L157: builds rounded fillet paths and flags sharp corners
+- L164: flags conflicting power/ground net bridges without cut trace
+- L170: generates technician checklist, cut-list summary, duplicate, and HTML/SVG tra…
+- L192: flags heavy wire on small SMT packages and keeps remove-component exports cle…
+- L217: validates lifted-lead termination modes, heat-shrink sleeving, and steps
+- L247: classifies exact pad/via targets and formats readable rework labels
+- L260: routes around connector bodies and holes via A* and ignores opposite-side par…
+- L287: builds deterministic shared centerline for 2D/3D parity and auto-stacks cross…
+- L313: computes effective bend radii, auto-fixes tight corners, estimates parasitics…
+- L370: flags lifted leads on chip passives, resets lifted leads on duplicate, checks…
+- L441: enforces audit safety fixes: via net/plating ranking, DNP parallel caveat, li…
+- L537: unresolved rework targets (P0-3)
+- L538: bus wizard validation rejects unresolved/self pairs atomically, accepts resol…
+- L551: unresolved mod fails compliance, is not placed, and traveler/steps/DMM are bl…
+- L576: net check fails rail-to-rail without cut, warns cross-net and unknown net
+- L592: import validation rejects malformed resolution/net fields
+- L600: hidden rework mods and traveler export
+- L624: hidden unresolved mods do not block; visible unresolved do; mixed blocks only…
+- L635: traveler exports exclude hidden mods entirely
+- L658: all-hidden traveler is empty, not blocked
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

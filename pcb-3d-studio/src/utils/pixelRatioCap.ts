@@ -11,6 +11,17 @@
  * be done app-side: the renderer stores the ratio at creation and never
  * re-reads it. That patch stays documented for the next tarball repack;
  * until then this static cap is the shipped behavior.
+ *
+ * DPR audit (capture/export paths): code whose output resolution must
+ * not silently shrink reads {@link getRealDevicePixelRatio} explicitly
+ * (rework overlay canvas, composited into traveler screenshots;
+ * performance signals). The remaining capture paths never read DPR at
+ * all and are intentionally cap-independent: presentation capture uses
+ * the viewer canvas's actual pixel size / an explicit maxWidth, SVG
+ * rasterization and connectivity PNG use explicit pixel sizes, the
+ * power-tree PNG uses an explicit 2x scale, and the diff panel draws
+ * at native raster dimensions. The vendored board viewer itself is
+ * the intended capped path.
  */
 
 export const MAX_PIXEL_RATIO = 1.5;

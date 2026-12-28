@@ -389,3 +389,102 @@ describe('scrubber manifest + separator variants', () => {
     }
   });
 });
+
+describe('metachar net names + leak-scanner decoding', () => {
+  const policyFor = (tokens: string[]) => ({ redacted: true, classification: 'Internal', forbiddenTokens: tokens });
+
+  it('real net names with regex metachars scrub literally and scan as leaks', async () => {
+    const { scrubExportTokens, prepareTextExport } = await import('../utils/exportGateway');
+    for (const net of ['+3.3V', '+1.8V', '+5.0V', 'DATA[0]-N', 'CLK(100M)_A']) {
+      const policy = policyFor([net]);
+      const scrubbed = scrubExportTokens(`net ${net} end`, policy);
+      expect(scrubbed.replacements, net).toBe(1);
+      expect(scrubbed.text, net).toBe('net TOK-001 end');
+      expect(scanExportForLeaks(`net ${net} end`, policy).hits, net).toEqual([net]);
+      const out = prepareTextExport(
+        { format: 'txt', label: 'x', policy, boardIdentity: { boardName: 'B', sourceSha256: null } },
+        `net ${net} end`,
+      );
+      expect(out.ok, net).toBe(true);
+      if (out.ok) expect(out.content, net).not.toContain(net);
+    }
+  });
+
+  it('separator variants of metachar nets match; near-miss literals do not', async () => {
+    const { scrubExportTokens } = await import('../utils/exportGateway');
+    // '.' is a separator, so +3_3V / +3-3V / +33V are the same token
+    // spelled differently; +3.4V and +3.3VA (word char after) are not.
+    const rail = policyFor(['+3.3V']);
+    for (const spelling of ['+3.3V', '+3_3V', '+3-3V', '+33V']) {
+      expect(scrubExportTokens(`a ${spelling} b`, rail).text, spelling).toBe('a TOK-001 b');
+      expect(scanExportForLeaks(`a ${spelling} b`, rail).hits, spelling).toEqual(['+3.3V']);
+    }
+    expect(scrubExportTokens('a +3.4V b', rail).text).toBe('a +3.4V b');
+    expect(scanExportForLeaks('a +3.3VA b', rail)).toEqual({ clean: true, hits: [] });
+    // Brackets/parens are literal, not character classes/groups.
+    const bus = policyFor(['DATA[0]-N', 'CLK(100M)_A']);
+    expect(scrubExportTokens('x DATA[0]_N y DATA[0].N z', bus).text).toBe('x TOK-001 y TOK-001 z');
+    expect(scanExportForLeaks('x DATA[0]_N y', bus).hits).toEqual(['DATA[0]-N']);
+    expect(scrubExportTokens('x DATA0-N y', bus).text).toBe('x DATA0-N y');
+    expect(scanExportForLeaks('x DATA0-N y', bus)).toEqual({ clean: true, hits: [] });
+    expect(scrubExportTokens('x CLK(100M)-A y', bus).text).toBe('x TOK-001 y');
+    expect(scrubExportTokens('x CLK100M_A y', bus).text).toBe('x CLK100M_A y');
+  });
+
+  it('separator-free and short metachar tokens stay literal', async () => {
+    const { scrubExportTokens } = await import('../utils/exportGateway');
+    const policy = policyFor(['CLK(100M)', '+5V', 'A+B']);
+    expect(scrubExportTokens('a CLK(100M) b', policy).text).toBe('a TOK-001 b');
+    expect(scrubExportTokens('a CLK100M b', policy).text).toBe('a CLK100M b');
+    expect(scrubExportTokens('a +5V b A+B c AAB d', policy).text).toBe('a TOK-001 b TOK-002 c AAB d');
+    expect(scanExportForLeaks('a +5V b', policy).hits).toEqual(['+5V']);
+  });
+
+  it('leading/trailing-separator and all-separator tokens never match empty text', async () => {
+    const { scrubExportTokens } = await import('../utils/exportGateway');
+    const policy = policyFor(['-SECRET-', '---']);
+    expect(scrubExportTokens('a SECRET b', policy).text).toBe('a TOK-001 b');
+    expect(scrubExportTokens('a --- b', policy).text).toBe('a TOK-001 b');
+    expect(scrubExportTokens('abc', policy)).toEqual({ text: 'abc', replacements: 0 });
+  });
+
+  it('literal % does not abort decoding of an encoded token in the same payload', () => {
+    const policy = policyFor(['SECRET_BOARD']);
+    expect(scanExportForLeaks('100% pass SECRET%5FBOARD done', policy).hits).toEqual(['SECRET_BOARD']);
+    expect(scanExportForLeaks('100% pass %zz SECRET%2DBOARD', policy).hits).toEqual(['SECRET_BOARD']);
+    expect(scanExportForLeaks('100% pass, nothing here', policy)).toEqual({ clean: true, hits: [] });
+  });
+
+  it('double-encoded separators are caught by scan and removed by scrub', async () => {
+    const { scrubExportTokens } = await import('../utils/exportGateway');
+    const policy = policyFor(['SECRET_BOARD']);
+    expect(scanExportForLeaks('a SECRET%255FBOARD b', policy).hits).toEqual(['SECRET_BOARD']);
+    expect(scanExportForLeaks('a SECRET%252dBOARD b', policy).hits).toEqual(['SECRET_BOARD']);
+    expect(scrubExportTokens('a SECRET%255FBOARD b', policy).text).toBe('a TOK-001 b');
+    // Entity-encoded percent: &#37;5F decodes in the second pass.
+    expect(scanExportForLeaks('a SECRET&#37;5FBOARD b', policy).hits).toEqual(['SECRET_BOARD']);
+  });
+
+  it('entity decoding handles >0xFFFF and invalid code points without throwing', () => {
+    const policy = policyFor(['SECRET_BOARD']);
+    // U+1F600 via decimal and hex entities, plus invalid/huge entities.
+    expect(scanExportForLeaks('&#128512; SECRET&#95;BOARD &#x1F600;', policy).hits).toEqual(['SECRET_BOARD']);
+    expect(() => scanExportForLeaks('&#x110000; &#99999999999999999999; &#xZZ; SECRET_BOARD', policy)).not.toThrow();
+    expect(scanExportForLeaks('&#x110000; &#99999999999999999999;', policy)).toEqual({ clean: true, hits: [] });
+    expect(scanExportForLeaks('a SECRET&#x5F;BOARD b', policy).hits).toEqual(['SECRET_BOARD']);
+  });
+
+  it('UTF-8 percent runs decode; invalid UTF-8 bytes are not dropped', () => {
+    const policy = policyFor(['SECRET_BOARD', 'caf\u00e9-board']);
+    expect(scanExportForLeaks('a caf%C3%A9-board b', policy).hits).toEqual(['caf\u00e9-board']);
+    expect(scanExportForLeaks('a %FF SECRET%5FBOARD b', policy).hits).toEqual(['SECRET_BOARD']);
+  });
+
+  it('percent-encoded raw SHA is caught after decoding', () => {
+    const sha = 'a'.repeat(40);
+    const encoded = '%61'.repeat(40);
+    const res = scanExportForLeaks(`sha=${encoded}`, policyFor([]));
+    expect(res.clean).toBe(false);
+    expect(res.hits).toEqual([`raw-sha:${sha.slice(0, 8)}\u2026`]);
+  });
+});

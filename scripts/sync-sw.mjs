@@ -50,7 +50,17 @@ export function buildSwSource() {
   const appFiles = listFilesSorted(filesDir, (n) => /\.(js|css|svg)$/i.test(n));
   const ecadAssets = listFilesSorted(ecadAssetsDir, (n) => /\.(js|css|svg)$/i.test(n));
   const pcb3dAssets = listFilesSorted(pcb3dAssetsDir, (n) => /\.(js|mjs|css|wasm|svg)$/i.test(n));
-  const pcb3dSamples = listFilesRecursiveSorted(pcb3dSamplesDir, (n) => /\.(xml|cvg|json|gltf|glb)$/i.test(n));
+  // Sample/fixture files above this size stay out of the optional
+  // offline pack: they are lazy-loaded on demand (and runtime-cached
+  // by the fetch handler after first use), so precaching a 20 MB board
+  // fixture would bloat every offline-pack download. The rule is by
+  // size, not filename, and applies only to samples — code/wasm assets
+  // are exempt because the viewer cannot run offline without them.
+  // Excluded samples are also left out of the cache-name hash below,
+  // so editing a large fixture does not bust every user's cache.
+  const MAX_PRECACHED_SAMPLE_BYTES = 5 * 1024 * 1024;
+  const pcb3dSamples = listFilesRecursiveSorted(pcb3dSamplesDir, (n) => /\.(xml|cvg|json|gltf|glb)$/i.test(n))
+    .filter((rel) => fs.statSync(path.join(pcb3dSamplesDir, rel)).size <= MAX_PRECACHED_SAMPLE_BYTES);
   const assetJpgs = listFilesSorted(assetsDir, (n) => /\.(?:jpg|svg)$/i.test(n));
   const precapJpgs = listFilesSorted(precapDir, (n) => /\.jpg$/i.test(n));
 

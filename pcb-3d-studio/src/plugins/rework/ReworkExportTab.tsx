@@ -307,6 +307,7 @@ export function ReworkExportTab({
           data-testid="rework-export-html-btn" disabled={travelerBlocked}
           className={`${btnCls} border-cyan-600/70 bg-cyan-950/70 text-cyan-200 hover:bg-cyan-900/70`}
           onClick={() => {
+            if (travelerBlocked) { blockedToast(); return; }
             downloadTextFile(
               exportReworkHtml(boardName, mods, ipcGeometry?.profileOutline ?? [], snapshots),
               `${safeFileStem(boardName)}-rework-traveler.html`,
@@ -322,6 +323,7 @@ export function ReworkExportTab({
           data-testid="rework-copy-eco-btn" disabled={travelerBlocked}
           className={btnCls}
           onClick={async () => {
+            if (travelerBlocked) { blockedToast(); return; }
             onToast?.(copyResultToast(await copyToClipboard(exportReworkEcoSummary(boardName, mods)), 'ECO summary copied to clipboard'));
           }}
         >
@@ -331,6 +333,7 @@ export function ReworkExportTab({
           type="button"
           className={btnCls}
           disabled={travelerBlocked} onClick={async () => {
+            if (travelerBlocked) { blockedToast(); return; }
             onToast?.(copyResultToast(await copyToClipboard(fullMarkdown), 'Rework traveler + steps copied to clipboard'));
           }}
         >
@@ -341,6 +344,7 @@ export function ReworkExportTab({
           className={btnCls}
           disabled={travelerBlocked}
           onClick={() => {
+            if (travelerBlocked) { blockedToast(); return; }
             downloadTextFile(
               fullMarkdown,
               `${safeFileStem(boardName)}-rework-traveler.md`,
@@ -356,6 +360,7 @@ export function ReworkExportTab({
           className={btnCls}
           disabled={travelerBlocked}
           onClick={() => {
+            if (travelerBlocked) { blockedToast(); return; }
             downloadTextFile(
               exportReworkCsv(mods),
               `${safeFileStem(boardName)}-rework-bom.csv`,

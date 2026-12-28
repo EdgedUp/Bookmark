@@ -781,8 +781,19 @@ export function unresolvedReworkTargets(mod: ReworkMod): string[] {
   return out;
 }
 
+/**
+ * Mods that belong in a released traveler: hidden mods
+ * (`visible: false`) are excluded from traveler exports and from
+ * traveler blocking alike, so a hidden unresolved mod can neither
+ * block release nor leak unverified instructions into the traveler.
+ * Save-JSON round-trips still carry every mod, hidden included.
+ */
+export function visibleReworkMods(mods: readonly ReworkMod[]): ReworkMod[] {
+  return mods.filter((m) => m.visible);
+}
+
 export function reworkTravelerBlockers(mods: readonly ReworkMod[]): string[] {
-  return mods.flatMap((m) => unresolvedReworkTargets(m).map((t) => `${m.label}: ${t} is unresolved`));
+  return visibleReworkMods(mods).flatMap((m) => unresolvedReworkTargets(m).map((t) => `${m.label}: ${t} is unresolved`));
 }
 
 export interface BusReworkPairInput {
@@ -1258,7 +1269,8 @@ export function saveReworkMods(boardKey: string, mods: readonly ReworkMod[]): vo
   writeBoardStorageJson('rework', boardKey, mods);
 }
 
-export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod[]): string {
+export function exportReworkMarkdown(boardName: string, allMods: readonly ReworkMod[]): string {
+  const mods = visibleReworkMods(allMods);
   const lines: string[] = [
     `# Board Modification / Rework Traveler — ${boardName || 'PCB'}`,
     '',
@@ -1266,7 +1278,7 @@ export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod
     '',
   ];
   if (mods.length === 0) {
-    lines.push('_No rework modifications defined._');
+    lines.push(allMods.length === 0 ? '_No rework modifications defined._' : '_No visible rework modifications defined._');
     return lines.join('\n');
   }
   const blockers = reworkTravelerBlockers(mods);
@@ -1314,7 +1326,8 @@ export function exportReworkMarkdown(boardName: string, mods: readonly ReworkMod
   return lines.join('\n');
 }
 
-export function exportReworkCsv(mods: readonly ReworkMod[]): string {
+export function exportReworkCsv(allMods: readonly ReworkMod[]): string {
+  const mods = visibleReworkMods(allMods);
   const esc = escapeCsvCell;
   const header = [
     'Label', 'Kind', 'Side', 'Status', 'From (RefDes.Pin)', 'From Termination', 'To (RefDes.Pin)', 'To Termination', 'Wire Spec', 'Cut Length (mm)',

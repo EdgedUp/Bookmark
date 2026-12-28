@@ -15,6 +15,7 @@ import {
   isExactPadOrViaTarget,
   isModPlaced,
   resolveWireSpec,
+  reworkTravelerBlockers,
   unresolvedReworkTargets,
   validateBusReworkPairs,
   validateReworkModsArray,
@@ -593,5 +594,72 @@ describe('unresolved rework targets (P0-3)', () => {
     const bad = { ...mod, fromTargetResolved: 'yes' };
     expect(validateReworkModsArray([bad]).rejected).toBe(1);
     expect(validateReworkModsArray([{ ...mod, fromTargetResolved: false, fromNetName: null }]).mods).toHaveLength(1);
+  });
+});
+
+describe('hidden rework mods and traveler export', () => {
+  const unresolved = (label: string, visible: boolean) => {
+    const mod = createDefaultReworkMod(1);
+    mod.label = label;
+    mod.visible = visible;
+    mod.fromTarget = 'pin/NOPE.9';
+    mod.fromTargetResolved = false;
+    mod.toTarget = 'pin/U2.1';
+    mod.toTargetResolved = true;
+    mod.toPt = { xMm: 20, yMm: 0 };
+    return mod;
+  };
+  const placed = (label: string, visible: boolean) => {
+    const mod = createDefaultReworkMod(2);
+    mod.label = label;
+    mod.visible = visible;
+    mod.fromTarget = 'pin/U1.1';
+    mod.fromTargetResolved = true;
+    mod.toTarget = 'pin/U2.1';
+    mod.toTargetResolved = true;
+    mod.toPt = { xMm: 20, yMm: 0 };
+    return mod;
+  };
+
+  it('hidden unresolved mods do not block; visible unresolved do; mixed blocks only on visible', () => {
+    expect(reworkTravelerBlockers([unresolved('HID1', false)])).toEqual([]);
+    expect(reworkTravelerBlockers([unresolved('VIS1', true)])).toEqual([
+      'VIS1: Start (A) "pin/NOPE.9" is unresolved',
+    ]);
+    expect(reworkTravelerBlockers([unresolved('HID1', false), unresolved('VIS1', true)])).toEqual([
+      'VIS1: Start (A) "pin/NOPE.9" is unresolved',
+    ]);
+    expect(reworkTravelerBlockers([placed('OK1', true), unresolved('HID1', false)])).toEqual([]);
+  });
+
+  it('traveler exports exclude hidden mods entirely', () => {
+    const mods = [placed('VISOK', true), unresolved('HIDBAD', false)];
+    const md = exportReworkMarkdown('B', mods);
+    expect(md).toContain('VISOK');
+    expect(md).not.toContain('HIDBAD');
+    expect(md).not.toContain('DO NOT RELEASE');
+    const csv = exportReworkCsv(mods);
+    expect(csv).toContain('VISOK');
+    expect(csv).not.toContain('HIDBAD');
+    const html = exportReworkHtml('B', mods);
+    expect(html).toContain('VISOK');
+    expect(html).not.toContain('HIDBAD');
+    expect(html).not.toContain('DO NOT RELEASE');
+    const eco = exportReworkEcoSummary('B', mods);
+    expect(eco).toContain('VISOK');
+    expect(eco).not.toContain('HIDBAD');
+    expect(eco).toContain('(1 mod(s))');
+    const steps = exportReworkMarkdownWithSteps('B', mods, md);
+    expect(steps).not.toContain('HIDBAD');
+    expect(buildContinuityMatrix(mods).every((r) => r.modLabel === 'VISOK')).toBe(true);
+    expect(buildContinuityMatrix(mods).length).toBeGreaterThan(0);
+  });
+
+  it('all-hidden traveler is empty, not blocked', () => {
+    const mods = [unresolved('HIDBAD', false)];
+    expect(exportReworkMarkdown('B', mods)).toContain('No visible rework modifications');
+    expect(exportReworkCsv(mods).split('\n')).toHaveLength(1);
+    expect(exportReworkHtml('B', mods)).not.toContain('HIDBAD');
+    expect(exportReworkEcoSummary('B', mods)).toContain('(0 mod(s))');
   });
 });

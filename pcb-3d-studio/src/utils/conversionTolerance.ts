@@ -42,7 +42,15 @@ export function resolveConversionTolerance(xmlBytes: number, featureCount = 0): 
   return TIERS[i].toleranceM;
 }
 
-const FEATURE_TAGS = ['<Pad', '<Hole', '<Arc', '<Polygon', '<Polyline'] as const;
+/**
+ * Opening tags that tessellate. The lookahead requires a tag-name
+ * boundary (whitespace, `/`, or `>`) so lookalike definition tags —
+ * PadStack/PadstackDef/PadUsage, HoleDef, ArcSegment, PolygonDef,
+ * PolylineDef — never inflate the count. An optional namespace prefix
+ * (`<ipc:Pad ...>`) counts, matching the parsers' namespace handling.
+ * Case-sensitive: IPC-2581 element names are exact-case.
+ */
+const FEATURE_TAG_RE = /<(?:[\w.-]+:)?(?:Pad|Hole|Arc|Polygon|Polyline)(?=[\s/>])/g;
 /** Stop counting once past the top tier threshold; exact count is unneeded. */
 const FEATURE_COUNT_CAP = 40_001;
 
@@ -53,13 +61,10 @@ const FEATURE_COUNT_CAP = 40_001;
  */
 export function estimateFeatureCount(xmlText: string): number {
   let count = 0;
-  for (const tag of FEATURE_TAGS) {
-    let at = xmlText.indexOf(tag);
-    while (at !== -1) {
-      count += 1;
-      if (count >= FEATURE_COUNT_CAP) return count;
-      at = xmlText.indexOf(tag, at + tag.length);
-    }
+  FEATURE_TAG_RE.lastIndex = 0;
+  while (FEATURE_TAG_RE.exec(xmlText) !== null) {
+    count += 1;
+    if (count >= FEATURE_COUNT_CAP) return count;
   }
   return count;
 }

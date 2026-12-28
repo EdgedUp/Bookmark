@@ -94,3 +94,33 @@ describe('namespace + unit plurals', () => {
     expect(isRecognizedIpcUnit('FURLONGS')).toBe(false);
   });
 });
+
+describe('CadHeader units via token stream (comment/CDATA safety)', () => {
+  it('commented INCH header before real MM header does not win', () => {
+    const xml = `<!-- <CadHeader units="INCH"> --><IPC-2581><CadHeader units="MILLIMETER"></CadHeader></IPC-2581>`;
+    expect(parseIpc2581Stackup(xml).unit).toBe('MILLIMETER');
+  });
+
+  it('comment-only or CDATA-only fake header invents no units', () => {
+    expect(parseIpc2581Stackup(`<!-- <CadHeader units="INCH"/> --><IPC-2581/>`).unit).toBe('MILLIMETER');
+    expect(parseIpc2581Stackup(`<IPC-2581><![CDATA[<CadHeader units="INCH"/>]]></IPC-2581>`).unit).toBe('MILLIMETER');
+  });
+
+  it('no header at all keeps the MILLIMETER default', () => {
+    const data = parseIpc2581Stackup('<IPC-2581><Ecad/></IPC-2581>');
+    expect(data.unit).toBe('MILLIMETER');
+    expect(data.orderedLayers).toEqual([]);
+  });
+
+  it('quoted > before units, single quotes, namespace, and unclosed header parse', () => {
+    expect(parseIpc2581Stackup('<CadHeader name="a>b" units="INCH"></CadHeader>').unit).toBe('INCH');
+    expect(parseIpc2581Stackup("<ipc:CadHeader units='INCH'>").unit).toBe('INCH');
+    expect(parseIpc2581Stackup('<CadHeader units ="INCH">').unit).toBe('INCH');
+    expect(parseIpc2581Stackup('<CadHeader Units="INCH"></CadHeader>').unit).toBe('INCH');
+  });
+
+  it('first CadHeader carrying units wins', () => {
+    const xml = '<CadHeader/><CadHeader units="INCH"></CadHeader>';
+    expect(parseIpc2581Stackup(xml).unit).toBe('INCH');
+  });
+});

@@ -57,3 +57,25 @@ describe('estimateFeatureCount', () => {
     expect(estimateFeatureCount(xml)).toBe(40_001);
   });
 });
+
+describe('estimateFeatureCount tag-name boundaries', () => {
+  it('definition lookalikes do not count as features', () => {
+    const xml = '<PadStack/><PadstackDef/><PadUsage/><HoleDef/><ArcSegment/><PolygonDef/><PolylineDef/>';
+    expect(estimateFeatureCount(xml)).toBe(0);
+    expect(estimateFeatureCount('<PadStack name="x"><PadstackDef/></PadStack>')).toBe(0);
+  });
+
+  it('real feature tags count in every opening form', () => {
+    const xml = '<Pad a="1"/><Pad></Pad><Hole/><Arc start="0"/><Polygon><Polyline/></Polygon><Pad\n/>';
+    expect(estimateFeatureCount(xml)).toBe(7);
+  });
+
+  it('namespaced feature tags count; namespaced lookalikes do not', () => {
+    const xml = '<ipc:Pad/><ipc:Hole a="1"/><ipc:PadStack/><x:Polygon/>';
+    expect(estimateFeatureCount(xml)).toBe(3);
+  });
+
+  it('closing tags and text mentions do not count', () => {
+    expect(estimateFeatureCount('</Pad></Hole> Pad Hole <Pad')).toBe(0);
+  });
+});
