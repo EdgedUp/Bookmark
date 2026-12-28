@@ -384,8 +384,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3698 lines)
-- L343:App
+### pcb-3d-studio/src/App.tsx (3543 lines)
+- L220:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -404,6 +404,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:FeaturesPanel
 ### pcb-3d-studio/src/components/FileProtocolNotice.tsx (30 lines)
 - L3:FileProtocolNotice
+### pcb-3d-studio/src/components/HoverIsolatedViews.tsx (139 lines)
+- L17:PanelFallback, L34:MeasurePinBanner, L78:HoverSelectionCard, L135:MeasurePanelWithHover
 ### pcb-3d-studio/src/components/LayerVisibilityPanel.tsx (151 lines)
 - L23:LayerVisibilityPanel
 ### pcb-3d-studio/src/components/SectionPanel.tsx (300 lines)
@@ -454,8 +456,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (703 lines)
 - L143:transformDrillPadsToHoles, L516:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (2353 lines)
-- L587:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryHelpers.ts (412 lines)
+- L16:num, L31:prim, L34:unionPrims, L51:IDENTITY_AFFINE, L53:isIdentityAffine, L58:affineFromLocRotMirror, L68:composeAffine
+- L80:applyAffine, L84:applyAffineLinear, L88:affineDet, L91:normalizeDeg, L95:parseMirrorAttr, L100:arcLengthMm, L122:appendArcPoints
+- L191:layerPreScan, L377:orderConductorsByStackup
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (1978 lines)
+- L212:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (276 lines)
 - L147:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1316 lines)
@@ -499,6 +505,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L68:useModelPipeline
 ### pcb-3d-studio/src/hooks/useModelVault.ts (504 lines)
 - L66:useModelVault
+### pcb-3d-studio/src/hooks/useOverlaySlot.ts (69 lines)
+- L17:useOverlaySlot
 ### pcb-3d-studio/src/hooks/useShareStateRestore.ts (118 lines)
 - L26:useShareStateRestore
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (130 lines)
@@ -527,15 +535,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L41:compareTeamcenterBom
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4374 lines)
-- L133:COPPER_ISLAND_FEATURE_CAP, L142:COPPER_ISLAND_CAP, L145:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L146:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L152:COPPER_ISLAND_COLORS, L160:copperIslandColor, L407:CONNECTIVITY_RAW_STREAM_MAX_CHARS
-- L429:parseIpcConnectivityXml, L733:classifyNetName, L832:CONTACT_EPS_MM, L853:padContactShape, L974:resolveSpanLayers, L1119:distPointToRingBoundary, L1138:pointToOrientedRectDist
-- L1149:segmentToOrientedRectDist, L1177:rectCorners, L1190:orientedRectDistance, L1423:pointExcludedByHole, L1456:pointInOrNearPolygon, L1536:segIntersectT, L1553:polygonsOverlapOutsideCutouts
-- L1617:resolveLayerIndexForCompat, L1674:layersCompatible, L1700:walkSegmentGridCells, L2708:buildCopperIslandOverlay, L2921:buildConnectivity, L3368:articulationPoints, L3544:findShortCandidates
-- L3598:groundReturnDistances, L3860:buildPowerTreeFromRail, L4140:buildAllPowerTrees, L4207:filterNets, L4230:neighborhood, L4273:commonNets, L4285:netsOnLayer
-- L4289:allLayers, L4296:layoutNeighborhood, L4367:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3164 lines)
+- L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L396:classifyNetName
+- L1498:buildCopperIslandOverlay, L1711:buildConnectivity, L2158:articulationPoints, L2334:findShortCandidates, L2388:groundReturnDistances, L2650:buildPowerTreeFromRail, L2930:buildAllPowerTrees
+- L2997:filterNets, L3020:neighborhood, L3063:commonNets, L3075:netsOnLayer, L3079:allLayers, L3086:layoutNeighborhood, L3157:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/connectivity/connectivityGeometry.ts (933 lines)
+- L11:CONTACT_EPS_MM, L12:TRACE_CELL_MM, L32:padContactShape, L153:resolveSpanLayers, L298:distPointToRingBoundary, L317:pointToOrientedRectDist, L328:segmentToOrientedRectDist
+- L356:rectCorners, L369:orientedRectDistance, L394:arcPolyline, L436:arcTraceBboxMm, L491:segEntryDistance, L521:pointToSegEntryDistSq, L534:rectToSegEntryDist
+- L594:RADIUS_TIER_CAPS_MM, L595:radiusTier, L602:pointExcludedByHole, L635:pointInOrNearPolygon, L715:segIntersectT, L732:polygonsOverlapOutsideCutouts, L796:resolveLayerIndexForCompat
+- L853:layersCompatible, L879:walkSegmentGridCells
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1178 lines)
 - L110:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (347 lines)
@@ -548,6 +558,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L280:serializePowerTreeJson
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivitySubTabs.tsx (612 lines)
 - L15:CLASS_COLORS, L20:CLASS_BADGE, L86:NetsTab, L477:GraphTab
+### pcb-3d-studio/src/plugins/connectivity/connectivityXml.ts (362 lines)
+- L61:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L83:parseIpcConnectivityXml
 ### pcb-3d-studio/src/plugins/connectivity/CopperIslandOverlay.tsx (457 lines)
 - L31:copperIslandOverlayRenderKey, L71:CopperIslandOverlay, L224:buildOverlayMesh
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
