@@ -693,14 +693,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L40:ReworkExportTab
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1466 lines)
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1471 lines)
 - L89:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
 - L6:ReworkReferenceTab
-### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (612 lines)
-- L51:ReworkRoutePreview
+### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (1073 lines)
+- L102:ReworkRoutePreview
+### pcb-3d-studio/src/plugins/rework/reworkRouterCamera.ts (322 lines)
+- L24:ROUTER_MIN_ZOOM, L25:ROUTER_MAX_ZOOM, L27:ROUTER_DRAG_THRESHOLD_PX, L29:clampRouterZoom, L34:cameraBounds, L46:mmToSvg, L53:svgToMm
+- L67:clientToSvgPoint, L84:clientToMmPoint, L100:zoomCameraAt, L114:panCameraBySvgDelta, L127:pinchCamera, L143:fitCameraToPoints, L169:isBeyondDragThreshold
+- L184:projectPointToSegment, L202:nearestRouteSegment, L229:editableInteriorPoints, L253:insertBendIntoWaypoints, L281:bendStats, L300:niceScaleBar, L314:resolveDragEnd
 ### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (1540 lines)
 - L33:REWORK_STATUSES, L48:generateTechnicianSteps, L216:recommendWireSpec, L311:checkRouteObstacles, L391:autoRouteAvoidingObstacles, L581:autoRouteWithStatus, L627:computeRouteCorners
 - L648:buildFilletedSvgPath, L707:summarizeReworkCutList, L745:duplicateReworkMod, L770:computeAutoClearLiftMm, L798:buildContinuityMatrix, L881:buildRouteSvgMarkup, L1074:exportReworkHtml
@@ -899,7 +903,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
-### tests/rework-e2e.test.js (59 lines, 1 cases)
+### tests/rework-e2e.test.js (154 lines, 1 cases)
 - L11: Headless Chrome E2E: Rework workspace smoke test (open workspace, add wire, t…
 ### tests/wirebond-3d-e2e.test.js (219 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab
@@ -1774,6 +1778,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L624: hidden unresolved mods do not block; visible unresolved do; mixed blocks only…
 - L635: traveler exports exclude hidden mods entirely
 - L658: all-hidden traveler is empty, not blocked
+### pcb-3d-studio/src/__tests__/reworkRouterCamera.test.ts (189 lines, 13 cases)
+- L22: reworkRouterCamera
+- L23: zoom-to-cursor keeps the anchor mm point invariant on screen (non-square view…
+- L37: zoom-to-cursor invariance holds in a narrow/tall viewport and at zoom clamps
+- L49: letterbox mapping: wide container centres the viewBox with side bars
+- L59: letterbox mapping: narrow container centres with top/bottom bars and round-tr…
+- L76: pan moves content with the pointer and fit centres the point set
+- L95: pinch zooms about the start anchor and tracks the moving midpoint
+- L106: right-click vs right-drag threshold: <=4px is a click, >4px is a drag
+- L115: segment projection clamps to endpoints and nearest segment picks the closest …
+- L130: insert bend preserves route order on first/middle/last segments
+- L147: insert bend excludes the via point and materialises synthetic corners
+- L169: Esc-cancelled drag restores the original and commits nothing; release commits…
+- L177: bend stats and scale bar pick sensible values
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

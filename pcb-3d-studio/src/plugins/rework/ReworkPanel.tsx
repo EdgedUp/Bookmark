@@ -666,7 +666,12 @@ export function ReworkPanel({
               ipcGeometry={ipcGeometry}
               obstacles={obstacles}
               onSelectMod={onSelectActiveMod}
-              onAddWaypoint={hasWire ? (pt) => updateActive({ waypoints: [...activeMod!.waypoints, pt] }) : undefined}
+              boardKey={boardName}
+              onSetWaypoints={hasWire ? (pts) => updateActive({ waypoints: pts }) : undefined}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              canUndo={pastRef.current.length > 0}
+              canRedo={futureRef.current.length > 0}
               onMoveWaypoint={activeMod ? (idx, pt) => updateActive({ waypoints: activeMod.waypoints.map((wp, i) => (i === idx ? pt : wp)) }) : undefined}
               onDeleteWaypoint={activeMod ? (idx) => updateActive({ waypoints: activeMod.waypoints.filter((_, i) => i !== idx) }) : undefined}
               onMoveCutPt={activeMod ? (pt) => updateActive({ cutPt: pt }) : undefined}

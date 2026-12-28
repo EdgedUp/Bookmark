@@ -44,6 +44,101 @@ test('Headless Chrome E2E: Rework workspace smoke test (open workspace, add wire
     if (hasPanel) {
       await evalJs(`document.querySelector('[data-testid="rework-add-mod-btn"]')?.click()`);
       await waitFor("Boolean(document.querySelector('[data-testid=\"rework-tab-export\"]'))", 5000);
+
+      // 2D router Phase 1+2: explicit modes, zoom controls, wheel zoom,
+      // pan drag, Add Bend insertion, undo/redo.
+      await waitFor("Boolean(document.querySelector('[data-testid=\"rework-router\"]'))", 5000);
+      const routerState = () => evalJs(`(() => {
+        const el = document.querySelector('[data-testid="rework-router"]');
+        return el ? {
+          mode: el.dataset.mode,
+          cx: Number(el.dataset.cameraCenterX),
+          cy: Number(el.dataset.cameraCenterY),
+          zoom: Number(el.dataset.cameraZoom),
+          pct: document.querySelector('[data-testid="router-zoom-pct"]')?.textContent,
+          hint: document.querySelector('[data-testid="router-hint"]')?.textContent || '',
+          hasScaleBar: Boolean(document.querySelector('[data-testid="router-scale-bar"]')),
+          hasSelectedBend: Boolean(document.querySelector('[data-testid="router-selected-bend"]')),
+          undoDisabled: document.querySelector('[data-testid="router-undo"]')?.disabled,
+        } : null;
+      })()`);
+      const initial = await routerState();
+      assert.equal(initial.mode, 'select', 'Router starts in Select mode');
+      assert.equal(initial.hasScaleBar, true, 'Router shows a scale bar');
+      assert.match(initial.hint, /Select:/, 'Hint bar describes Select mode');
+
+      await evalJs(`document.querySelector('[data-testid="router-zoom-in"]')?.click()`);
+      const zoomedIn = await routerState();
+      assert.ok(zoomedIn.zoom > initial.zoom, `Zoom + increases camera zoom (${initial.zoom} -> ${zoomedIn.zoom})`);
+      assert.notEqual(zoomedIn.pct, initial.pct, 'Zoom % readout updates');
+
+      // Wheel zoom-to-cursor via the native non-passive listener.
+      await evalJs(`(() => {
+        const el = document.querySelector('[data-testid="rework-router"]');
+        const r = el.getBoundingClientRect();
+        el.dispatchEvent(new WheelEvent('wheel', {
+          bubbles: true, cancelable: true, deltaY: -240,
+          clientX: r.left + r.width * 0.75, clientY: r.top + r.height * 0.25,
+        }));
+      })()`);
+      const wheeled = await routerState();
+      assert.ok(wheeled.zoom > zoomedIn.zoom, 'Wheel up zooms in');
+      assert.ok(
+        Math.abs(wheeled.cx - zoomedIn.cx) > 0.001 || Math.abs(wheeled.cy - zoomedIn.cy) > 0.001,
+        'Wheel zoom off-centre moves the camera centre (cursor anchor invariant)',
+      );
+
+      // Drag empty canvas to pan: centre moves, zoom unchanged.
+      await evalJs(`(() => {
+        const svg = document.querySelector('[data-testid="rework-router"] svg');
+        const r = svg.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        const opts = (cx, cy) => ({ bubbles: true, cancelable: true, pointerId: 7, button: 0, clientX: cx, clientY: cy });
+        svg.dispatchEvent(new PointerEvent('pointerdown', opts(x, y)));
+        svg.dispatchEvent(new PointerEvent('pointermove', opts(x + 40, y + 20)));
+        svg.dispatchEvent(new PointerEvent('pointerup', opts(x + 40, y + 20)));
+      })()`);
+      const panned = await routerState();
+      assert.ok(Math.abs(panned.cx - wheeled.cx) > 0.01, 'Pan drag moves camera centre X');
+      assert.equal(panned.zoom, wheeled.zoom, 'Pan does not change zoom');
+      assert.equal(panned.hasSelectedBend, false, 'Pan drag does not add/select a bend');
+
+      // Fit Board resets to 100%.
+      await evalJs(`document.querySelector('[data-testid="router-fit-board"]')?.click()`);
+      const fitted = await routerState();
+      assert.equal(fitted.pct, '100%', 'Fit Board shows 100% zoom');
+
+      // Add Bend mode: clean click inserts a bend and selects it.
+      await evalJs(`document.querySelector('[data-testid="router-mode-add-bend"]')?.click()`);
+      const addMode = await routerState();
+      assert.equal(addMode.mode, 'add-bend', 'Add Bend mode activates');
+      assert.match(addMode.hint, /Add Bend:/, 'Hint bar describes Add Bend mode');
+      await evalJs(`(() => {
+        const svg = document.querySelector('[data-testid="rework-router"] svg');
+        const r = svg.getBoundingClientRect();
+        const x = r.left + r.width * 0.6;
+        const y = r.top + r.height * 0.4;
+        const opts = { bubbles: true, cancelable: true, pointerId: 8, button: 0, clientX: x, clientY: y };
+        svg.dispatchEvent(new PointerEvent('pointerdown', opts));
+        svg.dispatchEvent(new PointerEvent('pointerup', opts));
+      })()`);
+      await waitFor("Boolean(document.querySelector('[data-testid=\"router-selected-bend\"]'))", 5000);
+      const withBend = await routerState();
+      assert.equal(withBend.hasSelectedBend, true, 'Add Bend click inserts and selects a bend');
+      assert.equal(withBend.undoDisabled, false, 'Undo enabled after bend insertion');
+
+      // Camera is preserved across the bend edit (no waypoint-derived rescale).
+      assert.equal(withBend.zoom, fitted.zoom, 'Bend insertion does not rescale the camera');
+      assert.equal(withBend.cx, fitted.cx, 'Bend insertion does not move the camera');
+
+      await evalJs(`document.querySelector('[data-testid="router-undo"]')?.click()`);
+      await waitFor("!document.querySelector('[data-testid=\"router-selected-bend\"]')", 5000);
+      await evalJs(`document.querySelector('[data-testid="router-redo"]')?.click()`);
+      await waitFor("Boolean(document.querySelector('[data-testid=\"router-selected-bend\"]'))", 5000);
+      // Clean up the inserted bend before the export checks.
+      await evalJs(`document.querySelector('[data-testid="router-undo"]')?.click()`);
+      await evalJs(`document.querySelector('[data-testid="router-mode-select"]')?.click()`);
       await evalJs(`document.querySelector('[data-testid="rework-tab-export"]')?.click()`);
       await waitFor("Boolean(document.querySelector('[data-testid=\"rework-export-html-btn\"]'))", 5000);
       const hasEcoBtn = await evalJs(`Boolean(document.querySelector('[data-testid="rework-copy-eco-btn"]'))`);
