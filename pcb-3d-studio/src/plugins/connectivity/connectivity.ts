@@ -4079,7 +4079,7 @@ export function buildPowerTreeFromRail(
             partNumber: first.partNumber,
             role: first.role,
             viaComponents,
-            collapsedNetNames: [...collapsedNets],
+            collapsedNetNames: collapsedNets.slice(0, POWER_TREE_CHAIN_CAP),
             chainTruncated: chainTruncated || nextChain.length > POWER_TREE_CHAIN_CAP,
           });
           if (firstDiscovery) {
@@ -4111,7 +4111,7 @@ export function buildPowerTreeFromRail(
             anchorNetId,
             anchorDepth,
             bridgeChain: truncated ? nextChain.slice(0, POWER_TREE_CHAIN_CAP) : nextChain,
-            collapsedNets: [...collapsedNets, nextNet.name],
+            collapsedNets: [...collapsedNets, nextNet.name].slice(0, POWER_TREE_CHAIN_CAP),
             chainTruncated: truncated,
             pathNetIds: new Set([...pathNetIds, nextNet.id]),
           });

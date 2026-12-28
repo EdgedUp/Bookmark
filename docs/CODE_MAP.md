@@ -1117,7 +1117,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L514: cap of 8 is checked per tag: later buckets are cut off once reached
 - L523: one tag may push past the cap (all its keys are collected)
 - (+20 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (2399 lines, 123 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (2401 lines, 123 cases)
 - L100: classification
 - L101: classifies rails, clock, reset, control, test, NC with evidence
 - L115: infers component kinds from refdes/part

@@ -1445,7 +1445,9 @@ describe('power tree series chains (collapsed non-V intermediates)', () => {
     expect(tree.edges).toHaveLength(1);
     expect(tree.edges[0].viaComponents).toHaveLength(16);
     expect(tree.edges[0].chainTruncated).toBe(true);
-    expect(tree.edges[0].collapsedNetNames).toHaveLength(17);
+    expect(tree.edges[0].collapsedNetNames).toEqual(
+      Array.from({ length: 16 }, (_, i) => `CAP_${i}`),
+    );
   });
 
   it('non-collapsed mode is unchanged: single-component edges, no collapsed nets', () => {
