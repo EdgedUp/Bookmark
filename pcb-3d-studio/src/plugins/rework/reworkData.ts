@@ -352,6 +352,12 @@ export interface ReworkBondPoint {
   xMm: number;
   yMm: number;
   kind: ReworkBondKind;
+  /**
+   * Arc length from A along the wire polyline (mm). Durable stake identity:
+   * bend edits reproject x/y at this distance. Optional for legacy/imported
+   * points, which migrate (nearest-segment projection) on first bend edit.
+   */
+  tMm?: number;
 }
 
 export interface ReworkMod {
@@ -1170,6 +1176,17 @@ function isFinitePoint2D(v: unknown): v is ReworkPoint2D {
   return typeof p.xMm === 'number' && Number.isFinite(p.xMm) && typeof p.yMm === 'number' && Number.isFinite(p.yMm);
 }
 
+const VALID_BOND_KINDS = new Set<ReworkBondKind>(['staking', 'strain-relief', 'tie-down']);
+
+/** Bond point: finite x/y, known kind, and tMm (when present) finite >= 0. */
+function isValidBondPoint(v: unknown): v is ReworkBondPoint {
+  if (!isFinitePoint2D(v)) return false;
+  const p = v as unknown as Record<string, unknown>;
+  if (p.kind !== undefined && !VALID_BOND_KINDS.has(p.kind as ReworkBondKind)) return false; // legacy points may omit kind
+  if (p.tMm !== undefined && (typeof p.tMm !== 'number' || !Number.isFinite(p.tMm) || p.tMm < 0)) return false;
+  return true;
+}
+
 /**
  * Schema-validates an imported JSON payload before it can replace or mutate
  * rework state. Returns only structurally valid mods plus rejection details.
@@ -1223,7 +1240,7 @@ export function validateReworkModsArray(input: unknown): {
       errors.push(`Entry #${i + 1} (${m.label}): invalid waypoints array`);
       continue;
     }
-    if (m.customBondPoints !== undefined && (!Array.isArray(m.customBondPoints) || !m.customBondPoints.every(isFinitePoint2D))) {
+    if (m.customBondPoints !== undefined && (!Array.isArray(m.customBondPoints) || !m.customBondPoints.every(isValidBondPoint))) {
       rejected += 1;
       errors.push(`Entry #${i + 1} (${m.label}): invalid customBondPoints array`);
       continue;
@@ -1305,6 +1322,13 @@ export function exportReworkMarkdown(boardName: string, allMods: readonly Rework
       lines.push(`- **Wire:** ${res.wire.spec} (${res.wire.insulation}, OD ${res.wire.odMm.toFixed(2)} mm, conductor ${res.wire.conductorOdMm.toFixed(2)} mm, ${res.wire.ampacityA} A / ${res.wire.voltageRatingV} V)`);
       lines.push(`- **Cut length (incl. ${mod.slackPct}% slack):** ${res.route.totalWithSlackMm.toFixed(1)} mm · **Min bend radius:** ≥ ${res.wire.minBendRadiusMm.toFixed(1)} mm · **Est. R:** ${(res.wireResistanceOhm * 1000).toFixed(1)} mΩ`);
       lines.push(`- **Bond points:** ${res.route.bondPoints.length} (${adhesive})`);
+      if (mod.customBondPoints && mod.customBondPoints.length > 0) {
+        const detail = [...mod.customBondPoints]
+          .sort((a, b) => (a.tMm ?? Infinity) - (b.tMm ?? Infinity))
+          .map((bp) => `${bp.kind} @ ${bp.tMm !== undefined ? `${bp.tMm.toFixed(1)} mm along wire` : 'legacy XY'} (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)})`)
+          .join('; ');
+        lines.push(`- **Custom stakes (from A):** ${detail}`);
+      }
     }
     if (mod.cutTraceRequired && mod.kind !== 'remove-component') {
       lines.push(`- **Cut Trace Required:** Isolate existing copper track (≥ 0.5 mm gap) and verify continuity before wiring.`);

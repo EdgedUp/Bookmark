@@ -8,10 +8,18 @@ import {
   evaluateReworkCompliance,
   isModPlaced,
   resolveWireSpec,
+  type ReworkBondKind,
+  type ReworkBondPoint,
   type ReworkMod,
   type ReworkPoint2D,
   type ReworkTerminationMode,
 } from './reworkData';
+import {
+  bondPointFromProjection,
+  bondPointTMm,
+  reprojectBondPoints,
+  seedBondPointsFromAuto,
+} from './reworkBondPoints';
 import {
   checkRouteObstacles,
   computeRouteCorners,
@@ -49,7 +57,15 @@ export interface ReworkRoutePreviewProps {
   onMoveWaypoint?: (index: number, pt: ReworkPoint2D) => void;
   onDeleteWaypoint?: (index: number) => void;
   onMoveCutPt?: (pt: ReworkPoint2D) => void;
-  onMoveBondPoint?: (index: number, pt: ReworkPoint2D) => void;
+  /** Stake drag commit: pt is projected onto the wire and carries tMm. */
+  onMoveBondPoint?: (index: number, pt: ReworkPoint2D & { tMm?: number }) => void;
+  /** Stake-mode click: projected bond point (panel seeds auto stakes first). */
+  onAddBondPoint?: (bp: ReworkBondPoint) => void;
+  onDeleteBondPoint?: (index: number) => void;
+  /** Cut-mode click: place/move the cut-trace marker. */
+  onPlaceCut?: (pt: ReworkPoint2D) => void;
+  /** Via-mode click: place/move the through-board transition via. */
+  onPlaceVia?: (pt: ReworkPoint2D) => void;
   onMoveViaPt?: (pt: ReworkPoint2D) => void;
   onSelectMod?: (id: string) => void;
   onUndo?: () => void;
@@ -65,7 +81,9 @@ type DragTarget =
   | { kind: 'via' }
   | null;
 
-type RouterMode = 'select' | 'add-bend';
+type RouterMode = 'select' | 'add-bend' | 'stake' | 'cut' | 'via';
+type LegendCategory = 'stake' | 'strain' | 'tie' | 'bend' | 'cut' | 'via' | 'obstacle' | 'deadbug';
+type PtWithT = ReworkPoint2D & { tMm?: number };
 
 interface Gesture {
   pointerId: number;
@@ -111,6 +129,10 @@ export function ReworkRoutePreview({
   onDeleteWaypoint,
   onMoveCutPt,
   onMoveBondPoint,
+  onAddBondPoint,
+  onDeleteBondPoint,
+  onPlaceCut,
+  onPlaceVia,
   onMoveViaPt,
   onSelectMod,
   onUndo,
@@ -128,7 +150,17 @@ export function ReworkRoutePreview({
   const [showGrid, setShowGrid] = useState(true);
   const [snapStepMm, setSnapStepMm] = useState<0 | 0.5 | 1>(0);
   const [drag, setDrag] = useState<DragTarget>(null);
-  const [dragPreviewPt, setDragPreviewPt] = useState<ReworkPoint2D | null>(null);
+  const [dragPreviewPt, setDragPreviewPt] = useState<PtWithT | null>(null);
+  const [stakeKind, setStakeKind] = useState<ReworkBondKind>('staking');
+  const [hiddenLegend, setHiddenLegend] = useState<ReadonlySet<LegendCategory>>(new Set());
+  const toggleLegend = (cat: LegendCategory) =>
+    setHiddenLegend((prev) => {
+      const next = new Set(prev);
+      if (next.has(cat)) next.delete(cat);
+      else next.add(cat);
+      return next;
+    });
+  const legendVisible = (cat: LegendCategory) => !hiddenLegend.has(cat);
   const [selectedWp, setSelectedWp] = useState<{ modId: string; index: number } | null>(null);
   const [hoverSeg, setHoverSeg] = useState<{ segmentIndex: number; midpoint: ReworkPoint2D } | null>(null);
   const [cursorMm, setCursorMm] = useState<ReworkPoint2D | null>(null);
@@ -140,21 +172,38 @@ export function ReworkRoutePreview({
     rawActiveMod && rawActiveMod.kind !== 'deadbug' && rawActiveMod.kind !== 'remove-component',
   );
   const canEditBends = hasWireKind && Boolean(onSetWaypoints || onAddWaypoint);
+  const canStake = hasWireKind && Boolean(onAddBondPoint);
+  const canPlaceCut = hasWireKind && Boolean(onPlaceCut);
+  const canPlaceVia = hasWireKind && Boolean(onPlaceVia);
 
   const activeMod = useMemo(() => {
     if (!rawActiveMod || !drag || !dragPreviewPt) return rawActiveMod;
     if (drag.kind === 'wp') {
       const next = [...rawActiveMod.waypoints];
       next[drag.index] = dragPreviewPt;
-      return { ...rawActiveMod, waypoints: next };
+      const preview = { ...rawActiveMod, waypoints: next };
+      // Stakes ride the wire live during the bend drag, not just on commit.
+      return preview.customBondPoints?.length
+        ? { ...preview, customBondPoints: reprojectBondPoints(buildReworkRoute(preview).points, preview.customBondPoints) }
+        : preview;
     }
     if (drag.kind === 'bond') {
-      const next = [...(rawActiveMod.customBondPoints ?? [])];
-      if (next[drag.index]) next[drag.index] = { ...next[drag.index], ...dragPreviewPt };
-      return { ...rawActiveMod, customBondPoints: next };
+      const base = rawActiveMod.customBondPoints?.length
+        ? [...rawActiveMod.customBondPoints]
+        : seedBondPointsFromAuto(
+            buildReworkRoute(rawActiveMod).points,
+            buildReworkRoute(rawActiveMod).bondPoints,
+          );
+      if (base[drag.index]) base[drag.index] = { ...base[drag.index], ...dragPreviewPt };
+      return { ...rawActiveMod, customBondPoints: base };
     }
     if (drag.kind === 'cut') return { ...rawActiveMod, cutPt: dragPreviewPt };
-    if (drag.kind === 'via') return { ...rawActiveMod, transitionViaPt: dragPreviewPt };
+    if (drag.kind === 'via') {
+      const preview = { ...rawActiveMod, transitionViaPt: dragPreviewPt };
+      return preview.customBondPoints?.length
+        ? { ...preview, customBondPoints: reprojectBondPoints(buildReworkRoute(preview).points, preview.customBondPoints) }
+        : preview;
+    }
     return rawActiveMod;
   }, [rawActiveMod, drag, dragPreviewPt]);
 
@@ -347,7 +396,7 @@ export function ReworkRoutePreview({
   } | null>(null);
   const pendingSelectRef = useRef<string | null>(null);
   const suppressContextMenuRef = useRef(false);
-  const dragOriginalRef = useRef<ReworkPoint2D | null>(null);
+  const dragOriginalRef = useRef<PtWithT | null>(null);
   const hoveredRef = useRef(false);
 
   const cancelDrag = () => {
@@ -357,7 +406,7 @@ export function ReworkRoutePreview({
     dragOriginalRef.current = null;
   };
 
-  const startHandleDrag = (e: ReactPointerEvent, target: Exclude<DragTarget, null>, original: ReworkPoint2D) => {
+  const startHandleDrag = (e: ReactPointerEvent, target: Exclude<DragTarget, null>, original: PtWithT) => {
     if (e.button !== 0) return; // right/middle press pans (or clean right-click deletes)
     e.stopPropagation();
     pendingSelectRef.current = null;
@@ -422,8 +471,15 @@ export function ReworkRoutePreview({
     }
 
     if (drag) {
-      const pt = clientToMm(e.clientX, e.clientY, true);
-      if (pt) setDragPreviewPt(pt);
+      const rawPt = clientToMm(e.clientX, e.clientY);
+      if (!rawPt) return;
+      if (drag.kind === 'bond' && activeRoute) {
+        // Stakes ride the wire: preview is the projection, with arc length.
+        const bp = bondPointFromProjection(activeRoute.points, rawPt);
+        if (bp) setDragPreviewPt({ xMm: bp.xMm, yMm: bp.yMm, tMm: bp.tMm });
+      } else {
+        setDragPreviewPt(snapPt(rawPt));
+      }
       return;
     }
 
@@ -446,7 +502,7 @@ export function ReworkRoutePreview({
     }
 
     // Hover: highlight nearest active-wire segment + midpoint handle.
-    if (activeRoute && canEditBends && raw) {
+    if (activeRoute && (canEditBends || canStake) && (mode === 'select' || mode === 'add-bend' || mode === 'stake') && raw) {
       const near = nearestRouteSegment(activeRoute.points, raw);
       if (near && near.distanceMm <= 10 / cameraRef.current.zoom) {
         setHoverSeg((prev) =>
@@ -474,9 +530,11 @@ export function ReworkRoutePreview({
     if (drag) {
       const original = dragOriginalRef.current ?? dragPreviewPt ?? { xMm: 0, yMm: 0 };
       const { commit } = resolveDragEnd(original, dragPreviewPt, cancelled);
-      if (commit && (commit.xMm !== original.xMm || commit.yMm !== original.yMm)) {
+      const commitT = dragPreviewPt?.tMm;
+      if (commit && (commit.xMm !== original.xMm || commit.yMm !== original.yMm ||
+          (commitT !== undefined && Math.abs(commitT - (original.tMm ?? -1)) > 0.001))) {
         if (drag.kind === 'wp') onMoveWaypoint?.(drag.index, commit);
-        else if (drag.kind === 'bond') onMoveBondPoint?.(drag.index, commit);
+        else if (drag.kind === 'bond') onMoveBondPoint?.(drag.index, { ...commit, tMm: commitT });
         else if (drag.kind === 'cut') onMoveCutPt?.(commit);
         else if (drag.kind === 'via') onMoveViaPt?.(commit);
       }
@@ -502,6 +560,16 @@ export function ReworkRoutePreview({
       onSelectMod?.(pendingSelect);
     } else if (mode === 'add-bend' && canEditBends) {
       insertAtClient(e.clientX, e.clientY, false);
+    } else if (mode === 'stake' && canStake && activeRoute) {
+      const rawPt = clientToMm(e.clientX, e.clientY);
+      const bp = rawPt ? bondPointFromProjection(activeRoute.points, rawPt, stakeKind) : null;
+      if (bp) onAddBondPoint?.(bp);
+    } else if (mode === 'cut' && canPlaceCut) {
+      const rawPt = clientToMm(e.clientX, e.clientY, true);
+      if (rawPt) onPlaceCut?.(rawPt);
+    } else if (mode === 'via' && canPlaceVia) {
+      const rawPt = clientToMm(e.clientX, e.clientY, true);
+      if (rawPt) onPlaceVia?.(rawPt);
     } else if (mode === 'select') {
       setSelectedWp(null);
     }
@@ -524,7 +592,7 @@ export function ReworkRoutePreview({
     const panStep = e.shiftKey ? 120 : 40;
     switch (e.key) {
       case 'Escape':
-        if (mode === 'add-bend') setMode('select');
+        if (mode !== 'select') setMode('select');
         else setSelectedWp(null);
         break;
       case 'Delete':
@@ -571,6 +639,10 @@ export function ReworkRoutePreview({
       case 'b':
       case 'B':
         if (canEditBends) setMode('add-bend');
+        break;
+      case 's':
+      case 'S':
+        if (canStake) setMode('stake');
         break;
       default:
         break;
@@ -629,7 +701,13 @@ export function ReworkRoutePreview({
 
   const scaleBar = niceScaleBar(camera.zoom);
   const hint =
-    mode === 'add-bend'
+    mode === 'stake'
+      ? 'Stake: click the wire to place a stake at that point (first stake keeps the auto stakes as custom). Drag a stake along the wire, right-click a stake to delete it, Esc for Select.'
+      : mode === 'cut'
+        ? 'Cut: click to place the cut-trace marker there (enables cut-trace isolation). Drag the marker to move it, Esc for Select.'
+        : mode === 'via'
+          ? 'Via: click to place the through-board transition via there (wire continues on the opposite side). Drag the via to move it, Esc for Select.'
+          : mode === 'add-bend'
       ? 'Add Bend: click the wire to insert a bend at that point (or click anywhere to drop one, ordered by nearest segment). Drag empty space to pan, Esc for Select.'
       : selectedIndex !== null
         ? `Bend ${selectedIndex + 1} selected: drag to move, Delete or right-click to remove, edit XY below. Esc deselects.`
@@ -679,12 +757,34 @@ export function ReworkRoutePreview({
             title={canEditBends ? 'Add Bend mode (B): click the wire to insert a bend there' : 'Add Bend needs an active wire mod'}>
             Add Bend
           </button>
-          {(['Stake', 'Cut', 'Via'] as const).map((label) => (
-            <button key={label} type="button" disabled className={btnCls(false, true)}
-              title={`${label} placement arrives in Phase 3 (staking / cut / via tools)`}>
-              {label}
-            </button>
-          ))}
+          <button type="button" data-testid="router-mode-stake" aria-pressed={mode === 'stake'}
+            disabled={!canStake}
+            onClick={() => setMode('stake')} className={btnCls(mode === 'stake', !canStake)}
+            title={canStake ? 'Stake mode (S): click the wire to place a staking / strain-relief / tie-down point' : 'Stake needs an active wire mod'}>
+            Stake
+          </button>
+          <button type="button" data-testid="router-mode-cut" aria-pressed={mode === 'cut'}
+            disabled={!canPlaceCut}
+            onClick={() => setMode('cut')} className={btnCls(mode === 'cut', !canPlaceCut)}
+            title={canPlaceCut ? 'Cut mode: click to place the cut-trace marker' : 'Cut needs an active wire mod'}>
+            Cut
+          </button>
+          <button type="button" data-testid="router-mode-via" aria-pressed={mode === 'via'}
+            disabled={!canPlaceVia}
+            onClick={() => setMode('via')} className={btnCls(mode === 'via', !canPlaceVia)}
+            title={canPlaceVia ? 'Via mode: click to place the through-board transition via' : 'Via needs an active wire mod'}>
+            Via
+          </button>
+          {mode === 'stake' && (
+            <select data-testid="router-stake-kind" aria-label="Stake kind"
+              className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[9px] text-slate-300"
+              value={stakeKind} onChange={(e) => setStakeKind(e.target.value as ReworkBondKind)}
+              title="Kind for newly placed stakes">
+              <option value="staking">Staking</option>
+              <option value="strain-relief">Strain relief</option>
+              <option value="tie-down">Tie-down</option>
+            </select>
+          )}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-400">
@@ -734,7 +834,7 @@ export function ReworkRoutePreview({
           height={H}
           viewBox={`0 0 ${vp.width} ${vp.height}`}
           className={`block select-none ${
-            isPanning || drag !== null ? 'cursor-grabbing' : mode === 'add-bend' && canEditBends ? 'cursor-crosshair' : 'cursor-grab'
+            isPanning || drag !== null ? 'cursor-grabbing' : mode !== 'select' ? 'cursor-crosshair' : 'cursor-grab'
           }`}
           style={{ touchAction: 'none' }}
           role="img"
@@ -779,7 +879,7 @@ export function ReworkRoutePreview({
             );
           })()}
 
-          {visibleObstacles.map((obs) => {
+          {legendVisible('obstacle') && visibleObstacles.map((obs) => {
             const p1 = toSvg(obs.minXMm, obs.maxYMm);
             const p2 = toSvg(obs.maxXMm, obs.minYMm);
             const rw = Math.max(2, p2.x - p1.x);
@@ -840,7 +940,7 @@ export function ReworkRoutePreview({
                       stroke={mod.wireColorHex || '#f8fafc'}
                       strokeWidth={isActive ? 2.6 : 1.7} strokeLinecap="round" strokeLinejoin="round" />
                     {/* Hovered segment highlight + midpoint insert handle */}
-                    {hoverHere && canEditBends && (() => {
+                    {hoverHere && canEditBends && (mode === 'select' || mode === 'add-bend') && (() => {
                       const a = toSvg(route.points[hoverHere.segmentIndex].xMm, route.points[hoverHere.segmentIndex].yMm);
                       const b = toSvg(route.points[hoverHere.segmentIndex + 1].xMm, route.points[hoverHere.segmentIndex + 1].yMm);
                       const m = toSvg(hoverHere.midpoint.xMm, hoverHere.midpoint.yMm);
@@ -867,20 +967,36 @@ export function ReworkRoutePreview({
                       ? mod.customBondPoints
                       : route.bondPoints.map((bp) => ({ ...bp, kind: 'staking' as const }))
                     ).map((bp, i) => {
+                      const cat: LegendCategory = bp.kind === 'strain-relief' ? 'strain' : bp.kind === 'tie-down' ? 'tie' : 'stake';
+                      if (!legendVisible(cat)) return null;
                       const s = toSvg(bp.xMm, bp.yMm);
                       const fill = bp.kind === 'strain-relief' ? '#14b8a6' : bp.kind === 'tie-down' ? '#38bdf8' : '#10b981';
-                      const canDragBond = isActive && Boolean(onMoveBondPoint) && Boolean(mod.customBondPoints?.length);
+                      const isCustom = Boolean(mod.customBondPoints?.length);
+                      const canDragBond = isActive && Boolean(onMoveBondPoint);
+                      const canDeleteBond = isActive && Boolean(onDeleteBondPoint);
+                      const tMm = bondPointTMm(route.points, bp as ReworkBondPoint);
                       return (
                         <circle key={`${mod.id}-bond-${i}`} cx={s.x} cy={s.y}
                           r={isActive ? 3.4 : 2} fill={fill} stroke="#020617" strokeWidth={0.8}
+                          data-testid={isActive ? `router-stake-${i}` : undefined}
+                          data-custom={isCustom ? 'true' : 'false'}
+                          data-t-mm={tMm.toFixed(2)}
                           className={canDragBond ? 'cursor-grab' : undefined}
-                          onPointerDown={(e) => { if (canDragBond) startHandleDrag(e, { kind: 'bond', index: i }, bp); }}
+                          onPointerDown={(e) => { if (canDragBond) startHandleDrag(e, { kind: 'bond', index: i }, { ...bp, tMm }); }}
+                          onContextMenu={(e) => {
+                            if (!canDeleteBond) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (!suppressContextMenuRef.current) onDeleteBondPoint?.(i);
+                            suppressContextMenuRef.current = false;
+                          }}
+                          onDoubleClick={(e) => e.stopPropagation()}
                           onClick={(e) => { if (canDragBond) e.stopPropagation(); }}>
-                          <title>{`${bp.kind} bond ${i + 1} (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)${canDragBond ? ' — drag to move' : ''}`}</title>
+                          <title>{`${bp.kind} stake ${i + 1} — ${tMm.toFixed(1)} mm along wire (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)${isCustom ? '' : ' · auto'}${canDragBond ? ' — drag along wire' : ''}${canDeleteBond ? ', right-click to delete' : ''}`}</title>
                         </circle>
                       );
                     })}
-                    {mod.cutTraceRequired && mod.cutPt && (() => {
+                    {legendVisible('cut') && mod.cutTraceRequired && mod.cutPt && (() => {
                       const sc = toSvg(mod.cutPt.xMm, mod.cutPt.yMm);
                       const canDragCut = isActive && Boolean(onMoveCutPt);
                       return (
@@ -894,7 +1010,7 @@ export function ReworkRoutePreview({
                         </g>
                       );
                     })()}
-                    {mod.toSide && mod.toSide !== mod.side && mod.transitionViaPt && (() => {
+                    {legendVisible('via') && mod.toSide && mod.toSide !== mod.side && mod.transitionViaPt && (() => {
                       const sv = toSvg(mod.transitionViaPt.xMm, mod.transitionViaPt.yMm);
                       const canDragVia = isActive && Boolean(onMoveViaPt);
                       return (
@@ -922,7 +1038,7 @@ export function ReworkRoutePreview({
                         </g>
                       );
                     })}
-                    {isActive && mod.waypoints.map((wp, wi) => {
+                    {isActive && legendVisible('bend') && mod.waypoints.map((wp, wi) => {
                       const sw = toSvg(wp.xMm, wp.yMm);
                       const isSelected = selectedIndex === wi;
                       return (
@@ -955,7 +1071,7 @@ export function ReworkRoutePreview({
                     })}
                   </>
                 )}
-                {mod.components.length > 0 && (
+                {legendVisible('deadbug') && mod.components.length > 0 && (
                   <g>
                     <rect x={mid.x - 15} y={mid.y - 7} width={30} height={14} rx={2}
                       fill="#451a03" stroke="#f59e0b" strokeWidth={1.2} />
@@ -1054,18 +1170,27 @@ export function ReworkRoutePreview({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[9px] text-slate-400">
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-400" /> A</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-cyan-400" /> B</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-amber-400 bg-slate-950" /> Lifted</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-400" /> Stake</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-teal-400" /> Strain</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-sky-400" /> Tie</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-fuchsia-400 bg-slate-950" /> Bend</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-rose-400 bg-rose-950" /> Cut</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-fuchsia-300 bg-slate-950" /> Via</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm border border-rose-400 bg-rose-950" /> Obstacle</span>
-        <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm border border-amber-400 bg-amber-950" /> Deadbug</span>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[9px] text-slate-400" aria-label="Router legend (click to show/hide)">
+        <span className="inline-flex items-center gap-1" title="Wire start termination (A)"><span className="h-2 w-2 rounded-full bg-amber-400" /> A</span>
+        <span className="inline-flex items-center gap-1" title="Wire end termination (B)"><span className="h-2 w-2 rounded-full bg-cyan-400" /> B</span>
+        <span className="inline-flex items-center gap-1" title="Lifted lead termination"><span className="h-2 w-2 rounded-full border border-amber-400 bg-slate-950" /> Lifted</span>
+        {([
+          ['stake', 'Stake', 'bg-emerald-400', 'Adhesive staking points — click to show/hide'],
+          ['strain', 'Strain', 'bg-teal-400', 'Strain-relief bond points — click to show/hide'],
+          ['tie', 'Tie', 'bg-sky-400', 'Tie-down points — click to show/hide'],
+          ['bend', 'Bend/Waypoint', 'border border-fuchsia-400 bg-slate-950', 'Bend waypoints — click to show/hide'],
+          ['cut', 'Cut', 'border border-rose-400 bg-rose-950', 'Cut-trace marker — click to show/hide'],
+          ['via', 'Via', 'border border-fuchsia-300 bg-slate-950', 'Through-board transition via — click to show/hide'],
+          ['obstacle', 'Obstacle', 'rounded-sm border border-rose-400 bg-rose-950', 'Component/hole obstacles — click to show/hide'],
+          ['deadbug', 'Deadbug', 'rounded-sm border border-amber-400 bg-amber-950', 'Deadbug / series component — click to show/hide'],
+        ] as const).map(([cat, label, swatch, title]) => (
+          <button key={cat} type="button" data-testid={`router-legend-${cat}`}
+            aria-pressed={legendVisible(cat)} title={title}
+            onClick={() => toggleLegend(cat)}
+            className={`inline-flex items-center gap-1 rounded px-0.5 hover:bg-slate-800 ${legendVisible(cat) ? '' : 'opacity-40 line-through'}`}>
+            <span className={`h-2 w-2 rounded-full ${swatch}`} /> {label}
+          </button>
+        ))}
       </div>
     </div>
   );

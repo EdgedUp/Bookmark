@@ -20,6 +20,7 @@ import {
   isModPlaced,
   validateBusReworkPairs,
   type ReworkBondKind,
+  type ReworkBondPoint,
   type ReworkComponent,
   type ReworkExitDir,
   type ReworkKind,
@@ -48,6 +49,15 @@ import {
   type ReworkStatus,
   type ReworkTravelerSnapshot,
 } from './reworkRouting';
+import {
+  addBondPointSeeded,
+  analyzeBondSpacing,
+  autoStakePoints,
+  bondPointFromProjection,
+  mirrorBondPoints,
+  reprojectBondPoints,
+  seedBondPointsFromAuto,
+} from './reworkBondPoints';
 import { ReworkComplianceCard } from './ReworkComplianceCard';
 import { ReworkExportTab } from './ReworkExportTab';
 import { ReworkModList } from './ReworkModList';
@@ -128,6 +138,7 @@ export function ReworkPanel({
   const [busToRaw, setBusToRaw] = useState('');
   const [searchQuery, setSearchQuery] = useState<{ from: string; to: string }>({ from: '', to: '' });
   const [viaFilter, setViaFilter] = useState('');
+  const [autoStakeSpacing, setAutoStakeSpacing] = useState<string | null>(null);
 
   // Undo / Redo stacks (capped at 30 snapshots)
   const pastRef = useRef<ReworkMod[][]>([]);
@@ -316,8 +327,35 @@ export function ReworkPanel({
 
   const updateActive = (patch: Partial<ReworkMod>) => {
     if (!activeMod) return;
-    commitMods(mods.map((m) => (m.id === activeMod.id ? { ...m, ...patch } : m)));
+    let nextPatch = patch;
+    // Stakes ride the wire: any route-geometry change (bend add/move/delete/
+    // clear, endpoint move, via move, route style, auto-route, bend relax,
+    // XY edits) reprojects custom stakes at their arc length tMm; legacy
+    // x/y-only stakes snap to the nearest segment and gain a tMm. Patches
+    // that set customBondPoints themselves (stake edits, swap) opt out.
+    const routeKeys: Array<keyof ReworkMod> = ['waypoints', 'fromPt', 'toPt', 'transitionViaPt', 'routeStyle', 'toSide'];
+    if (
+      activeMod.customBondPoints?.length &&
+      !('customBondPoints' in patch) &&
+      routeKeys.some((k) => k in patch)
+    ) {
+      const nextMod = { ...activeMod, ...patch };
+      nextPatch = {
+        ...patch,
+        customBondPoints: reprojectBondPoints(buildReworkRoute(nextMod).points, activeMod.customBondPoints),
+      };
+    }
+    commitMods(mods.map((m) => (m.id === activeMod.id ? { ...m, ...nextPatch } : m)));
   };
+
+  /** Effective stakes for display/editing: custom, or auto seeded with tMm. */
+  const effectiveBondPoints = (mod: ReworkMod): { points: ReworkBondPoint[]; isCustom: boolean } => {
+    if (mod.customBondPoints?.length) return { points: mod.customBondPoints, isCustom: true };
+    const route = buildReworkRoute(mod);
+    return { points: seedBondPointsFromAuto(route.points, route.bondPoints), isCustom: false };
+  };
+  const commitBondPoints = (next: ReworkBondPoint[]) =>
+    updateActive({ customBondPoints: next.length ? next : undefined });
 
   const handleCreateMod = (kind: ReworkKind, pick: 'from' | 'to' | null = 'from') => {
     const next = createDefaultReworkMod(mods.length + 1, kind);
@@ -388,7 +426,14 @@ export function ReworkPanel({
 
   const handleSwapEnds = () => {
     if (!activeMod || activeMod.kind === 'remove-component') return;
+    const routePts = buildReworkRoute(activeMod).points;
     updateActive({
+      waypoints: [...activeMod.waypoints].reverse(),
+      ...(activeMod.customBondPoints?.length
+        ? { customBondPoints: mirrorBondPoints(routePts, activeMod.customBondPoints) }
+        : {}),
+      side: activeMod.toSide ?? activeMod.side,
+      toSide: activeMod.toSide ? activeMod.side : undefined,
       fromTarget: activeMod.toTarget,
       fromPt: activeMod.toPt,
       fromTargetResolved: activeMod.toTargetResolved,
@@ -675,8 +720,24 @@ export function ReworkPanel({
               onMoveWaypoint={activeMod ? (idx, pt) => updateActive({ waypoints: activeMod.waypoints.map((wp, i) => (i === idx ? pt : wp)) }) : undefined}
               onDeleteWaypoint={activeMod ? (idx) => updateActive({ waypoints: activeMod.waypoints.filter((_, i) => i !== idx) }) : undefined}
               onMoveCutPt={activeMod ? (pt) => updateActive({ cutPt: pt }) : undefined}
-              onMoveBondPoint={activeMod ? (idx, pt) => updateActive({
-                customBondPoints: (activeMod.customBondPoints ?? []).map((bp, i) => (i === idx ? { ...bp, xMm: pt.xMm, yMm: pt.yMm } : bp)),
+              onMoveBondPoint={activeMod ? (idx, pt) => {
+                const { points } = effectiveBondPoints(activeMod);
+                commitBondPoints(points.map((bp, i) => (i === idx ? { ...bp, xMm: pt.xMm, yMm: pt.yMm, tMm: pt.tMm } : bp)));
+              } : undefined}
+              onAddBondPoint={activeMod ? (bp) => {
+                const route = buildReworkRoute(activeMod);
+                commitBondPoints(addBondPointSeeded(route.points, activeMod.customBondPoints, route.bondPoints, bp));
+              } : undefined}
+              onDeleteBondPoint={activeMod ? (idx) => {
+                const { points } = effectiveBondPoints(activeMod);
+                commitBondPoints(points.filter((_, i) => i !== idx));
+              } : undefined}
+              onPlaceCut={activeMod ? (pt) => updateActive({ cutTraceRequired: true, cutPt: pt }) : undefined}
+              onPlaceVia={activeMod ? (pt) => updateActive({
+                toSide: activeMod.toSide && activeMod.toSide !== activeMod.side
+                  ? activeMod.toSide
+                  : (activeMod.side === 'TOP' ? 'BOT' : 'TOP'),
+                transitionViaPt: pt,
               }) : undefined}
               onMoveViaPt={activeMod ? (pt) => updateActive({ transitionViaPt: pt }) : undefined}
             />
@@ -1284,11 +1345,26 @@ export function ReworkPanel({
                           {ADHESIVE_SPECS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
                         </select></label>
 
-                      {/* Custom Bond / Staking Points Editor */}
-                      <details className="rounded border border-slate-800/80 bg-slate-950/60 p-1.5 text-[10px]">
+                      {/* Bond / Staking Points: sorted by arc length, spacing-checked */}
+                      {(() => {
+                        const { points: effPoints, isCustom } = effectiveBondPoints(activeMod);
+                        const analysis = analyzeBondSpacing(
+                          compliance.route.points, effPoints,
+                          compliance.wire.maxBondSpacingMm,
+                          compliance.route.segmentSides, activeMod.side,
+                        );
+                        const spacingVal = autoStakeSpacing ?? String(compliance.wire.maxBondSpacingMm);
+                        const spacingNum = Number(spacingVal);
+                        const editPoint = (idx: number, next: ReworkBondPoint) =>
+                          commitBondPoints(effPoints.map((x, j) => (j === idx ? next : x)));
+                        return (
+                      <details className="rounded border border-slate-800/80 bg-slate-950/60 p-1.5 text-[10px]" open={isCustom}>
                         <summary className="flex cursor-pointer items-center justify-between text-emerald-300">
-                          <span>Bond / Staking Points ({activeMod.customBondPoints?.length ? `${activeMod.customBondPoints.length} custom` : `${compliance.route.bondPoints.length} auto`})</span>
-                          {activeMod.customBondPoints && activeMod.customBondPoints.length > 0 && (
+                          <span data-testid="rework-stake-summary">
+                            Bond / Staking Points ({isCustom ? `${effPoints.length} custom` : `${effPoints.length} auto`})
+                            {analysis.hasViolation && <span className="text-rose-300"> · ⚠ gap &gt; {analysis.maxSpacingMm}mm</span>}
+                          </span>
+                          {isCustom && (
                             <button
                               type="button"
                               onClick={(e) => { e.preventDefault(); updateActive({ customBondPoints: undefined }); }}
@@ -1299,64 +1375,117 @@ export function ReworkPanel({
                           )}
                         </summary>
                         <div className="mt-1.5 space-y-1">
-                          {(activeMod.customBondPoints ?? []).map((bp, bi) => (
-                            <div key={bi} className="grid grid-cols-[1fr_1fr_92px_auto] items-center gap-1">
-                              <input
-                                type="number"
-                                step="0.5"
-                                className={`${inputCls} py-0.5 font-mono text-[10px]`}
-                                value={bp.xMm}
-                                onChange={(e) => updateActive({
-                                  customBondPoints: (activeMod.customBondPoints ?? []).map((x, j) => (j === bi ? { ...x, xMm: Number(e.target.value) || 0 } : x)),
-                                })}
-                              />
-                              <input
-                                type="number"
-                                step="0.5"
-                                className={`${inputCls} py-0.5 font-mono text-[10px]`}
-                                value={bp.yMm}
-                                onChange={(e) => updateActive({
-                                  customBondPoints: (activeMod.customBondPoints ?? []).map((x, j) => (j === bi ? { ...x, yMm: Number(e.target.value) || 0 } : x)),
-                                })}
-                              />
-                              <select
-                                className={`${inputCls} py-0.5 text-[9px]`}
-                                value={bp.kind}
-                                onChange={(e) => updateActive({
-                                  customBondPoints: (activeMod.customBondPoints ?? []).map((x, j) => (j === bi ? { ...x, kind: e.target.value as ReworkBondKind } : x)),
-                                })}
-                              >
-                                <option value="staking">Staking</option>
-                                <option value="strain-relief">Strain relief</option>
-                                <option value="tie-down">Tie-down</option>
-                              </select>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = (activeMod.customBondPoints ?? []).filter((_, j) => j !== bi);
-                                  updateActive({ customBondPoints: next.length ? next : undefined });
-                                }}
-                                className="p-0.5 text-slate-500 hover:text-rose-300"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
+                          {!isCustom && (
+                            <div className="text-[9px] text-slate-400">
+                              Auto-spaced stakes. Adding, dragging, editing or deleting one keeps the rest as custom stakes.
+                            </div>
+                          )}
+                          <div data-testid="rework-stake-list" className="space-y-1">
+                          {analysis.entries.map((entry, si) => (
+                            <div key={entry.index} data-testid="rework-stake-row"
+                              className={`rounded border px-1 py-0.5 ${entry.gapExceeds ? 'border-rose-700/70 bg-rose-950/30' : 'border-slate-800'}`}>
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <span className="font-mono font-semibold text-emerald-300">S{si + 1}</span>
+                                <span className="font-mono text-slate-300" title="Distance along wire from A">
+                                  {entry.tMm.toFixed(1)}mm
+                                </span>
+                                <span className="rounded bg-slate-800 px-1 font-mono text-[8px] text-slate-300" title="Board side at this stake">
+                                  {entry.side}
+                                </span>
+                                <span className={`font-mono text-[9px] ${entry.gapExceeds ? 'font-semibold text-rose-300' : 'text-slate-500'}`}
+                                  title={`Gap from previous stake/A (max ${analysis.maxSpacingMm} mm)`}>
+                                  gap {entry.gapFromPrevMm.toFixed(1)}mm{entry.gapExceeds ? ' ⚠' : ''}
+                                </span>
+                                <span className="flex-1" />
+                                <select
+                                  aria-label={`Stake S${si + 1} kind`}
+                                  className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[9px] text-slate-200"
+                                  value={entry.bp.kind}
+                                  onChange={(e) => editPoint(entry.index, { ...entry.bp, kind: e.target.value as ReworkBondKind })}
+                                >
+                                  <option value="staking">Staking</option>
+                                  <option value="strain-relief">Strain relief</option>
+                                  <option value="tie-down">Tie-down</option>
+                                </select>
+                                <button
+                                  type="button" aria-label={`Delete stake S${si + 1}`}
+                                  title="Delete stake"
+                                  onClick={() => commitBondPoints(effPoints.filter((_, j) => j !== entry.index))}
+                                  className="p-0.5 text-slate-500 hover:text-rose-300"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                              <div className="mt-0.5 grid grid-cols-2 items-center gap-1">
+                                {(['xMm', 'yMm'] as const).map((axis) => (
+                                  <label key={axis} className="flex items-center gap-1 text-[9px] text-slate-500">
+                                    {axis === 'xMm' ? 'X' : 'Y'}
+                                    <input
+                                      type="number" step="0.5" aria-label={`Stake S${si + 1} ${axis === 'xMm' ? 'X' : 'Y'} mm`}
+                                      className={`${inputCls} py-0.5 font-mono text-[10px]`}
+                                      value={entry.bp[axis]}
+                                      onChange={(e) => {
+                                        const edited = { ...entry.bp, [axis]: Number(e.target.value) || 0 };
+                                        const snapped = bondPointFromProjection(compliance.route.points, edited, entry.bp.kind);
+                                        editPoint(entry.index, snapped ?? edited);
+                                      }}
+                                    />
+                                  </label>
+                                ))}
+                              </div>
                             </div>
                           ))}
-                          <div className="flex items-center gap-1 pt-0.5">
+                          </div>
+                          <div data-testid="rework-stake-gaps" className="flex flex-wrap gap-1 text-[9px]">
+                            {analysis.gaps.map((g, gi) => (
+                              <span key={gi} data-exceeds={g.exceeds ? 'true' : 'false'}
+                                title={`${g.fromLabel} → ${g.toLabel}: ${g.gapMm.toFixed(1)} mm (max ${analysis.maxSpacingMm} mm)`}
+                                className={`rounded px-1 py-0.5 font-mono ${g.exceeds ? 'bg-rose-950/70 font-semibold text-rose-200 ring-1 ring-rose-600/70' : 'bg-slate-900 text-slate-400'}`}>
+                                {g.fromLabel}→{g.toLabel} {g.gapMm.toFixed(1)}mm{g.exceeds ? ' ⚠' : ''}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
                             <button
                               type="button"
+                              data-testid="rework-add-stake-btn"
                               className={btnCls}
+                              title="Add a stake at the wire midpoint (keeps existing auto stakes as custom)"
                               onClick={() => {
-                                const mid = compliance.route.midpoint;
-                                const existing = activeMod.customBondPoints ?? compliance.route.bondPoints.map((p) => ({ ...p, kind: 'staking' as ReworkBondKind }));
-                                updateActive({ customBondPoints: [...existing, { xMm: Number(mid.xMm.toFixed(2)), yMm: Number(mid.yMm.toFixed(2)), kind: 'staking' }] });
+                                const mid = bondPointFromProjection(compliance.route.points, compliance.route.midpoint, 'staking');
+                                if (mid) commitBondPoints(addBondPointSeeded(
+                                  compliance.route.points, activeMod.customBondPoints, compliance.route.bondPoints, mid,
+                                ));
                               }}
                             >
-                              <Plus className="h-3 w-3" /> Add Bond Point
+                              <Plus className="h-3 w-3" /> Add Stake
+                            </button>
+                            <label className="inline-flex items-center gap-1 text-[9px] text-slate-400">
+                              Auto-stake every
+                              <input
+                                type="number" min="1" step="1" aria-label="Auto-stake spacing mm"
+                                data-testid="rework-autostake-spacing"
+                                className="w-14 rounded border border-slate-700 bg-slate-900 px-1 py-0.5 font-mono text-[10px] text-slate-100"
+                                value={spacingVal}
+                                onChange={(e) => setAutoStakeSpacing(e.target.value)}
+                              />
+                              mm
+                            </label>
+                            <button
+                              type="button"
+                              data-testid="rework-autostake-btn"
+                              className={btnCls}
+                              disabled={!Number.isFinite(spacingNum) || spacingNum <= 0 || analysis.totalMm <= 0}
+                              title="Replace custom stakes with evenly spaced interior stakes (all gaps incl. endpoints ≤ spacing; undoable)"
+                              onClick={() => commitBondPoints(autoStakePoints(compliance.route.points, spacingNum))}
+                            >
+                              Auto-Stake
                             </button>
                           </div>
                         </div>
                       </details>
+                        );
+                      })()}
 
                       <label className="inline-flex cursor-pointer items-center gap-1.5 text-[10px] text-slate-300">
                         <input

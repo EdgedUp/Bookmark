@@ -139,6 +139,57 @@ test('Headless Chrome E2E: Rework workspace smoke test (open workspace, add wire
       // Clean up the inserted bend before the export checks.
       await evalJs(`document.querySelector('[data-testid="router-undo"]')?.click()`);
       await evalJs(`document.querySelector('[data-testid="router-mode-select"]')?.click()`);
+
+      // Phase 3 staking: Stake mode + kind selector, click wire adds a
+      // custom stake (projected onto the wire, tMm stamped), panel lists it.
+      await evalJs(`document.querySelector('[data-testid="router-mode-stake"]')?.click()`);
+      const stakeMode = await routerState();
+      assert.equal(stakeMode.mode, 'stake', 'Stake mode activates');
+      assert.match(stakeMode.hint, /Stake:/, 'Hint bar describes Stake mode');
+      const hasKindSelector = await evalJs(`Boolean(document.querySelector('[data-testid="router-stake-kind"]'))`);
+      assert.equal(hasKindSelector, true, 'Stake kind selector appears in Stake mode');
+      await evalJs(`(() => {
+        const svg = document.querySelector('[data-testid="rework-router"] svg');
+        const r = svg.getBoundingClientRect();
+        const opts = { bubbles: true, cancelable: true, pointerId: 9, button: 0,
+          clientX: r.left + r.width * 0.6, clientY: r.top + r.height * 0.4 };
+        svg.dispatchEvent(new PointerEvent('pointerdown', opts));
+        svg.dispatchEvent(new PointerEvent('pointerup', opts));
+      })()`);
+      // The smoke mod is unplaced (no A/B targets), so the router does not
+      // draw its wire/stakes; assert through the panel stake list instead.
+      await waitFor("document.querySelectorAll('[data-testid=\"rework-stake-row\"]').length >= 1", 5000);
+      const stakeInfo = await evalJs(`(() => ({
+        panelRows: document.querySelectorAll('[data-testid="rework-stake-row"]').length,
+        summary: document.querySelector('[data-testid="rework-stake-summary"]')?.textContent || '',
+        rowText: document.querySelector('[data-testid="rework-stake-row"]')?.textContent || '',
+        hasGaps: Boolean(document.querySelector('[data-testid="rework-stake-gaps"]')),
+        hasAutoStake: Boolean(document.querySelector('[data-testid="rework-autostake-btn"]')),
+      }))()`);
+      assert.ok(stakeInfo.panelRows >= 1, 'Panel stake list shows the stake');
+      assert.match(stakeInfo.summary, /custom/, 'Stake click creates a custom stake set');
+      assert.match(stakeInfo.rowText, /mm/, 'Stake row shows position along wire');
+      assert.equal(stakeInfo.hasGaps, true, 'Panel shows spacing gaps');
+      assert.equal(stakeInfo.hasAutoStake, true, 'Panel shows auto-stake control');
+
+      // Delete the stake from the panel list.
+      await evalJs(`document.querySelector('[aria-label="Delete stake S1"]')?.click()`);
+      await waitFor("document.querySelectorAll('[data-testid=\"rework-stake-row\"]').length === 0", 5000);
+
+      // Legend toggles hide/show categories.
+      await evalJs(`document.querySelector('[data-testid="router-legend-stake"]')?.click()`);
+      const legendOff = await evalJs(`document.querySelector('[data-testid="router-legend-stake"]')?.getAttribute('aria-pressed')`);
+      assert.equal(legendOff, 'false', 'Legend Stake toggle hides stakes');
+      await evalJs(`document.querySelector('[data-testid="router-legend-stake"]')?.click()`);
+      const legendOn = await evalJs(`document.querySelector('[data-testid="router-legend-stake"]')?.getAttribute('aria-pressed')`);
+      assert.equal(legendOn, 'true', 'Legend Stake toggle shows stakes again');
+
+      // Cut / Via modes are real placement tools (cutPt / transitionViaPt).
+      await evalJs(`document.querySelector('[data-testid="router-mode-cut"]')?.click()`);
+      assert.equal((await routerState()).mode, 'cut', 'Cut mode activates');
+      await evalJs(`document.querySelector('[data-testid="router-mode-via"]')?.click()`);
+      assert.equal((await routerState()).mode, 'via', 'Via mode activates');
+      await evalJs(`document.querySelector('[data-testid="router-mode-select"]')?.click()`);
       await evalJs(`document.querySelector('[data-testid="rework-tab-export"]')?.click()`);
       await waitFor("Boolean(document.querySelector('[data-testid=\"rework-export-html-btn\"]'))", 5000);
       const hasEcoBtn = await evalJs(`Boolean(document.querySelector('[data-testid="rework-copy-eco-btn"]'))`);

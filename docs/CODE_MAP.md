@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3591 lines)
-- L332:App
+### pcb-3d-studio/src/App.tsx (3609 lines)
+- L338:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -682,25 +682,28 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L33:ReviewTabView
 ### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (971 lines)
 - L611:Rework3DOverlay
+### pcb-3d-studio/src/plugins/rework/reworkBondPoints.ts (323 lines)
+- L33:polylineLengthMm, L42:projectPointToPolyline, L96:pointAtArcLength, L126:bondPointAtArcLength, L137:bondPointFromProjection, L152:reprojectBondPoints, L166:bondPointTMm
+- L178:seedBondPointsFromAuto, L192:addBondPointSeeded, L211:autoStakePoints, L258:sideAtArcLength, L269:analyzeBondSpacing, L316:mirrorBondPoints
 ### pcb-3d-studio/src/plugins/rework/ReworkComplianceCard.tsx (54 lines)
 - L17:ReworkComplianceCard
-### pcb-3d-studio/src/plugins/rework/reworkData.ts (1447 lines)
+### pcb-3d-studio/src/plugins/rework/reworkData.ts (1471 lines)
 - L24:TERMINATION_MODES, L81:AEROSPACE_WIRES, L244:COMMON_PASSIVE_VALUES, L257:REWORK_PACKAGES, L261:ADHESIVE_SPECS, L269:WIRE_COLORS, L279:IPC_REWORK_GUIDELINES
-- L410:isChipPassivePackage, L435:resolveWireSpec, L485:buildReworkRoute, L636:buildReworkFilletedCenterline, L708:computeEffectiveBendRadii, L720:autoFixModBendRadius, L750:checkNetBridgeWarning
-- L777:unresolvedReworkTargets, L791:visibleReworkMods, L795:reworkTravelerBlockers, L809:validateBusReworkPairs, L821:evaluateReworkCompliance, L1177:validateReworkModsArray, L1259:loadReworkMods
-- L1267:saveReworkMods, L1272:exportReworkMarkdown, L1329:exportReworkCsv, L1366:isModPlaced, L1378:isExactPadOrViaTarget, L1395:formatReworkTarget, L1408:createDefaultReworkMod
+- L416:isChipPassivePackage, L441:resolveWireSpec, L491:buildReworkRoute, L642:buildReworkFilletedCenterline, L714:computeEffectiveBendRadii, L726:autoFixModBendRadius, L756:checkNetBridgeWarning
+- L783:unresolvedReworkTargets, L797:visibleReworkMods, L801:reworkTravelerBlockers, L815:validateBusReworkPairs, L827:evaluateReworkCompliance, L1194:validateReworkModsArray, L1276:loadReworkMods
+- L1284:saveReworkMods, L1289:exportReworkMarkdown, L1353:exportReworkCsv, L1390:isModPlaced, L1402:isExactPadOrViaTarget, L1419:formatReworkTarget, L1432:createDefaultReworkMod
 ### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (419 lines)
 - L40:ReworkExportTab
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1471 lines)
-- L89:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1600 lines)
+- L99:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
 - L6:ReworkReferenceTab
-### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (1073 lines)
-- L102:ReworkRoutePreview
+### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (1198 lines)
+- L120:ReworkRoutePreview
 ### pcb-3d-studio/src/plugins/rework/reworkRouterCamera.ts (322 lines)
 - L24:ROUTER_MIN_ZOOM, L25:ROUTER_MAX_ZOOM, L27:ROUTER_DRAG_THRESHOLD_PX, L29:clampRouterZoom, L34:cameraBounds, L46:mmToSvg, L53:svgToMm
 - L67:clientToSvgPoint, L84:clientToMmPoint, L100:zoomCameraAt, L114:panCameraBySvgDelta, L127:pinchCamera, L143:fitCameraToPoints, L169:isBeyondDragThreshold
@@ -903,7 +906,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
-### tests/rework-e2e.test.js (154 lines, 1 cases)
+### tests/rework-e2e.test.js (205 lines, 1 cases)
 - L11: Headless Chrome E2E: Rework workspace smoke test (open workspace, add wire, t…
 ### tests/wirebond-3d-e2e.test.js (219 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab
@@ -1750,6 +1753,29 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: reviewIntegration
 - L6: maps analyser outputs to stable auto-findings
 - L29: maps diff report to ECO changes with impact inputs
+### pcb-3d-studio/src/__tests__/reworkBondPoints.test.ts (213 lines, 22 cases)
+- L28: reworkBondPoints projection
+- L29: projects to the nearest segment interior with arc length
+- L42: clamps projection to endpoints beyond the wire ends
+- L51: pointAtArcLength walks segments and clamps t
+- L59: bondPointFromProjection stamps tMm and kind
+- L65: reworkBondPoints reproject after bend edits
+- L66: keeps arc length when a bend moves, updating x/y
+- L84: clamps tMm when the wire gets shorter (bend deleted)
+- L94: migrates legacy x/y-only stakes via nearest segment and stamps tMm
+- L100: mirrorBondPoints keeps board spots and mirrors t for A<->B swap
+- L107: reworkBondPoints seeding and auto-stake
+- L108: first custom stake seeds auto stakes instead of replacing them
+- L122: adding on top of a seeded stake does not duplicate it
+- L130: autoStakePoints spaces interior stakes so every gap <= N
+- L140: autoStakePoints on a short wire places one midpoint stake
+- L147: reworkBondPoints spacing analysis
+- L148: flags gaps including endpoints over maxBondSpacingMm, sorted by t
+- L166: no stakes on a long wire violates A->B gap
+- L173: reworkBondPoints import validation
+- L181: preserves tMm through validate/import round-trip
+- L190: accepts legacy x/y-only bond points
+- L198: rejects negative / non-finite tMm and unknown kinds
 ### pcb-3d-studio/src/__tests__/reworkData.test.ts (666 lines, 27 cases)
 - L24: reworkData
 - L25: ships an aerospace wire gauge database and supports manual override

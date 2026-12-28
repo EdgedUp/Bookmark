@@ -42,6 +42,7 @@ import { TopToolbar } from './components/TopToolbar';
 import { ViewportDock } from './components/ViewportDock';
 import { ViewportOverlays } from './components/ViewportOverlays';
 import {
+  buildReworkRoute,
   createDefaultReworkMod,
   evaluateReworkCompliance,
   isExactPadOrViaTarget,
@@ -51,6 +52,11 @@ import {
   type ReworkMod,
 } from './plugins/rework/reworkData';
 import { Rework3DOverlay } from './plugins/rework/Rework3DOverlay';
+import {
+  addBondPointSeeded,
+  bondPointFromProjection,
+  reprojectBondPoints,
+} from './plugins/rework/reworkBondPoints';
 import type { ReworkObstacle, ReworkTravelerSnapshot } from './plugins/rework/reworkRouting';
 import { WorkspaceInspector } from './components/WorkspaceInspector';
 import { WORKSPACES } from './config/workspaces';
@@ -1943,9 +1949,13 @@ export default function App() {
                     const active = reworkMods.find((m) => m.id === activeReworkModId);
                     if (!active) return;
                     handleChangeReworkMods(
-                      reworkMods.map((m) =>
-                        m.id === active.id ? { ...m, toTarget: resolvedTargetId, toDisplayLabel: targetLabel, toPt: ptMm, toTargetResolved: Boolean(box), toNetName: exactPin?.netName ?? null } : m,
-                      ),
+                      reworkMods.map((m) => {
+                        if (m.id !== active.id) return m;
+                        const next = { ...m, toTarget: resolvedTargetId, toDisplayLabel: targetLabel, toPt: ptMm, toTargetResolved: Boolean(box), toNetName: exactPin?.netName ?? null };
+                        return m.customBondPoints?.length
+                          ? { ...next, customBondPoints: reprojectBondPoints(buildReworkRoute(next).points, m.customBondPoints) }
+                          : next;
+                      }),
                     );
                     setReworkPickTarget(null);
                     state.setActiveTab('rework');
@@ -1954,9 +1964,13 @@ export default function App() {
                     const active = reworkMods.find((m) => m.id === activeReworkModId);
                     if (!active) return;
                     handleChangeReworkMods(
-                      reworkMods.map((m) =>
-                        m.id === active.id ? { ...m, waypoints: [...m.waypoints, ptMm] } : m,
-                      ),
+                      reworkMods.map((m) => {
+                        if (m.id !== active.id) return m;
+                        const next = { ...m, waypoints: [...m.waypoints, ptMm] };
+                        return m.customBondPoints?.length
+                          ? { ...next, customBondPoints: reprojectBondPoints(buildReworkRoute(next).points, m.customBondPoints) }
+                          : next;
+                      }),
                     );
                     state.setActiveTab('rework');
                     showToast(`${active.label}: Added waypoint at ${targetLabel} (${ptMm.xMm}, ${ptMm.yMm} mm).`);
@@ -1973,11 +1987,12 @@ export default function App() {
                   } else if (action === 'add-bond') {
                     const active = reworkMods.find((m) => m.id === activeReworkModId);
                     if (!active) return;
-                    const existing = active.customBondPoints ?? [];
+                    const activeRoute = buildReworkRoute(active);
+                    const snappedBond = bondPointFromProjection(activeRoute.points, ptMm, 'staking');
                     handleChangeReworkMods(
                       reworkMods.map((m) =>
-                        m.id === active.id
-                          ? { ...m, customBondPoints: [...existing, { xMm: ptMm.xMm, yMm: ptMm.yMm, kind: 'staking' }] }
+                        m.id === active.id && snappedBond
+                          ? { ...m, customBondPoints: addBondPointSeeded(activeRoute.points, m.customBondPoints, activeRoute.bondPoints, snappedBond) }
                           : m,
                       ),
                     );
@@ -1990,9 +2005,13 @@ export default function App() {
                       ? active.toSide
                       : (active.side === 'TOP' ? 'BOT' : 'TOP');
                     handleChangeReworkMods(
-                      reworkMods.map((m) =>
-                        m.id === active.id ? { ...m, toSide: nextToSide, transitionViaPt: ptMm } : m,
-                      ),
+                      reworkMods.map((m) => {
+                        if (m.id !== active.id) return m;
+                        const next = { ...m, toSide: nextToSide, transitionViaPt: ptMm };
+                        return m.customBondPoints?.length
+                          ? { ...next, customBondPoints: reprojectBondPoints(buildReworkRoute(next).points, m.customBondPoints) }
+                          : next;
+                      }),
                     );
                     state.setActiveTab('rework');
                     showToast(`${active.label}: Set ${active.side}→${nextToSide} feedthrough via at (${ptMm.xMm}, ${ptMm.yMm} mm).`);
@@ -2678,14 +2697,13 @@ export default function App() {
             renderNowRef={reworkRenderNowRef}
             onMoveWaypoint={(modId, index, pt) => {
               handleChangeReworkMods(
-                reworkMods.map((m) =>
-                  m.id === modId
-                    ? {
-                        ...m,
-                        waypoints: m.waypoints.map((wp, i) => (i === index ? pt : wp)),
-                      }
-                    : m,
-                ),
+                reworkMods.map((m) => {
+                  if (m.id !== modId) return m;
+                  const next = { ...m, waypoints: m.waypoints.map((wp, i) => (i === index ? pt : wp)) };
+                  return m.customBondPoints?.length
+                    ? { ...next, customBondPoints: reprojectBondPoints(buildReworkRoute(next).points, m.customBondPoints) }
+                    : next;
+                }),
               );
             }}
             getCameraPose={() => {
