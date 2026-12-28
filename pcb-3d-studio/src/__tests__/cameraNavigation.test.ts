@@ -7,6 +7,7 @@ import {
   poseForBoardBboxMm,
   poseFromOrbit,
   rotateOrbit,
+  VIEWER_CAMERA_FOV_DEG,
   zoomPose,
   type CameraPose,
 } from '../core/cameraNavigation';
@@ -15,6 +16,10 @@ const bounds = { min: [-0.05, 0, -0.04] as [number, number, number], max: [0.05,
 const topPose: CameraPose = { position: [0, 0.2, 0.001], target: [0, 0, 0] };
 
 describe('camera navigation math', () => {
+  it('exposes the shared viewer FOV constant overlays must match', () => {
+    expect(VIEWER_CAMERA_FOV_DEG).toBe(35);
+  });
+
   it('rotates smoothly to the underside without pole flip', () => {
     const start = orbitFromPose(topPose);
     expect(start.polar).toBeLessThan(0.02);

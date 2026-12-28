@@ -178,6 +178,14 @@ export interface CopperIslandOverlayPrimitive {
   featureIndex: number;
   layers: string[];
   points?: Array<{ x: number; y: number }>;
+  /**
+   * Polygon primitives only: cutout/anti-pad rings fully inside the
+   * pour on a compatible layer, so the overlay triangulation leaves
+   * them unfilled. Partially-overlapping cutouts are omitted (they
+   * cannot be earcut holes without clipping); connectivity math
+   * still excludes them exactly.
+   */
+  cutouts?: Array<Array<{ x: number; y: number }>>;
   x?: number;
   y?: number;
   widthMm?: number;
@@ -2640,6 +2648,56 @@ function analyzePhysical(
 }
 
 /**
+ * Cutout rings to leave unfilled when triangulating one overlay pour:
+ * `isHole` polygons on a layer compatible with the pour whose every
+ * vertex lies inside the pour ring (earcut holes must be interior;
+ * a cutout crossing the pour edge is omitted rather than corrupting
+ * the triangulation). Bounded: largest rings first, at most
+ * OVERLAY_CUTOUT_CAP rings of at most 64 sampled points each, so a
+ * pour with thousands of anti-pads cannot blow the vertex budget.
+ */
+const OVERLAY_CUTOUT_CAP = 128;
+function overlayCutoutsForPolygon(
+  geom: IpcBoardGeometry,
+  poly: { layerName: string; points: Array<{ x: number; y: number }> },
+  polygonPointCap: number,
+  samplePoints: (
+    points: Array<{ x: number; y: number }>, cap: number,
+  ) => Array<{ x: number; y: number }>,
+): Array<Array<{ x: number; y: number }>> {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const pt of poly.points) {
+    if (pt.x < minX) minX = pt.x;
+    if (pt.y < minY) minY = pt.y;
+    if (pt.x > maxX) maxX = pt.x;
+    if (pt.y > maxY) maxY = pt.y;
+  }
+  const candidates: Array<{ points: Array<{ x: number; y: number }>; area: number }> = [];
+  for (const cut of geom.polygons ?? []) {
+    if (!cut.isHole || cut.points.length < 3) continue;
+    if (!layersCompatible(poly.layerName, cut.layerName, geom.layerSides, geom.conductorLayers)) continue;
+    let cMinX = Infinity, cMinY = Infinity, cMaxX = -Infinity, cMaxY = -Infinity;
+    for (const pt of cut.points) {
+      if (pt.x < cMinX) cMinX = pt.x;
+      if (pt.y < cMinY) cMinY = pt.y;
+      if (pt.x > cMaxX) cMaxX = pt.x;
+      if (pt.y > cMaxY) cMaxY = pt.y;
+    }
+    if (cMinX < minX || cMaxX > maxX || cMinY < minY || cMaxY > maxY) continue;
+    if (!cut.points.every((pt) => pointInRing(pt.x, pt.y, poly.points))) continue;
+    candidates.push({
+      points: cut.points,
+      area: Math.max(0, cMaxX - cMinX) * Math.max(0, cMaxY - cMinY),
+    });
+  }
+  candidates.sort((a, b) => b.area - a.area);
+  const pointCap = Math.max(8, Math.min(64, polygonPointCap));
+  return candidates
+    .slice(0, OVERLAY_CUTOUT_CAP)
+    .map((c) => samplePoints(c.points, pointCap));
+}
+
+/**
  * Recompute island membership for ONE net and build the bounded color
  * overlay payload. Full membership is never persisted (a fragmented
  * plane net would carry thousands of islands × features in IDB); this
@@ -2832,7 +2890,11 @@ export function buildCopperIslandOverlay(
       } else {
         const poly = geom.polygons?.[featureIndex];
         if (!poly || poly.points.length < 3) continue;
-        primitives.push({ ...base, points: samplePoints(poly.points, polygonPointCap) });
+        primitives.push({
+          ...base,
+          points: samplePoints(poly.points, polygonPointCap),
+          cutouts: overlayCutoutsForPolygon(geom, poly, polygonPointCap, samplePoints),
+        });
       }
       rendered += 1;
     }

@@ -431,9 +431,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/boardParseHandler.ts (289 lines)
 - L168:handleBoardParseRequest
-### pcb-3d-studio/src/core/cameraNavigation.ts (557 lines)
-- L62:orbitFromPose, L72:poseFromOrbit, L85:rotateOrbit, L106:cameraBasis, L115:boardDiagonal, L120:clampTargetToBoard, L132:panPose
-- L154:zoomPose, L186:rollPose, L204:poseForBoardBboxMm, L246:SYNTHETIC_PICK_EVENT, L264:attachCameraNavigation, L554:CAMERA_NAV_HELP
+### pcb-3d-studio/src/core/cameraNavigation.ts (565 lines)
+- L36:VIEWER_CAMERA_FOV_DEG, L70:orbitFromPose, L80:poseFromOrbit, L93:rotateOrbit, L114:cameraBasis, L123:boardDiagonal, L128:clampTargetToBoard
+- L140:panPose, L162:zoomPose, L194:rollPose, L212:poseForBoardBboxMm, L254:SYNTHETIC_PICK_EVENT, L272:attachCameraNavigation, L562:CAMERA_NAV_HELP
 ### pcb-3d-studio/src/core/conformance.ts (1087 lines)
 - L179:detectVendorProfile, L375:CONFORMANCE_RAW_STREAM_MAX_CHARS, L377:analyzeIpc2581Conformance, L1080:applyConformanceRepairs
 ### pcb-3d-studio/src/core/conformanceRepair.ts (299 lines)
@@ -521,11 +521,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (125 lines)
 - L41:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4223 lines)
-- L133:COPPER_ISLAND_FEATURE_CAP, L142:COPPER_ISLAND_CAP, L145:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L146:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L152:COPPER_ISLAND_COLORS, L160:copperIslandColor, L399:CONNECTIVITY_RAW_STREAM_MAX_CHARS
-- L421:parseIpcConnectivityXml, L715:classifyNetName, L736:inferComponentKind, L968:resolveSpanLayers, L2652:buildCopperIslandOverlay, L2861:buildConnectivity, L3308:articulationPoints
-- L3484:findShortCandidates, L3538:groundReturnDistances, L3794:buildPowerTreeFromRail, L3992:buildAllPowerTrees, L4059:filterNets, L4082:neighborhood, L4125:commonNets
-- L4137:netsOnLayer, L4141:allLayers, L4148:layoutNeighborhood, L4216:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (4285 lines)
+- L133:COPPER_ISLAND_FEATURE_CAP, L142:COPPER_ISLAND_CAP, L145:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L146:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L152:COPPER_ISLAND_COLORS, L160:copperIslandColor, L407:CONNECTIVITY_RAW_STREAM_MAX_CHARS
+- L429:parseIpcConnectivityXml, L723:classifyNetName, L744:inferComponentKind, L976:resolveSpanLayers, L2710:buildCopperIslandOverlay, L2923:buildConnectivity, L3370:articulationPoints
+- L3546:findShortCandidates, L3600:groundReturnDistances, L3856:buildPowerTreeFromRail, L4054:buildAllPowerTrees, L4121:filterNets, L4144:neighborhood, L4187:commonNets
+- L4199:netsOnLayer, L4203:allLayers, L4210:layoutNeighborhood, L4278:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (909 lines)
@@ -538,8 +538,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L27:serializeConnectivityJson, L83:serializeGraphJson, L104:serializeNetlistCsv, L117:serializePinNetCsv, L133:serializeConnectivityMarkdown
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivitySubTabs.tsx (612 lines)
 - L15:CLASS_COLORS, L20:CLASS_BADGE, L86:NetsTab, L477:GraphTab
-### pcb-3d-studio/src/plugins/connectivity/CopperIslandOverlay.tsx (392 lines)
-- L50:CopperIslandOverlay
+### pcb-3d-studio/src/plugins/connectivity/CopperIslandOverlay.tsx (457 lines)
+- L31:copperIslandOverlayRenderKey, L71:CopperIslandOverlay, L224:buildOverlayMesh
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (171 lines)
@@ -676,8 +676,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L19:escapeHtml, L26:escapeReviewCsvCell, L36:reviewReportFileName, L65:buildFindingsCsv, L85:buildEcoCsv, L102:buildMarkdownReport, L268:buildHtmlReport
 ### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (96 lines)
 - L33:ReviewTabView
-### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (970 lines)
-- L610:Rework3DOverlay
+### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (971 lines)
+- L611:Rework3DOverlay
 ### pcb-3d-studio/src/plugins/rework/ReworkComplianceCard.tsx (54 lines)
 - L17:ReworkComplianceCard
 ### pcb-3d-studio/src/plugins/rework/reworkData.ts (1447 lines)
@@ -1049,22 +1049,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L53: expands comma-separated and range RefDes expressions
 - L57: parses RFC-4180 quoted CSV fields and merges extra columns by RefDes or Part …
 - L71: serializes BOM to CSV and Excel SpreadsheetML
-### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (265 lines, 15 cases)
-- L17: camera navigation math
-- L18: rotates smoothly to the underside without pole flip
-- L38: clamps at bottom pole and azimuth is unrestricted
-- L47: pans in screen space and clamps the target near the board
-- L60: zooms toward the cursor and clamps distance
-- L86: frames a board bbox (copper island zoom): centre, side, fit distance
-- L109: pose/orbit round-trips
-- L117: attachCameraNavigation (standard controls, no drift)
-- L166: azimuth full revolutions; polar clamps shy of poles
-- L173: left-drag rotates from the first pixel, stops events, and never moves after r…
-- L193: missed release: move with buttons=0 ends drag without rotating
-- L208: plain click restores the pose and forwards a pick
-- L219: right-drag pans, wheel zooms, double-click does not reset
-- L239: right-click (minimal travel) fires context pick without panning
-- L250: two-finger pinch zooms and the remaining finger does not jump-orbit
+### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (270 lines, 16 cases)
+- L18: camera navigation math
+- L19: exposes the shared viewer FOV constant overlays must match
+- L23: rotates smoothly to the underside without pole flip
+- L43: clamps at bottom pole and azimuth is unrestricted
+- L52: pans in screen space and clamps the target near the board
+- L65: zooms toward the cursor and clamps distance
+- L91: frames a board bbox (copper island zoom): centre, side, fit distance
+- L114: pose/orbit round-trips
+- L122: attachCameraNavigation (standard controls, no drift)
+- L171: azimuth full revolutions; polar clamps shy of poles
+- L178: left-drag rotates from the first pixel, stops events, and never moves after r…
+- L198: missed release: move with buttons=0 ends drag without rotating
+- L213: plain click restores the pose and forwards a pick
+- L224: right-drag pans, wheel zooms, double-click does not reset
+- L244: right-click (minimal travel) fires context pick without panning
+- L255: two-finger pinch zooms and the remaining finger does not jump-orbit
 ### pcb-3d-studio/src/__tests__/commandIndex.test.ts (68 lines, 3 cases)
 - L8: commandIndex
 - L9: ranks exact RefDes/Net/Pin matches ahead of partial matches
@@ -1112,43 +1113,43 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L514: cap of 8 is checked per tag: later buckets are cut off once reached
 - L523: one tag may push past the cap (all its keys are collected)
 - (+20 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (2113 lines, 113 cases)
-- L95: classification
-- L96: classifies rails, clock, reset, control, test, NC with evidence
-- L110: infers component kinds from refdes/part
-- L120: graph build + analytics
-- L121: builds bipartite graph with fanout, hubs, islands, stubs
-- L140: detects diff pairs, buses, testpoint coverage, connector maps
-- L161: flags critical nets / articulation components in a chain
-- L174: articulationPoints handles a ring (none) and a star (center)
-- L181: detects duplicate pin refs and pins on multiple nets
-- L193: memoizes by input identity
-- L198: handles empty input
-- L206: geometry / physical connectivity
-- L207: aggregates layers, length, vias, pads and pin positions
-- L224: flags physical islands as open candidates (likely, not proven)
-- L234: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
-- L287: finds same-layer short candidates but not cross-layer crossings
-- L300: derives pins from geometry netPins without inventing others
-- L310: IPC-2581 XML parsing
-- L328: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
-- L339: decodes XML entities in attribute values (no phantom nets)
-- L361: builds graph from XML alone and flags missing/unknown PinRefs
-- L374: net.layers conductor-only (Phase 1 copper islands)
-- L385: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
-- L408: XML-only with no layer definitions: unknown layers preserved
-- L414: geometry conductorLayers is authoritative over XML layer functions
-- L440: copper island membership diagnostics (Phase 2)
-- L454: synthetic 2-island net: exact membership, layers, counts, bbox
-- L519: representative features are capped; counts and bbox cover all features
-- L541: VIA fragment pads and unknown-span holes record membership honestly
-- L578: empty geometry conductorLayers falls back to XML copper layers
-- L609: persisted islands cap at largest 64; total/truncated preserve true count
-- L643: representative feature layers are conductor-only in stackup order
-- L677: arc island bbox contains the bulge; zoom pose frames it
-- L719: overlay recompute: exact membership, colors, caps; single-island is null
-- L798: testcase10: island count invariant and membership payload bounded
-- (+78 more)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (2188 lines, 114 cases)
+- L98: classification
+- L99: classifies rails, clock, reset, control, test, NC with evidence
+- L113: infers component kinds from refdes/part
+- L123: graph build + analytics
+- L124: builds bipartite graph with fanout, hubs, islands, stubs
+- L143: detects diff pairs, buses, testpoint coverage, connector maps
+- L164: flags critical nets / articulation components in a chain
+- L177: articulationPoints handles a ring (none) and a star (center)
+- L184: detects duplicate pin refs and pins on multiple nets
+- L196: memoizes by input identity
+- L201: handles empty input
+- L209: geometry / physical connectivity
+- L210: aggregates layers, length, vias, pads and pin positions
+- L227: flags physical islands as open candidates (likely, not proven)
+- L237: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
+- L290: finds same-layer short candidates but not cross-layer crossings
+- L303: derives pins from geometry netPins without inventing others
+- L313: IPC-2581 XML parsing
+- L331: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L342: decodes XML entities in attribute values (no phantom nets)
+- L364: builds graph from XML alone and flags missing/unknown PinRefs
+- L377: net.layers conductor-only (Phase 1 copper islands)
+- L388: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
+- L411: XML-only with no layer definitions: unknown layers preserved
+- L417: geometry conductorLayers is authoritative over XML layer functions
+- L443: copper island membership diagnostics (Phase 2)
+- L457: synthetic 2-island net: exact membership, layers, counts, bbox
+- L522: representative features are capped; counts and bbox cover all features
+- L544: VIA fragment pads and unknown-span holes record membership honestly
+- L581: empty geometry conductorLayers falls back to XML copper layers
+- L612: persisted islands cap at largest 64; total/truncated preserve true count
+- L646: representative feature layers are conductor-only in stackup order
+- L680: arc island bbox contains the bulge; zoom pose frames it
+- L722: overlay recompute: exact membership, colors, caps; single-island is null
+- L820: overlay mesh: pour cutout stays unfilled, draw order bottom-first, render key…
+- (+79 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text

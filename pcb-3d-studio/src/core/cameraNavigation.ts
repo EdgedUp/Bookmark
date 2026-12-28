@@ -27,6 +27,14 @@
 
 export type Vec3 = [number, number, number];
 
+/**
+ * Vertical FOV (degrees) of the vendored board viewer camera. Single
+ * source of truth for every pose/overlay computation that must match
+ * the viewer's projection (pan/zoom math, island zoom framing, and
+ * the camera-locked overlay canvases); do not hardcode 35 elsewhere.
+ */
+export const VIEWER_CAMERA_FOV_DEG = 35;
+
 export interface CameraPose {
   position: Vec3;
   target: Vec3;
@@ -135,7 +143,7 @@ export function panPose(
   dyPx: number,
   viewportHeightPx: number,
   bounds: BoardBoundsLike | null,
-  fovDeg = 35,
+  fovDeg = VIEWER_CAMERA_FOV_DEG,
 ): CameraPose {
   const { right, up } = cameraBasis(pose);
   const distance = Math.max(length(sub(pose.position, pose.target)), 1e-9);
@@ -157,7 +165,7 @@ export function zoomPose(
   ndc: { x: number; y: number },
   bounds: BoardBoundsLike | null,
   aspect = 1.6,
-  fovDeg = 35,
+  fovDeg = VIEWER_CAMERA_FOV_DEG,
 ): CameraPose {
   const diag = boardDiagonal(bounds);
   const minDistance = diag / 500;
@@ -198,14 +206,14 @@ export function rollPose(pose: CameraPose, radians: number): CameraPose {
  * island. `boardYCenterM` is the world Y of the board mid-plane;
  * `sideSign` +1 approaches from above (top), -1 from below (bottom),
  * matching the DRC-violation zoom. Distance fits the bbox diagonal at
- * the viewer's ~35° FOV with margin, with a floor so a single pad does
+ * the viewer's FOV (VIEWER_CAMERA_FOV_DEG) with margin, with a floor so a single pad does
  * not fill the screen. Returns null for a non-finite bbox.
  */
 export function poseForBoardBboxMm(
   bboxMm: { minX: number; minY: number; maxX: number; maxY: number },
   boardYCenterM: number,
   sideSign: 1 | -1 = 1,
-  fovDeg = 35,
+  fovDeg = VIEWER_CAMERA_FOV_DEG,
 ): CameraPose | null {
   const { minX, minY, maxX, maxY } = bboxMm;
   if (![minX, minY, maxX, maxY, boardYCenterM].every(Number.isFinite)) return null;

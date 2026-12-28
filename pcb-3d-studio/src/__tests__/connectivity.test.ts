@@ -18,6 +18,9 @@ import {
   type ConnectivityInput,
 } from '../plugins/connectivity/connectivity';
 import { poseForBoardBboxMm } from '../core/cameraNavigation';
+import {
+  buildOverlayMesh, copperIslandOverlayRenderKey,
+} from '../plugins/connectivity/CopperIslandOverlay';
 
 function bom(refDes: string, partNumber = 'PART-1', packageName = 'QFN-32'): BomRow {
   return {
@@ -738,6 +741,21 @@ describe('copper island membership diagnostics (Phase 2)', () => {
           layerName: 'L4', net: 'SIG',
           points: [{ x: 20, y: 20 }, { x: 30, y: 20 }, { x: 30, y: 26 }, { x: 20, y: 26 }],
         },
+        // Anti-pad fully inside the pour on its layer: overlay hole.
+        {
+          layerName: 'L4', net: '', isHole: true,
+          points: [{ x: 27, y: 24 }, { x: 29, y: 24 }, { x: 29, y: 25 }, { x: 27, y: 25 }],
+        },
+        // Crossing the pour edge: omitted (cannot earcut without clipping).
+        {
+          layerName: 'L4', net: '', isHole: true,
+          points: [{ x: 19, y: 24 }, { x: 21, y: 24 }, { x: 21, y: 25 }, { x: 19, y: 25 }],
+        },
+        // Inside the bbox but on another layer: not this pour's cutout.
+        {
+          layerName: 'L1', net: '', isHole: true,
+          points: [{ x: 22, y: 20.5 }, { x: 24, y: 20.5 }, { x: 24, y: 21.5 }, { x: 22, y: 21.5 }],
+        },
       ],
     });
     const overlay = buildCopperIslandOverlay(geom, 'SIG')!;
@@ -763,6 +781,10 @@ describe('copper island membership diagnostics (Phase 2)', () => {
     expect(tracePrim.widthMm).toBe(0.25);
     const polyPrim = overlay.primitives.find((p) => p.type === 'polygon')!;
     expect(polyPrim.points).toHaveLength(4);
+    // Only the fully-interior same-layer anti-pad rides along as a hole.
+    expect(polyPrim.cutouts).toEqual([
+      [{ x: 27, y: 24 }, { x: 29, y: 24 }, { x: 29, y: 25 }, { x: 27, y: 25 }],
+    ]);
     const holePrim = overlay.primitives.find((p) => p.type === 'hole')!;
     expect(holePrim.layers).toEqual(['L1', 'L2']);
     // Single-island and unknown nets carry no overlay payload.
@@ -793,6 +815,59 @@ describe('copper island membership diagnostics (Phase 2)', () => {
     expect(islandCapped.renderedIslands).toBe(1);
     expect(islandCapped.truncatedIslands).toBe(1);
     expect(islandCapped.primitives.every((p) => p.islandIndex === 1)).toBe(true);
+  });
+
+  it('overlay mesh: pour cutout stays unfilled, draw order bottom-first, render key dirty check', () => {
+    const data = {
+      netName: 'SIG', totalIslands: 2, renderedIslands: 2, truncatedIslands: 0,
+      totalFeatures: 3, renderedFeatures: 3, truncatedFeatures: 0,
+      islands: [],
+      primitives: [
+        {
+          islandIndex: 1, color: '#ff0000', type: 'pad' as const, featureIndex: 0,
+          layers: ['L1'], x: 5, y: 5, widthMm: 1, heightMm: 1, diameterMm: 1,
+        },
+        {
+          islandIndex: 2, color: '#00ff00', type: 'polygon' as const, featureIndex: 1,
+          layers: ['L4'],
+          points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }],
+          cutouts: [[{ x: 3, y: 3 }, { x: 7, y: 3 }, { x: 7, y: 7 }, { x: 3, y: 7 }]],
+        },
+      ],
+    };
+    const mesh = buildOverlayMesh(data, {
+      boardThicknessMm: 1.6, conductorLayers: ['L1', 'L2', 'L3', 'L4'],
+      layerSides: {}, viewerLayers: [],
+    })!;
+    const pos = mesh.geometry.getAttribute('position');
+    const idx = mesh.geometry.getIndex()!;
+    // Bottom-layer (L4) pour is emitted before the top-layer pad.
+    expect(pos.getY(0)).toBeLessThan(0);
+    // Pour triangles cover 10x10 minus the 4x4 cutout = 84 mm^2
+    // (positions are metres, board plane is XZ). Pad disc adds a
+    // little area at positive Y, excluded by the Y filter.
+    let pourAreaMm2 = 0;
+    for (let i = 0; i < idx.count; i += 3) {
+      const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
+      if (pos.getY(a) > 0) continue;
+      const areaM2 = Math.abs(
+        (pos.getX(b) - pos.getX(a)) * (pos.getZ(c) - pos.getZ(a))
+        - (pos.getX(c) - pos.getX(a)) * (pos.getZ(b) - pos.getZ(a)),
+      ) / 2;
+      pourAreaMm2 += areaM2 * 1e6;
+    }
+    expect(pourAreaMm2).toBeCloseTo(84, 3);
+    mesh.geometry.dispose();
+
+    const pose = { position: [0, 0.2, 0.01], target: [0, 0, 0] };
+    const key = copperIslandOverlayRenderKey(pose, 800, 600, 2, 3);
+    expect(copperIslandOverlayRenderKey(pose, 800, 600, 2, 3)).toBe(key);
+    expect(copperIslandOverlayRenderKey(
+      { ...pose, position: [0.001, 0.2, 0.01] }, 800, 600, 2, 3,
+    )).not.toBe(key);
+    expect(copperIslandOverlayRenderKey(pose, 801, 600, 2, 3)).not.toBe(key);
+    expect(copperIslandOverlayRenderKey(pose, 800, 600, 1.5, 3)).not.toBe(key);
+    expect(copperIslandOverlayRenderKey(pose, 800, 600, 2, 4)).not.toBe(key);
   });
 
   it('testcase10: island count invariant and membership payload bounded', () => {

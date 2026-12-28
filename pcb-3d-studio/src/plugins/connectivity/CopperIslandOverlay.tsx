@@ -19,6 +19,27 @@ import type {
   CopperIslandOverlayPrimitive,
 } from './connectivity';
 import { getRealDevicePixelRatio } from '../../utils/pixelRatioCap';
+import { VIEWER_CAMERA_FOV_DEG } from '../../core/cameraNavigation';
+
+/**
+ * Identity of everything that can change the overlay frame: camera
+ * pose, canvas CSS size, pixel ratio, and geometry version. The rAF
+ * loop still polls the pose each frame (cheap), but skips the GPU
+ * render while this key is unchanged, so an idle overlay costs no
+ * redraws. Exported for unit tests.
+ */
+export function copperIslandOverlayRenderKey(
+  pose: { position: readonly number[]; target: readonly number[] },
+  widthPx: number,
+  heightPx: number,
+  pixelRatio: number,
+  geometryVersion: number,
+): string {
+  return [
+    geometryVersion, widthPx, heightPx, pixelRatio,
+    ...pose.position, ...pose.target,
+  ].join('|');
+}
 
 export interface CopperIslandOverlayLayerState {
   id: string;
@@ -60,6 +81,9 @@ export function CopperIslandOverlay({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rootRef = useRef<Group | null>(null);
+  // Bumped on every geometry rebuild so the render loop redraws even
+  // when the camera pose and canvas size are unchanged.
+  const geometryVersionRef = useRef(0);
   const getCameraPoseRef = useRef(getCameraPose);
   getCameraPoseRef.current = getCameraPose;
 
@@ -96,9 +120,10 @@ export function CopperIslandOverlay({
     const root = new Group();
     scene.add(root);
     rootRef.current = root;
-    const camera = new PerspectiveCamera(35, 1, 1e-4, 10);
+    const camera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 1e-4, 10);
     camera.up.set(0, 1, 0);
     let lastSizeKey = '';
+    let lastRenderKey = '';
     let rafId = 0;
     const tick = () => {
       const pose = getCameraPoseRef.current();
@@ -106,17 +131,28 @@ export function CopperIslandOverlay({
       const w = Math.max(1, Math.floor(rect.width));
       const h = Math.max(1, Math.floor(rect.height));
       if (pose && w > 1 && h > 1) {
-        const sizeKey = `${w}x${h}`;
-        if (sizeKey !== lastSizeKey) {
-          lastSizeKey = sizeKey;
-          renderer.setSize(w, h, false);
-          camera.aspect = w / h;
-          camera.updateProjectionMatrix();
+        const pixelRatio = Math.min(getRealDevicePixelRatio(), 2);
+        const renderKey = copperIslandOverlayRenderKey(
+          pose, w, h, pixelRatio, geometryVersionRef.current,
+        );
+        // Idle frame: pose, size, pixel ratio and geometry all
+        // unchanged since the last render (preserveDrawingBuffer
+        // keeps the frame), so skip the GPU redraw entirely.
+        if (renderKey !== lastRenderKey) {
+          lastRenderKey = renderKey;
+          const sizeKey = `${w}x${h}@${pixelRatio}`;
+          if (sizeKey !== lastSizeKey) {
+            lastSizeKey = sizeKey;
+            renderer.setPixelRatio(pixelRatio);
+            renderer.setSize(w, h, false);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+          }
+          camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+          camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+          camera.updateMatrixWorld(true);
+          renderer.render(scene, camera);
         }
-        camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
-        camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
-        camera.updateMatrixWorld(true);
-        renderer.render(scene, camera);
       }
       rafId = window.requestAnimationFrame(tick);
     };
@@ -141,8 +177,10 @@ export function CopperIslandOverlay({
       viewerLayers: viewerLayers ?? [],
     });
     if (mesh) root.add(mesh);
+    geometryVersionRef.current += 1;
     return () => {
       disposeGroup(root);
+      geometryVersionRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show, data, boardThicknessMm, conductorKey, viewerLayersKey]);
@@ -183,7 +221,7 @@ interface BuildOptions {
   viewerLayers: readonly CopperIslandOverlayLayerState[];
 }
 
-function buildOverlayMesh(data: CopperIslandOverlayData, opts: BuildOptions): Mesh | null {
+export function buildOverlayMesh(data: CopperIslandOverlayData, opts: BuildOptions): Mesh | null {
   const thicknessMm = Math.max(0.2, opts.boardThicknessMm || 1.6);
   const halfMm = thicknessMm / 2;
   const layerIndex = new Map(opts.conductorLayers.map((l, i) => [l, i]));
@@ -314,6 +352,15 @@ function buildOverlayMesh(data: CopperIslandOverlayData, opts: BuildOptions): Me
     }
   };
 
+  // Deterministic transparency draw order: the merged geometry uses
+  // depthWrite:false, so overlapping islands/layers blend in index
+  // order. Emit bottom layers first, then island index, then feature
+  // kind (pours under traces under pads under hole markers) so the
+  // result is stable and top copper visually wins from above.
+  const typeOrder: Record<CopperIslandOverlayPrimitive['type'], number> = {
+    polygon: 0, trace: 1, pad: 2, hole: 3,
+  };
+  const jobs: Array<{ p: CopperIslandOverlayPrimitive; heightMm: number }> = [];
   for (const p of data.primitives) {
     if (!primitiveVisible(p)) continue;
     // Span features (via pads/holes) mark both span ends; single-layer
@@ -327,16 +374,32 @@ function buildOverlayMesh(data: CopperIslandOverlayData, opts: BuildOptions): Me
     }
     for (const baseHeight of heights) {
       const lift = (baseHeight >= 0 ? 1 : -1) * (0.035 + (p.islandIndex % 8) * 0.004);
-      const heightMm = baseHeight + lift;
+      jobs.push({ p, heightMm: baseHeight + lift });
+    }
+  }
+  jobs.sort((a, b) =>
+    a.heightMm - b.heightMm
+    || a.p.islandIndex - b.p.islandIndex
+    || typeOrder[a.p.type] - typeOrder[b.p.type]
+    || a.p.featureIndex - b.p.featureIndex);
+  for (const { p, heightMm } of jobs) {
       if (p.type === 'trace' && p.points) {
         ribbon(p.points, Math.max((p.widthMm ?? 0) / 2, 0.07), heightMm, p.color);
       } else if (p.type === 'polygon' && p.points && p.points.length >= 3) {
         let drawn = false;
         try {
           const contour = p.points.map((pt) => new Vector2(pt.x, pt.y));
-          const faces = ShapeUtils.triangulateShape(contour, []);
+          // Anti-pad/cutout rings fully inside the pour stay unfilled:
+          // earcut face indices address contour vertices first, then
+          // each hole ring's vertices in order.
+          const holeRings = (p.cutouts ?? []).filter((ring) => ring.length >= 3);
+          const holes = holeRings.map((ring) => ring.map((pt) => new Vector2(pt.x, pt.y)));
+          const faces = ShapeUtils.triangulateShape(contour, holes);
           if (faces.length > 0) {
             const verts = p.points.map((pt) => vertex(pt.x, pt.y, heightMm, p.color));
+            for (const ring of holeRings) {
+              for (const pt of ring) verts.push(vertex(pt.x, pt.y, heightMm, p.color));
+            }
             for (const face of faces) {
               if (face.length >= 3) tri(verts[face[0]], verts[face[1]], verts[face[2]]);
             }
@@ -369,7 +432,6 @@ function buildOverlayMesh(data: CopperIslandOverlayData, opts: BuildOptions): Me
       } else if (p.type === 'hole' && p.x !== undefined && p.y !== undefined) {
         ringMarker(p.x, p.y, Math.max((p.diameterMm ?? 0) / 2, 0.16), heightMm, p.color);
       }
-    }
   }
 
   if (indices.length === 0) return null;
@@ -377,6 +439,9 @@ function buildOverlayMesh(data: CopperIslandOverlayData, opts: BuildOptions): Me
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
+  // depthWrite:false keeps lower layers/islands faintly visible
+  // through upper copper; overlap blending follows the sorted job
+  // order above (bottom-to-top), not per-fragment depth.
   const material = new MeshBasicMaterial({
     vertexColors: true,
     transparent: true,

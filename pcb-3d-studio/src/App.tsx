@@ -59,7 +59,7 @@ import {
   createConversionExceptionRecord,
 } from './core/conversionDiagnostics';
 import type { GeometryBox } from './core/geometryIndex';
-import { CAMERA_NAV_HELP, poseForBoardBboxMm } from './core/cameraNavigation';
+import { CAMERA_NAV_HELP, poseForBoardBboxMm, VIEWER_CAMERA_FOV_DEG } from './core/cameraNavigation';
 import { onBoardStorageError } from './utils/boardStorage';
 import {
   deriveBoardForbiddenTokens,
@@ -1111,7 +1111,7 @@ export default function App() {
       if (!pose) return null;
       const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
       const ndcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
-      const fov = 35 * Math.PI / 180;
+      const fov = VIEWER_CAMERA_FOV_DEG * Math.PI / 180;
       const aspect = rect.width / rect.height;
       const fwd = [pose.target[0] - pose.position[0], pose.target[1] - pose.position[1], pose.target[2] - pose.position[2]];
       const fl = Math.hypot(...fwd) || 1;

@@ -35,6 +35,7 @@ import {
 } from './reworkData';
 import { computeWireStackOffsets } from './reworkRouting';
 import { getRealDevicePixelRatio } from '../../utils/pixelRatioCap';
+import { VIEWER_CAMERA_FOV_DEG } from '../../core/cameraNavigation';
 
 export interface Rework3DOverlayProps {
   visible: boolean;
@@ -800,7 +801,7 @@ export function Rework3DOverlay({
     const root = new Group();
     scene.add(root);
 
-    const camera = new PerspectiveCamera(35, 1, 1e-4, 10);
+    const camera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 1e-4, 10);
     camera.up.set(0, 1, 0);
 
     rendererRef.current = renderer;
