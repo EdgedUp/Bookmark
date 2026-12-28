@@ -314,6 +314,82 @@ export function extractTagBlocks(xml: string, tagName: string): string[] {
   return blocks;
 }
 
+/**
+ * Shared, single-pass XML token stream (step 7a).
+ *
+ * Tokenize a document once with {@link createXmlTokenStream} and hand the
+ * same stream to every parser that accepts one, instead of each parser
+ * re-scanning the full XML string with {@link forEachXmlTag} /
+ * {@link extractTagBlocks}. Tokens are exactly the tokens
+ * {@link forEachXmlTag} would emit for `stream.xml`, in document order,
+ * with the same comment/CDATA/PI skipping and quote/namespace handling;
+ * token offsets index into `stream.xml`, so a stream is bound to the
+ * document it was created from and must never be reused for another one.
+ *
+ * The stream retains the source string plus one token object per tag, so
+ * drop it once the parse pipeline that shares it has finished.
+ * Migrated so far: `ipcStackupParser`. Other parsers still scan the raw
+ * string and migrate one at a time behind equivalence tests.
+ */
+export interface XmlTokenStream {
+  /** Source document the tokens were scanned from. */
+  readonly xml: string;
+  /** Every tag token in document order (comments/CDATA/PIs skipped). */
+  readonly tokens: readonly XmlTagToken[];
+}
+
+/** Tokenizes `xml` once into a shareable {@link XmlTokenStream}. */
+export function createXmlTokenStream(xml: string): XmlTokenStream {
+  const tokens: XmlTagToken[] = [];
+  forEachXmlTag(xml, (token) => {
+    tokens.push(token);
+  });
+  return { xml, tokens };
+}
+
+/** Type guard distinguishing a pre-tokenized stream from a raw XML string. */
+export function isXmlTokenStream(value: string | XmlTokenStream): value is XmlTokenStream {
+  return typeof value !== 'string';
+}
+
+/**
+ * {@link extractTagBlocks} over an already-tokenized stream: returns the
+ * identical block strings `extractTagBlocks(stream.xml, tagName)` would,
+ * without re-scanning the document. Balanced nesting, self-closing,
+ * stray-close, and unclosed-element handling match `extractTagBlocks`
+ * exactly because both walk the same token sequence with the same
+ * depth algorithm.
+ */
+export function tokenStreamTagBlocks(stream: XmlTokenStream, tagName: string): string[] {
+  const target = tagName.toLowerCase();
+  // Length pre-filter avoids a toLowerCase allocation per token; it is
+  // only sound for ASCII targets (non-ASCII lowercasing can change length).
+  const asciiTarget = /^[\x00-\x7f]*$/.test(target);
+  const blocks: string[] = [];
+  let depth = 0;
+  let blockStart = -1;
+
+  for (const token of stream.tokens) {
+    if (asciiTarget && token.localName.length !== target.length) continue;
+    if (token.localName.toLowerCase() !== target) continue;
+    if (!token.isClose) {
+      if (token.selfClosing) {
+        if (depth === 0) blocks.push(token.tagText);
+      } else {
+        if (depth === 0) blockStart = token.start;
+        depth++;
+      }
+    } else if (depth > 0) {
+      depth--;
+      if (depth === 0 && blockStart >= 0) {
+        blocks.push(stream.xml.slice(blockStart, token.end));
+        blockStart = -1;
+      }
+    }
+  }
+  return blocks;
+}
+
 /** Finds the first opening tag whose local name matches `tagName` (case-insensitive). */
 export function findFirstTag(xml: string, tagName: string): XmlTagToken | null {
   const target = tagName.toLowerCase();

@@ -1,7 +1,13 @@
 import { parseIpcNumber, parseIpcUnit, unitToMm, type IpcUnit } from './ipcUnits';
-import { extractTagBlocks, parseXmlAttrs as parseAttrs } from './ipcXmlScanner';
+import {
+  createXmlTokenStream,
+  isXmlTokenStream,
+  parseXmlAttrs as parseAttrs,
+  tokenStreamTagBlocks,
+  type XmlTokenStream,
+} from './ipcXmlScanner';
 
-export type { IpcUnit };
+export type { IpcUnit, XmlTokenStream };
 
 export interface IpcSpecInfo {
   name: string;
@@ -42,7 +48,9 @@ const NON_MATERIAL_TYPES = new Set(['CONDUCTIVITY', 'DIELECTRIC_CONSTANT', 'LOSS
 
 function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
   const specs: Record<string, IpcSpecInfo> = {};
-  for (const block of extractTagBlocks(headerXml, 'Spec')) {
+  // Block extraction via the shared token stream; the leaf regexes below
+  // still run over each small Spec block unchanged (step 7a residual).
+  for (const block of tokenStreamTagBlocks(createXmlTokenStream(headerXml), 'Spec')) {
     const openMatch = /^<Spec\b([^>]*)>/i.exec(block);
     if (!openMatch) continue;
     const specAttrs = parseAttrs(openMatch[1]);
@@ -130,10 +138,18 @@ function parseSpecs(headerXml: string): Record<string, IpcSpecInfo> {
 /**
  * Pure-TS lightweight extractor for IPC-2581 `<CadHeader>` (`units`, `<Spec>`) and `<Stackup>`
  * metadata without building a full XML DOM tree (fast even on 10 MB+ boards).
+ *
+ * Accepts either the raw XML string (tokenized here, once) or a shared
+ * {@link XmlTokenStream} the caller already built for other parsers, in
+ * which case this parser performs no full-document scan at all. Both
+ * forms return identical results.
  */
-export function parseIpc2581Stackup(xml: string): IpcStackupData {
-  // Slice header and stackup sections to stay fast on large files.
-  const cadHeaderBlocks = extractTagBlocks(xml, 'CadHeader');
+export function parseIpc2581Stackup(input: string | XmlTokenStream): IpcStackupData {
+  const stream = isXmlTokenStream(input) ? input : createXmlTokenStream(input);
+  const xml = stream.xml;
+  // Slice header and stackup sections from the token stream to stay fast
+  // on large files (previously two full-document extractTagBlocks scans).
+  const cadHeaderBlocks = tokenStreamTagBlocks(stream, 'CadHeader');
   const headerXml = cadHeaderBlocks.join('\n');
 
   let unit: IpcUnit = 'MILLIMETER';
@@ -143,7 +159,7 @@ export function parseIpc2581Stackup(xml: string): IpcStackupData {
   }
 
   const specsByName = parseSpecs(headerXml);
-  const stackupBlocks = extractTagBlocks(xml, 'Stackup');
+  const stackupBlocks = tokenStreamTagBlocks(stream, 'Stackup');
   const layersByName: Record<string, IpcStackupLayerEntry> = {};
   const orderedLayers: IpcStackupLayerEntry[] = [];
   let overallThicknessMm: number | null = null;
