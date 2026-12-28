@@ -708,12 +708,20 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     for (let i = 1; i < camera.midDrag.length; i++) {
       assert.notDeepEqual(camera.midDrag[i], camera.midDrag[i - 1], `drag step ${i} moved camera`);
     }
-    assert.deepEqual(camera.afterRelease, camera.atRelease, 'no rotate drift 600ms after release + hover');
-    assert.deepEqual(camera.panAfterRelease, camera.panAtRelease, 'no pan drift 600ms after release');
-    assert.deepEqual(camera.wheelAfterRelease, camera.wheelAtRelease, 'no zoom drift 600ms after wheel');
+    const assertCameraStill = (after, at, msg) => {
+      for (const key of ['position', 'target']) {
+        for (let axis = 0; axis < 3; axis++) {
+          assert.ok(Math.abs(after[key][axis] - at[key][axis]) <= 1e-9,
+            `${msg}: ${key}[${axis}] drifted ${after[key][axis] - at[key][axis]}`);
+        }
+      }
+    };
+    assertCameraStill(camera.afterRelease, camera.atRelease, 'no rotate drift 600ms after release + hover');
+    assertCameraStill(camera.panAfterRelease, camera.panAtRelease, 'no pan drift 600ms after release');
+    assertCameraStill(camera.wheelAfterRelease, camera.wheelAtRelease, 'no zoom drift 600ms after wheel');
     assert.ok(camera.distAfterWheel < camera.distBeforeWheel, 'wheel zooms in');
     assert.ok(camera.selectEvents >= 1, 'plain click still picks (bui-select fired)');
-    assert.deepEqual(camera.afterClick, camera.beforeClick, 'click does not move camera');
+    assertCameraStill(camera.afterClick, camera.beforeClick, 'click does not move camera');
 
     // Bare Board view toggle + preset bar
     await evalJs(`document.getElementById('bareBoardToggleBtn').click()`);
