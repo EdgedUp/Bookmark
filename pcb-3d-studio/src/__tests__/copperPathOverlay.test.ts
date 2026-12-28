@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyCopperPathOverlayDepthMode,
+  applyCopperPathOverlayHover,
+  buildCopperPathBoardOccluder,
   buildCopperPathOverlayData,
   buildCopperPathOverlayMesh,
   copperPathLayerColor,
+  COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
 } from '../plugins/signals/CopperPathOverlay';
 import type { CopperPathHop, PinToPinMetrics } from '../plugins/signals/copperPathGraph';
 
@@ -127,6 +131,109 @@ describe('buildCopperPathOverlayMesh', () => {
     expect(maxB).toBeGreaterThan(0.8);
     expect(maxR).toBeGreaterThan(0.4);
     mesh.geometry.dispose();
+  });
+
+  it('hover is color-only: positions/geometry untouched, clearing restores base', () => {
+    const inputs = [{
+      id: 'pin', label: 'SIG', colorMode: 'layer' as const, color: '#22d3ee',
+      path: path('SIG', [
+        hop({}),
+        hop({ layerName: 'B.Cu', from: { x: 10, y: 0 }, to: { x: 20, y: 0 } }),
+      ]),
+    }];
+    const mesh = buildCopperPathOverlayMesh(
+      buildCopperPathOverlayData(inputs)!, opts,
+    )!;
+    const geometry = mesh.geometry;
+    const posAttr = geometry.getAttribute('position');
+    const posBefore = Array.from(posAttr.array as Float32Array);
+    const colBefore = Array.from(
+      geometry.getAttribute('color').array as Float32Array,
+    );
+    expect(applyCopperPathOverlayHover(mesh, { legId: 'pin', hopIndex: 0 }))
+      .toBe(true);
+    // Same geometry + position attribute, identical positions.
+    expect(mesh.geometry).toBe(geometry);
+    expect(geometry.getAttribute('position')).toBe(posAttr);
+    expect(Array.from(posAttr.array as Float32Array)).toEqual(posBefore);
+    // Colors changed (hop 0 brightened, hop 1 dimmed).
+    const colAfter = Array.from(
+      geometry.getAttribute('color').array as Float32Array,
+    );
+    expect(colAfter).not.toEqual(colBefore);
+    expect(Math.max(...colAfter)).toBeGreaterThan(Math.max(...colBefore));
+    // Clearing hover restores exact base colors.
+    expect(applyCopperPathOverlayHover(mesh, null)).toBe(true);
+    expect(Array.from(geometry.getAttribute('color').array as Float32Array))
+      .toEqual(colBefore);
+    mesh.geometry.dispose();
+  });
+
+  it('built geometry is identical with and without hover', () => {
+    const inputs = [{
+      id: 'pin', label: 'SIG', colorMode: 'layer' as const, color: '#22d3ee',
+      path: path('SIG', [hop({}), hop({ from: { x: 10, y: 0 }, to: { x: 10, y: 8 } })]),
+    }];
+    const plain = buildCopperPathOverlayMesh(
+      buildCopperPathOverlayData(inputs)!, opts,
+    )!;
+    const hovered = buildCopperPathOverlayMesh(
+      buildCopperPathOverlayData(inputs, { legId: 'pin', hopIndex: 1 })!, opts,
+    )!;
+    expect(Array.from(hovered.geometry.getAttribute('position').array as Float32Array))
+      .toEqual(Array.from(plain.geometry.getAttribute('position').array as Float32Array));
+    expect(Array.from(hovered.geometry.getIndex()!.array as Uint16Array))
+      .toEqual(Array.from(plain.geometry.getIndex()!.array as Uint16Array));
+    plain.geometry.dispose();
+    hovered.geometry.dispose();
+  });
+
+  it('depth mode defaults to xray; occluded depth-tests, toggle is material-only', () => {
+    expect(COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE).toBe('xray');
+    const inputs = [{
+      id: 'pin', label: 'SIG', colorMode: 'layer' as const, color: '#22d3ee',
+      path: path('SIG', [hop({})]),
+    }];
+    const data = buildCopperPathOverlayData(inputs)!;
+    expect(data.depthMode).toBe('xray');
+    const mesh = buildCopperPathOverlayMesh(data, opts)!;
+    const mat = mesh.material as import('three').MeshBasicMaterial;
+    expect(mat.depthTest).toBe(false);
+    const geometry = mesh.geometry;
+    applyCopperPathOverlayDepthMode(mesh, 'occluded');
+    expect(mat.depthTest).toBe(true);
+    expect(mat.depthWrite).toBe(false);
+    expect(mesh.geometry).toBe(geometry);
+    applyCopperPathOverlayDepthMode(mesh, 'xray');
+    expect(mat.depthTest).toBe(false);
+    mesh.geometry.dispose();
+    // Occluded at build time via data.
+    const occ = buildCopperPathOverlayMesh(
+      buildCopperPathOverlayData(inputs, null, 6000, 'occluded')!, opts,
+    )!;
+    expect((occ.material as import('three').MeshBasicMaterial).depthTest).toBe(true);
+    occ.geometry.dispose();
+  });
+
+  it('board occluder is a depth-only slab from bounds + thickness', () => {
+    const occluder = buildCopperPathBoardOccluder(
+      { min: [-0.05, -0.01, -0.03], max: [0.05, 0.02, 0.03] }, 1.6,
+    )!;
+    expect(occluder).not.toBeNull();
+    const mat = occluder.material as import('three').MeshBasicMaterial;
+    expect(mat.colorWrite).toBe(false);
+    expect(mat.depthWrite).toBe(true);
+    expect(mat.depthTest).toBe(true);
+    occluder.geometry.computeBoundingBox();
+    const bb = occluder.geometry.boundingBox!;
+    expect(bb.max.x - bb.min.x).toBeCloseTo(0.1, 6);
+    expect(bb.max.y - bb.min.y).toBeCloseTo(0.0016, 6);
+    expect(bb.max.z - bb.min.z).toBeCloseTo(0.06, 6);
+    expect(occluder.position.y).toBe(0);
+    occluder.geometry.dispose();
+    expect(buildCopperPathBoardOccluder(
+      { min: [0, 0, 0], max: [0, 0, 0] }, 1.6,
+    )).toBeNull();
   });
 
   it('hidden viewer layers skip hops', () => {

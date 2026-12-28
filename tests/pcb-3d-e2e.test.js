@@ -437,6 +437,19 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-hovered') === 'pin:0'`, 5000);
       await evalJs(`document.querySelector('[data-testid="signal-pin-hop"]').dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))`);
       await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-hovered') === ''`, 5000);
+      // Depth toggle: X-ray by default, Occluded flips overlay mode.
+      const depthDefault = await evalJs(`(() => ({
+        mode: document.querySelector('[data-testid="copper-path-overlay"]').getAttribute('data-depth-mode'),
+        xray: document.querySelector('[data-testid="signal-overlay-depth-xray"]').getAttribute('aria-pressed'),
+        occluded: document.querySelector('[data-testid="signal-overlay-depth-occluded"]').getAttribute('aria-pressed'),
+      }))()`);
+      assert.equal(depthDefault.mode, 'xray');
+      assert.equal(depthDefault.xray, 'true');
+      assert.equal(depthDefault.occluded, 'false');
+      await evalJs(`document.querySelector('[data-testid="signal-overlay-depth-occluded"]').click()`);
+      await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-depth-mode') === 'occluded'`, 5000);
+      await evalJs(`document.querySelector('[data-testid="signal-overlay-depth-xray"]').click()`);
+      await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-depth-mode') === 'xray'`, 5000);
       // Diff P/N overlay if a pair toggle exists.
       const hasDiffToggle = await evalJs(`Boolean(document.querySelector('[data-testid="signal-diff-0-overlay"]'))`);
       if (hasDiffToggle) {

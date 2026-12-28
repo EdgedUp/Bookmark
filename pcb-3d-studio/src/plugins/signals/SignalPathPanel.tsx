@@ -34,7 +34,9 @@ import {
 import { useViewerStore } from '../../state/viewerStore';
 import {
   buildCopperPathOverlayData, copperPathLayerColor,
-  type CopperPathOverlayData, type CopperPathOverlayHover,
+  COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
+  type CopperPathOverlayData, type CopperPathOverlayDepthMode,
+  type CopperPathOverlayHover,
 } from './CopperPathOverlay';
 import {
   SignalsRequestTracker,
@@ -299,6 +301,8 @@ export function SignalPathPanel({
   }>({ key: '', result: null, error: null, loading: false });
 
   const [pinOverlayOn, setPinOverlayOn] = useState(true);
+  const [overlayDepthMode, setOverlayDepthMode] =
+    useState<CopperPathOverlayDepthMode>(COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE);
   const [diffOverlayPairKey, setDiffOverlayPairKey] = useState<string | null>(null);
   const [overlayHover, setOverlayHover] = useState<CopperPathOverlayHover | null>(null);
 
@@ -328,6 +332,11 @@ export function SignalPathPanel({
   }
   const sessionId = useViewerStore((s) => s.session.id);
   const contentHash = useViewerStore((s) => s.session.contentHash);
+  // Captured board identity for every export/copy below: the export
+  // pipeline aborts when it no longer matches the active board, so a
+  // stale panel can never download under another board's identity.
+  const boardSha256 = useViewerStore((s) => s.boardSha256);
+  const sourceSha256 = boardSha256 || null;
   const stamp = useMemo<SignalsBoardStamp>(() => ({
     sessionId, contentHash, geometryVersion: geometryVersionRef.current,
   }), [contentHash, ipcGeometry, sessionId]);
@@ -612,7 +621,7 @@ export function SignalPathPanel({
 
   const download = (content: string, filename: string, mime: string, toast: string) => {
     try {
-      downloadTextFile(content, filename, mime);
+      downloadTextFile(content, filename, mime, { sourceSha256 });
       onToast(toast);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Export blocked.');
@@ -656,7 +665,8 @@ export function SignalPathPanel({
   };
 
   const copyText = (text: string, success: string) => {
-    void copyToClipboard(text).then((res) => onToast(copyResultToast(res, success)));
+    void copyToClipboard(text, { sourceSha256 })
+      .then((res) => onToast(copyResultToast(res, success)));
   };
 
   const handlePanelKeyDown = (e: React.KeyboardEvent) => {
@@ -688,25 +698,42 @@ export function SignalPathPanel({
 
   // Milestone 4: publish 3D hop overlay data to App. Diff-pair overlay
   // (P/N leg colors) wins while selected; otherwise the pin path
-  // (layer colors). Hover state rides along so hop-row / leg hover
-  // highlights in 3D. Cleanup on unmount disposes the overlay.
+  // (layer colors). The base data (legs) is memoized without hover /
+  // depth so its legs stay referentially stable while hovering or
+  // toggling X-ray/Occluded — the overlay then recolors / re-depths
+  // in place instead of rebuilding geometry. Cleanup on unmount
+  // disposes the overlay.
   const overlayCallbackRef = useRef(onCopperPathOverlayChange);
   overlayCallbackRef.current = onCopperPathOverlayChange;
   useEffect(() => () => overlayCallbackRef.current?.(null), []);
-  useEffect(() => {
-    const diff = diffOverlayPairKey ? diffPaths.get(diffOverlayPairKey) : undefined;
-    const data = diff && (diff.positivePath || diff.negativePath)
+  const overlayDiff = diffOverlayPairKey
+    ? diffPaths.get(diffOverlayPairKey) : undefined;
+  const overlayBase = useMemo(() => {
+    const diff = overlayDiff;
+    return diff && (diff.positivePath || diff.negativePath)
       ? buildCopperPathOverlayData([
           { id: 'P', label: `P ${diff.positivePath?.netName ?? ''}`, colorMode: 'leg', color: '#22d3ee', path: diff.positivePath },
           { id: 'N', label: `N ${diff.negativePath?.netName ?? ''}`, colorMode: 'leg', color: '#f472b6', path: diff.negativePath },
-        ], overlayHover)
+        ])
       : pinOverlayOn && pinPath
         ? buildCopperPathOverlayData([
             { id: 'pin', label: pinPath.netName, colorMode: 'layer', color: '#22d3ee', path: pinPath },
-          ], overlayHover)
+          ])
         : null;
-    onCopperPathOverlayChange?.(data);
-  }, [diffOverlayPairKey, diffPaths, onCopperPathOverlayChange, overlayHover, pinOverlayOn, pinPath]);
+  }, [overlayDiff, pinOverlayOn, pinPath]);
+  useEffect(() => {
+    if (!overlayBase) {
+      onCopperPathOverlayChange?.(null);
+      return;
+    }
+    const hoverValid = overlayHover && overlayBase.legs.some(
+      (l) => l.id === overlayHover.legId
+        && (overlayHover.hopIndex === null || overlayHover.hopIndex < l.hops.length),
+    ) ? overlayHover : null;
+    onCopperPathOverlayChange?.({
+      ...overlayBase, hovered: hoverValid, depthMode: overlayDepthMode,
+    });
+  }, [onCopperPathOverlayChange, overlayBase, overlayDepthMode, overlayHover]);
 
   const draftFor = (pair: DiffPairSkew): DiffPairEndpoints => {
     const existing = diffDrafts.get(pair.pairKey) ?? diffOverrides.get(pair.pairKey);
@@ -1231,6 +1258,32 @@ export function SignalPathPanel({
                   />
                   Show path in 3D
                 </label>
+                <span
+                  role="group"
+                  aria-label="3D path depth mode"
+                  className="inline-flex items-center gap-0.5 text-[9px] text-slate-400"
+                >
+                  <span>Depth</span>
+                  {(['xray', 'occluded'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      data-testid={`signal-overlay-depth-${mode}`}
+                      aria-pressed={overlayDepthMode === mode}
+                      title={mode === 'xray'
+                        ? 'Draw the path through the board'
+                        : 'Hide path segments behind the board'}
+                      onClick={() => setOverlayDepthMode(mode)}
+                      className={`rounded border px-1.5 py-0.5 font-semibold ${
+                        overlayDepthMode === mode
+                          ? 'border-cyan-500/60 bg-cyan-950/60 text-cyan-200'
+                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'
+                      }`}
+                    >
+                      {mode === 'xray' ? 'X-ray' : 'Occluded'}
+                    </button>
+                  ))}
+                </span>
                 {pinPath?.found && (
                   <span data-testid="signal-pin-overlay-legend" className="inline-flex flex-wrap items-center gap-1.5 text-[9px] text-slate-400">
                     {[...new Set(pinPath.hops.map((h) => h.layerName))].map((layer) => (
