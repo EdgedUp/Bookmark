@@ -2385,5 +2385,12 @@ replaceExact(
     this.#applyPixelRatio();`,
   'renderer per-frame pixel ratio',
 );
+replaceExact(
+  rendererPath,
+  `    cancelAnimationFrame(this.#frame);`,
+  `    clearTimeout(this.#pixelRatioRestore);
+    cancelAnimationFrame(this.#frame);`,
+  'renderer clear pixel ratio timer in dispose',
+);
 
 console.log('Successfully patched @boardui/viewer source.');

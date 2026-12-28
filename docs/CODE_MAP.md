@@ -319,7 +319,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### scripts/pack-boardui.mjs (323 lines)
 - L31:run, L39:capture, L47:hasCommand, L57:ensureWasmTarget, L66:ensureWasmBindgen, L126:ensureWasmOpt, L153:copySampleFile
 - L163:verifyTarballContains, L174:main
-### scripts/patch-boardui-viewer.mjs (2390 lines)
+### scripts/patch-boardui-viewer.mjs (2397 lines)
 - L12:replaceExact, L192:XRAY_OPACITY, L194:XRAY_COPPER_OPACITY, L275:createFiberglassWeaveTexture, L340:hasAppearanceOverride, L352:appearanceKey, L365:BoardMaterials
 - L662:materialKey, L671:valueKey
 ### scripts/refresh-catalogs.mjs (471 lines)
@@ -499,7 +499,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:useShareStateRestore
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (130 lines)
 - L29:useViewportNavigation
-### pcb-3d-studio/src/main.tsx (17 lines)
+### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
 - L41:annotationStorageKey, L45:loadAnnotationsFromStorage, L55:saveAnnotationsToStorage, L60:validateAnnotationsList, L112:serializeAnnotationBundle, L127:parseAnnotationBundleJson
