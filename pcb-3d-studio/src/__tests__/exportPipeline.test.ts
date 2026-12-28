@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeometryBox, GeometryIndex } from '../core/geometryIndex';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import {
@@ -6,8 +6,10 @@ import {
   buildNetlistCsv,
   buildNetlistJson,
   formatElementCoordsMm,
+  copyToClipboard,
   safeFileStem,
 } from '../utils/exportPipeline';
+import { registerActiveExportContextProvider } from '../utils/exportGateway';
 
 describe('exportPipeline', () => {
   it('converts glTF metres into board mm coordinates with Y-flip and formats strings', () => {
@@ -103,4 +105,50 @@ describe('exportPipeline', () => {
     expect(safeFileStem('LDO Rev A / Test!')).toBe('LDO_Rev_A_Test_');
     expect(safeFileStem('')).toBe('pcb-board');
   });
+
+  afterEach(() => {
+    registerActiveExportContextProvider(null);
+    vi.unstubAllGlobals();
+  });
+
+  it('copy redaction is monotonic: local off cannot disable global on; local on scrubs', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => { written.push(t); } } });
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: 'Internal', forbiddenTokens: ['SECRET_NET', 'U99'] },
+      boardIdentity: { boardName: 'SECRET_BOARD', sourceSha256: null },
+    }));
+    expect(await copyToClipboard('net SECRET_NET pin U99.1', { policy: { redacted: false, classification: 'Internal' } })).toBe(true);
+    expect(written[0]).not.toContain('SECRET_NET');
+    expect(written[0]).not.toContain('U99');
+
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: false, classification: 'Internal', forbiddenTokens: ['SECRET_NET'] },
+      boardIdentity: { boardName: '', sourceSha256: null },
+    }));
+    expect(await copyToClipboard('net SECRET_NET', { policy: { redacted: true, classification: 'Internal' } })).toBe(true);
+    expect(written[1]).not.toContain('SECRET_NET');
+    expect(await copyToClipboard('net SECRET_NET')).toBe(true);
+    expect(written[2]).toBe('net SECRET_NET');
+  });
+
+  it('classification is monotonic: stricter local wins, local cannot lower global', async () => {
+    const written: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => { written.push(t); } } });
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: 'Internal', forbiddenTokens: [] },
+      boardIdentity: { boardName: 'B', sourceSha256: null },
+    }));
+    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'ITAR' } })).toBe(true);
+    expect(written[0]).toContain('ITAR');
+
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: 'ITAR', forbiddenTokens: [] },
+      boardIdentity: { boardName: 'B', sourceSha256: null },
+    }));
+    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'Internal' } })).toBe(true);
+    expect(written[1]).toContain('ITAR');
+    expect(written[1]).not.toContain('Internal');
+  });
+
 });

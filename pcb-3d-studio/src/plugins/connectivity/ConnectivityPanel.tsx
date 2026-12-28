@@ -728,7 +728,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               if (kind === 'net') { const n = graph.netById.get(id); if (n) crossProbeNet(n); }
               else { onFocusElement(id); onSelectElement?.(id); onToast?.(label); }
             }}
-            onCopy={async (text) => { onToast?.(await copyToClipboard(text) ? 'Report copied' : 'Copy failed'); }}
+            onCopy={async (text) => { onToast?.(await copyToClipboard(text, { policy: { redacted: redact, classification: 'Internal' } }) ? 'Report copied' : 'Copy failed'); }}
           />
         )}
         {powerTreeModalOpen && powerTree?.found && (
@@ -741,7 +741,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               if (kind === 'net') { const n = graph.netById.get(id); if (n) crossProbeNet(n); }
               else { onFocusElement(id); onSelectElement?.(id); onToast?.(label); }
             }}
-            onCopy={async (text) => { onToast?.(await copyToClipboard(text) ? 'Report copied' : 'Copy failed'); }}
+            onCopy={async (text) => { onToast?.(await copyToClipboard(text, { policy: { redacted: redact, classification: 'Internal' } }) ? 'Report copied' : 'Copy failed'); }}
           />
         )}
         {tab === 'checks' && (

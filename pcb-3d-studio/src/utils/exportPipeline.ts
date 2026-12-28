@@ -168,6 +168,16 @@ function inferExportFormat(filename: string, explicit?: ExportFormat): ExportFor
   return 'txt';
 }
 
+const CLASSIFICATION_RANK: Record<string, number> = {
+  PUBLIC: 0, INTERNAL: 1, 'INTERNAL USE': 1, CONFIDENTIAL: 2, CUI: 3, RESTRICTED: 4, ITAR: 5,
+};
+function stricterClassification(global: string, local?: string): string {
+  if (!local) return global;
+  const g = CLASSIFICATION_RANK[global.trim().toUpperCase()] ?? 1;
+  const l = CLASSIFICATION_RANK[local.trim().toUpperCase()] ?? 1;
+  return l > g ? local : global;
+}
+
 function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardIdentity: { boardName: string; sourceSha256: string | null } } {
   const active = getActiveExportContext();
   const mergedTokens = [
@@ -176,8 +186,15 @@ function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardI
   ];
   return {
     policy: {
-      redacted: opts?.policy?.redacted ?? active.policy.redacted,
-      classification: opts?.policy?.classification ?? active.policy.classification,
+      // Redaction is monotonic: a local toggle can enable it, never disable
+      // a globally-enabled policy.
+      redacted: active.policy.redacted || (opts?.policy?.redacted ?? false),
+      // Classification is monotonic too: stricter of global/local wins,
+      // a local label can raise but never lower the global marking.
+      classification: stricterClassification(
+        active.policy.classification,
+        opts?.policy?.classification,
+      ),
       forbiddenTokens: mergedTokens,
     },
     boardIdentity: {
@@ -300,9 +317,7 @@ export async function copyToClipboard(text: string, opts?: DownloadTextOptions):
       },
       text,
     );
-    if (!prepared.ok) {
-      throw new Error(prepared.reason);
-    }
+    if (!prepared.ok) return false;
     toCopy = prepared.content;
   }
   try {

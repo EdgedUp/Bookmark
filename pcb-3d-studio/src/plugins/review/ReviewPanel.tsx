@@ -1387,7 +1387,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
               <button type="button" className={btnCls} data-testid="review-copy-markdown"
                 onClick={() => {
                   const md = buildMarkdownReport(session, { redact });
-                  void copyToClipboard(md).then((ok) =>
+                  void copyToClipboard(md, { policy: { redacted: redact, classification: 'Internal' } }).then((ok) =>
                     toast(ok ? 'Markdown report copied to clipboard.' : 'Clipboard unavailable — use the Markdown download.'));
                 }}>
                 Copy Markdown

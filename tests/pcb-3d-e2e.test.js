@@ -184,7 +184,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       const keys = Object.keys(localStorage).filter(k => /^dla-pcb3d::v1::annotations::[0-9a-f]{64}$/i.test(k));
       if (!keys.length) return 0;
       const parsed = JSON.parse(localStorage.getItem(keys[0]) || '{}');
-      const list = parsed && parsed.v === 1 && Array.isArray(parsed.data) ? parsed.data : (Array.isArray(parsed) ? parsed : []);
+      const list = parsed && parsed.v === 1 && Array.isArray(parsed.data) ? parsed.data : [];
       return list.length;
     })()`);
     assert.ok(storedAnnCount >= 1, 'Expected annotation persisted in localStorage');
@@ -298,7 +298,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       const k = Object.keys(localStorage).find(x => /^dla-pcb3d::v1::assembly::[0-9a-f]{64}$/i.test(x));
       if (!k) return 0;
       const parsed = JSON.parse(localStorage.getItem(k) || '{}');
-      const obj = parsed && parsed.v === 1 && parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+      const obj = parsed && parsed.v === 1 && parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
       return Object.keys(obj || {}).length;
     })()`);
     assert.ok(asmStored >= 1, 'Expected assembly progress persisted in localStorage');

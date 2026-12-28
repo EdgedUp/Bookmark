@@ -515,10 +515,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2551 lines)
-- L240:parseIpcConnectivityXml, L375:classifyNetName, L396:inferComponentKind, L505:resolveSpanLayers, L1259:buildConnectivity, L1636:articulationPoints, L1812:findShortCandidates
-- L1866:groundReturnDistances, L2122:buildPowerTreeFromRail, L2320:buildAllPowerTrees, L2387:filterNets, L2410:neighborhood, L2453:commonNets, L2465:netsOnLayer
-- L2469:allLayers, L2476:layoutNeighborhood, L2544:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2812 lines)
+- L240:parseIpcConnectivityXml, L375:classifyNetName, L396:inferComponentKind, L528:resolveSpanLayers, L1509:buildConnectivity, L1897:articulationPoints, L2073:findShortCandidates
+- L2127:groundReturnDistances, L2383:buildPowerTreeFromRail, L2581:buildAllPowerTrees, L2648:filterNets, L2671:neighborhood, L2714:commonNets, L2726:netsOnLayer
+- L2730:allLayers, L2737:layoutNeighborhood, L2805:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (870 lines)
@@ -729,9 +729,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/utils/exportGateway.ts (321 lines)
 - L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L125:scanExportForLeaks, L148:sanitizeExportStem
 - L197:scrubExportTokens, L228:prepareTextExport, L284:prepareBinaryExport
-### pcb-3d-studio/src/utils/exportPipeline.ts (331 lines)
-- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L212:downloadDataUrl, L234:downloadBlobFile
-- L259:downloadTextFile, L290:copyToClipboard
+### pcb-3d-studio/src/utils/exportPipeline.ts (333 lines)
+- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L216:downloadDataUrl, L238:downloadBlobFile
+- L263:downloadTextFile, L294:copyToClipboard
 ### pcb-3d-studio/src/utils/importTransaction.ts (102 lines)
 - L37:prepareImportTransaction
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
@@ -877,7 +877,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (774 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (780 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -965,15 +965,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L173: preserves self-consistent >25mm thick stackup without crushing to 1.6mm
 - L201: isolates same-name boards strictly by SHA-256 across namespaces
 - L220: routes every navigator.clipboard.writeText call solely through exportPipeline…
-### pcb-3d-studio/src/__tests__/batch1BoardIdentity.test.ts (188 lines, 8 cases)
-- L54: Batch 1 — Board identity live in viewerStore
-- L55: validates branded BoardKey strictly as 64-hex SHA-256 only
-- L67: computes canonical SHA-256 hex digest of source bytes
-- L74: double-click last-wins: stale token commit and fail strictly no-op
-- L100: failure-after-success clears ALL board-scoped state atomically (no Franken-bo…
-- L137: GLB -> IPC switch replaces contentHash and increments session.id cleanly
-- L152: sample-fetch abort on new load: AbortController aborts prior fetch and stale …
-- L173: same-name / different-content boards stay strictly isolated in viewerStore id…
+### pcb-3d-studio/src/__tests__/batch1BoardIdentity.test.ts (239 lines, 9 cases)
+- L57: Batch 1 — Board identity live in viewerStore
+- L58: validates branded BoardKey strictly as 64-hex SHA-256 only
+- L70: computes canonical SHA-256 hex digest of source bytes
+- L77: double-click last-wins: stale token commit and fail strictly no-op
+- L103: failure-after-success clears ALL board-scoped state atomically (no Franken-bo…
+- L140: GLB -> IPC switch replaces contentHash and increments session.id cleanly
+- L155: store-level abort simulation (hook not mounted): stale session cannot commit
+- L176: same-name / different-content boards stay strictly isolated in viewerStore id…
+- L191: loader sequence integration: parse handler + SHA + store commit, stale token …
 ### pcb-3d-studio/src/__tests__/batches2to5.test.ts (182 lines, 13 cases)
 - L31: Batch 2 — Strict SHA-256 boardStorage & sentinel rejection
 - L32: accepts strictly 64-hex SHA-256 keys and wraps payloads in versioned envelopes
@@ -1058,7 +1059,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L290: detects and warns when a repair is not idempotent
 - L303: hashes raw vs repaired and audits selected/unselected
 - L330: builds dated, sanitized export filenames
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (871 lines, 55 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (1018 lines, 65 cases)
 - L89: classification
 - L90: classifies rails, clock, reset, control, test, NC with evidence
 - L104: infers component kinds from refdes/part
@@ -1094,7 +1095,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L465: benchmark: synthetic 5000-part / 2000-net board
 - L466: builds + analyses + paths within a generous bound
 - L494: power-tree and rail path mode
-- (+20 more)
+- (+30 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
@@ -1132,12 +1133,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L149: signalAnalyzer per-layer Er, impedance, and shared diff-pair patterns
 - L150: uses adjacent dielectric Er and computes plausible microstrip/stripline Z0
 - L176: detects shared TXP/TXN, RXP/RXN, _P/_N, and +/- differential pairs in command…
-### pcb-3d-studio/src/__tests__/exportPipeline.test.ts (107 lines, 5 cases)
-- L12: exportPipeline
-- L13: converts glTF metres into board mm coordinates with Y-flip and formats strings
-- L29: builds ECAD centroid CSV with mm and mil columns
-- L76: builds netlist JSON and CSV with pin membership
-- L102: sanitizes filenames cleanly
+### pcb-3d-studio/src/__tests__/exportPipeline.test.ts (136 lines, 6 cases)
+- L14: exportPipeline
+- L15: converts glTF metres into board mm coordinates with Y-flip and formats strings
+- L31: builds ECAD centroid CSV with mm and mil columns
+- L78: builds netlist JSON and CSV with pin membership
+- L104: sanitizes filenames cleanly
+- L114: copy redaction is monotonic: local off cannot disable global on; local on scr…
 ### pcb-3d-studio/src/__tests__/footprintSignature.test.ts (90 lines, 7 cases)
 - L11: footprint signatures
 - L12: seed SMD-0.5 matches DIODFN3 footprint and identifies 5962 SMD.5
@@ -1455,7 +1457,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L349: Keystone 5015 is a raised loop with an open eye, oriented to pads
 - L377: SMD-0.5 renders ceramic body with lid above pads
 - L387: keeps shared BufferAttribute data intact when one cached clone is disposed
-### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (588 lines, 16 cases)
+### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (597 lines, 16 cases)
 - L23: remaining residuals verification
 - L24: enforces strict 64-hex SHA-256 board keys
 - L32: clears all board-scoped XML and diagnostic fields on beginSession
@@ -1466,12 +1468,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L186: uses Procrustes alignment in computeBoardDiff so outline growth causes zero p…
 - L211: runs real-shape 28-layer / 32-NPTH Xpedition fixture (INCH + mil copper, Pad-…
 - L348: Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → parse → confo…
-- L351: (a) KiCad sample (miao.xml) passes full pipeline with exact invariants
-- L368: (b) Altium sample (LDO-PCB.cvg) passes full pipeline with exact invariants
-- L381: (c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills…
-- L466: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
-- L504: (e) KiCad blind/buried vias sample (blind-buried-vias.xml) preserves span-lim…
-- L521: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
+- L351: (a) KiCad sample (miao.xml) exact snapshot
+- L369: (b) Altium sample (LDO-PCB.cvg) exact snapshot
+- L386: (c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills…
+- L471: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
+- L509: (e) KiCad blind/buried vias sample exact snapshot
+- L530: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
 ### pcb-3d-studio/src/__tests__/review.test.ts (582 lines, 40 cases)
 - L82: review session & checklist templates
 - L83: creates a session with metadata, default gate roles and instantiated checklist
