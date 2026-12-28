@@ -694,20 +694,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1284:saveReworkMods, L1289:exportReworkMarkdown, L1353:exportReworkCsv, L1390:isModPlaced, L1402:isExactPadOrViaTarget, L1419:formatReworkTarget, L1432:createDefaultReworkMod
 ### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (419 lines)
 - L40:ReworkExportTab
+### pcb-3d-studio/src/plugins/rework/reworkHistory.ts (88 lines)
+- L21:REWORK_HISTORY_CAP, L22:REWORK_COALESCE_WINDOW_MS, L24:createReworkHistory, L28:resetReworkHistory, L41:historyCommit, L64:historyUndo, L73:historyRedo
+- L81:historyCanUndo, L85:historyCanRedo
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1600 lines)
-- L99:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1670 lines)
+- L109:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
 - L6:ReworkReferenceTab
-### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (1198 lines)
-- L120:ReworkRoutePreview
+### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (1524 lines)
+- L130:ReworkRoutePreview
 ### pcb-3d-studio/src/plugins/rework/reworkRouterCamera.ts (322 lines)
 - L24:ROUTER_MIN_ZOOM, L25:ROUTER_MAX_ZOOM, L27:ROUTER_DRAG_THRESHOLD_PX, L29:clampRouterZoom, L34:cameraBounds, L46:mmToSvg, L53:svgToMm
 - L67:clientToSvgPoint, L84:clientToMmPoint, L100:zoomCameraAt, L114:panCameraBySvgDelta, L127:pinchCamera, L143:fitCameraToPoints, L169:isBeyondDragThreshold
 - L184:projectPointToSegment, L202:nearestRouteSegment, L229:editableInteriorPoints, L253:insertBendIntoWaypoints, L281:bendStats, L300:niceScaleBar, L314:resolveDragEnd
+### pcb-3d-studio/src/plugins/rework/reworkRouterClarity.ts (340 lines)
+- L48:estimateLabelBox, L73:layoutRouterLabels, L128:STAKE_NEAR_WIRE_PX, L135:stakeNearWireThresholdMm, L150:evaluateStakePlacement, L173:LONG_PRESS_MS, L174:LONG_PRESS_MOVE_TOLERANCE_PX
+- L186:shouldFireLongPress, L194:isLongPressCancelledByMove, L207:segmentSegmentDistanceMm, L244:polylineClearanceMm, L282:computeLiveRouteFeedback, L327:undoRedoActionForKey
 ### pcb-3d-studio/src/plugins/rework/reworkRouting.ts (1540 lines)
 - L33:REWORK_STATUSES, L48:generateTechnicianSteps, L216:recommendWireSpec, L311:checkRouteObstacles, L391:autoRouteAvoidingObstacles, L581:autoRouteWithStatus, L627:computeRouteCorners
 - L648:buildFilletedSvgPath, L707:summarizeReworkCutList, L745:duplicateReworkMod, L770:computeAutoClearLiftMm, L798:buildContinuityMatrix, L881:buildRouteSvgMarkup, L1074:exportReworkHtml
@@ -906,7 +912,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
-### tests/rework-e2e.test.js (205 lines, 1 cases)
+### tests/rework-e2e.test.js (282 lines, 1 cases)
 - L11: Headless Chrome E2E: Rework workspace smoke test (open workspace, add wire, t…
 ### tests/wirebond-3d-e2e.test.js (219 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Wire-Bond Pull & Ball-Shear Mechanics Lab
@@ -1818,6 +1824,33 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L147: insert bend excludes the via point and materialises synthetic corners
 - L169: Esc-cancelled drag restores the original and commits nothing; release commits…
 - L177: bend stats and scale bar pick sensible values
+### pcb-3d-studio/src/__tests__/reworkRouterClarity.test.ts (344 lines, 26 cases)
+- L41: layoutRouterLabels (collision avoidance)
+- L42: separates clustered W1·A / W1·B / M2·A style labels with no overlaps
+- L64: is deterministic and priority wins the closest spot
+- L87: flags displaced labels for a leader line, near labels need none
+- L103: avoids fixed boxes (pins / bend handles)
+- L114: stake near-wire threshold
+- L117: threshold is ~16 screen px in mm, clamped at zoom extremes
+- L125: accepts a near-wire click and projects it onto the wire
+- L132: rejects a far click (no stake placed)
+- L139: boundary: exactly at the threshold accepts, just beyond rejects
+- L145: long-press delete menu timing
+- L153: fires at ~500 ms held still with one finger
+- L158: movement beyond tolerance cancels (it is a drag, not a long-press)
+- L166: a second finger (pinch) cancels
+- L171: live length + clearance feedback during drag
+- L177: length tracks the drag-preview polyline, not the committed route
+- L187: warns live when the preview crosses an obstacle, clears when dragged away
+- L204: other-wire clearance: crossing and tight spacing warn, spacing ok is silent
+- L226: undo/redo keyboard mapping
+- L227: Ctrl+Z undo, Ctrl+Shift+Z and Ctrl+Y redo, Cmd variants too
+- L235: plain keys and Alt combos are not undo/redo
+- L242: snapshot history covers every edit type
+- L265: bend add/move/delete, stake add/move/delete/auto, field edit: undo+redo each
+- L307: a new edit clears redo; empty stacks report disabled
+- L318: typing coalesces into one snapshot; distinct edits do not
+- L337: stack is capped
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

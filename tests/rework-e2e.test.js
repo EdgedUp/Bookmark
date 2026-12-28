@@ -140,6 +140,62 @@ test('Headless Chrome E2E: Rework workspace smoke test (open workspace, add wire
       await evalJs(`document.querySelector('[data-testid="router-undo"]')?.click()`);
       await evalJs(`document.querySelector('[data-testid="router-mode-select"]')?.click()`);
 
+      // Phase 4: live length/clearance bar is present for the active wire.
+      const liveText = await evalJs(`document.querySelector('[data-testid="router-live-feedback"]')?.textContent || ''`);
+      assert.match(liveText, /Length [\d.]+ mm/, 'Live length readout shows for the active wire');
+
+      // Phase 4: two-finger pinch zooms (and two-finger pan tracks midpoint).
+      const beforePinch = await routerState();
+      await evalJs(`(() => {
+        const svg = document.querySelector('[data-testid="rework-router"] svg');
+        const r = svg.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const opts = (id, x, y) => ({ bubbles: true, cancelable: true, pointerId: id, pointerType: 'touch', button: 0, clientX: x, clientY: y });
+        svg.dispatchEvent(new PointerEvent('pointerdown', opts(21, cx - 30, cy)));
+        svg.dispatchEvent(new PointerEvent('pointerdown', opts(22, cx + 30, cy)));
+        svg.dispatchEvent(new PointerEvent('pointermove', opts(21, cx - 70, cy)));
+        svg.dispatchEvent(new PointerEvent('pointermove', opts(22, cx + 70, cy)));
+        svg.dispatchEvent(new PointerEvent('pointerup', opts(21, cx - 70, cy)));
+        svg.dispatchEvent(new PointerEvent('pointerup', opts(22, cx + 70, cy)));
+      })()`);
+      const afterPinch = await routerState();
+      assert.ok(afterPinch.zoom > beforePinch.zoom * 1.5,
+        `Pinch out zooms in (${beforePinch.zoom} -> ${afterPinch.zoom})`);
+      await evalJs(`document.querySelector('[data-testid="router-fit-board"]')?.click()`);
+
+      // Phase 4: keyboard undo/redo scoped to the panel (Ctrl+Z, Ctrl+Y,
+      // Ctrl+Shift+Z) around a fresh bend insertion.
+      await evalJs(`document.querySelector('[data-testid="router-mode-add-bend"]')?.click()`);
+      await evalJs(`(() => {
+        const svg = document.querySelector('[data-testid="rework-router"] svg');
+        const r = svg.getBoundingClientRect();
+        const opts = { bubbles: true, cancelable: true, pointerId: 23, button: 0,
+          clientX: r.left + r.width * 0.6, clientY: r.top + r.height * 0.4 };
+        svg.dispatchEvent(new PointerEvent('pointerdown', opts));
+        svg.dispatchEvent(new PointerEvent('pointerup', opts));
+      })()`);
+      await waitFor("Boolean(document.querySelector('[data-testid=\"router-selected-bend\"]'))", 5000);
+      const keyInRouter = (key, shift) => evalJs(`(() => {
+        const el = document.querySelector('[data-testid="rework-router"]');
+        const focusable = el.closest('[tabindex]') || el;
+        focusable.focus();
+        focusable.dispatchEvent(new KeyboardEvent('keydown', {
+          bubbles: true, cancelable: true, key: ${JSON.stringify('KEY')}, ctrlKey: true, shiftKey: ${'SHIFT'},
+        }));
+      })()`.replace('KEY', key).replace('SHIFT', String(shift)));
+      await keyInRouter('z', false);
+      await waitFor("!document.querySelector('[data-testid=\"router-selected-bend\"]')", 5000);
+      await keyInRouter('y', false);
+      await waitFor("Boolean(document.querySelector('[data-testid=\"router-selected-bend\"]'))", 5000);
+      await keyInRouter('z', false);
+      await waitFor("!document.querySelector('[data-testid=\"router-selected-bend\"]')", 5000);
+      await keyInRouter('Z', true);
+      await waitFor("Boolean(document.querySelector('[data-testid=\"router-selected-bend\"]'))", 5000);
+      await keyInRouter('z', false);
+      await waitFor("!document.querySelector('[data-testid=\"router-selected-bend\"]')", 5000);
+      await evalJs(`document.querySelector('[data-testid="router-mode-select"]')?.click()`);
+
       // Phase 3 staking: Stake mode + kind selector, click wire adds a
       // custom stake (projected onto the wire, tMm stamped), panel lists it.
       await evalJs(`document.querySelector('[data-testid="router-mode-stake"]')?.click()`);
@@ -148,11 +204,32 @@ test('Headless Chrome E2E: Rework workspace smoke test (open workspace, add wire
       assert.match(stakeMode.hint, /Stake:/, 'Hint bar describes Stake mode');
       const hasKindSelector = await evalJs(`Boolean(document.querySelector('[data-testid="router-stake-kind"]'))`);
       assert.equal(hasKindSelector, true, 'Stake kind selector appears in Stake mode');
+      // Phase 4: a far-from-wire Stake click places nothing and says why.
       await evalJs(`(() => {
         const svg = document.querySelector('[data-testid="rework-router"] svg');
         const r = svg.getBoundingClientRect();
         const opts = { bubbles: true, cancelable: true, pointerId: 9, button: 0,
           clientX: r.left + r.width * 0.6, clientY: r.top + r.height * 0.4 };
+        svg.dispatchEvent(new PointerEvent('pointerdown', opts));
+        svg.dispatchEvent(new PointerEvent('pointerup', opts));
+      })()`);
+      const farHint = await evalJs(`document.querySelector('[data-testid="router-hint"]')?.textContent || ''`);
+      assert.match(farHint, /Too far from the wire/, 'Far stake click gives hint feedback');
+      assert.match(farHint, /No stake placed/, 'Far stake click places no stake');
+      const rowsAfterFar = await evalJs(`document.querySelectorAll('[data-testid="rework-stake-row"]').length`);
+      assert.equal(rowsAfterFar, 0, 'Far stake click adds no stake row');
+      // Near-wire click: the smoke wire sits at board (0,0); convert via the
+      // camera data attributes and click right on it.
+      await evalJs(`(() => {
+        const el = document.querySelector('[data-testid="rework-router"]');
+        const svg = el.querySelector('svg');
+        const r = svg.getBoundingClientRect();
+        const cx = Number(el.dataset.cameraCenterX);
+        const cy = Number(el.dataset.cameraCenterY);
+        const zoom = Number(el.dataset.cameraZoom);
+        const opts = { bubbles: true, cancelable: true, pointerId: 10, button: 0,
+          clientX: r.left + r.width / 2 + (0 - cx) * zoom,
+          clientY: r.top + r.height / 2 - (0 - cy) * zoom };
         svg.dispatchEvent(new PointerEvent('pointerdown', opts));
         svg.dispatchEvent(new PointerEvent('pointerup', opts));
       })()`);

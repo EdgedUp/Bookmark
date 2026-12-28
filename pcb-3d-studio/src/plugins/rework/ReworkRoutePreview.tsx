@@ -26,6 +26,16 @@ import {
   type ReworkObstacle,
 } from './reworkRouting';
 import {
+  LONG_PRESS_MS,
+  computeLiveRouteFeedback,
+  evaluateStakePlacement,
+  isLongPressCancelledByMove,
+  layoutRouterLabels,
+  shouldFireLongPress,
+  type LabelBox,
+  type RouterLabelInput,
+} from './reworkRouterClarity';
+import {
   bendStats,
   cameraBounds,
   clientToMmPoint,
@@ -161,7 +171,18 @@ export function ReworkRoutePreview({
       return next;
     });
   const legendVisible = (cat: LegendCategory) => !hiddenLegend.has(cat);
+  useEffect(() => { setStakeFeedback(null); setLongPressMenu(null); }, [mode]);
   const [selectedWp, setSelectedWp] = useState<{ modId: string; index: number } | null>(null);
+  const [selectedStake, setSelectedStake] = useState<{ modId: string; index: number } | null>(null);
+  const [stakeFeedback, setStakeFeedback] = useState<string | null>(null);
+  const [longPressMenu, setLongPressMenu] = useState<{
+    kind: 'wp' | 'bond';
+    index: number;
+    /** Position relative to the canvas box, CSS px. */
+    x: number;
+    y: number;
+    label: string;
+  } | null>(null);
   const [hoverSeg, setHoverSeg] = useState<{ segmentIndex: number; midpoint: ReworkPoint2D } | null>(null);
   const [cursorMm, setCursorMm] = useState<ReworkPoint2D | null>(null);
   const [isPanning, setIsPanning] = useState(false);
@@ -398,9 +419,52 @@ export function ReworkRoutePreview({
   const suppressContextMenuRef = useRef(false);
   const dragOriginalRef = useRef<PtWithT | null>(null);
   const hoveredRef = useRef(false);
+  // Drag previews are coalesced to animation frames: pointermove can fire
+  // far faster than paint, and live length/clearance recompute per preview.
+  const pendingPreviewRef = useRef<PtWithT | null>(null);
+  const previewRafRef = useRef<number | null>(null);
+  const longPressRef = useRef<{
+    timer: number;
+    startMs: number;
+    start: { x: number; y: number };
+    current: { x: number; y: number };
+  } | null>(null);
+
+  const cancelLongPress = () => {
+    if (longPressRef.current) {
+      window.clearTimeout(longPressRef.current.timer);
+      longPressRef.current = null;
+    }
+  };
+
+  const setDragPreviewCoalesced = (pt: PtWithT) => {
+    pendingPreviewRef.current = pt;
+    if (previewRafRef.current !== null) return;
+    previewRafRef.current = window.requestAnimationFrame(() => {
+      previewRafRef.current = null;
+      if (pendingPreviewRef.current) setDragPreviewPt(pendingPreviewRef.current);
+    });
+  };
+
+  const flushDragPreview = (): PtWithT | null => {
+    if (previewRafRef.current !== null) {
+      window.cancelAnimationFrame(previewRafRef.current);
+      previewRafRef.current = null;
+    }
+    const pt = pendingPreviewRef.current ?? dragPreviewPt;
+    pendingPreviewRef.current = null;
+    return pt;
+  };
 
   const cancelDrag = () => {
-    // Esc / pinch takeover: discard the preview, original point stands.
+    // Esc / pinch takeover / long-press menu: discard the preview,
+    // original point stands, nothing commits.
+    cancelLongPress();
+    if (previewRafRef.current !== null) {
+      window.cancelAnimationFrame(previewRafRef.current);
+      previewRafRef.current = null;
+    }
+    pendingPreviewRef.current = null;
     setDrag(null);
     setDragPreviewPt(null);
     dragOriginalRef.current = null;
@@ -414,9 +478,46 @@ export function ReworkRoutePreview({
       (e.currentTarget as Element).setPointerCapture(e.pointerId);
     } catch { /* synthetic pointers in tests */ }
     dragOriginalRef.current = original;
+    pendingPreviewRef.current = original;
     setDrag(target);
     setDragPreviewPt(original);
-    if (target.kind === 'wp' && rawActiveMod) setSelectedWp({ modId: rawActiveMod.id, index: target.index });
+    if (target.kind === 'wp' && rawActiveMod) {
+      setSelectedWp({ modId: rawActiveMod.id, index: target.index });
+      setSelectedStake(null);
+    }
+    if (target.kind === 'bond' && rawActiveMod) {
+      setSelectedStake({ modId: rawActiveMod.id, index: target.index });
+      setSelectedWp(null);
+    }
+    // Touch/pen long-press (~500 ms, movement cancels) opens the delete
+    // menu for bends/stakes; a normal drag that moves cancels it.
+    cancelLongPress();
+    if ((e.pointerType === 'touch' || e.pointerType === 'pen') &&
+        (target.kind === 'wp' || target.kind === 'bond')) {
+      const start = { x: e.clientX, y: e.clientY };
+      const startMs = performance.now();
+      const timer = window.setTimeout(() => {
+        const lp = longPressRef.current;
+        if (!lp || !shouldFireLongPress({
+          startMs: lp.startMs,
+          nowMs: performance.now(),
+          start: lp.start,
+          current: lp.current,
+          pointerCount: pointersRef.current.size,
+        })) return;
+        longPressRef.current = null;
+        const rect = canvasRef.current?.getBoundingClientRect();
+        cancelDrag();
+        setLongPressMenu({
+          kind: target.kind,
+          index: target.index,
+          x: rect ? start.x - rect.left : start.x,
+          y: rect ? start.y - rect.top : start.y,
+          label: target.kind === 'wp' ? `Bend ${target.index + 1}` : `Stake ${target.index + 1}`,
+        });
+      }, LONG_PRESS_MS);
+      longPressRef.current = { timer, startMs, start, current: start };
+    }
   };
 
   const onPointerDownCapture = (e: ReactPointerEvent) => {
@@ -438,6 +539,7 @@ export function ReworkRoutePreview({
 
   const onSvgPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     containerRef.current?.focus({ preventScroll: true });
+    setLongPressMenu(null);
     if (pinchRef.current) return;
     if (e.button === 1) e.preventDefault(); // no autoscroll
     if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
@@ -471,14 +573,20 @@ export function ReworkRoutePreview({
     }
 
     if (drag) {
+      if (longPressRef.current) {
+        longPressRef.current.current = { x: e.clientX, y: e.clientY };
+        if (isLongPressCancelledByMove(longPressRef.current.start, longPressRef.current.current)) {
+          cancelLongPress();
+        }
+      }
       const rawPt = clientToMm(e.clientX, e.clientY);
       if (!rawPt) return;
       if (drag.kind === 'bond' && activeRoute) {
         // Stakes ride the wire: preview is the projection, with arc length.
         const bp = bondPointFromProjection(activeRoute.points, rawPt);
-        if (bp) setDragPreviewPt({ xMm: bp.xMm, yMm: bp.yMm, tMm: bp.tMm });
+        if (bp) setDragPreviewCoalesced({ xMm: bp.xMm, yMm: bp.yMm, tMm: bp.tMm });
       } else {
-        setDragPreviewPt(snapPt(rawPt));
+        setDragPreviewCoalesced(snapPt(rawPt));
       }
       return;
     }
@@ -519,6 +627,7 @@ export function ReworkRoutePreview({
   };
 
   const endPointer = (e: ReactPointerEvent<SVGSVGElement>, cancelled: boolean) => {
+    cancelLongPress();
     pointersRef.current.delete(e.pointerId);
     if (pinchRef.current) {
       if (pointersRef.current.size < 2) {
@@ -528,9 +637,11 @@ export function ReworkRoutePreview({
       return;
     }
     if (drag) {
-      const original = dragOriginalRef.current ?? dragPreviewPt ?? { xMm: 0, yMm: 0 };
-      const { commit } = resolveDragEnd(original, dragPreviewPt, cancelled);
-      const commitT = dragPreviewPt?.tMm;
+      // Commit exactly once, on release, with the latest coalesced preview.
+      const preview = flushDragPreview();
+      const original = dragOriginalRef.current ?? preview ?? { xMm: 0, yMm: 0 };
+      const { commit } = resolveDragEnd(original, preview, cancelled);
+      const commitT = preview?.tMm;
       if (commit && (commit.xMm !== original.xMm || commit.yMm !== original.yMm ||
           (commitT !== undefined && Math.abs(commitT - (original.tMm ?? -1)) > 0.001))) {
         if (drag.kind === 'wp') onMoveWaypoint?.(drag.index, commit);
@@ -562,8 +673,19 @@ export function ReworkRoutePreview({
       insertAtClient(e.clientX, e.clientY, false);
     } else if (mode === 'stake' && canStake && activeRoute) {
       const rawPt = clientToMm(e.clientX, e.clientY);
-      const bp = rawPt ? bondPointFromProjection(activeRoute.points, rawPt, stakeKind) : null;
-      if (bp) onAddBondPoint?.(bp);
+      if (rawPt) {
+        // Near-wire only: a far click must not drop a stake on the wire.
+        const verdict = evaluateStakePlacement(activeRoute.points, rawPt, cameraRef.current.zoom);
+        if (!verdict.accept) {
+          setStakeFeedback(
+            `Too far from the wire (${verdict.distanceMm.toFixed(1)} mm away, limit ${verdict.thresholdMm.toFixed(1)} mm) — click within ~16 px of the wire to place a stake. No stake placed.`,
+          );
+        } else {
+          setStakeFeedback(null);
+          const bp = bondPointFromProjection(activeRoute.points, rawPt, stakeKind);
+          if (bp) onAddBondPoint?.(bp);
+        }
+      }
     } else if (mode === 'cut' && canPlaceCut) {
       const rawPt = clientToMm(e.clientX, e.clientY, true);
       if (rawPt) onPlaceCut?.(rawPt);
@@ -592,14 +714,19 @@ export function ReworkRoutePreview({
     const panStep = e.shiftKey ? 120 : 40;
     switch (e.key) {
       case 'Escape':
-        if (mode !== 'select') setMode('select');
-        else setSelectedWp(null);
+        if (longPressMenu) setLongPressMenu(null);
+        else if (mode !== 'select') setMode('select');
+        else { setSelectedWp(null); setSelectedStake(null); }
         break;
       case 'Delete':
       case 'Backspace':
         if (selectedIndex !== null) {
           e.preventDefault();
           deleteBend(selectedIndex);
+        } else if (selectedStake && rawActiveMod && selectedStake.modId === rawActiveMod.id && onDeleteBondPoint) {
+          e.preventDefault();
+          onDeleteBondPoint(selectedStake.index);
+          setSelectedStake(null);
         }
         break;
       case '+':
@@ -699,10 +826,86 @@ export function ReworkRoutePreview({
     return new Set(checkRouteObstacles(route.points, obstacles, activeMod.side).map((h) => h.obstacle.id));
   }, [activeMod, obstacles]);
 
+  // Live length/clearance for the route as previewed right now: activeMod
+  // already carries the drag preview, so this updates while dragging, not
+  // only on release. Obstacle crossings reuse activeHitIds above (the
+  // existing checkRouteObstacles logic); other-wire clearance is new.
+  const liveFeedback = useMemo(() => {
+    if (!activeMod || !activeRoute) return null;
+    const otherWires = mods
+      .filter((m) => m.id !== activeMod.id && m.visible && isModPlaced(m) &&
+        m.kind !== 'deadbug' && m.kind !== 'remove-component' &&
+        (m.side === activeMod.side || m.toSide === activeMod.side))
+      .map((m) => ({ label: m.label, points: buildReworkRoute(m).points }));
+    const fb = computeLiveRouteFeedback({ points: activeRoute.points, otherWires });
+    const hitLabels = obstacles.filter((o) => activeHitIds.has(o.id)).map((o) => o.label);
+    const warnings = [...fb.warnings];
+    if (hitLabels.length > 0) {
+      warnings.unshift(
+        `crosses ${hitLabels.slice(0, 3).join(', ')}${hitLabels.length > 3 ? ` +${hitLabels.length - 3} more` : ''}`,
+      );
+    }
+    return { ...fb, obstacleHitLabels: hitLabels, warnings };
+  }, [activeMod, activeRoute, mods, obstacles, activeHitIds]);
+
+  const selectedStakeIndex =
+    selectedStake && rawActiveMod && selectedStake.modId === rawActiveMod.id ? selectedStake.index : null;
+  const selectedStakeT = (() => {
+    if (!activeMod || !activeRoute || selectedStakeIndex === null) return null;
+    const bps = activeMod.customBondPoints?.length
+      ? activeMod.customBondPoints
+      : seedBondPointsFromAuto(activeRoute.points, activeRoute.bondPoints);
+    const bp = bps[selectedStakeIndex];
+    return bp ? bondPointTMm(activeRoute.points, bp) : null;
+  })();
+
+  // Collision-avoided endpoint labels: active mod A+B at top priority,
+  // other mods one quiet label; bend handles and pins are fixed boxes so
+  // labels never cover them. Displaced labels get leader lines.
+  const placedLabels = useMemo(() => {
+    const inputs: RouterLabelInput[] = [];
+    const fixed: LabelBox[] = [];
+    for (const rawMod of mods) {
+      if (!rawMod.visible || !isModPlaced(rawMod)) continue;
+      const isActive = rawMod.id === activeModId;
+      const mod = isActive && activeMod ? activeMod : rawMod;
+      const a = mmToSvg(camera, vp, mod.fromPt.xMm, mod.fromPt.yMm);
+      fixed.push({ x: a.x - 5, y: a.y - 5, width: 10, height: 10 });
+      if (mod.kind === 'remove-component') {
+        inputs.push({
+          id: `${mod.id}:dnp`, text: `${mod.label} (DNP)`, anchor: a,
+          priority: isActive ? 3 : 1, fontSize: 8,
+        });
+        continue;
+      }
+      const b = mmToSvg(camera, vp, mod.toPt.xMm, mod.toPt.yMm);
+      fixed.push({ x: b.x - 5, y: b.y - 5, width: 10, height: 10 });
+      if (isActive) {
+        inputs.push({
+          id: `${mod.id}:a`,
+          text: `${mod.label}·A${mod.fromHeatshrink ? ' HS' : ''}`,
+          anchor: a, priority: 3, fontSize: 8,
+        });
+        inputs.push({
+          id: `${mod.id}:b`,
+          text: `${mod.label}·B${mod.toHeatshrink ? ' HS' : ''}`,
+          anchor: b, priority: 3, fontSize: 8,
+        });
+        for (const wp of mod.waypoints) {
+          const w = mmToSvg(camera, vp, wp.xMm, wp.yMm);
+          fixed.push({ x: w.x - 7, y: w.y - 7, width: 14, height: 14 });
+        }
+      } else {
+        inputs.push({ id: `${mod.id}:a`, text: mod.label, anchor: a, priority: 1, fontSize: 7 });
+      }
+    }
+    return layoutRouterLabels(inputs, vp, fixed);
+  }, [mods, activeMod, activeModId, camera, vp]);
+
   const scaleBar = niceScaleBar(camera.zoom);
   const hint =
     mode === 'stake'
-      ? 'Stake: click the wire to place a stake at that point (first stake keeps the auto stakes as custom). Drag a stake along the wire, right-click a stake to delete it, Esc for Select.'
+      ? 'Stake: click on or within ~16 px of the wire to place a stake there (far clicks place nothing). Drag a stake along the wire, right-click or long-press a stake to delete it, Esc for Select.'
       : mode === 'cut'
         ? 'Cut: click to place the cut-trace marker there (enables cut-trace isolation). Drag the marker to move it, Esc for Select.'
         : mode === 'via'
@@ -711,7 +914,7 @@ export function ReworkRoutePreview({
       ? 'Add Bend: click the wire to insert a bend at that point (or click anywhere to drop one, ordered by nearest segment). Drag empty space to pan, Esc for Select.'
       : selectedIndex !== null
         ? `Bend ${selectedIndex + 1} selected: drag to move, Delete or right-click to remove, edit XY below. Esc deselects.`
-        : 'Select: drag bends to move, hover the wire for a + midpoint handle, double-click wire to insert a bend, drag empty space / wheel to pan & zoom.';
+        : 'Select: drag bends/stakes to move, tap to select, long-press (touch) or right-click to delete, hover the wire for a + midpoint handle, double-click wire to insert a bend, drag empty space / wheel / pinch to pan & zoom.';
 
   const commitBendXY = (index: number, axis: 'xMm' | 'yMm', input: HTMLInputElement) => {
     if (!rawActiveMod) return;
@@ -816,9 +1019,35 @@ export function ReworkRoutePreview({
           <option value={1}>1.0mm</option>
         </select>
       </div>
-      <div data-testid="router-hint" className="rounded border border-slate-800 bg-slate-950/70 px-1.5 py-1 text-[9px] leading-snug text-slate-400">
-        {hint}
+      <div data-testid="router-hint" aria-live="polite"
+        className={`rounded border px-1.5 py-1 text-[9px] leading-snug ${
+          stakeFeedback
+            ? 'border-rose-700/70 bg-rose-950/50 text-rose-200'
+            : 'border-slate-800 bg-slate-950/70 text-slate-400'
+        }`}>
+        {stakeFeedback ?? hint}
       </div>
+      {activeRoute && liveFeedback && (
+        <div data-testid="router-live-feedback" aria-live="off"
+          className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded border px-1.5 py-1 font-mono text-[9px] ${
+            liveFeedback.warnings.length > 0
+              ? 'border-amber-700/70 bg-amber-950/40 text-amber-200'
+              : 'border-slate-800 bg-slate-950/70 text-slate-300'
+          }`}>
+          <span data-testid="router-live-length">
+            Length {liveFeedback.lengthMm.toFixed(1)} mm · cut {activeRoute.totalWithSlackMm.toFixed(1)} mm
+          </span>
+          {selectedStakeT !== null && selectedStakeIndex !== null && (
+            <span>Stake {selectedStakeIndex + 1} at {selectedStakeT.toFixed(1)} mm along wire</span>
+          )}
+          {drag !== null && <span className="text-cyan-300">live</span>}
+          {liveFeedback.warnings.length > 0 ? (
+            <span data-testid="router-live-warnings">⚠ {liveFeedback.warnings.join(' · ')}</span>
+          ) : (
+            <span className="text-emerald-300/80">clearance ok</span>
+          )}
+        </div>
+      )}
       <div
         ref={canvasRef}
         data-testid="rework-router"
@@ -903,12 +1132,11 @@ export function ReworkRoutePreview({
             if (mod.kind === 'remove-component') {
               const p = toSvg(mod.fromPt.xMm, mod.fromPt.yMm);
               return (
-                <g key={mod.id} opacity={isActive ? 1 : 0.55}
+                <g key={mod.id} opacity={isActive ? 1 : 0.35}
                   onPointerDown={() => { if (!isActive) pendingSelectRef.current = mod.id; }}>
                   <circle cx={p.x} cy={p.y} r={isActive ? 7 : 5} fill="#881337" fillOpacity={0.75} stroke="#fb7185" strokeWidth={1.3} />
                   <line x1={p.x - 3.5} y1={p.y - 3.5} x2={p.x + 3.5} y2={p.y + 3.5} stroke="#ffe4e6" strokeWidth={1.5} />
                   <line x1={p.x + 3.5} y1={p.y - 3.5} x2={p.x - 3.5} y2={p.y + 3.5} stroke="#ffe4e6" strokeWidth={1.5} />
-                  <text x={p.x + 8} y={p.y + 3} fill="#fecdd3" fontSize="8" fontFamily="monospace" fontWeight="700">{mod.label} (DNP)</text>
                 </g>
               );
             }
@@ -929,16 +1157,26 @@ export function ReworkRoutePreview({
             const hoverHere = isActive && hoverSeg && hoverSeg.segmentIndex < route.points.length - 1 ? hoverSeg : null;
 
             return (
-              <g key={mod.id} opacity={isActive ? 1 : 0.35}
+              <g key={mod.id} opacity={isActive ? 1 : 0.22}
                 onPointerDown={() => { if (!isActive) pendingSelectRef.current = mod.id; }}>
                 {mod.kind !== 'deadbug' && (
                   <>
+                    {isActive && (
+                      <path d={pathD} fill="none" stroke="#22d3ee" strokeWidth={9}
+                        strokeOpacity={0.16} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
+                    )}
                     <path d={pathD} fill="none"
                       stroke={compliance.status === 'fail' ? '#f43f5e' : '#020617'}
                       strokeWidth={isActive ? 5.5 : 3.5} strokeLinecap="round" strokeLinejoin="round" />
                     <path d={pathD} fill="none"
                       stroke={mod.wireColorHex || '#f8fafc'}
-                      strokeWidth={isActive ? 2.6 : 1.7} strokeLinecap="round" strokeLinejoin="round" />
+                      strokeWidth={isActive ? 2.6 : 1.4} strokeLinecap="round" strokeLinejoin="round" />
+                    {!isActive && (
+                      <path d={pathD} fill="none" stroke="transparent" strokeWidth={16}
+                        strokeLinecap="round" strokeLinejoin="round" pointerEvents="stroke">
+                        <title>{`${mod.label} — tap to select`}</title>
+                      </path>
+                    )}
                     {/* Hovered segment highlight + midpoint insert handle */}
                     {hoverHere && canEditBends && (mode === 'select' || mode === 'add-bend') && (() => {
                       const a = toSvg(route.points[hoverHere.segmentIndex].xMm, route.points[hoverHere.segmentIndex].yMm);
@@ -975,12 +1213,9 @@ export function ReworkRoutePreview({
                       const canDragBond = isActive && Boolean(onMoveBondPoint);
                       const canDeleteBond = isActive && Boolean(onDeleteBondPoint);
                       const tMm = bondPointTMm(route.points, bp as ReworkBondPoint);
+                      const isSelectedStake = isActive && selectedStakeIndex === i;
                       return (
-                        <circle key={`${mod.id}-bond-${i}`} cx={s.x} cy={s.y}
-                          r={isActive ? 3.4 : 2} fill={fill} stroke="#020617" strokeWidth={0.8}
-                          data-testid={isActive ? `router-stake-${i}` : undefined}
-                          data-custom={isCustom ? 'true' : 'false'}
-                          data-t-mm={tMm.toFixed(2)}
+                        <g key={`${mod.id}-bond-${i}`}
                           className={canDragBond ? 'cursor-grab' : undefined}
                           onPointerDown={(e) => { if (canDragBond) startHandleDrag(e, { kind: 'bond', index: i }, { ...bp, tMm }); }}
                           onContextMenu={(e) => {
@@ -992,8 +1227,20 @@ export function ReworkRoutePreview({
                           }}
                           onDoubleClick={(e) => e.stopPropagation()}
                           onClick={(e) => { if (canDragBond) e.stopPropagation(); }}>
-                          <title>{`${bp.kind} stake ${i + 1} — ${tMm.toFixed(1)} mm along wire (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)${isCustom ? '' : ' · auto'}${canDragBond ? ' — drag along wire' : ''}${canDeleteBond ? ', right-click to delete' : ''}`}</title>
-                        </circle>
+                          {/* Generous invisible touch target around the dot */}
+                          {isActive && <circle cx={s.x} cy={s.y} r={12} fill="transparent" />}
+                          {isSelectedStake && (
+                            <circle cx={s.x} cy={s.y} r={7.5} fill="none" stroke="#34d399"
+                              strokeWidth={1.2} strokeDasharray="3 2" pointerEvents="none" />
+                          )}
+                          <circle cx={s.x} cy={s.y}
+                            r={isActive ? 3.4 : 2} fill={fill} stroke="#020617" strokeWidth={0.8}
+                            data-testid={isActive ? `router-stake-${i}` : undefined}
+                            data-custom={isCustom ? 'true' : 'false'}
+                            data-t-mm={tMm.toFixed(2)}>
+                            <title>{`${bp.kind} stake ${i + 1} — ${tMm.toFixed(1)} mm along wire (${bp.xMm.toFixed(1)}, ${bp.yMm.toFixed(1)} mm)${isCustom ? '' : ' · auto'}${canDragBond ? ' — drag along wire, tap to select' : ''}${canDeleteBond ? ', right-click or long-press to delete' : ''}`}</title>
+                          </circle>
+                        </g>
                       );
                     })}
                     {legendVisible('cut') && mod.cutTraceRequired && mod.cutPt && (() => {
@@ -1043,6 +1290,16 @@ export function ReworkRoutePreview({
                       const isSelected = selectedIndex === wi;
                       return (
                         <g key={`${mod.id}-wp-${wi}`}>
+                          <circle cx={sw.x} cy={sw.y} r={13} fill="transparent"
+                            onPointerDown={(e) => startHandleDrag(e, { kind: 'wp', index: wi }, rawMod.waypoints[wi] ?? wp)}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (!suppressContextMenuRef.current) deleteBend(wi);
+                              suppressContextMenuRef.current = false;
+                            }}
+                            onDoubleClick={(e) => e.stopPropagation()}
+                            onClick={(e) => e.stopPropagation()} />
                           {isSelected && (
                             <circle cx={sw.x} cy={sw.y} r={8} fill="none" stroke="#22d3ee"
                               strokeWidth={1.2} strokeDasharray="3 2" pointerEvents="none" />
@@ -1106,19 +1363,61 @@ export function ReworkRoutePreview({
                         stroke={color} strokeWidth={termMode === 'lifted-lead' ? 1.8 : 1}>
                         <title>{`${mod.label}·${ep.toUpperCase()} — ${termMeta.shortLabel}${showHs ? ' + heat-shrink' : ''}`}</title>
                       </circle>
-                      {/* Active mod gets A/B labels; others one quiet label. */}
-                      {(isActive || ep === 'a') && (
-                        <text x={pt.x + 6} y={pt.y - 5} fill={ep === 'a' ? '#fde68a' : '#67e8f9'}
-                          fontSize={isActive ? 8 : 7} fontFamily="monospace" fontWeight="700" pointerEvents="none">
-                          {isActive ? `${mod.label}·${ep.toUpperCase()}${showHs ? ' HS' : ''}` : mod.label}
-                        </text>
-                      )}
+                      {/* Endpoint labels render in the collision-avoided
+                          label layer after all mods. */}
                     </g>
                   );
                 })}
               </g>
             );
           })}
+
+          {/* Stake-mode ghost: where a click would land, green when the
+              click is near enough to the wire, rose when too far. */}
+          {mode === 'stake' && canStake && activeRoute && cursorMm && !drag && (() => {
+            const verdict = evaluateStakePlacement(activeRoute.points, cursorMm, camera.zoom);
+            if (!verdict.point) return null;
+            const gp = toSvg(verdict.point.xMm, verdict.point.yMm);
+            const cp = toSvg(cursorMm.xMm, cursorMm.yMm);
+            return (
+              <g data-testid="router-stake-ghost" data-accept={verdict.accept ? 'true' : 'false'} pointerEvents="none">
+                <line x1={cp.x} y1={cp.y} x2={gp.x} y2={gp.y}
+                  stroke={verdict.accept ? '#34d399' : '#fb7185'} strokeWidth={1} strokeDasharray="3 2" />
+                <circle cx={gp.x} cy={gp.y} r={5} fill="none"
+                  stroke={verdict.accept ? '#34d399' : '#fb7185'} strokeWidth={1.6} />
+                <circle cx={gp.x} cy={gp.y} r={1.6} fill={verdict.accept ? '#34d399' : '#fb7185'} />
+              </g>
+            );
+          })()}
+
+          {/* Collision-avoided endpoint labels with leader lines */}
+          <g pointerEvents="none">
+            {placedLabels.map((label) => {
+              const isActiveLabel = label.id.startsWith(`${activeModId}:`);
+              const isB = label.id.endsWith(':b');
+              const isDnp = label.id.endsWith(':dnp');
+              const fill = isDnp ? '#fecdd3' : isActiveLabel ? (isB ? '#67e8f9' : '#fde68a') : '#94a3b8';
+              const cx = Math.max(2, Math.min(vp.width - label.width - 2, label.x));
+              const cy = Math.max(1, Math.min(vp.height - label.height - 1, label.y));
+              return (
+                <g key={label.id} data-testid="router-label" data-label-id={label.id}
+                  data-leader={label.leader ? 'true' : 'false'} opacity={isActiveLabel ? 1 : 0.75}>
+                  {label.leader && (
+                    <line x1={label.anchor.x} y1={label.anchor.y}
+                      x2={cx + label.width / 2} y2={cy + label.height / 2}
+                      stroke={fill} strokeWidth={0.8} strokeOpacity={0.65} />
+                  )}
+                  <rect x={cx} y={cy} width={label.width} height={label.height} rx={2}
+                    fill="#020617" fillOpacity={0.78} stroke={fill} strokeOpacity={0.35} strokeWidth={0.6} />
+                  <text x={cx + label.width / 2} y={cy + label.height / 2 + 2.8} textAnchor="middle"
+                    fill={fill} fontSize={isActiveLabel || isDnp ? 8 : 7}
+                    fontFamily="monospace" fontWeight="700">
+                    {label.text}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
 
           {/* Scale bar */}
           <g data-testid="router-scale-bar" pointerEvents="none">
@@ -1134,6 +1433,33 @@ export function ReworkRoutePreview({
         <div data-testid="router-cursor" className="pointer-events-none absolute bottom-1 right-1.5 rounded bg-slate-950/80 px-1 py-0.5 font-mono text-[9px] text-slate-300">
           {cursorMm ? `X ${cursorMm.xMm.toFixed(1)} · Y ${cursorMm.yMm.toFixed(1)} mm` : 'X — · Y — mm'}
         </div>
+        {longPressMenu && (
+          <div data-testid="router-longpress-menu" role="menu" aria-label={`${longPressMenu.label} actions`}
+            className="absolute z-10 flex -translate-x-1/2 items-center gap-1 rounded border border-slate-600 bg-slate-900 px-1.5 py-1 shadow-lg"
+            style={{
+              left: Math.max(64, Math.min((canvasRef.current?.clientWidth ?? 340) - 64, longPressMenu.x)),
+              top: Math.max(4, longPressMenu.y - 44),
+            }}>
+            <span className="text-[9px] font-semibold text-slate-300">{longPressMenu.label}</span>
+            <button type="button" data-testid="router-longpress-delete" role="menuitem"
+              className="rounded border border-rose-700/70 bg-rose-950/60 px-2 py-1 text-[10px] text-rose-200"
+              onClick={() => {
+                if (longPressMenu.kind === 'wp') deleteBend(longPressMenu.index);
+                else {
+                  onDeleteBondPoint?.(longPressMenu.index);
+                  setSelectedStake(null);
+                }
+                setLongPressMenu(null);
+              }}>
+              Delete
+            </button>
+            <button type="button" data-testid="router-longpress-cancel" role="menuitem"
+              className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-300"
+              onClick={() => setLongPressMenu(null)}>
+              Cancel
+            </button>
+          </div>
+        )}
       </div>
 
       {selectedBend && selectedIndex !== null && selectedStats && (

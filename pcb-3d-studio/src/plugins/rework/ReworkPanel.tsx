@@ -58,6 +58,16 @@ import {
   reprojectBondPoints,
   seedBondPointsFromAuto,
 } from './reworkBondPoints';
+import {
+  createReworkHistory,
+  historyCanRedo,
+  historyCanUndo,
+  historyCommit,
+  historyRedo,
+  historyUndo,
+  resetReworkHistory,
+} from './reworkHistory';
+import { undoRedoActionForKey } from './reworkRouterClarity';
 import { ReworkComplianceCard } from './ReworkComplianceCard';
 import { ReworkExportTab } from './ReworkExportTab';
 import { ReworkModList } from './ReworkModList';
@@ -140,37 +150,66 @@ export function ReworkPanel({
   const [viaFilter, setViaFilter] = useState('');
   const [autoStakeSpacing, setAutoStakeSpacing] = useState<string | null>(null);
 
-  // Undo / Redo stacks (capped at 30 snapshots)
-  const pastRef = useRef<ReworkMod[][]>([]);
-  const futureRef = useRef<ReworkMod[][]>([]);
+  // Undo / Redo snapshot history (capped, typing-coalesced). Every edit
+  // path funnels through commitMods/updateActive; edits arriving from
+  // outside the panel (3D picking in App) are adopted by the sync effect
+  // below so they are undoable too. Drags commit once on pointer release
+  // (the router never calls back per pointermove).
+  const historyRef = useRef(createReworkHistory<ReworkMod[]>());
   const [, setHistoryTick] = useState(0);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  // The mods array we last handed to the parent (or adopted). A different
+  // array arriving via props is an external edit; null = adopt next array
+  // as the baseline (board switch).
+  const expectedModsRef = useRef<ReworkMod[] | null>(mods);
+  const lastKnownModsRef = useRef<ReworkMod[]>(mods);
 
-  const commitMods = (next: ReworkMod[], undoMsg?: string) => {
-    pastRef.current.push(mods);
-    if (pastRef.current.length > 30) pastRef.current.shift();
-    futureRef.current = [];
+  const commitMods = (next: ReworkMod[], undoMsg?: string, coalesceKey?: string | null) => {
+    historyCommit(historyRef.current, mods, { coalesceKey: coalesceKey ?? null });
+    expectedModsRef.current = next;
+    lastKnownModsRef.current = next;
     setHistoryTick((t) => t + 1);
     if (undoMsg) setUndoBanner(undoMsg);
     onChangeMods(next);
   };
 
   const handleUndo = () => {
-    const prev = pastRef.current.pop();
+    const prev = historyUndo(historyRef.current, mods);
     if (!prev) return;
-    futureRef.current.push(mods);
+    expectedModsRef.current = prev;
+    lastKnownModsRef.current = prev;
     setHistoryTick((t) => t + 1);
     setUndoBanner(null);
     onChangeMods(prev);
   };
 
   const handleRedo = () => {
-    const next = futureRef.current.pop();
+    const next = historyRedo(historyRef.current, mods);
     if (!next) return;
-    pastRef.current.push(mods);
+    expectedModsRef.current = next;
+    lastKnownModsRef.current = next;
     setHistoryTick((t) => t + 1);
     setUndoBanner(null);
     onChangeMods(next);
   };
+
+  // External edits (3D endpoint picking, App-level add/remove) bypass
+  // commitMods; snapshot the pre-edit state so Ctrl+Z undoes them too.
+  useEffect(() => {
+    if (expectedModsRef.current === null) {
+      expectedModsRef.current = mods;
+      lastKnownModsRef.current = mods;
+      return;
+    }
+    if (mods === expectedModsRef.current) {
+      lastKnownModsRef.current = mods;
+      return;
+    }
+    historyCommit(historyRef.current, lastKnownModsRef.current);
+    expectedModsRef.current = mods;
+    lastKnownModsRef.current = mods;
+    setHistoryTick((t) => t + 1);
+  }, [mods]);
 
   const undoRef = useRef(handleUndo);
   const redoRef = useRef(handleRedo);
@@ -178,9 +217,22 @@ export function ReworkPanel({
   redoRef.current = handleRedo;
 
   // Board-generation reset (#2): never let Board A's undo stack survive a switch to Board B
+  const boardResetFirstRunRef = useRef(true);
   useEffect(() => {
-    pastRef.current = [];
-    futureRef.current = [];
+    if (boardResetFirstRunRef.current) {
+      // Mount: expected/lastKnown already initialise from props.
+      boardResetFirstRunRef.current = false;
+    } else {
+      resetReworkHistory(historyRef.current);
+      // If the new board's mods already arrived with the name change,
+      // adopt them now; if they lag, adopt the next array as baseline.
+      if (mods !== lastKnownModsRef.current) {
+        expectedModsRef.current = mods;
+        lastKnownModsRef.current = mods;
+      } else {
+        expectedModsRef.current = null;
+      }
+    }
     setUndoBanner(null);
     setSearchQuery({ from: '', to: '' });
     setViaFilter('');
@@ -207,9 +259,17 @@ export function ReworkPanel({
         return;
       }
       if (isInput) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      const undoRedo = undoRedoActionForKey(e);
+      if (undoRedo) {
+        // Panel-scoped: only when focus is inside the rework panel, so
+        // Ctrl+Z elsewhere in the app is never hijacked.
+        const panel = panelRef.current;
+        const targetInPanel = Boolean(
+          panel && (panel.contains(e.target as Node) || panel.contains(document.activeElement)),
+        );
+        if (!targetInPanel) return;
         e.preventDefault();
-        if (e.shiftKey) redoRef.current();
+        if (undoRedo === 'redo') redoRef.current();
         else undoRef.current();
         return;
       }
@@ -345,7 +405,16 @@ export function ReworkPanel({
         customBondPoints: reprojectBondPoints(buildReworkRoute(nextMod).points, activeMod.customBondPoints),
       };
     }
-    commitMods(mods.map((m) => (m.id === activeMod.id ? { ...m, ...nextPatch } : m)));
+    const patchKeys = Object.keys(patch);
+    const coalesceKey =
+      patchKeys.length > 0 && patchKeys.every((k) => k === 'label' || k === 'notes')
+        ? `field:${activeMod.id}:${patchKeys.sort().join(',')}`
+        : null;
+    commitMods(
+      mods.map((m) => (m.id === activeMod.id ? { ...m, ...nextPatch } : m)),
+      undefined,
+      coalesceKey,
+    );
   };
 
   /** Effective stakes for display/editing: custom, or auto seeded with tMm. */
@@ -595,6 +664,7 @@ export function ReworkPanel({
 
   return (
     <div
+      ref={panelRef}
       data-testid="rework-panel"
       className="flex h-full flex-col overflow-hidden text-xs text-slate-200 outline-none"
     >
@@ -631,10 +701,10 @@ export function ReworkPanel({
                   Mods ({mods.length})
                 </span>
                 <div className="flex items-center gap-1">
-                  <button type="button" onClick={handleUndo} disabled={pastRef.current.length === 0} title="Undo (Ctrl+Z)" className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white disabled:opacity-30">
+                  <button type="button" onClick={handleUndo} disabled={!historyCanUndo(historyRef.current)} title="Undo (Ctrl+Z)" className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white disabled:opacity-30">
                     <Undo2 className="h-3 w-3" />
                   </button>
-                  <button type="button" onClick={handleRedo} disabled={futureRef.current.length === 0} title="Redo (Ctrl+Shift+Z)" className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white disabled:opacity-30">
+                  <button type="button" onClick={handleRedo} disabled={!historyCanRedo(historyRef.current)} title="Redo (Ctrl+Shift+Z / Ctrl+Y)" className="rounded border border-slate-700 bg-slate-800 p-0.5 text-slate-300 hover:text-white disabled:opacity-30">
                     <Redo2 className="h-3 w-3" />
                   </button>
                   <button type="button" data-testid="rework-add-mod-btn" onClick={() => handleCreateMod('white-wire')}
@@ -715,8 +785,8 @@ export function ReworkPanel({
               onSetWaypoints={hasWire ? (pts) => updateActive({ waypoints: pts }) : undefined}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={pastRef.current.length > 0}
-              canRedo={futureRef.current.length > 0}
+              canUndo={historyCanUndo(historyRef.current)}
+              canRedo={historyCanRedo(historyRef.current)}
               onMoveWaypoint={activeMod ? (idx, pt) => updateActive({ waypoints: activeMod.waypoints.map((wp, i) => (i === idx ? pt : wp)) }) : undefined}
               onDeleteWaypoint={activeMod ? (idx) => updateActive({ waypoints: activeMod.waypoints.filter((_, i) => i !== idx) }) : undefined}
               onMoveCutPt={activeMod ? (pt) => updateActive({ cutPt: pt }) : undefined}
