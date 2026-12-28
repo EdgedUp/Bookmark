@@ -382,8 +382,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3651 lines)
-- L342:App
+### pcb-3d-studio/src/App.tsx (3698 lines)
+- L343:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -534,13 +534,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4289:allLayers, L4296:layoutNeighborhood, L4367:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (911 lines)
-- L89:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1175 lines)
+- L106:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (347 lines)
 - L45:resolveEndpoint, L64:POWER_SHORTCUT_PENALTY, L65:GROUND_SHORTCUT_PENALTY, L66:CAPACITOR_HOP_PENALTY, L151:toNode, L154:findPath, L276:findAlternatePaths
 - L297:formatPathReport, L316:findPowerRailPaths
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (550 lines)
-- L40:PathTab
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (751 lines)
+- L185:PathTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (334 lines)
 - L28:serializeConnectivityJson, L84:serializeGraphJson, L105:serializeNetlistCsv, L118:serializePinNetCsv, L134:serializeConnectivityMarkdown, L225:serializePowerTreeReport, L238:serializePowerTreeCsv
 - L280:serializePowerTreeJson
@@ -559,6 +559,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L48:PowerTreeModal
 ### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (761 lines)
 - L157:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L158:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L166:routeOverlayNetEdgeKey, L506:buildLogicalRouteOverlay, L656:buildPowerTreeRouteOverlay, L696:buildPowerEdgeRouteOverlay, L718:buildPowerChainRouteOverlay
+### pcb-3d-studio/src/plugins/connectivity/routeOverlayOrchestration.ts (326 lines)
+- L45:ROUTE_OVERLAY_DENSE_SEGMENT_THRESHOLD, L47:ROUTE_OVERLAY_MAX_QUERIES, L51:ROUTE_OVERLAY_MAX_POWER_EDGES, L106:buildRouteOverlayAsync, L236:deriveRouteSteps, L289:routeStepIndexForPathStep, L301:nextRouteStepIndex
+- L315:shouldHandleRouteEscape
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -742,9 +745,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1588 lines)
 - L166:normalizePinRef, L330:buildCopperPathGraph, L1374:queryPinToPin, L1579:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (882 lines)
-- L47:COPPER_PATH_OVERLAY_HOP_CAP, L53:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L91:ROUTE_OVERLAY_WARNING_COLOR, L93:ROUTE_OVERLAY_FALLBACK_COLOR, L102:buildRouteOverlayData, L129:buildCopperPathOverlayData, L176:copperPathLayerColor
-- L200:CopperPathOverlay, L430:applyCopperPathOverlayHover, L462:applyCopperPathOverlayDepthMode, L479:buildCopperPathBoardOccluder, L504:buildCopperPathOverlayMesh
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (888 lines)
+- L47:COPPER_PATH_OVERLAY_HOP_CAP, L53:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L94:ROUTE_OVERLAY_WARNING_COLOR, L96:ROUTE_OVERLAY_FALLBACK_COLOR, L105:buildRouteOverlayData, L133:buildCopperPathOverlayData, L180:copperPathLayerColor
+- L204:CopperPathOverlay, L436:applyCopperPathOverlayHover, L468:applyCopperPathOverlayDepthMode, L485:buildCopperPathBoardOccluder, L510:buildCopperPathOverlayMesh
 ### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (747 lines)
 - L89:copperResistanceOhm, L102:propagationDelayPs, L112:isInternalLayer, L122:resolveLayerCopperOz, L152:resolveLayerDielectricEr, L191:resolveLayerElectrical, L225:estimateImpedanceOhm
 - L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
@@ -753,10 +756,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/signals/signalExport.ts (321 lines)
 - L30:pinRefLabel, L34:pathViaCount, L39:pathLayers, L49:confidenceLabel, L57:electricalLabel, L83:serializeSignalReportCsvExtended, L201:serializeSignalReportJson
 - L267:serializePinPathSummary, L292:serializeDiffPairSummary
-### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1669 lines)
-- L262:SignalPathPanel
+### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1634 lines)
+- L266:SignalPathPanel
 ### pcb-3d-studio/src/plugins/signals/signals.worker.ts (35 lines)
 - (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/signals/signalsWorkerClient.ts (207 lines)
+- L79:createSignalsWorkerClient, L203:sharedSignalsWorkerClient
 ### pcb-3d-studio/src/plugins/signals/signalsWorkerCore.ts (486 lines)
 - L36:stampsEqual, L165:perfTierForSegmentCount, L178:SignalsRequestTracker, L196:TOPOLOGY_CACHE_MAX_NETS, L197:TOPOLOGY_CACHE_MAX_EDGES, L208:SignalsWorkerCore, L450:autoPairEndpoints
 ### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (432 lines)
@@ -928,7 +933,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (1043 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (1185 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -1930,6 +1935,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L291: whole tree is BFS depth order; root-to-node chain follows parents
 - L315: parallel edges stay separate legs with Z-only offset, XY untouched
 - L348: edge cap truncates whole-tree output in BFS order with flag
+### pcb-3d-studio/src/__tests__/routeOverlayOrchestration.test.ts (328 lines, 16 cases)
+- L77: buildRouteOverlayAsync (logical LDO)
+- L78: queries distinct pin-to-pin segments, stamps result, derives steps
+- L110: aborts with null when the stamp guard goes stale mid-run
+- L127: dense nets and worker errors degrade to estimated chords
+- L151: query cap truncates in traversal order
+- L167: buildRouteOverlayAsync (power edge F1 -> D2)
+- L168: resolves the collapsed intermediate net between series components
+- L204: buildRouteOverlayAsync (whole power tree cap)
+- L205: caps parallel-edge explosions at 64 edges with truncation flag
+- L240: route player helpers
+- L241: nextRouteStepIndex clamps at both ends
+- L248: Esc guard: input/modal/contentEditable own the key
+- L257: deriveRouteSteps pads degenerate bboxes and flags warnings
+- L275: shared signals worker client
+- L276: stampFor: stable geometryVersion per geometry identity
+- L289: local fallback reuses queryPinPath topology cache; accept drops stale
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

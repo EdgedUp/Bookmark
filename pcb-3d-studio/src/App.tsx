@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import type { PendingFindingDraft } from './plugins/review/ReviewPanel';
 import type { CopperIslandOverlayData } from './plugins/connectivity/connectivity';
+import type { RouteOverlayStep } from './plugins/connectivity/routeOverlayOrchestration';
 import type { CopperPathOverlayData } from './plugins/signals/CopperPathOverlay';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { AppGlobalOverlays } from './components/AppGlobalOverlays';
@@ -372,17 +373,41 @@ export default function App() {
   }, []);
   const [pendingFindingDraft, setPendingFindingDraft] = useState<PendingFindingDraft | null>(null);
   const [connectivityFocus, setConnectivityFocus] = useState<{ netName: string; token: number } | null>(null);
-  const [copperIslandOverlay, setCopperIslandOverlay] = useState<{
-    netId: string; netName: string; data: CopperIslandOverlayData;
-  } | null>(null);
-  const [copperPathOverlay, setCopperPathOverlay] = useState<CopperPathOverlayData | null>(null);
+  // Single overlay slot (route overlay M3): copper-island, copper-path
+  // and route overlays are mutually exclusive. Publishing one unmounts
+  // (disposes) the previous; a null clear only applies to its own kind
+  // so a panel unmount cleanup cannot clobber a successor overlay.
+  type OverlaySlot =
+    | { kind: 'copper-island'; netId: string; netName: string; data: CopperIslandOverlayData }
+    | { kind: 'copper-path'; data: CopperPathOverlayData }
+    | { kind: 'route'; data: CopperPathOverlayData };
+  const [overlaySlot, setOverlaySlot] = useState<OverlaySlot | null>(null);
+  const copperIslandOverlay = overlaySlot?.kind === 'copper-island' ? overlaySlot : null;
+  const copperPathOverlay = overlaySlot?.kind === 'copper-path' ? overlaySlot.data : null;
+  const routeOverlay = overlaySlot?.kind === 'route' ? overlaySlot.data : null;
   const handleCopperPathOverlayChange = useCallback((data: CopperPathOverlayData | null) => {
-    setCopperPathOverlay((prev) => (prev === data ? prev : data));
+    setOverlaySlot((prev) => {
+      if (!data) return prev?.kind === 'copper-path' ? null : prev;
+      return prev?.kind === 'copper-path' && prev.data === data
+        ? prev : { kind: 'copper-path', data };
+    });
+  }, []);
+  const handleRouteOverlayChange = useCallback((data: CopperPathOverlayData | null) => {
+    setOverlaySlot((prev) => {
+      if (!data) return prev?.kind === 'route' ? null : prev;
+      return prev?.kind === 'route' && prev.data === data
+        ? prev : { kind: 'route', data };
+    });
   }, []);
   const handleCopperIslandOverlayChange = useCallback((
     payload: { netId: string; netName: string; data: CopperIslandOverlayData } | null,
   ) => {
-    setCopperIslandOverlay((prev) => (prev === payload ? prev : payload));
+    setOverlaySlot((prev) => {
+      if (!payload) return prev?.kind === 'copper-island' ? null : prev;
+      return prev?.kind === 'copper-island' && prev.data === payload.data
+        && prev.netId === payload.netId
+        ? prev : { kind: 'copper-island', ...payload };
+    });
   }, []);
   const [drcPinsHidden, setDrcPinsHidden] = useState(false);
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
@@ -425,8 +450,7 @@ export default function App() {
   // Board/session change disposes any copper-island overlay (the panel
   // also turns its toggle off; this covers panel-unmounted board loads).
   useEffect(() => {
-    setCopperIslandOverlay(null);
-    setCopperPathOverlay(null);
+    setOverlaySlot(null);
   }, [state.boardSha256, state.session.id]);
   const [reworkMods, setReworkMods] = useState<ReworkMod[]>([]);
   const reworkRenderNowRef = useRef<(() => void) | null>(null);
@@ -755,6 +779,25 @@ export default function App() {
       // unknown element id
     }
   }, []);
+
+  /** Route step player focus: frame the leg bbox approaching from its
+   *  TOP/BOTTOM side; element focus fallback when geometry is unknown. */
+  const handleRouteStepFocus = useCallback((step: RouteOverlayStep) => {
+    const viewer = viewerRef.current;
+    if (!viewer?.loaded) return;
+    if (step.bboxMm) {
+      const bounds = viewer.getBoardBounds();
+      const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+      const pose = poseForBoardBboxMm(
+        step.bboxMm, yCenter, step.side === 'BOTTOM' ? -1 : 1,
+      );
+      if (pose) {
+        viewer.setCameraState(pose, true);
+        return;
+      }
+    }
+    if (step.elementId) focusElement(step.elementId);
+  }, [focusElement]);
 
   const [splitCompareUrl, setSplitCompareUrl] = useState<string | null>(null);
   const bareBoardRef = useRef(false);
@@ -2755,12 +2798,12 @@ export default function App() {
             </Suspense>
           )}
 
-          {copperPathOverlay && (
+          {(copperPathOverlay || routeOverlay) && (
             <Suspense fallback={null}>
               <CopperPathOverlay
-                key={state.session.id}
+                key={`${state.session.id}:${overlaySlot?.kind ?? ''}`}
                 visible={hasBoard}
-                data={copperPathOverlay}
+                data={(copperPathOverlay ?? routeOverlay)!}
                 boardThicknessMm={state.boardThicknessMm}
                 conductorLayers={state.ipcGeometry?.conductorLayers ?? []}
                 layerSides={state.ipcGeometry?.layerSides ?? {}}
@@ -2948,6 +2991,7 @@ export default function App() {
                     }}
                     onToast={showToast}
                     onCopperPathOverlayChange={handleCopperPathOverlayChange}
+                    activeOverlayKind={overlaySlot?.kind ?? null}
                   />
                 )}
 
@@ -3322,6 +3366,7 @@ export default function App() {
                     pins={state.pins}
                     bomRows={state.bomRows}
                     ipcGeometry={state.ipcGeometry}
+                    ipcStackup={state.ipcStackup}
                     rawXml={state.rawOriginalXmlText}
                     highlightedNets={state.highlightedNets}
                     selectionId={state.selection?.id ?? null}
@@ -3365,6 +3410,8 @@ export default function App() {
                       );
                     }}
                     onCopperIslandOverlayChange={handleCopperIslandOverlayChange}
+                    onRouteOverlayChange={handleRouteOverlayChange}
+                    onRouteStepFocus={handleRouteStepFocus}
                     onCreateFinding={(draft) => {
                       setPendingFindingDraft({
                         ...draft,

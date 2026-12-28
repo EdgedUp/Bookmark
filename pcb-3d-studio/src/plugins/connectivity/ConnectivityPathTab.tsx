@@ -10,6 +10,24 @@ import {
   type ConnectivityGraph, type PathResult, type PowerTreeResult,
 } from './connectivity';
 import { PowerTreeChainButtons, powerTreePillSegments } from './PowerTreeChain';
+import type { RouteOverlayStep } from './routeOverlayOrchestration';
+
+export interface RouteOverlayUiState {
+  /** 'logical:<resultIndex>' | 'power-tree' | 'power-edge:<edgeIndex>' */
+  selectionKey: string;
+  status: 'loading' | 'ready' | 'error';
+  error: string | null;
+  steps: RouteOverlayStep[];
+  activeStepIndex: number;
+  queriedCount: number;
+  resolvedCount: number;
+  denseNetNames: string[];
+  queryTruncatedCount: number;
+  truncated: boolean;
+  totalHops: number;
+  renderedHops: number;
+  warningCount: number;
+}
 
 const btnCls = 'inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40';
 const inputCls = 'rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
@@ -35,6 +53,133 @@ export interface PathTabProps {
   onShowPlanes?: () => void;
   onStep: (kind: string, id: string, label: string) => void;
   onCopy: (text: string) => void;
+  /** 3D route overlay (Milestone 3); null when off. */
+  route?: RouteOverlayUiState | null;
+  onToggleLogicalRoute?: (resultIndex: number) => void;
+  onTogglePowerTreeRoute?: () => void;
+  onTogglePowerEdgeRoute?: (edgeIndex: number) => void;
+  onRouteStepHover?: (stepIndex: number | null) => void;
+  onRouteStepSelect?: (stepIndex: number) => void;
+  onRoutePrevStep?: () => void;
+  onCloseRoute?: () => void;
+  onRouteNextStep?: () => void;
+  /** Hover/click sync for logical path step chips while its route is on. */
+  onPathStepHover?: (resultIndex: number, pathStepIndex: number | null) => void;
+  onPathStepClick?: (resultIndex: number, pathStepIndex: number) => void;
+}
+
+const routeToggleCls = (active: boolean) =>
+  `inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+    active
+      ? 'border-cyan-500 bg-cyan-950/80 text-cyan-200'
+      : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+  }`;
+
+/** Inline legend + Prev/Next step player for the active 3D route. */
+function RouteOverlayControls(p: PathTabProps) {
+  const route = p.route;
+  if (!route) return null;
+  const active = route.steps[route.activeStepIndex] ?? null;
+  const legend: Array<[string, string, string]> = [
+    ['solid', 'bg-gradient-to-r from-cyan-400 to-orange-400', 'copper (start → end)'],
+    ['pour', 'bg-[repeating-linear-gradient(90deg,#22d3ee_0_4px,transparent_4px_7px)]', 'pour hop'],
+    ['fallback', 'bg-[repeating-linear-gradient(90deg,#94a3b8_0_5px,transparent_5px_11px)]', 'estimated chord'],
+    ['arch', 'bg-violet-400', 'component hop (assumed)'],
+    ['warning', 'bg-yellow-400', 'shortcut / capacitor warning'],
+  ];
+  return (
+    <div
+      data-testid="route-overlay-controls"
+      className="space-y-1.5 rounded border border-cyan-800/60 bg-slate-900/90 p-2"
+    >
+      <div data-testid="route-overlay-legend" className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] text-slate-300">
+        <span className="font-semibold text-cyan-300">3D Route</span>
+        {legend.map(([key, swatch, label]) => (
+          <span key={key} className="inline-flex items-center gap-1">
+            <span className={`inline-block h-1.5 w-5 rounded ${swatch}`} aria-hidden="true" />
+            {label}
+          </span>
+        ))}
+        <span className="text-slate-500">Esc exits</span>
+        <button
+          type="button" data-testid="route-overlay-close" className={`${btnCls} ml-auto`}
+          onClick={() => p.onCloseRoute?.()} aria-label="Close 3D route overlay"
+        >
+          ✕
+        </button>
+      </div>
+      {route.status === 'loading' && (
+        <p data-testid="route-overlay-status" className="text-[10px] text-cyan-200">
+          Resolving copper hops in worker…
+        </p>
+      )}
+      {route.status === 'error' && (
+        <p data-testid="route-overlay-status" className="text-[10px] text-amber-300">
+          Route overlay failed{route.error ? `: ${route.error}` : ''} — estimated chords shown where possible.
+        </p>
+      )}
+      {route.status === 'ready' && (
+        <p data-testid="route-overlay-status" className="text-[10px] text-slate-400">
+          {route.renderedHops}/{route.totalHops} hops · copper resolved {route.resolvedCount}/{route.queriedCount} segments
+          {route.denseNetNames.length > 0 && ` · dense nets as chords: ${route.denseNetNames.join(', ')}`}
+          {route.queryTruncatedCount > 0 && ` · ${route.queryTruncatedCount} segment(s) past query cap`}
+          {route.truncated && ' · truncated at hop cap'}
+          {route.warningCount > 0 && ` · ${route.warningCount} warning leg(s)`}
+        </p>
+      )}
+      {route.steps.length > 0 && (
+        <div data-testid="route-overlay-player" className="space-y-1">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button" data-testid="route-step-prev" className={btnCls}
+              disabled={route.activeStepIndex <= 0}
+              onClick={() => p.onRoutePrevStep?.()}
+            >
+              ← Prev
+            </button>
+            <span data-testid="route-step-label" className="min-w-0 flex-1 truncate font-mono text-[10px] text-slate-200">
+              Step {route.activeStepIndex + 1}/{route.steps.length}
+              {active ? ` · ${active.label} · ${active.side}${active.estimated ? ' · est.' : ''}${active.warning ? ' · ⚠' : ''}` : ''}
+            </span>
+            <button
+              type="button" data-testid="route-step-next" className={btnCls}
+              disabled={route.activeStepIndex >= route.steps.length - 1}
+              onClick={() => p.onRouteNextStep?.()}
+            >
+              Next →
+            </button>
+          </div>
+          <div className="flex max-h-16 flex-wrap gap-1 overflow-y-auto pr-0.5">
+            {route.steps.map((step) => (
+              <button
+                key={step.legId}
+                type="button"
+                data-testid="route-step-chip"
+                data-step-index={step.index}
+                data-side={step.side}
+                aria-current={step.index === route.activeStepIndex ? 'step' : undefined}
+                className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                  step.index === route.activeStepIndex
+                    ? 'border-cyan-400 bg-cyan-950 text-cyan-100'
+                    : step.warning
+                      ? 'border-yellow-700/70 bg-yellow-950/50 text-yellow-200'
+                      : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-700'
+                }`}
+                title={`${step.kind} · ${step.side} side — hover to highlight, click to focus camera`}
+                onMouseEnter={() => p.onRouteStepHover?.(step.index)}
+                onMouseLeave={() => p.onRouteStepHover?.(null)}
+                onFocus={() => p.onRouteStepHover?.(step.index)}
+                onBlur={() => p.onRouteStepHover?.(null)}
+                onClick={() => p.onRouteStepSelect?.(step.index)}
+              >
+                {step.index + 1}. {step.netName ?? step.refDes ?? step.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function PathTab(p: PathTabProps) {
@@ -215,6 +360,8 @@ export function PathTab(p: PathTabProps) {
         </div>
       </div>
 
+      <RouteOverlayControls {...p} />
+
       {p.pathMode === 'power' && p.powerTree && (
         <div data-testid="connectivity-power-tree-result" className="rounded border border-amber-800/50 bg-slate-900/90 p-2 space-y-1.5">
           {!p.powerTree.found ? (
@@ -235,10 +382,22 @@ export function PathTab(p: PathTabProps) {
                 </button>
                 <button
                   type="button"
+                  data-testid="connectivity-power-tree-route-toggle"
+                  aria-pressed={p.route?.selectionKey === 'power-tree'}
+                  className={routeToggleCls(p.route?.selectionKey === 'power-tree')}
+                  onClick={() => p.onTogglePowerTreeRoute?.()}
+                  title="Sequential 3D route overlay for the whole power tree (worker-resolved copper hops)"
+                >
+                  <Route className="h-3 w-3" /> 3D Route
+                </button>
+                <button
+                  type="button"
+                  data-testid="connectivity-power-tree-highlight-nets"
                   className={btnCls}
                   onClick={() => p.onHighlightNets(p.powerTree!.nodes.map((n) => n.netId))}
+                  title="Highlight every rail net in 3D (no sequential route)"
                 >
-                  <Highlighter className="h-3 w-3" /> 3D
+                  <Highlighter className="h-3 w-3" /> Highlight nets
                 </button>
                 <button
                   type="button"
@@ -413,19 +572,38 @@ export function PathTab(p: PathTabProps) {
                     className="rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[11px]"
                   >
                     {(() => {
-                      const incoming = p.powerTree!.edges.filter((e) => e.toNetId === node.netId);
+                      const incoming = p.powerTree!.edges
+                        .map((e, edgeIndex) => ({ e, edgeIndex }))
+                        .filter(({ e }) => e.toNetId === node.netId);
                       if (incoming.length === 0) return null;
                       return (
                         <div className="space-y-0.5">
-                          {incoming.map((e, ei) => (
-                            <div key={`${e.fromNetId}-${ei}`} className="flex flex-wrap items-center gap-1">
+                          {incoming.slice(0, 24).map(({ e, edgeIndex }) => (
+                            <div key={`${e.fromNetId}-${edgeIndex}`} className="flex flex-wrap items-center gap-1">
                               <span className="font-mono text-[10px] text-slate-400">
                                 {p.powerTree!.nodes.find((n) => n.netId === e.fromNetId)?.netName ?? ''} -[
                               </span>
                               <PowerTreeChainButtons edge={e} onStep={p.onStep} trailingArrow={false} />
                               <span className="font-mono text-[10px] text-slate-400">]-&gt; {node.netName}</span>
+                              <button
+                                type="button"
+                                data-testid="connectivity-power-edge-route-toggle"
+                                data-edge-index={edgeIndex}
+                                data-edge-chain={e.viaComponents.map((c) => c.refDes).join('->')}
+                                aria-pressed={p.route?.selectionKey === `power-edge:${edgeIndex}`}
+                                className={routeToggleCls(p.route?.selectionKey === `power-edge:${edgeIndex}`)}
+                                onClick={() => p.onTogglePowerEdgeRoute?.(edgeIndex)}
+                                title="Sequential 3D route overlay for this power-tree edge only"
+                              >
+                                <Route className="h-3 w-3" /> 3D Route
+                              </button>
                             </div>
                           ))}
+                          {incoming.length > 24 && (
+                            <div className="text-[10px] text-slate-500">
+                              +{incoming.length - 24} more parallel edge(s) not listed
+                            </div>
+                          )}
                         </div>
                       );
                     })()}
@@ -507,10 +685,23 @@ export function PathTab(p: PathTabProps) {
                     </span>
                   ))}
                   <div className="ml-auto flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="connectivity-logical-route-toggle"
+                      data-route-index={i}
+                      aria-pressed={p.route?.selectionKey === `logical:${i}`}
+                      className={routeToggleCls(p.route?.selectionKey === `logical:${i}`)}
+                      onClick={() => p.onToggleLogicalRoute?.(i)}
+                      title="Sequential 3D route overlay for this path (worker-resolved copper hops)"
+                    >
+                      <Route className="h-3 w-3" /> 3D Route
+                    </button>
                     {result.netIds.length > 0 && (
                       <button type="button" className={btnCls}
-                        onClick={() => p.onHighlightNets(result.netIds, result.componentIds[0])}>
-                        <Highlighter className="h-3 w-3" /> 3D
+                        data-testid="connectivity-path-highlight-nets"
+                        onClick={() => p.onHighlightNets(result.netIds, result.componentIds[0])}
+                        title="Highlight every net on this path in 3D (no sequential route)">
+                        <Highlighter className="h-3 w-3" /> Highlight nets
                       </button>
                     )}
                     <button type="button" className={btnCls}
@@ -531,8 +722,18 @@ export function PathTab(p: PathTabProps) {
                               ? 'border-slate-600 bg-slate-800 text-slate-100'
                               : 'border-slate-700 bg-slate-900 text-slate-300'
                         }`}
-                        title={`${step.kind} · arrived via ${step.via} (${step.confidence}) — click to cross-probe`}
-                        onClick={() => p.onStep(step.kind, step.id, step.label)}>
+                        data-testid="connectivity-path-step"
+                        data-step-index={j}
+                        title={`${step.kind} · arrived via ${step.via} (${step.confidence}) — ${p.route?.selectionKey === `logical:${i}` ? 'hover highlights the 3D route leg, click focuses the camera' : 'click to cross-probe'}`}
+                        onMouseEnter={() => p.onPathStepHover?.(i, j)}
+                        onMouseLeave={() => p.onPathStepHover?.(i, null)}
+                        onClick={() => {
+                          if (p.route?.selectionKey === `logical:${i}` && p.onPathStepClick) {
+                            p.onPathStepClick(i, j);
+                          } else {
+                            p.onStep(step.kind, step.id, step.label);
+                          }
+                        }}>
                         {step.label}
                       </button>
                     </span>

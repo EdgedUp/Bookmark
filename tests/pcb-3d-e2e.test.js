@@ -659,6 +659,100 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     })()`);
     assert.equal(pathResult, 'clicked');
     await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-path-result"]'))`, 10000);
+
+    // 19b3. (Route M3) LDO logical 3D route: +5V -> J2 through U1.
+    // Worker-resolved copper legs + legend + step player + hover sync
+    // + Esc guard (input owns Esc) + island mutual exclusion.
+    await evalJs(`(() => {
+      const set = (sel, v) => {
+        const el = document.querySelector(sel);
+        el.focus();
+        document.execCommand('selectAll', false, null);
+        document.execCommand('insertText', false, v);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      set('[data-testid="connectivity-path-from"]', '+5V');
+      set('[data-testid="connectivity-path-to"]', 'J2');
+      document.querySelector('[data-testid="connectivity-path-find"]').click();
+    })()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-logical-route-toggle"]'))`, 10000);
+    assert.equal(
+      await evalJs(`Boolean(document.querySelector('[data-testid="connectivity-path-highlight-nets"]'))`),
+      true, 'Highlight nets option must remain alongside 3D Route',
+    );
+    await evalJs(`document.querySelector('[data-testid="connectivity-logical-route-toggle"]').click()`);
+    await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-overlay-kind') === 'route'`, 20000);
+    await waitFor(`Boolean(document.querySelector('[data-testid="route-overlay-legend"]')) && document.querySelectorAll('[data-testid="route-step-chip"]').length >= 3`, 20000);
+    const ldoRoute = await evalJs(`(() => {
+      const el = document.querySelector('[data-testid="copper-path-overlay"]');
+      return {
+        legs: Number(el.getAttribute('data-route-legs')),
+        hops: Number(el.getAttribute('data-rendered-hops')),
+        legend: document.querySelector('[data-testid="route-overlay-legend"]').textContent,
+        status: document.querySelector('[data-testid="route-overlay-status"]')?.textContent || '',
+        label: document.querySelector('[data-testid="route-step-label"]').textContent,
+        chips: [...document.querySelectorAll('[data-testid="route-step-chip"]')].map((c) => c.textContent.trim()),
+      };
+    })()`);
+    assert.ok(ldoRoute.legs >= 3, `expected >=3 route legs, got ${ldoRoute.legs}`);
+    assert.ok(ldoRoute.hops >= 3, `expected rendered hops, got ${ldoRoute.hops}`);
+    assert.match(ldoRoute.legend, /estimated chord/);
+    assert.match(ldoRoute.legend, /component hop/);
+    assert.match(ldoRoute.label, /Step 1\//);
+    assert.ok(ldoRoute.chips.some((c) => c.includes('U1')), `expected U1 step chip, got ${ldoRoute.chips}`);
+    // Hover step chip syncs overlay hover (color-only leg highlight).
+    await evalJs(`document.querySelector('[data-testid="route-step-chip"][data-step-index="1"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+    await waitFor(`(document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-hovered') || '').includes(':leg')`, 5000);
+    await evalJs(`document.querySelector('[data-testid="route-step-chip"][data-step-index="1"]').dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))`);
+    // Player Next advances and focuses camera.
+    const poseBefore = await evalJs(`JSON.stringify(document.querySelector('board-viewer').getCameraState())`);
+    await evalJs(`document.querySelector('[data-testid="route-step-next"]').click()`);
+    await waitFor(`document.querySelector('[data-testid="route-step-label"]')?.textContent.includes('Step 2/')`, 5000);
+    const poseAfter = await evalJs(`JSON.stringify(document.querySelector('board-viewer').getCameraState())`);
+    assert.notEqual(poseAfter, poseBefore, 'Next step should move the camera');
+    await evalJs(`document.querySelector('[data-testid="route-step-prev"]').click()`);
+    await waitFor(`document.querySelector('[data-testid="route-step-label"]')?.textContent.includes('Step 1/')`, 5000);
+    // Esc while typing in the path input must NOT exit the route.
+    await evalJs(`(() => {
+      const input = document.querySelector('[data-testid="connectivity-path-from"]');
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    })()`);
+    assert.equal(
+      await evalJs(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-overlay-kind')`),
+      'route', 'Esc in input should not clear route overlay',
+    );
+    // Mutual exclusion: copper-island overlay replaces the route.
+    await evalJs(`document.querySelector('[data-testid="connectivity-tab-nets"]').click()`);
+    await evalJs(`(() => {
+      const input = document.querySelector('[data-testid="connectivity-net-search"]');
+      input.focus();
+      document.execCommand('selectAll', false, null);
+      document.execCommand('insertText', false, 'No Net');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor(`[...document.querySelectorAll('[data-testid="connectivity-net-row"]')].some((r) => r.textContent.includes('No Net'))`, 10000);
+    await evalJs(`[...document.querySelectorAll('[data-testid="connectivity-net-row"]')].find((r) => r.textContent.includes('No Net')).click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-copper-island-overlay-toggle"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-copper-island-overlay-toggle"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="copper-island-overlay"]')) && !document.querySelector('[data-testid="copper-path-overlay"]')`, 10000);
+    await evalJs(`document.querySelector('[data-testid="connectivity-copper-island-overlay-toggle"]').click()`);
+    await waitFor(`!document.querySelector('[data-testid="copper-island-overlay"]')`, 10000);
+    // Back to Path: route toggle was cleared by island, re-enable, Esc exits.
+    await evalJs(`document.querySelector('[data-testid="connectivity-tab-path"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-logical-route-toggle"]'))`, 10000);
+    assert.equal(
+      await evalJs(`document.querySelector('[data-testid="connectivity-logical-route-toggle"]').getAttribute('aria-pressed')`),
+      'false',
+    );
+    await evalJs(`document.querySelector('[data-testid="connectivity-logical-route-toggle"]').click()`);
+    await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-overlay-kind') === 'route'`, 20000);
+    await evalJs(`(() => {
+      document.activeElement?.blur();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    })()`);
+    await waitFor(`!document.querySelector('[data-testid="copper-path-overlay"]') && !document.querySelector('[data-testid="route-overlay-controls"]')`, 10000);
+
     await evalJs(`document.querySelector('[data-testid="connectivity-tab-checks"]').click()`);
     await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-checks"]'))`, 10000);
 
@@ -1033,6 +1127,54 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       await waitFor(`Boolean(document.querySelector('[data-testid="signal-pin-result"]')) && Boolean(document.querySelector('[data-testid="copper-path-overlay"]'))`, 30000);
       const miaoHops = await evalJs(`Number(document.querySelector('[data-testid="copper-path-overlay"]').getAttribute('data-rendered-hops'))`);
       assert.ok(miaoHops >= 1, `expected miao overlay hops, got ${miaoHops}`);
+
+      // (Route M3) Miao power tree: per-edge F1->D2 3D route, then
+      // whole-tree route, then Esc disposal. Board switch disposed
+      // the LDO route; pin overlay above proves slot reuse.
+      await openTab('connectivity');
+      await waitFor(`document.querySelectorAll('[data-testid="connectivity-net-row"]').length >= 1`, 30000);
+      await evalJs(`document.querySelector('[data-testid="connectivity-tab-power"]').click()`);
+      await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-path-from"]'))`, 10000);
+      await evalJs(`(() => {
+        const rail = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'VBUS');
+        if (rail) { rail.click(); return; }
+        document.querySelector('[data-testid="connectivity-power-auto-input"]').click();
+      })()`);
+      await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-power-tree-result"]'))`, 20000);
+      await waitFor(`Boolean(document.querySelector('[data-testid="connectivity-power-edge-route-toggle"][data-edge-chain="F1->D2"]'))`, 20000);
+      await evalJs(`document.querySelector('[data-testid="connectivity-power-edge-route-toggle"][data-edge-chain="F1->D2"]').click()`);
+      await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-overlay-kind') === 'route'`, 30000);
+      await waitFor(`document.querySelectorAll('[data-testid="route-step-chip"]').length >= 5`, 30000);
+      const miaoEdge = await evalJs(`(() => ({
+        legs: Number(document.querySelector('[data-testid="copper-path-overlay"]').getAttribute('data-route-legs')),
+        chips: [...document.querySelectorAll('[data-testid="route-step-chip"]')].map((c) => c.textContent.trim()),
+        legend: document.querySelector('[data-testid="route-overlay-legend"]')?.textContent || '',
+        pressed: document.querySelector('[data-testid="connectivity-power-edge-route-toggle"][data-edge-chain="F1->D2"]').getAttribute('aria-pressed'),
+      }))()`);
+      assert.equal(miaoEdge.pressed, 'true');
+      assert.ok(miaoEdge.legs >= 5, `expected >=5 F1->D2 route legs, got ${miaoEdge.legs}`);
+      assert.ok(miaoEdge.chips.some((c) => c.includes('F1')), `expected F1 chip, got ${miaoEdge.chips}`);
+      assert.ok(miaoEdge.chips.some((c) => c.includes('D2')), `expected D2 chip, got ${miaoEdge.chips}`);
+      assert.match(miaoEdge.legend, /3D Route/);
+      await evalJs(`document.querySelector('[data-testid="route-step-next"]').click()`);
+      await waitFor(`document.querySelector('[data-testid="route-step-label"]')?.textContent.includes('Step 2/')`, 5000);
+      // Whole-tree route replaces the per-edge selection in the slot.
+      await evalJs(`document.querySelector('[data-testid="connectivity-power-tree-route-toggle"]').click()`);
+      await waitFor(`document.querySelector('[data-testid="connectivity-power-tree-route-toggle"]')?.getAttribute('aria-pressed') === 'true'`, 10000);
+      await waitFor(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-overlay-kind') === 'route' && Number(document.querySelector('[data-testid="copper-path-overlay"]').getAttribute('data-route-legs')) >= 5`, 30000);
+      assert.equal(
+        await evalJs(`document.querySelector('[data-testid="connectivity-power-edge-route-toggle"][data-edge-chain="F1->D2"]').getAttribute('aria-pressed')`),
+        'false',
+      );
+      assert.equal(
+        await evalJs(`Boolean(document.querySelector('[data-testid="connectivity-power-tree-highlight-nets"]'))`),
+        true, 'Power tree Highlight nets option must remain',
+      );
+      await evalJs(`(() => {
+        document.activeElement?.blur();
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      })()`);
+      await waitFor(`!document.querySelector('[data-testid="copper-path-overlay"]')`, 10000);
 
     assert.deepEqual(runtimeErrors, [], `Unexpected runtime errors: ${runtimeErrors.join('; ')}`);
   } finally {

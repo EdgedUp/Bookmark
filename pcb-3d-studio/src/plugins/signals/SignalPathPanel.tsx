@@ -38,9 +38,9 @@ import {
   type CopperPathOverlayData, type CopperPathOverlayDepthMode,
   type CopperPathOverlayHover,
 } from './CopperPathOverlay';
+import { sharedSignalsWorkerClient } from './signalsWorkerClient';
 import {
   SignalsRequestTracker,
-  SignalsWorkerCore,
   type DiffPairEndpoints,
   type DiffPairPathResult,
   type PinPathQueryResult,
@@ -68,6 +68,10 @@ export interface SignalPathPanelProps {
   onSliceAtCrossing?: (crossing: PlaneSplitCrossing) => void;
   onToast: (msg: string) => void;
   onCopperPathOverlayChange?: (data: CopperPathOverlayData | null) => void;
+  /** App overlay slot occupant at mount: when another overlay (route /
+   *  copper island) owns the slot, the pin overlay starts off instead
+   *  of silently replacing it; toggling it on takes the slot. */
+  activeOverlayKind?: 'copper-island' | 'copper-path' | 'route' | null;
 }
 
 type SortKey = 'length' | 'resistance' | 'delay' | 'vias' | 'name';
@@ -276,6 +280,7 @@ export function SignalPathPanel({
   onSliceAtCrossing,
   onToast,
   onCopperPathOverlayChange,
+  activeOverlayKind = null,
 }: SignalPathPanelProps) {
   const [defaultCopperOz, setDefaultCopperOz] = useState(1);
   const [defaultEr, setDefaultEr] = useState(4.2);
@@ -300,7 +305,9 @@ export function SignalPathPanel({
     key: string; result: PinPathQueryResult | null; error: string | null; loading: boolean;
   }>({ key: '', result: null, error: null, loading: false });
 
-  const [pinOverlayOn, setPinOverlayOn] = useState(true);
+  const [pinOverlayOn, setPinOverlayOn] = useState(
+    activeOverlayKind === null || activeOverlayKind === 'copper-path',
+  );
   const [overlayDepthMode, setOverlayDepthMode] =
     useState<CopperPathOverlayDepthMode>(COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE);
   const [diffOverlayPairKey, setDiffOverlayPairKey] = useState<string | null>(null);
@@ -320,16 +327,7 @@ export function SignalPathPanel({
     stampKey: string; entries: ReadonlyMap<string, DiffPairEndpoints>;
   }>({ stampKey: '', entries: new Map() });
 
-  const workerRef = useRef<Worker | null>(null);
-  const workerFailedRef = useRef(false);
-  const localCoreRef = useRef<SignalsWorkerCore | null>(null);
   const trackerRef = useRef(new SignalsRequestTracker());
-  const geometryRef = useRef<IpcBoardGeometry | null>(null);
-  const geometryVersionRef = useRef(0);
-  if (geometryRef.current !== ipcGeometry) {
-    geometryRef.current = ipcGeometry;
-    geometryVersionRef.current += 1;
-  }
   const sessionId = useViewerStore((s) => s.session.id);
   const contentHash = useViewerStore((s) => s.session.contentHash);
   // Captured board identity for every export/copy below: the export
@@ -337,9 +335,12 @@ export function SignalPathPanel({
   // stale panel can never download under another board's identity.
   const boardSha256 = useViewerStore((s) => s.boardSha256);
   const sourceSha256 = boardSha256 || null;
-  const stamp = useMemo<SignalsBoardStamp>(() => ({
-    sessionId, contentHash, geometryVersion: geometryVersionRef.current,
-  }), [contentHash, ipcGeometry, sessionId]);
+  // Shared client mints the stamp so geometryVersion agrees with the
+  // Connectivity route overlay (same worker, same topology cache).
+  const stamp = useMemo<SignalsBoardStamp>(
+    () => sharedSignalsWorkerClient().stampFor(sessionId, contentHash, ipcGeometry),
+    [contentHash, ipcGeometry, sessionId],
+  );
   const stampRef = useRef(stamp);
   stampRef.current = stamp;
   const stampKey = `${stamp.sessionId}|${stamp.contentHash ?? ''}|${stamp.geometryVersion}`;
@@ -358,70 +359,34 @@ export function SignalPathPanel({
     onCrossingsChange?.(result.planeCrossings);
   }, [onCrossingsChange, result.planeCrossings]);
 
-  useEffect(() => () => {
-    workerRef.current?.terminate();
-    workerRef.current = null;
-  }, []);
+  // No worker teardown on unmount: the shared client (and its
+  // queryPinPath topology cache) outlives tab switches.
 
   /**
-   * Post one worker request and resolve with its response, or null when
-   * the stale guard drops it (superseded request or board changed).
-   * Falls back to a synchronous in-panel core when the Worker cannot be
-   * constructed or errors (e.g. some file:// contexts); the fallback
-   * request carries the geometry the worker would have retained.
+   * Post one request through the shared signals-worker client and
+   * resolve with its response, or null when the stale guard drops it
+   * (superseded request or board changed). The client falls back to a
+   * shared in-process core when the Worker cannot run (e.g. some
+   * file:// contexts), injecting the geometry the worker would have
+   * retained.
    */
   const sendRequest = useCallback((
     kind: SignalsRequestKind,
     build: (requestId: number, stamp: SignalsBoardStamp) => SignalsWorkerRequest,
   ): Promise<SignalsWorkerResponse | null> => {
-    const requestId = trackerRef.current.next(kind);
-    const reqStamp = stampRef.current;
-    const request = build(requestId, reqStamp);
-    const runLocal = (): SignalsWorkerResponse | null => {
-      if (!localCoreRef.current) localCoreRef.current = new SignalsWorkerCore();
-      const localReq: SignalsWorkerRequest = request.kind === 'analyzeAll'
-        ? request
-        : { ...request, ipcGeometry, ipcStackup };
-      const response = localCoreRef.current.handle(localReq);
-      return trackerRef.current.accept(response, stampRef.current) ? response : null;
-    };
-    if (workerFailedRef.current) return Promise.resolve(runLocal());
-    let worker: Worker;
-    try {
-      if (!workerRef.current) {
-        workerRef.current = new Worker(new URL('./signals.worker.ts', import.meta.url), {
-          type: 'module',
-        });
-      }
-      worker = workerRef.current;
-    } catch {
-      return Promise.resolve(runLocal());
-    }
-    return new Promise((resolve) => {
-      const cleanup = () => {
-        worker.removeEventListener('message', onMessage);
-        worker.removeEventListener('error', onError);
-      };
-      const onMessage = (ev: MessageEvent<SignalsWorkerResponse>) => {
-        if (ev.data.requestId !== requestId) return;
-        cleanup();
-        resolve(trackerRef.current.accept(ev.data, stampRef.current) ? ev.data : null);
-      };
-      const onError = () => {
-        cleanup();
-        workerFailedRef.current = true;
-        worker.terminate();
-        if (workerRef.current === worker) workerRef.current = null;
-        resolve(runLocal());
-      };
-      worker.addEventListener('message', onMessage);
-      worker.addEventListener('error', onError);
-      try {
-        worker.postMessage(request);
-      } catch {
-        onError();
-      }
-    });
+    // Tracker ids are panel-local latest-per-kind tokens; the client
+    // assigns the wire requestId, so remap on the way out and back.
+    const trackerId = trackerRef.current.next(kind);
+    return sharedSignalsWorkerClient().send(
+      (requestId) => build(requestId, stampRef.current),
+      {
+        fallbackGeometry: ipcGeometry,
+        fallbackStackup: ipcStackup,
+        accept: (response) => trackerRef.current.accept(
+          { ...response, requestId: trackerId }, stampRef.current,
+        ),
+      },
+    );
   }, [ipcGeometry, ipcStackup]);
 
   // Board summary (analyzeAll). Declared before the pin/diff effects so

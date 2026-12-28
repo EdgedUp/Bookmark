@@ -10,6 +10,16 @@ import {
 } from '../../core/analysisCache';
 import { loadPersistedConnectivityGraph } from '../../core/analysisIdbCache';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
+import type { IpcStackupData } from '../../core/ipcStackupParser';
+import { useViewerStore } from '../../state/viewerStore';
+import type { CopperPathOverlayData } from '../signals/CopperPathOverlay';
+import { sharedSignalsWorkerClient } from '../signals/signalsWorkerClient';
+import { stampsEqual } from '../signals/signalsWorkerCore';
+import {
+  buildRouteOverlayAsync, nextRouteStepIndex, routeStepIndexForPathStep,
+  shouldHandleRouteEscape,
+  type RouteOverlayOutcome, type RouteOverlaySelection, type RouteOverlayStep,
+} from './routeOverlayOrchestration';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import type { ConnectivityWorkerResponse } from './connectivity.worker';
 import { copyResultToast, copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
@@ -26,7 +36,7 @@ import {
   type NetClass, type PathResult,
   type PowerTreeResult,
 } from './connectivity';
-import { PathTab } from './ConnectivityPathTab';
+import { PathTab, type RouteOverlayUiState } from './ConnectivityPathTab';
 import { GraphTab, NetsTab, type SortKey } from './ConnectivitySubTabs';
 import { PowerTreeModal } from './PowerTreeModal';
 
@@ -45,6 +55,7 @@ export interface ConnectivityPanelProps {
   pins: PinSummary[];
   bomRows: BomRow[];
   ipcGeometry: IpcBoardGeometry | null;
+  ipcStackup?: IpcStackupData | null;
   rawXml?: string | null;
   highlightedNets?: Array<{ netId: string; color: string }>;
   selectionId?: string | null;
@@ -61,6 +72,12 @@ export interface ConnectivityPanelProps {
   onCopperIslandOverlayChange?: (
     payload: { netId: string; netName: string; data: CopperIslandOverlayData } | null,
   ) => void;
+  /** Sequential 3D route overlay (logical / power tree); null disposes.
+   *  App owns the single overlay slot: publishing this replaces any
+   *  copper-island / copper-path overlay and vice versa. */
+  onRouteOverlayChange?: (data: CopperPathOverlayData | null) => void;
+  /** Camera-focus one route step from its TOP/BOTTOM side. */
+  onRouteStepFocus?: (step: RouteOverlayStep) => void;
   onCreateFinding?: (draft: ConnectivityFindingDraft) => void;
   onToast?: (msg: string) => void;
   focusNetName?: string | null;
@@ -88,7 +105,7 @@ function loadPersisted(boardKey: string): Persisted {
 
 export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const {
-    boardName, boardKey, nets, pins, bomRows, ipcGeometry, rawXml,
+    boardName, boardKey, nets, pins, bomRows, ipcGeometry, ipcStackup = null, rawXml,
     highlightedNets = [], selectionId, onHighlightNet, onRemoveHighlight,
     onClearHighlights, onFocusElement, onSelectElement, onCreateFinding, onToast,
     focusNetName, focusRequestToken,
@@ -373,6 +390,217 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     return () => onCopperIslandOverlayChange(null);
   }, [onCopperIslandOverlayChange, copperIslandOverlayOn, selectedNet, copperIslandOverlayData]);
 
+  /* ------------------------------------------------ 3D route overlay (M3) */
+  // Selection key: 'logical:<i>' | 'power-tree' | 'power-edge:<edgeIndex>'.
+  const [routeSelectionKey, setRouteSelectionKey] = useState<string | null>(null);
+  const [routeOutcome, setRouteOutcome] = useState<RouteOverlayOutcome | null>(null);
+  const [routeStatus, setRouteStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [routeError, setRouteError] = useState<string | null>(null);
+  const [routeActiveStep, setRouteActiveStep] = useState(0);
+  const [routeHoverStep, setRouteHoverStep] = useState<number | null>(null);
+  const routeGenerationRef = useRef(0);
+  const routeSessionId = useViewerStore((st) => st.session.id);
+  const routeContentHash = useViewerStore((st) => st.session.contentHash);
+  const routeStamp = useMemo(
+    () => sharedSignalsWorkerClient().stampFor(routeSessionId, routeContentHash, ipcGeometry),
+    [routeSessionId, routeContentHash, ipcGeometry],
+  );
+  const routeStampRef = useRef(routeStamp);
+  routeStampRef.current = routeStamp;
+
+  const clearRouteOverlay = useCallback(() => {
+    routeGenerationRef.current += 1;
+    setRouteSelectionKey(null);
+    setRouteOutcome(null);
+    setRouteHoverStep(null);
+    setRouteActiveStep(0);
+  }, []);
+
+  // Board change disposes the route (App slot also clears; this keeps
+  // the panel toggle/player from pointing at the previous board).
+  useEffect(() => { clearRouteOverlay(); }, [effectiveBoardKey, clearRouteOverlay]);
+
+  const routeSelection = useMemo<RouteOverlaySelection | null>(() => {
+    if (!routeSelectionKey) return null;
+    if (routeSelectionKey === 'power-tree') {
+      return powerTree?.found ? { kind: 'power-tree', tree: powerTree } : null;
+    }
+    if (routeSelectionKey.startsWith('logical:')) {
+      const path = pathResults[Number(routeSelectionKey.slice('logical:'.length))];
+      return path?.found ? { kind: 'logical', path } : null;
+    }
+    if (routeSelectionKey.startsWith('power-edge:') && powerTree?.found) {
+      const edgeIndex = Number(routeSelectionKey.slice('power-edge:'.length));
+      const edge = powerTree.edges[edgeIndex];
+      if (!edge) return null;
+      const depth = powerTree.nodes.find((n) => n.netId === edge.toNetId)?.depth ?? null;
+      const parallelIndex = powerTree.edges
+        .slice(0, edgeIndex)
+        .filter((e) => e.fromNetId === edge.fromNetId && e.toNetId === edge.toNetId)
+        .length;
+      return { kind: 'power-edge', edge, depth, parallelIndex };
+    }
+    return null;
+  }, [routeSelectionKey, pathResults, powerTree]);
+
+  // Async orchestration: sequential queryPinPath through the shared
+  // signals worker (topology cache reused), stamp + generation guard
+  // drops stale completions. First query carries geometry to retain
+  // the board context; later queries omit it and hit the cache.
+  useEffect(() => {
+    if (!routeSelection) return;
+    const generation = ++routeGenerationRef.current;
+    const stamp = routeStamp;
+    const isCurrent = () => routeGenerationRef.current === generation
+      && stampsEqual(routeStampRef.current, stamp);
+    setRouteStatus('loading');
+    setRouteError(null);
+    setRouteOutcome(null);
+    setRouteActiveStep(0);
+    setRouteHoverStep(null);
+    let firstQuery = true;
+    const pinRefFor = (pinKey: string) => {
+      const pin = graph.pins.find((candidate) => candidate.key === pinKey);
+      if (pin) return { componentRef: pin.refDes, pin: pin.number };
+      const dot = pinKey.lastIndexOf('.');
+      return dot > 0
+        ? { componentRef: pinKey.slice(0, dot), pin: pinKey.slice(dot + 1) }
+        : pinKey;
+    };
+    void buildRouteOverlayAsync({
+      graph,
+      selection: routeSelection,
+      stamp,
+      isCurrent,
+      layerSides: ipcGeometry?.layerSides ?? {},
+      queryPinPath: async (netName, fromPinKey, toPinKey) => {
+        const includeGeometry = firstQuery;
+        firstQuery = false;
+        let workerError: string | null = null;
+        const queryResult = await sharedSignalsWorkerClient().queryPinPath({
+          stamp,
+          netName,
+          fromPin: pinRefFor(fromPinKey),
+          toPin: pinRefFor(toPinKey),
+          options: { stackup: ipcStackup },
+          ...(includeGeometry ? { ipcGeometry, ipcStackup } : {}),
+        }, {
+          fallbackGeometry: ipcGeometry,
+          fallbackStackup: ipcStackup,
+          accept: (response) => isCurrent() && stampsEqual(response.stamp, stamp),
+          onError: (message) => { workerError = message; },
+        });
+        if (workerError && isCurrent()) throw new Error(workerError);
+        return queryResult?.path ?? null;
+      },
+    }).then((outcome) => {
+      if (!outcome || !isCurrent()) return;
+      setRouteOutcome(outcome);
+      setRouteStatus(outcome.errors.length > 0 && outcome.resolvedCount === 0
+        && outcome.queriedCount > 0 ? 'error' : 'ready');
+      setRouteError(outcome.errors[0] ?? null);
+    }).catch((err: unknown) => {
+      if (!isCurrent()) return;
+      setRouteStatus('error');
+      setRouteError(err instanceof Error ? err.message : String(err));
+    });
+    return () => {
+      if (routeGenerationRef.current === generation) routeGenerationRef.current += 1;
+    };
+  }, [routeSelection, graph, routeStamp, ipcGeometry, ipcStackup]);
+
+  // Publish to App's single overlay slot. Hover/active changes publish
+  // a new wrapper around the same routeLegs reference, so the overlay
+  // recolors in place (color-only) without rebuilding geometry.
+  const onRouteOverlayChange = props.onRouteOverlayChange;
+  const routeHoverLegId = routeOutcome
+    ? routeOutcome.steps[routeHoverStep ?? routeActiveStep]?.legId ?? null
+    : null;
+  useEffect(() => {
+    if (!onRouteOverlayChange) return;
+    if (!routeSelectionKey) {
+      onRouteOverlayChange(null);
+      return;
+    }
+    if (!routeOutcome || routeOutcome.result.legs.length === 0) {
+      // Claim the slot immediately (disposes island/copper-path) while
+      // copper resolves; empty route data renders nothing.
+      onRouteOverlayChange({
+        legs: [], route: true, routeLegs: [], hovered: null,
+        depthMode: 'xray', totalHops: 0, renderedHops: 0, truncated: false,
+      });
+      return;
+    }
+    onRouteOverlayChange({
+      legs: [],
+      route: true,
+      routeLegs: routeOutcome.result.legs,
+      hovered: routeHoverLegId ? { legId: routeHoverLegId, hopIndex: null } : null,
+      depthMode: 'xray',
+      totalHops: routeOutcome.result.totalHops,
+      renderedHops: routeOutcome.result.renderedHops,
+      truncated: routeOutcome.result.truncated,
+    });
+  }, [onRouteOverlayChange, routeSelectionKey, routeOutcome, routeHoverLegId]);
+  const routeOverlayCallbackRef = useRef(onRouteOverlayChange);
+  routeOverlayCallbackRef.current = onRouteOverlayChange;
+  useEffect(() => () => routeOverlayCallbackRef.current?.(null), []);
+
+  const toggleRouteOverlay = useCallback((key: string) => {
+    if (routeSelectionKey === key) {
+      clearRouteOverlay();
+    } else {
+      // Single-slot mutual exclusion within the panel: route replaces
+      // the copper-island overlay (App enforces it across panels).
+      setCopperIslandOverlayOn(false);
+      setRouteSelectionKey(key);
+    }
+  }, [routeSelectionKey, clearRouteOverlay]);
+
+  const focusRouteStep = useCallback((stepIndex: number) => {
+    const step = routeOutcome?.steps[stepIndex];
+    if (!step) return;
+    setRouteActiveStep(stepIndex);
+    props.onRouteStepFocus?.(step);
+  }, [routeOutcome, props]);
+
+  // Esc exits the route unless typing or a modal owns the key.
+  useEffect(() => {
+    if (!routeSelectionKey) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const modalOpen = powerTreeModalOpen
+        || Boolean(document.querySelector('[data-testid="power-tree-modal"], [role="dialog"]'));
+      if (!shouldHandleRouteEscape({
+        key: e.key,
+        targetTagName: target?.tagName ?? null,
+        targetIsContentEditable: Boolean(target?.isContentEditable),
+        modalOpen,
+      })) return;
+      e.preventDefault();
+      clearRouteOverlay();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [routeSelectionKey, powerTreeModalOpen, clearRouteOverlay]);
+
+  const routeUiState: RouteOverlayUiState | null = routeSelectionKey ? {
+    selectionKey: routeSelectionKey,
+    status: routeStatus,
+    error: routeError,
+    steps: routeOutcome?.steps ?? [],
+    activeStepIndex: routeActiveStep,
+    queriedCount: routeOutcome?.queriedCount ?? 0,
+    resolvedCount: routeOutcome?.resolvedCount ?? 0,
+    denseNetNames: routeOutcome?.denseNetNames ?? [],
+    queryTruncatedCount: routeOutcome?.queryTruncatedCount ?? 0,
+    truncated: routeOutcome?.result.truncated ?? false,
+    totalHops: routeOutcome?.result.totalHops ?? 0,
+    renderedHops: routeOutcome?.result.renderedHops ?? 0,
+    warningCount: routeOutcome?.result.legs
+      .filter((leg) => leg.tintOverride === 'warning').length ?? 0,
+  } : null;
+
   const highlightedById = useMemo(
     () => new Map(highlightedNets.map((h) => [h.netId, h.color])),
     [highlightedNets],
@@ -477,6 +705,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
 
   const runPath = () => {
     if (!pathFrom.trim() || !pathTo.trim()) return;
+    clearRouteOverlay();
     if (pathMode === 'power') {
       setPathResults(findPowerRailPaths(graph, pathFrom, pathTo, 3));
     } else {
@@ -487,11 +716,13 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const runPowerTree = (rootOverride?: string) => {
     const root = (rootOverride ?? pathFrom).trim();
     if (!root) return;
+    clearRouteOverlay();
     if (rootOverride) setPathFrom(rootOverride);
     setPowerTree(buildPowerTreeFromRail(graph, root, treeDepth, { voltageRailsOnly }));
   };
 
   const runAutoInputRail = () => {
+    clearRouteOverlay();
     const rail = findPrimaryPowerInputRail(graph);
     if (!rail) {
       onToast?.('No primary voltage supply rail detected on this board.');
@@ -503,6 +734,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   };
 
   const runAllPowerTrees = () => {
+    clearRouteOverlay();
     const overview = buildAllPowerTrees(graph, treeDepth, { voltageRailsOnly });
     setPowerTree(overview);
     if (overview.found) {
@@ -724,7 +956,10 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             onIsolateLayerNames={props.onIsolateLayerNames}
             onZoomToCopperIsland={props.onZoomToCopperIsland}
             copperIslandOverlayOn={copperIslandOverlayOn}
-            onToggleCopperIslandOverlay={setCopperIslandOverlayOn}
+            onToggleCopperIslandOverlay={(on) => {
+              if (on) clearRouteOverlay();
+              setCopperIslandOverlayOn(on);
+            }}
             copperIslandOverlayData={copperIslandOverlayData}
             onToggleBookmark={toggleBookmark}
             onPathEndpoint={(spec, which) => { if (which === 'from') setPathFrom(spec); else setPathTo(spec); setTab('path'); }}
@@ -752,6 +987,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             treeDepth={treeDepth} setTreeDepth={setTreeDepth}
             voltageRailsOnly={voltageRailsOnly} setVoltageRailsOnly={(v) => {
               setVoltageRailsOnly(v);
+              clearRouteOverlay();
               if (pathFrom.trim() && powerTree) {
                 setPowerTree(buildPowerTreeFromRail(graph, pathFrom.trim(), treeDepth, { voltageRailsOnly: v }));
               }
@@ -768,6 +1004,34 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               else { onFocusElement(id); onSelectElement?.(id); onToast?.(label); }
             }}
             onCopy={async (text) => { onToast?.(copyResultToast(await copyToClipboard(text, { policy: { redacted: redact, classification: 'Internal' } }), 'Report copied')); }}
+            route={routeUiState}
+            onToggleLogicalRoute={(i) => toggleRouteOverlay(`logical:${i}`)}
+            onTogglePowerTreeRoute={() => toggleRouteOverlay('power-tree')}
+            onTogglePowerEdgeRoute={(edgeIndex) => toggleRouteOverlay(`power-edge:${edgeIndex}`)}
+            onCloseRoute={clearRouteOverlay}
+            onRouteStepHover={setRouteHoverStep}
+            onRouteStepSelect={focusRouteStep}
+            onRoutePrevStep={() => {
+              if (routeOutcome) {
+                focusRouteStep(nextRouteStepIndex(routeActiveStep, -1, routeOutcome.steps.length));
+              }
+            }}
+            onRouteNextStep={() => {
+              if (routeOutcome) {
+                focusRouteStep(nextRouteStepIndex(routeActiveStep, 1, routeOutcome.steps.length));
+              }
+            }}
+            onPathStepHover={(resultIndex, pathStepIndex) => {
+              if (routeSelectionKey !== `logical:${resultIndex}` || !routeOutcome) return;
+              setRouteHoverStep(pathStepIndex === null
+                ? null
+                : routeStepIndexForPathStep(routeOutcome.steps, pathStepIndex));
+            }}
+            onPathStepClick={(resultIndex, pathStepIndex) => {
+              if (routeSelectionKey !== `logical:${resultIndex}` || !routeOutcome) return;
+              const stepIndex = routeStepIndexForPathStep(routeOutcome.steps, pathStepIndex);
+              if (stepIndex >= 0) focusRouteStep(stepIndex);
+            }}
           />
         )}
         {powerTreeModalOpen && powerTree?.found && (

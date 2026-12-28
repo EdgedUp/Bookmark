@@ -80,6 +80,9 @@ export interface CopperPathOverlayData {
   legs: CopperPathOverlayLeg[];
   /** Sequential route legs (logical path / power tree), Milestone 2. */
   routeLegs?: RouteOverlayLeg[];
+  /** True for route-overlay data (incl. empty loading placeholder that
+   *  claims App's single overlay slot before legs resolve). */
+  route?: boolean;
   hovered: CopperPathOverlayHover | null;
   depthMode: CopperPathOverlayDepthMode;
   totalHops: number;
@@ -111,6 +114,7 @@ export function buildRouteOverlayData(
   ) ? hovered : null;
   return {
     legs: [],
+    route: true,
     routeLegs: result.legs,
     hovered: hoverValid,
     depthMode,
@@ -373,6 +377,8 @@ export function CopperPathOverlay({
         ? `${data.hovered.legId}:${data.hovered.hopIndex ?? 'leg'}`
         : ''}
       data-depth-mode={depthMode}
+      data-route-legs={(data.routeLegs ?? []).length}
+      data-overlay-kind={data.route ? 'route' : 'copper-path'}
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
       aria-hidden="true"
     >
