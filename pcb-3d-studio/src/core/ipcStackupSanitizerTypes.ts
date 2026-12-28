@@ -2,6 +2,7 @@ import type { IpcUnit } from './ipcUnits';
 
 export type StackupSanitizationIssueCode =
   | 'dielectric-function-normalized'
+  | 'copper-function-normalized'
   | 'misclassified-dielectric'
   | 'thickness-unit-rescaled'
   | 'copper-thickness-rescaled'

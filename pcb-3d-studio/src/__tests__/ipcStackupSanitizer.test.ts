@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sanitizeIpc2581Stackup } from '../core/ipcStackupSanitizer';
 import { parseIpc2581Stackup } from '../core/ipcStackupParser';
+import { parseIpc2581Geometry } from '../core/ipcGeometryParser';
 
 const samplesDir = path.resolve(__dirname, '../../public/samples');
 
@@ -672,6 +673,69 @@ describe('ipcStackupSanitizer', () => {
     expect(result.appliedScale).toBeNull();
     expect(result.xml).toBe(xml);
     expect(result.issues).toEqual([]);
+  });
+
+  it('recognizes rigid-flex dielectric functions instead of synthesizing fake FR-4', () => {
+    const xml = syntheticBoard(
+      [
+        { name: 'COVER_TOP', fn: 'DIELCOVERLAY', side: 'TOP', thickness: 0.025 },
+        { name: 'TOP', fn: 'SIGNAL', side: 'TOP', thickness: 0.018, features: true },
+        { name: 'ADH1', fn: 'DIELADHESIVE', side: 'INTERNAL', thickness: 0.025 },
+        { name: 'PWR', fn: 'POWER', side: 'INTERNAL', thickness: 0.018, features: true },
+        { name: 'BASE', fn: 'DIELBASE', side: 'INTERNAL', thickness: 0.05 },
+        { name: 'GND', fn: 'GROUND', side: 'INTERNAL', thickness: 0.018, features: true },
+        { name: 'ADH2', fn: 'DIELADHESIVE', side: 'INTERNAL', thickness: 0.025 },
+        { name: 'BOTTOM', fn: 'SIGNAL', side: 'BOTTOM', thickness: 0.018, features: true },
+        { name: 'COVER_BOT', fn: 'DIELCOVERLAY', side: 'BOTTOM', thickness: 0.025 },
+      ],
+      { overall: 0.222 },
+    );
+    const result = sanitizeIpc2581Stackup(xml);
+    expect(result.synthesizedDielectricCount).toBe(0);
+    expect(result.xml).not.toContain('__MUSE_DIEL');
+    expect(result.copperLayerCount).toBe(4);
+    expect(result.dielectricLayerCount).toBe(5);
+    expect(result.xml).toContain('name="COVER_TOP" layerFunction="DIELPREG"');
+    expect(result.xml).toContain('name="ADH1" layerFunction="DIELPREG"');
+    expect(result.xml).toContain('name="BASE" layerFunction="DIELCORE"');
+    // POWER/GROUND are copper planes in both sanitizer and geometry.
+    expect(result.xml).toContain('name="PWR" layerFunction="PLANE"');
+    expect(result.xml).toContain('name="GND" layerFunction="PLANE"');
+    expect(result.issues.map((i) => i.code)).not.toContain('dielectric-layers-synthesized');
+    expect(result.issues.map((i) => i.code)).not.toContain('no-dielectric-layers');
+    const geom = parseIpc2581Geometry(xml);
+    expect(geom.conductorLayers).toEqual(['TOP', 'PWR', 'GND', 'BOTTOM']);
+  });
+
+  it('does not synthesize dielectric over unknown-function stackup entries', () => {
+    const xml = syntheticBoard(
+      [
+        { name: 'TOP', fn: 'CONDUCTOR', side: 'TOP', thickness: 0.035, features: true },
+        { name: 'X1', fn: 'FLEXFOO', side: 'INTERNAL', thickness: 0.2 },
+        { name: 'IN1', fn: 'CONDUCTOR', side: 'INTERNAL', thickness: 0.035, features: true },
+        { name: 'X2', fn: 'FLEXFOO', side: 'INTERNAL', thickness: 0.2 },
+        { name: 'IN2', fn: 'CONDUCTOR', side: 'INTERNAL', thickness: 0.035, features: true },
+        { name: 'X3', fn: 'FLEXFOO', side: 'INTERNAL', thickness: 0.2 },
+        { name: 'BOTTOM', fn: 'CONDUCTOR', side: 'BOTTOM', thickness: 0.035, features: true },
+      ],
+      { overall: 0.74 },
+    );
+    const result = sanitizeIpc2581Stackup(xml);
+    expect(result.synthesizedDielectricCount).toBe(0);
+    expect(result.xml).not.toContain('__MUSE_DIEL');
+  });
+
+  it('geometry conductor classification is exact, not substring', () => {
+    const xml = syntheticBoard(
+      [
+        { name: 'TOP', fn: 'SIGNAL', side: 'TOP', thickness: 0.035, features: true },
+        { name: 'KEEPOUT', fn: 'SIGNAL_KEEPOUT', side: 'INTERNAL', thickness: 0.035 },
+        { name: 'PWR', fn: 'POWER_PLANE', side: 'INTERNAL', thickness: 0.035, features: true },
+        { name: 'BOTTOM', fn: 'GROUND', side: 'BOTTOM', thickness: 0.035, features: true },
+      ],
+      { overall: 0.14 },
+    );
+    expect(parseIpc2581Geometry(xml).conductorLayers).toEqual(['TOP', 'PWR', 'BOTTOM']);
   });
 
   const testcase10Path = [

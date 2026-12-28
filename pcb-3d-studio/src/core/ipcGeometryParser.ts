@@ -1,4 +1,5 @@
 import { parseIpcUnit as parseUnit, unitToMm, type IpcUnit } from './ipcUnits';
+import { isCopperLayerFunction } from './layerFunction';
 import {
   findFirstTag,
   forEachXmlToken,
@@ -209,7 +210,8 @@ const COPPER_FEATURE_TAGS = new Set([
   'rectcenter', 'rectround', 'circle', 'oval', 'contour', 'fill',
   'trace', 'via', 'hole', 'layerhole', 'slot', 'text',
 ]);
-const COPPER_FUNCTION_HINTS = ['CONDUCTOR', 'SIGNAL', 'PLANE', 'POWER', 'MIXED'];
+// Copper classification is shared with the stackup sanitizer via
+// ./layerFunction (exact match, POWER/GROUND included).
 
 /**
  * Layers whose copper layerFunction is vetoed as misclassified dielectric.
@@ -354,7 +356,7 @@ function layerPreScan(input: string | XmlTokenStream): LayerPreScan {
   }
 
   for (const [layerName, decl] of layerDecls) {
-    if (!COPPER_FUNCTION_HINTS.some((hint) => decl.fn.includes(hint))) continue;
+    if (!isCopperLayerFunction(decl.fn)) continue;
     // TOP/BOTTOM (and ALL) are real copper surfaces; only internal layers
     // (INTERNAL, or NONE/undeclared) can be misclassified dielectric.
     if (decl.side !== 'INTERNAL' && decl.side !== 'NONE' && decl.side !== '') continue;
@@ -811,7 +813,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         layerSides[layerName] = side || 'INTERNAL';
         currentDrillLayer = fn === 'DRILL' ? layerName : null;
         if (
-          COPPER_FUNCTION_HINTS.some((hint) => fn.includes(hint)) &&
+          isCopperLayerFunction(fn) &&
           !dielectricMaterialLayers.has(layerName)
         ) {
           if (!conductorSet.has(layerName)) {

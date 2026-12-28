@@ -10,6 +10,15 @@ import {
   isOffsetIgnored as isIgnored,
   scanXmlAttrs,
 } from './ipcXmlScanner';
+import {
+  canonicalCopperFunction,
+  canonicalDielectricFunction,
+  isCopperLayerFunction,
+  isDielectricLayerFunction,
+  isKnownNonDielectricLayerFunction,
+  isVendorCopperLayerFunction,
+  isVendorDielectricLayerFunction,
+} from './layerFunction';
 import type {
   StackupDiagnosticLayer,
   StackupSanitizationIssue,
@@ -69,15 +78,9 @@ interface StackupEntry {
   tagEnd: number;
 }
 
-const DIELECTRIC_FUNCTIONS = new Set(['DIELPREG', 'DIELCORE']);
-const COPPER_FUNCTIONS = new Set(['CONDUCTOR', 'SIGNAL', 'PLANE', 'MIXED']);
-const VENDOR_DIELECTRIC_FUNCTIONS = new Set([
-  'DIELBONDPLY',
-  'PREPREG',
-  'CORE',
-  'SUBSTRATE',
-  'LAMINATE',
-]);
+// Layer-function classification lives in ./layerFunction so the
+// sanitizer and geometry parser always agree (POWER/GROUND copper,
+// rigid-flex DIEL* dielectric).
 const DIELECTRIC_HINT =
   /fr-?4|prepreg|bond\s*ply|bondply|\bcore\b|dielectric|laminate|substrate|polyimide|rogers|megtron|isola|nelco|taconic|ptfe|cyanate|bismaleimide|\bbt\b/i;
 const PREPREG_HINT = /prepreg|bond\s*ply|bondply|dielpreg/i;
@@ -456,16 +459,13 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     issues.push({ code, message, layerName: layer.name });
   };
 
-  // Pass 1: vendor dielectric layer functions boardui does not recognize.
+  // Pass 1: vendor dielectric layer functions boardui does not recognize
+  // (rigid-flex DIELCOVERLAY/DIELBASE/DIELADHESIVE, DIELECTRIC, ...).
+  // Recognizing them here is what stops Pass 2.5 from synthesizing fake
+  // FR-4 layers over real flex dielectric.
   for (const layer of layers.values()) {
-    if (!VENDOR_DIELECTRIC_FUNCTIONS.has(layer.layerFunction)) continue;
-    const hint = hintForLayer(layer);
-    const nextFunction =
-      layer.layerFunction === 'DIELBONDPLY' ||
-      layer.layerFunction === 'PREPREG' ||
-      PREPREG_HINT.test(hint)
-        ? 'DIELPREG'
-        : 'DIELCORE';
+    if (!isVendorDielectricLayerFunction(layer.layerFunction)) continue;
+    const nextFunction = canonicalDielectricFunction(layer.layerFunction, hintForLayer(layer));
     setLayerFunction(
       layer,
       nextFunction,
@@ -474,9 +474,23 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     );
   }
 
+  // Pass 1b: vendor copper layer functions (POWER/GROUND planes) boardui
+  // does not recognize; geometry already treats them as conductors, so
+  // normalize to PLANE for a consistent conductor set everywhere.
+  for (const layer of layers.values()) {
+    if (!isVendorCopperLayerFunction(layer.layerFunction)) continue;
+    const nextFunction = canonicalCopperFunction(layer.layerFunction);
+    setLayerFunction(
+      layer,
+      nextFunction,
+      'copper-function-normalized',
+      `Normalized ${layer.layerFunction} layer "${layer.name}" to ${nextFunction}.`,
+    );
+  }
+
   // Pass 2: empty internal conductor layers that are clearly dielectric.
   const misclassifiedCandidates = [...layers.values()].filter((layer) => {
-    if (!COPPER_FUNCTIONS.has(layer.finalFunction)) return false;
+    if (!isCopperLayerFunction(layer.finalFunction)) return false;
     if (layer.side !== 'INTERNAL') return false;
     if (!entryByLayer.has(layer.name)) return false;
     return DIELECTRIC_HINT.test(hintForLayer(layer));
@@ -499,12 +513,12 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
 
   const isCopperEntry = (entry: StackupEntry): boolean => {
     const layer = layers.get(entry.layerName);
-    if (layer && COPPER_FUNCTIONS.has(layer.finalFunction)) return true;
+    if (layer && isCopperLayerFunction(layer.finalFunction)) return true;
     return /copper/i.test(entry.materialType);
   };
   const isDielectricEntry = (entry: StackupEntry): boolean => {
     const layer = layers.get(entry.layerName);
-    return Boolean(layer && DIELECTRIC_FUNCTIONS.has(layer.finalFunction));
+    return Boolean(layer && isDielectricLayerFunction(layer.finalFunction));
   };
   const thicknessMm = (entry: StackupEntry): number | null =>
     entry.thicknessRaw !== null && entry.thicknessRaw > 0
@@ -604,8 +618,8 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     (rawConsistentWithOverall || uniqueConsistentWithOverall);
   const declaredMissingLayers = [...layers.values()].filter(
     (layer) =>
-      (COPPER_FUNCTIONS.has(layer.finalFunction) ||
-        DIELECTRIC_FUNCTIONS.has(layer.finalFunction)) &&
+      (isCopperLayerFunction(layer.finalFunction) ||
+        isDielectricLayerFunction(layer.finalFunction)) &&
       !entryLayerNames.has(layer.name),
   );
   const shortfallVsOverall =
@@ -681,9 +695,20 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
   // overallThickness would turn copper into the whole board; instead scale
   // copper to a plausible physical thickness and synthesize the missing
   // dielectric gaps from the remaining overall thickness.
+  // Unknown-function stackup entries with real thickness may be
+  // dielectric under a name we do not recognize; synthesizing FR-4
+  // gaps over them would fabricate layers. Known mask/silk/paste/
+  // mechanical entries do not block synthesis.
+  const hasUnknownStackupEntries = entries.some((entry) => {
+    if (isCopperEntry(entry) || isDielectricEntry(entry)) return false;
+    const layer = layers.get(entry.layerName);
+    if (layer && isKnownNonDielectricLayerFunction(layer.finalFunction)) return false;
+    return (thicknessMm(entry) ?? 0) > 0;
+  });
   if (
     copperEntries.length >= 4 &&
     dielectricEntries.length === 0 &&
+    !hasUnknownStackupEntries &&
     overallPlausible &&
     medianCopperMm !== null &&
     // A heavy-copper or duplicate-entry stackup already consistent with
@@ -1130,10 +1155,10 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
         synthesizedDielectricCount * (synthesizedDielectricThicknessMm ?? 0)
       : null;
   const copperLayerCount = [...layers.values()].filter((layer) =>
-    COPPER_FUNCTIONS.has(layer.finalFunction),
+    isCopperLayerFunction(layer.finalFunction),
   ).length;
   const dielectricLayerCount = [...layers.values()].filter((layer) =>
-    DIELECTRIC_FUNCTIONS.has(layer.finalFunction),
+    isDielectricLayerFunction(layer.finalFunction),
   ).length;
   if (
     synthesizedDielectricCount === 0 &&
