@@ -17,7 +17,9 @@
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import { pointInRing, segmentToSegmentDistance } from '../../core/geometry/predicates';
-import { decodeXmlEntities } from '../../core/ipcXmlScanner';
+import {
+  createXmlTokenStream, decodeXmlEntities, type XmlTokenStream,
+} from '../../core/ipcXmlScanner';
 import { detectDifferentialPairs } from '../search/commandIndex';
 
 /* ------------------------------------------------------------------ types */
@@ -43,6 +45,8 @@ export interface ConnectivityInput {
   bomRows: readonly BomRow[];
   ipcGeometry: IpcBoardGeometry | null;
   rawXml?: string | null;
+  /** Optional token stream bound to the exact `rawXml` string. */
+  rawTokenStream?: XmlTokenStream | null;
   onProgress?: (stage: string) => void;
 }
 
@@ -237,14 +241,49 @@ function parseAttrsLoose(raw: string): Record<string, string> {
 }
 
 /**
- * Defensive regex scan of IPC-2581 XML for connectivity facts, in the same
- * spirit as core/conformance.ts: comments, CDATA and processing instructions
- * are stripped first so commented-out nets never become connections.
+ * Size cap for building a raw {@link XmlTokenStream} inside
+ * {@link parseIpcConnectivityXml} when the caller did not supply one
+ * (step 7e, mirroring conformance step 7d). Measured on
+ * testcase10-RevC-Full.xml (21M chars, 405k tokens), interleaved A/B:
+ * legacy regex scan median ~308ms, tokenize+walk ~399ms, prebuilt-stream
+ * walk ~152ms. Tokenizing a large document solely for connectivity is
+ * a regression; a shared stream walk halves the scan. Below this cap the
+ * absolute tokenization cost is bounded and the quote/comment-safe
+ * token walk is used. Above it, string-only callers keep the legacy
+ * scan exactly; callers holding a raw-bound stream may pass it at any
+ * size.
  */
-export function parseIpcConnectivityXml(xml: string): XmlConnectivity {
-  const clean = xml.includes('<!--') || xml.includes('<![CDATA[') || xml.includes('<?')
-    ? xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g, '')
-    : xml;
+export const CONNECTIVITY_RAW_STREAM_MAX_CHARS = 1_000_000;
+
+const CONNECTIVITY_XML_TAGS = new Set([
+  'net', 'logicalnet', 'pinref', 'component', 'package', 'pin', 'layer',
+  'layerfeature', 'set', 'padstack', 'hole', 'layerhole',
+]);
+
+/**
+ * Defensive scan of IPC-2581 XML for connectivity facts. Hybrid step 7e:
+ * a supplied raw-bound {@link XmlTokenStream} (any size), or a stream
+ * built here under {@link CONNECTIVITY_RAW_STREAM_MAX_CHARS}, feeds the
+ * token walk; large string-only documents keep the legacy regex scan
+ * (comments/CDATA/PIs stripped first) byte-for-byte. Stream-only
+ * deltas, all improvements and pinned in tests: `>` inside a quoted
+ * attribute value does not truncate the tag, fake tags inside DOCTYPE
+ * subsets / unterminated comments do not match, and `<x / >` counts as
+ * self-closing. Normal documents produce identical results on both
+ * paths (corpus + sample deep-equal). A stream bound to a different
+ * string (e.g. the pipeline's rewritten effective XML) is ignored,
+ * never trusted.
+ */
+export function parseIpcConnectivityXml(
+  xml: string,
+  rawTokenStream?: XmlTokenStream | null,
+): XmlConnectivity {
+  const rawStream: XmlTokenStream | null =
+    rawTokenStream && rawTokenStream.xml === xml
+      ? rawTokenStream
+      : xml.length <= CONNECTIVITY_RAW_STREAM_MAX_CHARS
+        ? createXmlTokenStream(xml)
+        : null;
   const out: XmlConnectivity = {
     netPinRefs: new Map(), allPinRefs: [], components: [], packages: [],
     layers: [], viaCountByNet: new Map(), layersByNet: new Map(),
@@ -263,12 +302,12 @@ export function parseIpcConnectivityXml(xml: string): XmlConnectivity {
     s.add(layer);
   };
 
-  const tagRe = /<(\/?)([A-Za-z_][A-Za-z0-9_.:-]*)([^>]*?)(\/?)>/g;
-  let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(clean)) !== null) {
-    const closing = m[1] === '/';
-    const name = m[2].toLowerCase().split(':').pop() ?? '';
-    const selfClosing = m[4] === '/';
+  const processTag = (
+    closing: boolean,
+    name: string,
+    selfClosing: boolean,
+    rawAttrs: string,
+  ): void => {
     if (closing) {
       if (name === 'net' || name === 'logicalnet') currentNet = '';
       else if (name === 'package' && currentPackage) { out.packages.push(currentPackage); currentPackage = null; }
@@ -277,9 +316,11 @@ export function parseIpcConnectivityXml(xml: string): XmlConnectivity {
       else if (name === 'padstack') padStackNet = null;
       const idx = stack.lastIndexOf(name);
       if (idx >= 0) stack.length = idx;
-      continue;
+      return;
     }
-    const a = parseAttrsLoose(m[3] || '');
+    // Only relevant tags need attribute parsing; on via-heavy boards most
+    // tokens are Pad/Polyline/etc. whose attrs this scan never reads.
+    const a = CONNECTIVITY_XML_TAGS.has(name) ? parseAttrsLoose(rawAttrs) : {};
     switch (name) {
       case 'net':
       case 'logicalnet':
@@ -356,6 +397,31 @@ export function parseIpcConnectivityXml(xml: string): XmlConnectivity {
       setNet = '';
     } else if (name === 'padstack') {
       padStackNet = null;
+    }
+  };
+
+  if (rawStream) {
+    for (const token of rawStream.tokens) {
+      processTag(
+        token.isClose,
+        token.localName.toLowerCase(),
+        token.selfClosing,
+        token.rawAttrs,
+      );
+    }
+  } else {
+    const clean = xml.includes('<!--') || xml.includes('<![CDATA[') || xml.includes('<?')
+      ? xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g, '')
+      : xml;
+    const tagRe = /<(\/?)([A-Za-z_][A-Za-z0-9_.:-]*)([^>]*?)(\/?)>/g;
+    let m: RegExpExecArray | null;
+    while ((m = tagRe.exec(clean)) !== null) {
+      processTag(
+        m[1] === '/',
+        m[2].toLowerCase().split(':').pop() ?? '',
+        m[4] === '/',
+        m[3] || '',
+      );
     }
   }
   if (currentPackage) out.packages.push(currentPackage);
@@ -1980,7 +2046,9 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
   const geom = input.ipcGeometry;
   const report = input.onProgress;
   if (input.rawXml) report?.('Parsing connectivity XML…');
-  const xml = input.rawXml ? parseIpcConnectivityXml(input.rawXml) : null;
+  const xml = input.rawXml
+    ? parseIpcConnectivityXml(input.rawXml, input.rawTokenStream)
+    : null;
 
   report?.('Indexing components, nets & pins…');
   /* components: BOM first, then geometry placements, then XML, then pins */

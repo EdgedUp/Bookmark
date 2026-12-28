@@ -460,10 +460,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L79:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/ipcUnits.ts (63 lines)
 - L19:parseIpcUnit, L40:unitFactorMm, L45:unitToMm, L50:mmToUnit, L56:parseIpcNumber
-### pcb-3d-studio/src/core/ipcXmlScanner.ts (433 lines)
+### pcb-3d-studio/src/core/ipcXmlScanner.ts (434 lines)
 - L49:decodeXmlEntities, L65:escapeXmlAttribute, L73:stripXmlPrefix, L82:computeIgnoredRanges, L123:isOffsetIgnored, L141:findTagEnd, L161:scanXmlAttrs
-- L185:parseXmlAttrs, L196:parseXmlAttrsMap, L211:forEachXmlTag, L291:extractTagBlocks, L348:createXmlTokenStream, L357:isXmlTokenStream, L369:tokenStreamTagBlocks
-- L407:forEachXmlToken, L421:findFirstTag
+- L185:parseXmlAttrs, L196:parseXmlAttrsMap, L211:forEachXmlTag, L291:extractTagBlocks, L349:createXmlTokenStream, L358:isXmlTokenStream, L370:tokenStreamTagBlocks
+- L408:forEachXmlToken, L422:findFirstTag
 ### pcb-3d-studio/src/core/pluginTypes.ts (97 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
@@ -516,10 +516,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (97 lines)
 - L30:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3293 lines)
-- L244:parseIpcConnectivityXml, L379:classifyNetName, L400:inferComponentKind, L593:resolveSpanLayers, L1979:buildConnectivity, L2378:articulationPoints, L2554:findShortCandidates
-- L2608:groundReturnDistances, L2864:buildPowerTreeFromRail, L3062:buildAllPowerTrees, L3129:filterNets, L3152:neighborhood, L3195:commonNets, L3207:netsOnLayer
-- L3211:allLayers, L3218:layoutNeighborhood, L3286:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3361 lines)
+- L256:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L277:parseIpcConnectivityXml, L445:classifyNetName, L466:inferComponentKind, L659:resolveSpanLayers, L2045:buildConnectivity, L2446:articulationPoints
+- L2622:findShortCandidates, L2676:groundReturnDistances, L2932:buildPowerTreeFromRail, L3130:buildAllPowerTrees, L3197:filterNets, L3220:neighborhood, L3263:commonNets
+- L3275:netsOnLayer, L3279:allLayers, L3286:layoutNeighborhood, L3354:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (870 lines)
@@ -1077,43 +1077,43 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L458: header-comment detection is unchanged
 - L465: delta (stream only): namespace-prefixed source tags match via localName
 - (+17 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (1381 lines, 87 cases)
-- L89: classification
-- L90: classifies rails, clock, reset, control, test, NC with evidence
-- L104: infers component kinds from refdes/part
-- L114: graph build + analytics
-- L115: builds bipartite graph with fanout, hubs, islands, stubs
-- L134: detects diff pairs, buses, testpoint coverage, connector maps
-- L155: flags critical nets / articulation components in a chain
-- L168: articulationPoints handles a ring (none) and a star (center)
-- L175: detects duplicate pin refs and pins on multiple nets
-- L187: memoizes by input identity
-- L192: handles empty input
-- L200: geometry / physical connectivity
-- L201: aggregates layers, length, vias, pads and pin positions
-- L218: flags physical islands as open candidates (likely, not proven)
-- L228: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
-- L281: finds same-layer short candidates but not cross-layer crossings
-- L294: derives pins from geometry netPins without inventing others
-- L304: IPC-2581 XML parsing
-- L322: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
-- L333: decodes XML entities in attribute values (no phantom nets)
-- L355: builds graph from XML alone and flags missing/unknown PinRefs
-- L366: pathfinding
-- L367: pin-to-pin on same net is proven membership only
-- L375: component-to-component traverses nets and labels internal hops
-- L384: reports no path across islands and unresolvable endpoints
-- L392: avoidPowerGround prefers signal routes; alternates differ
-- L406: physical summary includes layers/vias/copper/manhattan
-- L419: queries
-- L420: filters by class/fanout/layer/kind/warnings
-- L432: neighborhood, common nets, layout are deterministic
-- L451: exports + redaction
-- L452: serializes JSON/graph/netlist/pin-net/markdown
-- L470: redaction removes net names, refdes, parts and board name consistently
-- L487: benchmark: synthetic 5000-part / 2000-net board
-- L488: builds + analyses + paths within a generous bound
-- (+52 more)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (1454 lines, 92 cases)
+- L93: classification
+- L94: classifies rails, clock, reset, control, test, NC with evidence
+- L108: infers component kinds from refdes/part
+- L118: graph build + analytics
+- L119: builds bipartite graph with fanout, hubs, islands, stubs
+- L138: detects diff pairs, buses, testpoint coverage, connector maps
+- L159: flags critical nets / articulation components in a chain
+- L172: articulationPoints handles a ring (none) and a star (center)
+- L179: detects duplicate pin refs and pins on multiple nets
+- L191: memoizes by input identity
+- L196: handles empty input
+- L204: geometry / physical connectivity
+- L205: aggregates layers, length, vias, pads and pin positions
+- L222: flags physical islands as open candidates (likely, not proven)
+- L232: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
+- L285: finds same-layer short candidates but not cross-layer crossings
+- L298: derives pins from geometry netPins without inventing others
+- L308: IPC-2581 XML parsing
+- L326: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L337: decodes XML entities in attribute values (no phantom nets)
+- L359: builds graph from XML alone and flags missing/unknown PinRefs
+- L371: connectivity XML token-stream hybrid (step 7e)
+- L394: legacy (padded past cap) deep-equals supplied-stream walk
+- L403: ignores a stream bound to a different string
+- L409: stream path: quoted > and spaced self-close do not corrupt nets
+- L417: testcase10 sample: supplied stream deep-equals legacy, nets/islands invariant
+- L439: pathfinding
+- L440: pin-to-pin on same net is proven membership only
+- L448: component-to-component traverses nets and labels internal hops
+- L457: reports no path across islands and unresolvable endpoints
+- L465: avoidPowerGround prefers signal routes; alternates differ
+- L479: physical summary includes layers/vias/copper/manhattan
+- L492: queries
+- L493: filters by class/fanout/layer/kind/warnings
+- L505: neighborhood, common nets, layout are deterministic
+- (+57 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text

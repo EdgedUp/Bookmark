@@ -333,7 +333,8 @@ export function extractTagBlocks(xml: string, tagName: string): string[] {
  * its string input keeps the legacy regex fast path and never tokenizes),
  * and the conformance main scan (step 7d; raw-bound stream supplied by
  * the caller, or built inside conformance under a measured size cap —
- * large string-only documents keep the legacy TAG_RE scan).
+ * large string-only documents keep the legacy TAG_RE scan), and the
+ * connectivity XML net scan (step 7e; same measured hybrid).
  * Other parsers still scan the raw string and migrate one at a time
  * behind equivalence tests.
  */

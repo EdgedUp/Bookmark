@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createXmlTokenStream } from '../core/ipcXmlScanner';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import {
@@ -6,6 +9,7 @@ import {
   buildPowerTreeFromRail, classifyNetName, commonNets, extractNominalVoltage, filterNets,
   findAlternatePaths, findPath, findPowerRailPaths, findPrimaryPowerInputRail, findShortCandidates,
   formatPathReport, formatPowerTreeReport, inferComponentKind, isVoltageSupplyRailName,
+  CONNECTIVITY_RAW_STREAM_MAX_CHARS,
   layoutNeighborhood, listVoltageSupplyRails, neighborhood, netsOnLayer, parseIpcConnectivityXml, resolveEndpoint,
   resolveSpanLayers,
   serializeConnectivityJson, serializeConnectivityMarkdown, serializeGraphJson,
@@ -361,6 +365,75 @@ describe('IPC-2581 XML parsing', () => {
     expect(g.checks.some((c) => c.code === 'missing-pinref-component' && c.title.includes('U404'))).toBe(true);
     expect(g.checks.some((c) => c.code === 'pinref-unknown-pin' && c.title.includes('U2'))).toBe(true);
   });
+});
+
+
+describe('connectivity XML token-stream hybrid (step 7e)', () => {
+  const plain = (r: ReturnType<typeof parseIpcConnectivityXml>) => ({
+    netPinRefs: [...r.netPinRefs.entries()],
+    allPinRefs: r.allPinRefs,
+    components: r.components,
+    packages: r.packages,
+    layers: r.layers,
+    viaCountByNet: [...r.viaCountByNet.entries()],
+    layersByNet: [...r.layersByNet.entries()].map(([k, v]) => [k, [...v]]),
+  });
+  const padPastCap = (xml: string) => {
+    const need = CONNECTIVITY_RAW_STREAM_MAX_CHARS + 10 - xml.length;
+    return xml.replace('\n', `\n<!--${'x'.repeat(Math.max(0, need))}-->\n`);
+  };
+  const fixture = `<IPC-2581>\n<CadData>
+    <Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+    <Package name="QFN"><Pin number="1" name="GND"/></Package>
+    <Component refDes="U1" part="MCU" packageRef="QFN" layerRef="TOP"/>
+    <Net name="GND"><PinRef componentRef="U1" pin="1"/></Net>
+    <LayerFeature layerRef="TOP"><Set net="GND"><Hole platingStatus="VIA"/></Set></LayerFeature>
+    <PadStack net="GND"><Hole platingStatus="VIA"/></PadStack>
+  </CadData></IPC-2581>`;
+
+  it('legacy (padded past cap) deep-equals supplied-stream walk', () => {
+    const padded = padPastCap(fixture);
+    expect(padded.length).toBeGreaterThan(CONNECTIVITY_RAW_STREAM_MAX_CHARS);
+    const legacy = parseIpcConnectivityXml(padded);
+    const stream = parseIpcConnectivityXml(padded, createXmlTokenStream(padded));
+    expect(plain(stream)).toEqual(plain(legacy));
+    expect(plain(parseIpcConnectivityXml(fixture))).toEqual(plain(legacy));
+  });
+
+  it('ignores a stream bound to a different string', () => {
+    const other = createXmlTokenStream('<IPC-2581><Net name="WRONG"/></IPC-2581>');
+    const parsed = parseIpcConnectivityXml(fixture, other);
+    expect([...parsed.netPinRefs.keys()]).toEqual(['GND']);
+  });
+
+  it('stream path: quoted > and spaced self-close do not corrupt nets', () => {
+    const xml = `<IPC-2581><Component refDes="U1" part="A>B" packageRef="Q" layerRef="TOP" />`
+      + `<Net name="N1"><PinRef componentRef="U1" pin="1"/></Net></IPC-2581>`;
+    const parsed = parseIpcConnectivityXml(xml, createXmlTokenStream(xml));
+    expect(parsed.components[0].part).toBe('A>B');
+    expect([...parsed.netPinRefs.keys()]).toEqual(['N1']);
+  });
+
+  it('testcase10 sample: supplied stream deep-equals legacy, nets/islands invariant', () => {
+    const xml = fs.readFileSync(
+      path.resolve(__dirname, '../../public/samples/testcase10-RevC-Full.xml'),
+      'utf8',
+    );
+    expect(xml.length).toBeGreaterThan(CONNECTIVITY_RAW_STREAM_MAX_CHARS);
+    const legacy = parseIpcConnectivityXml(xml);
+    const stream = parseIpcConnectivityXml(xml, createXmlTokenStream(xml));
+    expect(plain(stream)).toEqual(plain(legacy));
+    expect(legacy.netPinRefs.size).toBe(514);
+    expect(legacy.allPinRefs.length).toBe(8428);
+    const gLegacy = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: null, rawXml: xml });
+    const gStream = buildConnectivity({
+      nets: [], pins: [], bomRows: [], ipcGeometry: null, rawXml: xml,
+      rawTokenStream: createXmlTokenStream(xml),
+    });
+    expect(gStream.nets.map((n) => [n.name, n.fanout, n.physicalIslands]))
+      .toEqual(gLegacy.nets.map((n) => [n.name, n.fanout, n.physicalIslands]));
+    expect(gLegacy.nets.length).toBe(514);
+  }, 60_000);
 });
 
 describe('pathfinding', () => {
