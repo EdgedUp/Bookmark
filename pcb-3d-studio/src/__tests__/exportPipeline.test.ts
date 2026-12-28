@@ -211,7 +211,16 @@ describe('exportPipeline', () => {
       policy: { redacted: true, classification: 'EXPORT CONTROLLED', forbiddenTokens: [] },
       boardIdentity: { boardName: 'B', sourceSha256: null },
     }));
-    expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'SECRET//NOFORN' } })).toEqual({ ok: true });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await copyToClipboard('hello', { policy: { redacted: true, classification: 'SECRET//NOFORN' } })).toEqual({ ok: true });
+    } finally {
+      // Both unknown labels appear in the warning, not just the first.
+      const messages = warn.mock.calls.map((c) => String(c[0])).join('\n');
+      warn.mockRestore();
+      expect(messages).toContain('EXPORT CONTROLLED');
+      expect(messages).toContain('SECRET//NOFORN');
+    }
     expect(written[0]).toContain('EXPORT CONTROLLED');
     expect(written[0]).toContain('SECRET//NOFORN');
   });

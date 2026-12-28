@@ -571,9 +571,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (559 lines)
 - L104:stepMeshDataToPart, L153:createFastStepLoader
-### pcb-3d-studio/src/plugins/models/footprintSignature.ts (457 lines)
+### pcb-3d-studio/src/plugins/models/footprintSignature.ts (459 lines)
 - L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L151:matchFootprintSignature, L201:applySignatureMatch, L246:learnFootprintSignatures, L307:packageResolveInputKey
-- L357:resolvePackageSpecsTwoPass, L424:loadStoredFootprintSignatures, L444:saveStoredFootprintSignatures
+- L359:resolvePackageSpecsTwoPass, L426:loadStoredFootprintSignatures, L446:saveStoredFootprintSignatures
 ### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (1039 lines)
 - L481:KICAD_ALIAS_INDEX, L651:matchKicadAlias, L831:createKicadAliasSource
 ### pcb-3d-studio/src/plugins/models/kicadIdbCache.ts (185 lines)
@@ -734,17 +734,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/utils/exportGateway.ts (321 lines)
 - L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L125:scanExportForLeaks, L148:sanitizeExportStem
 - L197:scrubExportTokens, L228:prepareTextExport, L284:prepareBinaryExport
-### pcb-3d-studio/src/utils/exportPipeline.ts (380 lines)
-- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L251:downloadDataUrl, L273:downloadBlobFile
-- L298:downloadTextFile, L335:copyResultToast, L341:copyToClipboard
+### pcb-3d-studio/src/utils/exportPipeline.ts (384 lines)
+- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L255:downloadDataUrl, L277:downloadBlobFile
+- L302:downloadTextFile, L339:copyResultToast, L345:copyToClipboard
 ### pcb-3d-studio/src/utils/importTransaction.ts (102 lines)
 - L37:prepareImportTransaction
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
 - L30:createManagedWorker
-### pcb-3d-studio/src/utils/pixelRatioCap.ts (49 lines)
-- L16:MAX_PIXEL_RATIO, L22:getRealDevicePixelRatio, L31:installPixelRatioCap
+### pcb-3d-studio/src/utils/pixelRatioCap.ts (70 lines)
+- L16:MAX_PIXEL_RATIO, L22:getRealDevicePixelRatio, L48:installPixelRatioCap
 ### pcb-3d-studio/src/utils/safeStorage.ts (36 lines)
 - L13:safeStorageSet
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
@@ -1084,7 +1084,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L458: header-comment detection is unchanged
 - L465: delta (stream only): namespace-prefixed source tags match via localName
 - (+17 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (1481 lines, 93 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (1508 lines, 94 cases)
 - L93: classification
 - L94: classifies rails, clock, reset, control, test, NC with evidence
 - L108: infers component kinds from refdes/part
@@ -1120,7 +1120,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L492: queries
 - L493: filters by class/fanout/layer/kind/warnings
 - L505: neighborhood, common nets, layout are deterministic
-- (+58 more)
+- (+59 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
@@ -1168,7 +1168,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L149: signalAnalyzer per-layer Er, impedance, and shared diff-pair patterns
 - L150: uses adjacent dielectric Er and computes plausible microstrip/stripline Z0
 - L176: detects shared TXP/TXN, RXP/RXN, _P/_N, and +/- differential pairs in command…
-### pcb-3d-studio/src/__tests__/exportPipeline.test.ts (237 lines, 12 cases)
+### pcb-3d-studio/src/__tests__/exportPipeline.test.ts (246 lines, 12 cases)
 - L14: exportPipeline
 - L15: converts glTF metres into board mm coordinates with Y-flip and formats strings
 - L31: builds ECAD centroid CSV with mm and mil columns
@@ -1180,8 +1180,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L169: unknown classification fails closed and is preserved over ITAR/Internal floor
 - L186: whitespace-only classification is ignored, never erases the real marking
 - L207: two different unknown markings are both preserved, not downgraded
-- L219: copy policy message does not embed forbidden tokens
-### pcb-3d-studio/src/__tests__/footprintSignature.test.ts (148 lines, 10 cases)
+- L228: copy policy message does not embed forbidden tokens
+### pcb-3d-studio/src/__tests__/footprintSignature.test.ts (151 lines, 10 cases)
 - L13: footprint signatures
 - L14: seed SMD-0.5 matches DIODFN3 footprint and identifies 5962 SMD.5
 - L23: matches rotated footprints
@@ -1191,7 +1191,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L75: persists learned signatures and survives malformed storage
 - L92: resolves once per unique package: duplicates share spec, assignments unchanged
 - L119: dedupe key separates every resolution-relevant difference
-- L137: weak-spec signature matching is shared across duplicates
+- L140: weak-spec signature matching is shared across duplicates
 ### pcb-3d-studio/src/__tests__/geometryIndex.test.ts (184 lines, 3 cases)
 - L151: geometryIndex
 - L152: converts glTF Y-up meters to IPC-2581 board mm and mils
@@ -1476,10 +1476,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L149: Phase 4 — Procrustes diff & exact pour DRC
 - L150: recovers 90-degree rigid transform and detects net renames
 - L166: flags annular ring violations and evaluates pour hole clearance
-### pcb-3d-studio/src/__tests__/pixelRatioCap.test.ts (18 lines, 3 cases)
+### pcb-3d-studio/src/__tests__/pixelRatioCap.test.ts (45 lines, 5 cases)
 - L4: pixelRatioCap
 - L5: caps DPR above the max and preserves the real value
 - L12: is idempotent
+- L19: delegates to the original getter so monitor/zoom changes stay live
+- L38: fails cleanly on a non-configurable own property
 ### pcb-3d-studio/src/__tests__/polarityOverrides.test.ts (56 lines, 3 cases)
 - L20: polarityOverrides
 - L21: toggles, persists, and restores per-package/component polarity overrides

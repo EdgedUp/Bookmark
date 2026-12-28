@@ -185,9 +185,13 @@ function stricterClassification(global: string, local?: string): string {
   if (!g) return l;
   const gRank = classificationRank(g);
   const lRank = classificationRank(l);
-  if (gRank === UNKNOWN_CLASSIFICATION_RANK || lRank === UNKNOWN_CLASSIFICATION_RANK) {
+  const unknownLabels = [
+    ...(gRank === UNKNOWN_CLASSIFICATION_RANK ? [g] : []),
+    ...(lRank === UNKNOWN_CLASSIFICATION_RANK && l.toUpperCase() !== g.toUpperCase() ? [l] : []),
+  ];
+  if (unknownLabels.length > 0) {
     console.warn(
-      `[export] Unrecognized classification "${gRank === UNKNOWN_CLASSIFICATION_RANK ? g : l}"; treating as above ITAR (fail-closed).`,
+      `[export] Unrecognized classification ${unknownLabels.map((label) => `"${label}"`).join(', ')}; treating as above ITAR (fail-closed).`,
     );
   }
   if (lRank > gRank) return l;

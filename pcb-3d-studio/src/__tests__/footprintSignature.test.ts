@@ -130,6 +130,9 @@ describe('footprint signatures', () => {
     expect(packageResolveInputKey({ ...base, packageName: 'RESC1608X55' })).not.toBe(key);
     expect(packageResolveInputKey({ ...base, pinCount: 3 })).not.toBe(key);
     expect(packageResolveInputKey({ ...base, attributes: { A: 'B' } })).not.toBe(key);
+    // Attribute insertion order does not affect the key.
+    expect(packageResolveInputKey({ ...base, attributes: { A: '1', B: '2' } }))
+      .toBe(packageResolveInputKey({ ...base, attributes: { B: '2', A: '1' } }));
     expect(packageResolveInputKey({ ...base, componentHeightMm: 1.2 })).not.toBe(key);
     expect(packageResolveInputKey({ ...base, placeholderMm: { x: 2, y: 1 } })).not.toBe(key);
   });

@@ -1128,7 +1128,7 @@ function pointInOrNearPolygon(
     );
     if (samples.some((pt) => pointInRing(pt.x, pt.y, poly.points) && !insideHole(pt.x, pt.y))) return true;
     if (samples.every((pt) => insideHole(pt.x, pt.y))) return false;
-    if (pointExcludedByHole(x, y, poly.layerName, contactRadiusMm, cutoutHoles, layerSides, rect, conductorLayers)) return false;
+    if (pointExcludedByHole(x, y, poly.layerName, contactRadiusMm, relevantHoles, layerSides, rect, conductorLayers)) return false;
   }
   const pts = poly.points;
   if (rect) {

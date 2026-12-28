@@ -329,7 +329,9 @@ export function packageResolveInputKey(input: PackageResolveInput): string {
     input.partName ?? '',
     refDesClass(input.refDes),
     input.pinCount ?? 0,
-    input.attributes ? Object.entries(input.attributes) : [],
+    input.attributes
+      ? Object.entries(input.attributes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      : [],
     packageDefinitionKey(definition),
     round6(input.componentHeightMm),
     input.placeholderMm

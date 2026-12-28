@@ -15,13 +15,30 @@
 
 export const MAX_PIXEL_RATIO = 1.5;
 
-let realDevicePixelRatio: number | null = null;
+let readRealDevicePixelRatio: (() => number) | null = null;
 const installedOn = new WeakSet<object>();
 
-/** The display's true DPR, captured before the cap shadows it. */
+/** The display's true DPR, read live through the original getter. */
 export function getRealDevicePixelRatio(): number {
-  if (realDevicePixelRatio !== null) return realDevicePixelRatio;
+  if (readRealDevicePixelRatio) return readRealDevicePixelRatio();
   return typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+}
+
+function originalDevicePixelRatioReader(
+  target: { devicePixelRatio: number },
+): () => number {
+  const captured = target.devicePixelRatio || 1;
+  let obj: object | null = target;
+  while (obj) {
+    const desc = Object.getOwnPropertyDescriptor(obj, 'devicePixelRatio');
+    if (desc?.get) {
+      const origGet = desc.get;
+      return () => Number(origGet.call(target)) || 1;
+    }
+    if (desc) break;
+    obj = Object.getPrototypeOf(obj);
+  }
+  return () => captured;
 }
 
 /**
@@ -33,16 +50,20 @@ export function installPixelRatioCap(
   cap: number = MAX_PIXEL_RATIO,
 ): boolean {
   if (installedOn.has(target)) return true;
-  const real = target.devicePixelRatio || 1;
+  const readReal = originalDevicePixelRatioReader(target);
+  // A non-configurable own property cannot be shadowed; a prototype
+  // accessor can (own property shadows it). Fail cleanly either way.
+  const own = Object.getOwnPropertyDescriptor(target, 'devicePixelRatio');
+  if (own && !own.configurable) return false;
   try {
     Object.defineProperty(target, 'devicePixelRatio', {
       configurable: true,
-      get: () => Math.min(real, cap),
+      get: () => Math.min(readReal(), cap),
     });
   } catch {
     return false;
   }
-  realDevicePixelRatio = real;
+  readRealDevicePixelRatio = readReal;
   installedOn.add(target);
   return true;
 }

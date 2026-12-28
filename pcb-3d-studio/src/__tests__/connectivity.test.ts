@@ -952,6 +952,33 @@ describe('live physical connectivity correctness (T/X, cutouts, blind vias, widt
     expect(islandsOf(geom, 'GND')).toBe(1);
   });
 
+  it('large rect pad near cutout: wholly-in-cutout stays isolated, edge-overlap connects', () => {
+    // 4x4 rect pad (diameter != width => oriented rect, search radius is
+    // circumradius ~2.83) centered in a 6x6 anti-pad: every rect sample is
+    // inside the cutout, so relevantHoles reuse must still exclude it.
+    const isolated = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'GND', points: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 30 }, { x: 0, y: 30 }] },
+        { layerName: 'L1', net: '', isHole: true, points: [{ x: 12, y: 12 }, { x: 18, y: 12 }, { x: 18, y: 18 }, { x: 12, y: 18 }] },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'GND', x: 15, y: 15, widthMm: 4.0, heightMm: 4.0, diameterMm: 5.0 },
+      ],
+    });
+    expect(islandsOf(isolated, 'GND')).toBe(2);
+    // Same pad shifted so its rect edge crosses into solid copper: connects.
+    const touching = mkGeom({
+      polygons: [
+        { layerName: 'L1', net: 'GND', points: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 30 }, { x: 0, y: 30 }] },
+        { layerName: 'L1', net: '', isHole: true, points: [{ x: 12, y: 12 }, { x: 18, y: 12 }, { x: 18, y: 18 }, { x: 12, y: 18 }] },
+      ],
+      pads: [
+        { layerName: 'L1', net: 'GND', x: 19, y: 15, widthMm: 4.0, heightMm: 4.0, diameterMm: 5.0 },
+      ],
+    });
+    expect(islandsOf(touching, 'GND')).toBe(1);
+  });
+
   it('crossing polygons with no vertices inside each other union into 1 island', () => {
     const geom = mkGeom({
       polygons: [
