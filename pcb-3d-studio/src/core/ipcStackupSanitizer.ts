@@ -294,6 +294,8 @@ function scaleLabel(unit: IpcUnit, scale: number, copperOnly: boolean): string {
   if (near(0.001) && unit === 'INCH') return 'mil values in an inch stackup';
   if (near(0.0254) && unit === 'MILLIMETER') return 'mil values in a millimetre stackup';
   if (near(1 / 25.4) && unit === 'INCH') return 'millimetre values in an inch stackup';
+  if (near(25.4) && unit === 'MILLIMETER') return 'inch values in a millimetre stackup';
+  if (near(1000)) return 'millimetre values in a micrometre stackup';
   if (near(1 / 39.37)) return 'mil/millimetre thickness mismatch';
   return 'thickness unit mismatch';
 }
@@ -535,6 +537,117 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     (medianCopperMm === null || medianCopperMm <= 0.45) &&
     consistentWithOverall;
 
+  // Fail-safe guards (P0-1): a self-consistent stackup must never be
+  // rescaled just because it is heavy, thick, duplicated, partial, or
+  // thin. Rescaling is reserved for clear unit mismatches.
+  const HEAVY_COPPER_MAX_MM = 2;
+  const DIELECTRIC_PLAUSIBLE_MAX_MM = 6.35;
+  const COPPER_PLAUSIBLE_MIN_MM = 0.012;
+  // Per-layer plausibility is wider than the thin-suspect threshold:
+  // 5-9 um flex copper is a real layer, so a shortfall beside it reads
+  // as partial entries, not as a unit error to upscale away.
+  const COPPER_LAYER_PLAUSIBLE_MIN_MM = 0.005;
+  // Below ~3 um copper cannot be a real foil; rescaling a
+  // self-consistent thin stackup needs at least this much evidence.
+  const COPPER_IMPOSSIBLY_THIN_MM = 0.003;
+  const entryLayerNames = new Set(entries.map((entry) => entry.layerName));
+  const uniqueEntries: StackupEntry[] = [];
+  {
+    const seen = new Set<string>();
+    for (const entry of entries) {
+      if (seen.has(entry.layerName)) continue;
+      seen.add(entry.layerName);
+      uniqueEntries.push(entry);
+    }
+  }
+  const hasDuplicateEntries = uniqueEntries.length < entries.length;
+  const uniqueTotalThicknessMm =
+    entries.length > 0
+      ? uniqueEntries.reduce((sum, entry) => sum + (thicknessMm(entry) ?? 0), 0)
+      : null;
+  const ratioConsistentWithOverall = (totalMm: number | null): boolean =>
+    totalMm !== null &&
+    totalMm > 0 &&
+    overallThicknessMm !== null &&
+    overallThicknessMm > 0 &&
+    totalMm / overallThicknessMm >= 0.5 &&
+    totalMm / overallThicknessMm <= 1.5;
+  const rawConsistentWithOverall = ratioConsistentWithOverall(rawTotalThicknessMm);
+  const uniqueConsistentWithOverall = ratioConsistentWithOverall(uniqueTotalThicknessMm);
+  // Every entry duplicated (raw total ~2x overall) while the deduped
+  // unique-layer total matches overallThickness: the entries, not the
+  // units, are wrong. Never halve the thicknesses to compensate.
+  const duplicateExplainsMismatch =
+    hasDuplicateEntries && uniqueConsistentWithOverall && !rawConsistentWithOverall;
+  const entryThicknessPlausible = (entry: StackupEntry): boolean => {
+    const valueMm = thicknessMm(entry);
+    if (valueMm === null) return true;
+    if (isCopperEntry(entry)) {
+      return valueMm >= COPPER_LAYER_PLAUSIBLE_MIN_MM && valueMm <= HEAVY_COPPER_MAX_MM;
+    }
+    return valueMm <= DIELECTRIC_PLAUSIBLE_MAX_MM;
+  };
+  const perLayerPlausible = entries.every(entryThicknessPlausible);
+  const dielectricPlausible =
+    dielectricEntries.length === 0 ||
+    dielectricEntries.every((entry) => {
+      const valueMm = thicknessMm(entry);
+      return valueMm === null || valueMm <= DIELECTRIC_PLAUSIBLE_MAX_MM;
+    });
+  // Heavy copper (up to ~2 mm / 40+ oz) whose total already agrees with
+  // overallThickness is a real board, not mil values in a mm stackup.
+  const heavyCopperConsistent =
+    medianCopperMm !== null &&
+    medianCopperMm > 0.45 &&
+    medianCopperMm <= HEAVY_COPPER_MAX_MM &&
+    dielectricPlausible &&
+    (rawConsistentWithOverall || uniqueConsistentWithOverall);
+  const declaredMissingLayers = [...layers.values()].filter(
+    (layer) =>
+      (COPPER_FUNCTIONS.has(layer.finalFunction) ||
+        DIELECTRIC_FUNCTIONS.has(layer.finalFunction)) &&
+      !entryLayerNames.has(layer.name),
+  );
+  const shortfallVsOverall =
+    overallPlausible &&
+    rawTotalThicknessMm !== null &&
+    rawTotalThicknessMm > 0 &&
+    rawTotalThicknessMm < 0.5 * overallThicknessMm;
+  // Too-thin stackups: inch values under a MILLIMETER header land at
+  // medianCu ~0.0014 mm / total ~0.05 mm. Copper below ~0.012 mm is a
+  // unit suspect, but thin copper alone does not make a thin board:
+  // 9 um copper beside 15.7 mm (mil) dielectric is a huge stackup whose
+  // dielectric unit mismatch must still be repaired. The thin veto
+  // therefore applies only when the total or the dielectric is also
+  // thin; a known raw>>overall unit ratio wins over it regardless.
+  const thinCopperSuspect =
+    (medianCopperMm !== null && medianCopperMm < COPPER_PLAUSIBLE_MIN_MM) ||
+    (medianCopperMm === null &&
+      rawTotalThicknessMm !== null &&
+      rawTotalThicknessMm < 0.05 &&
+      medianDielectricMm !== null &&
+      medianDielectricMm < 0.006);
+  const thinStackupSuspect =
+    thinCopperSuspect &&
+    ((rawTotalThicknessMm !== null && rawTotalThicknessMm < 0.1) ||
+      (medianDielectricMm !== null && medianDielectricMm < 0.03));
+  const extremelyThin =
+    (medianCopperMm !== null && medianCopperMm < 0.006) ||
+    (medianCopperMm === null && thinCopperSuspect);
+  const knownRatioVsOverall =
+    overallPlausible && rawTotalThicknessMm !== null && rawTotalThicknessMm > 0
+      ? ([1000, 39.37, 25.4].find(
+          (target) =>
+            Math.abs(rawTotalThicknessMm / overallThicknessMm / target - 1) <= 0.15,
+        ) ?? null)
+      : null;
+  const thickTotal = rawTotalThicknessMm !== null && rawTotalThicknessMm > 25;
+  const selfConsistentThickBoard = thickTotal && rawConsistentWithOverall;
+  // A >25 mm board built from individually plausible layers is thick,
+  // not mis-scaled, unless overallThickness proves a known unit ratio.
+  const thickGuard =
+    thickTotal && (perLayerPlausible || selfConsistentThickBoard) && knownRatioVsOverall === null;
+
   const repairedThicknessRaw = new Map<StackupEntry, number>();
   const setEntryThicknessMm = (entry: StackupEntry, valueMm: number) => {
     repairedThicknessRaw.set(entry, mmToUnit(valueMm, unit));
@@ -572,7 +685,11 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     copperEntries.length >= 4 &&
     dielectricEntries.length === 0 &&
     overallPlausible &&
-    medianCopperMm !== null
+    medianCopperMm !== null &&
+    // A heavy-copper or duplicate-entry stackup already consistent with
+    // overallThickness must not be rescaled/synthesized over.
+    !heavyCopperConsistent &&
+    !duplicateExplainsMismatch
   ) {
     const copperSumMm = copperEntries.reduce(
       (sum, entry) => sum + (thicknessMm(entry) ?? 0),
@@ -591,9 +708,15 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       const gap =
         (overallThicknessMm - scaledCopperSum - nonCopperSumMm) /
         (copperEntries.length - 1);
+      // As-declared heavy copper (up to ~2 mm) with plausible gaps is
+      // synthesized at scale 1, never mil-crushed just because the
+      // copper sum falls below the heavy-consistent ratio cliff
+      // (e.g. 4 x 0.7 mm copper, 6 mm overall, 1.07 mm gaps). A
+      // rescaled median must still land in the normal copper range.
+      const maxMedianMm = scale === 1 ? HEAVY_COPPER_MAX_MM : 0.45;
       return (
         scaledMedian >= 0.005 &&
-        scaledMedian <= 0.45 &&
+        scaledMedian <= maxMedianMm &&
         scaledCopperSum < overallThicknessMm &&
         gap >= 0.01 &&
         gap <= 5
@@ -666,29 +789,19 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     }
   }
 
-  // Pass 3: thickness unit mismatch detection and rescaling.
+  // Pass 3: thickness unit mismatch detection and rescaling. The
+  // fail-safe guards above veto rescaling for heavy-copper, thick,
+  // duplicate-entry, partial-entry, and ambiguous thin stackups; only
+  // clear unit mismatches are repaired.
   if (
     synthesizedDielectricCount === 0 &&
-    !healthyThickness &&
+    (!healthyThickness || extremelyThin) &&
     rawTotalThicknessMm !== null &&
     rawTotalThicknessMm > 0
   ) {
     let globalScale: number | null = null;
     let copperOnlyScale: number | null = null;
     let proportional = false;
-
-    const dielectricLooksPlausible =
-      dielectricEntries.length > 0 &&
-      (medianDielectricMm === null || medianDielectricMm <= 3) &&
-      dielectricEntries.reduce((sum, entry) => sum + (thicknessMm(entry) ?? 0), 0) <= 10;
-    if (medianCopperMm !== null && medianCopperMm > 0.45 && dielectricLooksPlausible) {
-      const candidates = [0.0254, 0.001, 1 / 25.4, 0.1];
-      copperOnlyScale =
-        candidates.find((scale) => {
-          const scaledMedian = medianCopperMm * scale;
-          return scaledMedian >= 0.005 && scaledMedian <= 0.45;
-        }) ?? null;
-    }
 
     const missingDielectricExplainsShortfall =
       overallPlausible &&
@@ -699,33 +812,155 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
         // unit error. Scaling copper up to overallThickness would make
         // copper the whole board and oscillate on re-import.
         (dielectricEntries.length === 0 && copperEntries.length >= 2));
-    if (copperOnlyScale === null && overallPlausible && !missingDielectricExplainsShortfall) {
+    // Partial entries: declared copper/dielectric layers have no stackup
+    // entry, or every present layer is individually plausible yet the
+    // total falls far short of overallThickness. Either way the entries
+    // are incomplete; exact/proportional upscale would inflate the
+    // layers that are present. Missing-dielectric fill (Pass 4) and
+    // synthesize (Pass 2.5) paths are preserved.
+    const partialExplainsShortfall =
+      shortfallVsOverall &&
+      !thinStackupSuspect &&
+      (declaredMissingLayers.length > 0 || perLayerPlausible);
+    const diagnosePartial =
+      shortfallVsOverall &&
+      !thinStackupSuspect &&
+      (declaredMissingLayers.length > 0 ||
+        (perLayerPlausible && !missingDielectricExplainsShortfall));
+    const blockAllScaling = duplicateExplainsMismatch || heavyCopperConsistent;
+    // A total already consistent with a plausible overallThickness is
+    // decisive evidence against a unit mismatch, whatever the median
+    // copper: mixed-unit repair requires an inconsistent total.
+    const consistentWithPlausibleOverall =
+      overallPlausible && (rawConsistentWithOverall || uniqueConsistentWithOverall);
+
+    if (duplicateExplainsMismatch) {
+      issues.push({
+        code: 'duplicate-stackup-entries',
+        message: `Stackup entries are duplicated: raw total ${rawTotalThicknessMm.toFixed(4)} mm is inconsistent with overall thickness (${overallThicknessMm?.toFixed(4)} mm) but the deduped unique-layer total (${uniqueTotalThicknessMm?.toFixed(4)} mm) is consistent; left unscaled.`,
+      });
+    }
+    if (diagnosePartial) {
+      issues.push({
+        code: 'partial-stackup-entries',
+        message:
+          declaredMissingLayers.length > 0
+            ? `${declaredMissingLayers.length} declared copper/dielectric layer(s) have no stackup entry and the entry total ${rawTotalThicknessMm.toFixed(4)} mm falls far short of overall thickness (${overallThicknessMm?.toFixed(4)} mm); left unscaled rather than inflating the present layers.`
+            : `Stackup entry total ${rawTotalThicknessMm.toFixed(4)} mm falls far short of overall thickness (${overallThicknessMm?.toFixed(4)} mm) although every present layer is individually plausible; entries appear partial, left unscaled.`,
+      });
+    }
+
+    if (!blockAllScaling && thinStackupSuspect) {
+      // Repair only a clear unit factor that lands on a plausible total,
+      // median copper, and overall thickness. Anything else is diagnosed
+      // and left unscaled. A self-consistent stackup whose copper is
+      // thin but real (>= ~3 um, e.g. 5 um flex at total = overall =
+      // 0.035 mm) is neither rescaled nor warned about: x25.4 needs
+      // stronger evidence than thinness alone.
+      const selfConsistentThinFlex =
+        rawConsistentWithOverall &&
+        medianCopperMm !== null &&
+        medianCopperMm >= COPPER_IMPOSSIBLY_THIN_MM;
+      const thinScale = [25.4, 1000].find((scale) => {
+        const scaledTotal = rawTotalThicknessMm * scale;
+        const scaledMedian = medianCopperMm === null ? null : medianCopperMm * scale;
+        if (scaledTotal < 0.1 || scaledTotal > 25) return false;
+        if (
+          scaledMedian !== null &&
+          (scaledMedian < COPPER_PLAUSIBLE_MIN_MM || scaledMedian > HEAVY_COPPER_MAX_MM)
+        ) {
+          return false;
+        }
+        if (overallThicknessMm === null || overallThicknessMm <= 0) return true;
+        if (ratioConsistentWithOverall(scaledTotal)) return true;
+        // Overall written in the same wrong unit: it must itself become
+        // plausible under the same factor, with the raw ratio already
+        // consistent. Only for copper too thin to be a real foil
+        // (< ~3 um, e.g. 0.00138 mm inch values), so legit thin flex
+        // with a consistent overall is untouched.
+        return (
+          extremelyThin &&
+          (medianCopperMm === null || medianCopperMm < COPPER_IMPOSSIBLY_THIN_MM) &&
+          rawConsistentWithOverall &&
+          plausibleOverall(overallThicknessMm * scale)
+        );
+      });
+      if (thinScale !== undefined) {
+        globalScale = thinScale;
+      } else if (!selfConsistentThinFlex) {
+        issues.push({
+          code: 'thin-stackup-warning',
+          message: `Stackup total ${rawTotalThicknessMm.toFixed(4)} mm with median copper ${medianCopperMm === null ? 'unknown' : `${medianCopperMm.toFixed(4)} mm`} is implausibly thin and no clear unit factor (x25.4 / x1000) yields a plausible board; left unscaled for manual review.`,
+        });
+      }
+    }
+
+    const dielectricLooksPlausible =
+      dielectricEntries.length > 0 &&
+      (medianDielectricMm === null || medianDielectricMm <= 3) &&
+      dielectricEntries.reduce((sum, entry) => sum + (thicknessMm(entry) ?? 0), 0) <= 10;
+    if (
+      !blockAllScaling &&
+      !consistentWithPlausibleOverall &&
+      !partialExplainsShortfall &&
+      !thinStackupSuspect &&
+      medianCopperMm !== null &&
+      medianCopperMm > 0.45 &&
+      dielectricLooksPlausible
+    ) {
+      // Mixed-unit copper (e.g. ~1.4 mil values beside plausible mm
+      // dielectric) with a total inconsistent with overallThickness.
+      // Heavy copper consistent with overall is vetoed above, partial
+      // entries falling short of overall are vetoed by the gate, and
+      // when a plausible overall is present the scaled total must land
+      // near it: 4 x 2.8 mm copper at 12.4 mm vs 6 mm overall must not
+      // be crushed to ~1.48 mm by a unit guess that misses overall.
+      const copperSumMm = copperEntries.reduce(
+        (sum, entry) => sum + (thicknessMm(entry) ?? 0),
+        0,
+      );
+      const nonCopperSumMm = rawTotalThicknessMm - copperSumMm;
+      const candidates = [0.0254, 0.001, 1 / 25.4, 0.1];
+      copperOnlyScale =
+        candidates.find((scale) => {
+          const scaledMedian = medianCopperMm * scale;
+          if (scaledMedian < 0.005 || scaledMedian > 0.45) return false;
+          if (!overallPlausible) return true;
+          return ratioConsistentWithOverall(nonCopperSumMm + copperSumMm * scale);
+        }) ?? null;
+    }
+
+    if (
+      copperOnlyScale === null &&
+      globalScale === null &&
+      !blockAllScaling &&
+      // Thin-stackup veto, unless a known raw>>overall unit ratio
+      // proves the mismatch (9 um copper beside mil/um dielectric).
+      (!thinStackupSuspect || knownRatioVsOverall !== null) &&
+      overallPlausible &&
+      !missingDielectricExplainsShortfall &&
+      !partialExplainsShortfall
+    ) {
       const ratio = rawTotalThicknessMm / overallThicknessMm;
-      const knownRatios = [1000, 39.37, 25.4];
-      const known = knownRatios.find((target) => Math.abs(ratio / target - 1) <= 0.15);
-      if (known) {
-        globalScale = 1 / known;
-      } else if (ratio > 1.5 || ratio < 0.5) {
+      if (knownRatioVsOverall !== null) {
+        globalScale = 1 / knownRatioVsOverall;
+      } else if (!thickGuard && (ratio > 1.5 || ratio < 0.5)) {
         const exactScale = overallThicknessMm / rawTotalThicknessMm;
         const scaledMedian = medianCopperMm === null ? null : medianCopperMm * exactScale;
         if (scaledMedian === null || scaledMedian <= 0.45) globalScale = exactScale;
       }
     }
 
-    const selfConsistentThickBoard =
-      rawTotalThicknessMm > 25 &&
-      overallThicknessMm !== null &&
-      overallThicknessMm > 0 &&
-      rawTotalThicknessMm / overallThicknessMm >= 0.5 &&
-      rawTotalThicknessMm / overallThicknessMm <= 1.5 &&
-      (medianCopperMm === null || medianCopperMm <= 0.45);
-
-    if (selfConsistentThickBoard) {
-      issues.push({
-        code: 'thick-stackup-warning',
-        message: `Stackup total ${rawTotalThicknessMm.toFixed(2)} mm exceeds 25 mm but is self-consistent with declared overall thickness (${overallThicknessMm.toFixed(2)} mm); left unscaled for manual review.`,
-      });
-    } else if (copperOnlyScale === null && globalScale === null && !missingDielectricExplainsShortfall) {
+    if (
+      copperOnlyScale === null &&
+      globalScale === null &&
+      !blockAllScaling &&
+      !consistentWithPlausibleOverall &&
+      !thinStackupSuspect &&
+      !thickGuard &&
+      !partialExplainsShortfall &&
+      !missingDielectricExplainsShortfall
+    ) {
       const candidates = [0.001, 0.0254, 1 / 25.4, 0.1, 25.4, 1000];
       let best: { scale: number; score: number } | null = null;
       for (const scale of candidates) {
@@ -733,6 +968,28 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
         const scaledMedian = medianCopperMm === null ? null : medianCopperMm * scale;
         if (scaledTotal < 0.1 || scaledTotal > 25) continue;
         if (scaledMedian !== null && (scaledMedian < 0.005 || scaledMedian > 0.45)) continue;
+        // When overallThickness is present, a candidate global scale
+        // must land the total near it, not merely closer than the
+        // other guesses. The one exception is an implausible overall
+        // written in the same wrong unit (raw ratio consistent, scaled
+        // overall plausible) backed by strong evidence: an absurd
+        // total/dielectric/heavy median, or copper too thin to be real.
+        // A self-consistent thin flex (5 um copper, total = overall)
+        // has no such evidence and is never x25.4'd from here.
+        if (overallThicknessMm !== null && overallThicknessMm > 0) {
+          const nearOverall = ratioConsistentWithOverall(scaledTotal);
+          const sameWrongUnitOverall =
+            !overallPlausible &&
+            rawConsistentWithOverall &&
+            plausibleOverall(overallThicknessMm * scale) &&
+            (rawTotalThicknessMm > 25 ||
+              (medianDielectricMm !== null &&
+                medianDielectricMm > DIELECTRIC_PLAUSIBLE_MAX_MM) ||
+              (medianCopperMm !== null &&
+                (medianCopperMm > HEAVY_COPPER_MAX_MM ||
+                  medianCopperMm < COPPER_IMPOSSIBLY_THIN_MM)));
+          if (!nearOverall && !sameWrongUnitOverall) continue;
+        }
         const target = overallPlausible ? overallThicknessMm : 1.6;
         const score = Math.abs(Math.log(scaledTotal / target));
         if (!best || score < best.score) best = { scale, score };
@@ -740,9 +997,30 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       globalScale = best?.scale ?? null;
     }
 
-    if (!selfConsistentThickBoard && copperOnlyScale === null && globalScale === null && rawTotalThicknessMm > 25) {
+    if (
+      copperOnlyScale === null &&
+      globalScale === null &&
+      !blockAllScaling &&
+      !thinStackupSuspect &&
+      !thickGuard &&
+      rawTotalThicknessMm > 25 &&
+      // Proportional crushing is a last resort for absurd per-layer
+      // values only (e.g. 500 mm dielectric), never for a merely thick
+      // board built from plausible layers.
+      (rawTotalThicknessMm > 100 ||
+        entries.some((entry) => (thicknessMm(entry) ?? 0) > 25))
+    ) {
       globalScale = (overallPlausible ? overallThicknessMm : 1.6) / rawTotalThicknessMm;
       proportional = true;
+    }
+
+    if (thickTotal && copperOnlyScale === null && globalScale === null) {
+      issues.push({
+        code: 'thick-stackup-warning',
+        message: selfConsistentThickBoard
+          ? `Stackup total ${rawTotalThicknessMm.toFixed(2)} mm exceeds 25 mm but is self-consistent with declared overall thickness (${overallThicknessMm?.toFixed(2)} mm); left unscaled for manual review.`
+          : `Stackup total ${rawTotalThicknessMm.toFixed(2)} mm exceeds 25 mm with individually plausible layer thicknesses and no clear unit ratio against overall thickness; left unscaled for manual review.`,
+      });
     }
 
     if (copperOnlyScale !== null) {
@@ -970,7 +1248,8 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
         totalThicknessMm >= 0.1 &&
         totalThicknessMm <= 25 &&
         (candidateMedianCopperMm === null ||
-          (candidateMedianCopperMm >= 0.005 && candidateMedianCopperMm <= 0.45)),
+          (candidateMedianCopperMm >= 0.005 &&
+            candidateMedianCopperMm <= HEAVY_COPPER_MAX_MM)),
     };
   });
   const summaryWithoutDiagnostics: Omit<StackupSanitizationSummary, 'diagnosticsText'> = {

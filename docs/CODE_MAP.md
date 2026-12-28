@@ -454,10 +454,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L348:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (256 lines)
 - L147:parseIpc2581Stackup
-### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1012 lines)
-- L307:sanitizeIpc2581Stackup
-### pcb-3d-studio/src/core/ipcStackupSanitizerTypes.ts (85 lines)
-- L79:summarizeStackupSanitization
+### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1291 lines)
+- L309:sanitizeIpc2581Stackup
+### pcb-3d-studio/src/core/ipcStackupSanitizerTypes.ts (88 lines)
+- L82:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/ipcUnits.ts (63 lines)
 - L19:parseIpcUnit, L40:unitFactorMm, L45:unitToMm, L50:mmToUnit, L56:parseIpcNumber
 ### pcb-3d-studio/src/core/ipcXmlScanner.ts (436 lines)
@@ -1274,7 +1274,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17: parses Altium LDO-PCB.cvg without throwing
 - L24: parses KiCad blind-buried-vias.xml multi-layer stackup
 - L30: converts INCH stackup thickness and parses copper weight and dielectric Er
-### pcb-3d-studio/src/__tests__/ipcStackupSanitizer.test.ts (340 lines, 18 cases)
+### pcb-3d-studio/src/__tests__/ipcStackupSanitizer.test.ts (694 lines, 39 cases)
 - L80: ipcStackupSanitizer
 - L81: leaves all bundled healthy samples untouched
 - L97: normalizes vendor dielectric layer functions
@@ -1293,6 +1293,24 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L276: repairs mil copper values in an inch stackup with dielectric layers omitted
 - L308: synthesizes omitted dielectrics without rescaling correct inch copper
 - L324: is idempotent when dielectrics are omitted with too few copper layers to synt…
+- L342: does not rescale heavy copper consistent with overallThickness
+- L354: does not rescale copper above the heavy range when the total matches overall
+- L361: does not rescale or synthesize over heavy copper with omitted dielectric
+- L377: still repairs mixed mil copper beside plausible dielectric when total is inco…
+- L392: warns and never rescales a thick board of plausible layers, with or without o…
+- L415: still repairs a thick board when overall proves a known unit ratio
+- L436: does not halve duplicated stackup entries whose unique total matches overall
+- L448: does not rescale heavy copper when only the deduped total matches overall
+- L459: does not upscale partial entries with individually plausible layers
+- L474: does not upscale when declared copper/dielectric layers have no stackup entry
+- L494: diagnoses a declared dielectric with no entry instead of upscaling copper
+- L511: repairs inch values under a millimetre header by the clear x25.4 factor
+- L537: repairs millimetre values under a micrometre-scale header by x1000
+- L545: warns and leaves an implausibly thin stackup unscaled when no unit factor fits
+- L553: leaves legit thin flex untouched
+- L585: does not copper-crush partial heavy entries that fall short of overall
+- L596: does not crush very heavy copper when the scaled total misses overall
+- (+4 more)
 ### pcb-3d-studio/src/__tests__/ipcXmlTokenStream.test.ts (449 lines, 19 cases)
 - L96: XmlTokenStream (step 7a shared tokenization)
 - L97: emits exactly the forEachXmlTag token sequence, with offsets into stream.xml

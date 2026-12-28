@@ -9,7 +9,10 @@ export type StackupSanitizationIssueCode =
   | 'missing-dielectric-thickness-filled'
   | 'no-dielectric-layers'
   | 'dielectric-layers-synthesized'
-  | 'thick-stackup-warning';
+  | 'thick-stackup-warning'
+  | 'duplicate-stackup-entries'
+  | 'partial-stackup-entries'
+  | 'thin-stackup-warning';
 
 export interface StackupSanitizationIssue {
   code: StackupSanitizationIssueCode;
