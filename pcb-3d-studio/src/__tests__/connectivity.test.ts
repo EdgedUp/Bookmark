@@ -368,6 +368,73 @@ describe('IPC-2581 XML parsing', () => {
 });
 
 
+
+describe('net.layers conductor-only (Phase 1 copper islands)', () => {
+  const layerXml = (defs: string, features: string) => `<IPC-2581><CadData>
+    ${defs}
+    <Component refDes="U1" part="MCU" packageRef="QFN" layerRef="TOP"/>
+    <Component refDes="U2" part="MCU" packageRef="QFN" layerRef="TOP"/>
+    <Net name="N1"><PinRef componentRef="U1" pin="1"/><PinRef componentRef="U2" pin="1"/></Net>
+    ${features}
+  </CadData></IPC-2581>`;
+  const feature = (layer: string) =>
+    `<LayerFeature layerRef="${layer}"><Set net="N1"/></LayerFeature>`;
+
+  it('XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept', () => {
+    const xml = layerXml(
+      `<Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+       <Layer name="PWR" layerFunction="POWER" side="INTERNAL"/>
+       <Layer name="GNDL" layerFunction="GROUND_PLANE" side="INTERNAL"/>
+       <Layer name="BOT" layerFunction="SIGNAL" side="BOTTOM"/>
+       <Layer name="DRILL" layerFunction="DRILL" side="ALL"/>
+       <Layer name="ROUT" layerFunction="ROUT" side="ALL"/>
+       <Layer name="MASK" layerFunction="SOLDERMASK" side="TOP"/>
+       <Layer name="SILK" layerFunction="SILKSCREEN" side="TOP"/>
+       <Layer name="CORE" layerFunction="DIELCORE" side="INTERNAL"/>
+       <Layer name="MYSTERY_FN" layerFunction="WIDGET" side="TOP"/>`,
+      ['BOT', 'DRILL', 'ROUT', 'MASK', 'SILK', 'CORE', 'MYSTERY_FN', 'UNDECLARED', 'GNDL', 'PWR', 'TOP']
+        .map(feature).join(''),
+    );
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: null, rawXml: xml });
+    // Definition (stackup) order; unknown name/function dropped because
+    // layer definitions exist.
+    expect(g.nets.find((n) => n.name === 'N1')?.layers).toEqual(['TOP', 'PWR', 'GNDL', 'BOT']);
+    expect(allLayers(g)).toEqual(['BOT', 'GNDL', 'PWR', 'TOP']);
+    expect(netsOnLayer(g, 'DRILL')).toEqual([]);
+  });
+
+  it('XML-only with no layer definitions: unknown layers preserved', () => {
+    const xml = layerXml('', ['DRILL', 'TOP', 'WHATEVER'].map(feature).join(''));
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: null, rawXml: xml });
+    expect(g.nets.find((n) => n.name === 'N1')?.layers).toEqual(['DRILL', 'TOP', 'WHATEVER']);
+  });
+
+  it('geometry conductorLayers is authoritative over XML layer functions', () => {
+    const geom = sampleGeometry();
+    geom.conductorLayers = ['TOP', 'BOTTOM'];
+    geom.traces = [
+      { layerName: 'BOTTOM', net: 'N1', x1: 0, y1: 0, x2: 5, y2: 0, widthMm: 0.2, lengthMm: 5, isArc: false },
+      { layerName: 'DRILL', net: 'N1', x1: 0, y1: 1, x2: 9, y2: 1, widthMm: 0.2, lengthMm: 9, isArc: false },
+    ];
+    geom.pads = [];
+    geom.holes = [];
+    geom.netPins = {};
+    // XML claims DRILL and EXTRA are conductors; geometry disagrees.
+    const xml = layerXml(
+      `<Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>
+       <Layer name="BOTTOM" layerFunction="CONDUCTOR" side="BOTTOM"/>
+       <Layer name="DRILL" layerFunction="CONDUCTOR" side="ALL"/>
+       <Layer name="EXTRA" layerFunction="CONDUCTOR" side="TOP"/>`,
+      ['DRILL', 'EXTRA', 'TOP'].map(feature).join(''),
+    );
+    const g = buildConnectivity({ nets: [], pins: [], bomRows: [], ipcGeometry: geom, rawXml: xml });
+    const n1 = g.nets.find((n) => n.name === 'N1')!;
+    expect(n1.layers).toEqual(['TOP', 'BOTTOM']);
+    expect(Object.keys(n1.layerLengthsMm)).toEqual(['BOTTOM']);
+    expect(n1.traceLengthMm).toBe(5);
+  });
+});
+
 describe('connectivity XML token-stream hybrid (step 7e)', () => {
   const plain = (r: ReturnType<typeof parseIpcConnectivityXml>) => ({
     netPinRefs: [...r.netPinRefs.entries()],

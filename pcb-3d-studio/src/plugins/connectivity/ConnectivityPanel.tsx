@@ -612,13 +612,14 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
           </span>
         </div>
         <div className="grid grid-cols-4 gap-1.5 text-center font-mono text-[10px]">
-          {[
-            ['Nets', String(a.netCount)],
-            ['Components', String(a.componentCount)],
-            ['Islands', String(a.islands.length)],
-            ['TP cover', `${Math.round(a.testpointCoverage.ratio * 100)}%`],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded bg-slate-900/80 px-1 py-1">
+          {([
+            ['Nets', String(a.netCount), undefined],
+            ['Components', String(a.componentCount), undefined],
+            ['Net groups', String(a.islands.length),
+              'Logical netlist groups: connected subgraphs of components and nets. Not physical copper — see Copper islands in a net detail for disconnected copper within one net.'],
+            ['TP cover', `${Math.round(a.testpointCoverage.ratio * 100)}%`, undefined],
+          ] as Array<[string, string, string | undefined]>).map(([label, value, title]) => (
+            <div key={label} className="rounded bg-slate-900/80 px-1 py-1" title={title}>
               <div className="text-[9px] uppercase tracking-wide text-slate-400">{label}</div>
               <div className="text-slate-100">{value}</div>
             </div>

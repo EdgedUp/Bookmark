@@ -221,19 +221,21 @@ export function NetsTab(p: NetsTabProps) {
             </span>
           </div>
           <div className="grid grid-cols-4 gap-1 text-center font-mono text-[10px]">
-            {[
-              ['Pins', String(selectedNet.fanout)],
-              ['Components', String(selectedNet.degree)],
-              ['Copper', `${selectedNet.traceLengthMm.toFixed(1)}mm`],
-              ['Vias/Pads', `${selectedNet.viaCount}/${selectedNet.padCount}`],
-              ['Layers', selectedNet.layers.join(', ') || '—'],
-              ['Sides', selectedNet.sides.join(', ') || '—'],
-              ['Islands', selectedNet.physicalIslands === null ? 'unknown' : String(selectedNet.physicalIslands)],
-              ['Testpoint', selectedNet.hasTestpoint ? selectedNet.testpointRefDes.join(', ') : 'none'],
-            ].map(([label, value]) => (
-              <div key={label} className="rounded bg-slate-950/70 px-1 py-1">
+            {([
+              ['Pins', String(selectedNet.fanout), undefined],
+              ['Components', String(selectedNet.degree), undefined],
+              ['Copper', `${selectedNet.traceLengthMm.toFixed(1)}mm`, undefined],
+              ['Vias/Pads', `${selectedNet.viaCount}/${selectedNet.padCount}`, undefined],
+              ['Layers', selectedNet.layers.join(', ') || '—', undefined],
+              ['Sides', selectedNet.sides.join(', ') || '—', undefined],
+              ['Copper islands',
+                selectedNet.physicalIslands === null ? 'unknown' : String(selectedNet.physicalIslands),
+                'Disconnected physical copper pieces within this selected net. Not logical netlist groups — see Net groups in the summary for connected component/net subgraphs.'],
+              ['Testpoint', selectedNet.hasTestpoint ? selectedNet.testpointRefDes.join(', ') : 'none', undefined],
+            ] as Array<[string, string, string | undefined]>).map(([label, value, title]) => (
+              <div key={label} className="rounded bg-slate-950/70 px-1 py-1" title={title ?? value}>
                 <div className="text-[9px] uppercase text-slate-500">{label}</div>
-                <div className="truncate text-slate-100" title={value}>{value}</div>
+                <div className="truncate text-slate-100">{value}</div>
               </div>
             ))}
           </div>

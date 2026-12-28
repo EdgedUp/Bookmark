@@ -21,6 +21,7 @@ import {
   createXmlTokenStream, decodeXmlEntities, type XmlTokenStream,
 } from '../../core/ipcXmlScanner';
 import { detectDifferentialPairs } from '../search/commandIndex';
+import { isCopperLayerFunction } from '../../core/layerFunction';
 import {
   reachableStepIndices,
   selectPrimaryStepIndex,
@@ -100,6 +101,7 @@ export interface ConnNet {
   fanout: number;
   /** Number of distinct components touched. */
   degree: number;
+  /** Conductor (copper) layers only — never DRILL/ROUT/mask/silk/etc. */
   layers: string[];
   layerLengthsMm: Record<string, number>;
   traceLengthMm: number;
@@ -2364,6 +2366,44 @@ export function buildConnectivity(input: ConnectivityInput): ConnectivityGraph {
     for (const [netName, layers] of xml.layersByNet) {
       const net = netByName.get(netName.toLowerCase());
       if (net) net.layers = [...new Set([...net.layers, ...layers])];
+    }
+  }
+  /* net.layers is conductor-only. LayerFeature/Set membership also
+   * names DRILL/ROUT/mask/silk layers (a via's drill feature carries
+   * the net), and every downstream consumer — serializers, layer
+   * filter, Isolate Layers, power tree, path layer transitions —
+   * means copper layers. Geometry's conductorLayers is authoritative
+   * when present (it already resolves vendor mislabels, e.g. a
+   * dielectric declared CONDUCTOR). XML-only: keep layers whose
+   * <Layer> definition is a copper function; unknown layer names are
+   * preserved only when the document carries no layer definitions at
+   * all, so a definition-less export does not lose its layer info. */
+  {
+    let allowed: Set<string> | null = null;
+    let order: Map<string, number> | null = null;
+    if (geom) {
+      allowed = new Set(geom.conductorLayers);
+      order = new Map(geom.conductorLayers.map((l, i) => [l, i]));
+    } else if (xml && xml.layers.length > 0) {
+      allowed = new Set();
+      order = new Map();
+      for (const def of xml.layers) {
+        if (!order.has(def.name)) order.set(def.name, order.size);
+        if (isCopperLayerFunction(def.layerFunction)) allowed.add(def.name);
+      }
+    }
+    if (allowed && order) {
+      for (const net of nets) {
+        net.layers = [...new Set(net.layers)]
+          .filter((l) => allowed.has(l))
+          .sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+        const lengths = Object.entries(net.layerLengthsMm)
+          .filter(([l]) => allowed.has(l));
+        if (lengths.length !== Object.keys(net.layerLengthsMm).length) {
+          net.layerLengthsMm = Object.fromEntries(lengths);
+          net.traceLengthMm = lengths.reduce((sum, [, v]) => sum + v, 0);
+        }
+      }
     }
   }
 

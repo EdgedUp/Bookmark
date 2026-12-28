@@ -4,8 +4,13 @@ import type { ConnectivityGraph } from '../plugins/connectivity/connectivity';
 /**
  * Bump when ConnectivityGraph or ConformanceReport serialized shape changes
  * or parser semantics change in ways that invalidate previously cached entries.
+ *
+ * v3: ConnNet.layers is conductor-only (DRILL/ROUT/non-conductor
+ * LayerFeature membership no longer leaks in). This version is shared
+ * with persisted ConformanceReports, so the bump also invalidates
+ * those: both analyses recompute once on next open, then re-cache.
  */
-export const ANALYSIS_IDB_SCHEMA_VERSION = 2;
+export const ANALYSIS_IDB_SCHEMA_VERSION = 3;
 
 const DB_NAME = 'pcb-3d-analysis-cache-v1';
 const DB_VERSION = 1;

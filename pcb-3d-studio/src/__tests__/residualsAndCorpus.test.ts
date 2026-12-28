@@ -372,6 +372,17 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     // Was 37 before P1-10: the 4 plated shield slots now contribute
     // representative holes that bridge Net-(J1-SHIELD) copper islands.
     expect(r.totalPhysicalIslands).toBe(33);
+    // Phase 1 copper islands: +3.3V copper is one island on the two
+    // conductor layers; DRILL/ROUT LayerFeature membership must not
+    // leak into net.layers (or inflate the layer count / warnings).
+    const rail = r.conn.nets.find((n) => n.name === '+3.3V')!;
+    expect(rail.fanout).toBe(5);
+    expect(rail.physicalIslands).toBe(1);
+    expect(rail.layers).toEqual(['F.Cu', 'B.Cu']);
+    expect(rail.warnings).toEqual([]);
+    for (const n of r.conn.nets) {
+      for (const l of n.layers) expect(r.geom.conductorLayers).toContain(l);
+    }
   });
 
   it('(b) Altium sample (LDO-PCB.cvg) exact snapshot', () => {

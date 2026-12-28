@@ -423,8 +423,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/core/analysisCache.ts (190 lines)
 - L47:setPreparedConformanceInputs, L79:clearAnalysisCache, L87:registerPendingConnectivityMemo, L106:getPendingConnectivityMemo, L114:clearPendingConnectivityMemo, L119:setCachedConnectivityMemo, L134:peekCachedConnectivityMemo
 - L145:getCachedConnectivityMemo, L160:setCachedConformanceReport, L172:getCachedConformanceReport
-### pcb-3d-studio/src/core/analysisIdbCache.ts (186 lines)
-- L8:ANALYSIS_IDB_SCHEMA_VERSION, L148:idbClearAnalysisCache, L165:loadPersistedConnectivityGraph, L169:savePersistedConnectivityGraph, L176:loadPersistedConformanceReport, L180:savePersistedConformanceReport
+### pcb-3d-studio/src/core/analysisIdbCache.ts (191 lines)
+- L13:ANALYSIS_IDB_SCHEMA_VERSION, L153:idbClearAnalysisCache, L170:loadPersistedConnectivityGraph, L174:savePersistedConnectivityGraph, L181:loadPersistedConformanceReport, L185:savePersistedConformanceReport
 ### pcb-3d-studio/src/core/boardData.ts (136 lines)
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
@@ -521,13 +521,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (125 lines)
 - L41:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3530 lines)
-- L261:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L283:parseIpcConnectivityXml, L577:classifyNetName, L598:inferComponentKind, L796:resolveSpanLayers, L2214:buildConnectivity, L2615:articulationPoints
-- L2791:findShortCandidates, L2845:groundReturnDistances, L3101:buildPowerTreeFromRail, L3299:buildAllPowerTrees, L3366:filterNets, L3389:neighborhood, L3432:commonNets
-- L3444:netsOnLayer, L3448:allLayers, L3455:layoutNeighborhood, L3523:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3570 lines)
+- L263:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L285:parseIpcConnectivityXml, L579:classifyNetName, L600:inferComponentKind, L798:resolveSpanLayers, L2216:buildConnectivity, L2655:articulationPoints
+- L2831:findShortCandidates, L2885:groundReturnDistances, L3141:buildPowerTreeFromRail, L3339:buildAllPowerTrees, L3406:filterNets, L3429:neighborhood, L3472:commonNets
+- L3484:netsOnLayer, L3488:allLayers, L3495:layoutNeighborhood, L3563:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (870 lines)
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (871 lines)
 - L82:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (303 lines)
 - L40:resolveEndpoint, L134:toNode, L137:findPath, L234:findAlternatePaths, L255:formatPathReport, L272:findPowerRailPaths
@@ -535,8 +535,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L38:PathTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (171 lines)
 - L27:serializeConnectivityJson, L76:serializeGraphJson, L97:serializeNetlistCsv, L110:serializePinNetCsv, L126:serializeConnectivityMarkdown
-### pcb-3d-studio/src/plugins/connectivity/ConnectivitySubTabs.tsx (466 lines)
-- L14:CLASS_COLORS, L19:CLASS_BADGE, L73:NetsTab, L331:GraphTab
+### pcb-3d-studio/src/plugins/connectivity/ConnectivitySubTabs.tsx (468 lines)
+- L14:CLASS_COLORS, L19:CLASS_BADGE, L73:NetsTab, L333:GraphTab
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (171 lines)
@@ -960,6 +960,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: maps Finder light and parchment presets to light mode
 - L10: maps Finder dark presets to dark mode
 - L17: falls back to system preference when unset or system
+### pcb-3d-studio/src/__tests__/analysisIdbCache.test.ts (107 lines, 2 cases)
+- L70: analysis IDB cache schema version
+- L74: v2 entries are invalidated and v3 round-trips (connectivity + conformance)
 ### pcb-3d-studio/src/__tests__/annotationSchema.test.ts (46 lines, 3 cases)
 - L8: annotationSchema
 - L9: round-trips a valid annotation bundle JSON
@@ -1105,7 +1108,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L514: cap of 8 is checked per tag: later buckets are cut off once reached
 - L523: one tag may push past the cap (all its keys are collected)
 - (+20 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (1623 lines, 99 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (1690 lines, 103 cases)
 - L93: classification
 - L94: classifies rails, clock, reset, control, test, NC with evidence
 - L108: infers component kinds from refdes/part
@@ -1127,21 +1130,21 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L326: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
 - L337: decodes XML entities in attribute values (no phantom nets)
 - L359: builds graph from XML alone and flags missing/unknown PinRefs
-- L371: connectivity XML token-stream hybrid (step 7e)
-- L394: legacy (padded past cap) deep-equals supplied-stream walk
-- L403: ignores a stream bound to a different string
-- L409: stream path: quoted > and spaced self-close do not corrupt nets
-- L417: testcase10 sample: supplied stream deep-equals legacy, nets/islands invariant
-- L439: pathfinding
-- L440: pin-to-pin on same net is proven membership only
-- L448: component-to-component traverses nets and labels internal hops
-- L457: reports no path across islands and unresolvable endpoints
-- L465: avoidPowerGround prefers signal routes; alternates differ
-- L485: physical summary includes layers/vias/copper/manhattan
-- L498: queries
-- L499: filters by class/fanout/layer/kind/warnings
-- L511: neighborhood, common nets, layout are deterministic
-- (+64 more)
+- L372: net.layers conductor-only (Phase 1 copper islands)
+- L383: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
+- L406: XML-only with no layer definitions: unknown layers preserved
+- L412: geometry conductorLayers is authoritative over XML layer functions
+- L438: connectivity XML token-stream hybrid (step 7e)
+- L461: legacy (padded past cap) deep-equals supplied-stream walk
+- L470: ignores a stream bound to a different string
+- L476: stream path: quoted > and spaced self-close do not corrupt nets
+- L484: testcase10 sample: supplied stream deep-equals legacy, nets/islands invariant
+- L506: pathfinding
+- L507: pin-to-pin on same net is proven membership only
+- L515: component-to-component traverses nets and labels internal hops
+- L524: reports no path across islands and unresolvable endpoints
+- L532: avoidPowerGround prefers signal routes; alternates differ
+- (+68 more)
 ### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
@@ -1667,7 +1670,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L349: Keystone 5015 is a raised loop with an open eye, oriented to pads
 - L377: SMD-0.5 renders ceramic body with lid above pads
 - L387: keeps shared BufferAttribute data intact when one cached clone is disposed
-### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (608 lines, 16 cases)
+### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (619 lines, 16 cases)
 - L23: remaining residuals verification
 - L24: enforces strict 64-hex SHA-256 board keys
 - L32: clears all board-scoped XML and diagnostic fields on beginSession
@@ -1679,11 +1682,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L211: runs real-shape 28-layer / 32-NPTH Xpedition fixture (INCH + mil copper, Pad-…
 - L349: Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → parse → confo…
 - L352: (a) KiCad sample (miao.xml) exact snapshot
-- L377: (b) Altium sample (LDO-PCB.cvg) exact snapshot
-- L397: (c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills…
-- L482: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
-- L520: (e) KiCad blind/buried vias sample exact snapshot
-- L541: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
+- L388: (b) Altium sample (LDO-PCB.cvg) exact snapshot
+- L408: (c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills…
+- L493: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
+- L531: (e) KiCad blind/buried vias sample exact snapshot
+- L552: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
 ### pcb-3d-studio/src/__tests__/review.test.ts (582 lines, 40 cases)
 - L82: review session & checklist templates
 - L83: creates a session with metadata, default gate roles and instantiated checklist
