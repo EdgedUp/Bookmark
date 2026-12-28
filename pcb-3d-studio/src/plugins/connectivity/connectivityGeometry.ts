@@ -6,6 +6,11 @@
  * physical analyzer stay focused and easier to maintain.
  */
 import { pointInRing, segmentToSegmentDistance } from '../../core/geometry/predicates';
+import {
+  arcSegmentBboxMm,
+  sampleArcPolyline,
+  type ArcEndpointsLike,
+} from '../../core/geometry/arcSegment';
 
 /** Contact tolerance (mm) shared by island analysis and the copper path graph. */
 export const CONTACT_EPS_MM = 0.015;
@@ -389,104 +394,21 @@ export function orientedRectDistance(a: OrientedRect, b: OrientedRect): number {
 
 /**
  * Sagitta-bounded arc polyline (error <= ~0.001 mm unless segment cap hit).
- * Returns null when center is missing/degenerate (caller counts diagnostic).
+ * Returns null when center/direction/radii are unusable (caller counts diagnostic).
  */
-export function arcPolyline(t: {
-  x1: number; y1: number; x2: number; y2: number;
-  centerX?: number; centerY?: number; clockwise?: boolean;
-}): { points: Array<{ x: number; y: number }>; capped: boolean } | null {
-  if (t.centerX === undefined || t.centerY === undefined) return null;
-  const cx = t.centerX, cy = t.centerY;
-  const r = Math.hypot(t.x1 - cx, t.y1 - cy);
-  if (r <= 1e-9) return null;
-  if (t.clockwise === undefined) return null; // direction unknown: diagnostic, no guessed major arc
-  const rEnd = Math.hypot(t.x2 - cx, t.y2 - cy);
-  if (Math.abs(rEnd - r) > Math.max(0.01, r * 0.01)) return null; // inconsistent radii
-  const a1 = Math.atan2(t.y1 - cy, t.x1 - cx);
-  const a2 = Math.atan2(t.y2 - cy, t.x2 - cx);
-  let delta = t.clockwise ? a1 - a2 : a2 - a1;
-  while (delta < 0) delta += Math.PI * 2;
-  while (delta > Math.PI * 2) delta -= Math.PI * 2;
-  if (delta <= 1e-7 && Math.hypot(t.x2 - t.x1, t.y2 - t.y1) <= 1e-5) delta = Math.PI * 2;
-  const eps = 0.001;
-  const step = r > eps ? 2 * Math.acos(Math.max(-1, 1 - eps / r)) : Math.PI / 8;
-  const wanted = Math.max(2, Math.ceil(delta / Math.max(step, 1e-6)));
-  const capped = wanted > 720;
-  const n = Math.min(720, wanted);
-  const dir = t.clockwise ? -1 : 1;
-  const points: Array<{ x: number; y: number }> = [{ x: t.x1, y: t.y1 }];
-  for (let i = 1; i < n; i++) {
-    const a = a1 + dir * (delta * i) / n;
-    points.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
-  }
-  points.push({ x: t.x2, y: t.y2 });
-  return { points, capped };
+export function arcPolyline(
+  t: ArcEndpointsLike,
+): { points: Array<{ x: number; y: number }>; capped: boolean } | null {
+  const sample = sampleArcPolyline(t);
+  if (sample.fallbackReason !== null) return null;
+  return { points: sample.points, capped: sample.capped };
 }
 
 /**
- * Bounding box of an arc trace (centreline), for island bbox / Zoom
- * framing. The sampled arc polyline can miss the true bulge extremum
- * (segment cap on large radii, or no polyline at all when the centre /
- * direction is unusable), which would clip the arc when framing.
- * With a consistent centre + direction the exact cardinal extrema on
- * the swept arc are included; otherwise the chord bbox is padded by a
- * sagitta estimate (from centre+chord, or from arc length vs chord)
- * so framing still contains the likely bulge.
+ * Bounding box of an arc trace (centreline), delegated to the shared
+ * core/geometry/arcSegment.ts helper.
  */
-export function arcTraceBboxMm(t: {
-  x1: number; y1: number; x2: number; y2: number;
-  centerX?: number; centerY?: number; clockwise?: boolean; lengthMm?: number;
-}): { minX: number; minY: number; maxX: number; maxY: number } {
-  let minX = Math.min(t.x1, t.x2), maxX = Math.max(t.x1, t.x2);
-  let minY = Math.min(t.y1, t.y2), maxY = Math.max(t.y1, t.y2);
-  const chord = Math.hypot(t.x2 - t.x1, t.y2 - t.y1);
-  const cx = t.centerX, cy = t.centerY;
-  if (cx !== undefined && cy !== undefined && Number.isFinite(cx) && Number.isFinite(cy)) {
-    const r1 = Math.hypot(t.x1 - cx, t.y1 - cy);
-    const r2 = Math.hypot(t.x2 - cx, t.y2 - cy);
-    const r = (r1 + r2) / 2;
-    if (r > 1e-9 && t.clockwise !== undefined
-      && Math.abs(r2 - r1) <= Math.max(0.01, r1 * 0.01)) {
-      // Exact: endpoints plus any cardinal extremum the sweep passes.
-      const a1 = Math.atan2(t.y1 - cy, t.x1 - cx);
-      const a2 = Math.atan2(t.y2 - cy, t.x2 - cx);
-      const dir = t.clockwise ? -1 : 1;
-      let delta = dir > 0 ? a2 - a1 : a1 - a2;
-      while (delta < 0) delta += Math.PI * 2;
-      while (delta > Math.PI * 2) delta -= Math.PI * 2;
-      if (delta <= 1e-7 && chord <= 1e-5) delta = Math.PI * 2;
-      for (const theta of [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2]) {
-        let swept = dir * (theta - a1);
-        while (swept < 0) swept += Math.PI * 2;
-        while (swept >= Math.PI * 2) swept -= Math.PI * 2;
-        if (swept > delta + 1e-9) continue;
-        const px = cx + r1 * Math.cos(theta);
-        const py = cy + r1 * Math.sin(theta);
-        if (px < minX) minX = px;
-        if (px > maxX) maxX = px;
-        if (py < minY) minY = py;
-        if (py > maxY) maxY = py;
-      }
-      return { minX, minY, maxX, maxY };
-    }
-    if (r > 1e-9) {
-      // Centre known but direction/radii unusable: pad by the minor-arc
-      // sagitta on every side (bulge direction unknown).
-      const half = Math.min(chord / 2, r);
-      const sagitta = r - Math.sqrt(Math.max(0, r * r - half * half));
-      const pad = Math.max(sagitta, 0.05);
-      return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
-    }
-  }
-  // No usable centre: estimate sagitta from arc length vs chord
-  // (L ≈ chord + 8s²/(3·chord)); fall back to a small fixed margin.
-  let pad = 0.1;
-  if (t.lengthMm !== undefined && chord > 1e-9 && t.lengthMm > chord) {
-    pad = Math.min(chord / 2, Math.sqrt((3 * chord * (t.lengthMm - chord)) / 8));
-    pad = Math.max(pad, 0.05);
-  }
-  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
-}
+export const arcTraceBboxMm = arcSegmentBboxMm;
 
 export function segEntryDistance(
   a: { x1: number; y1: number; x2: number; y2: number; points?: ReadonlyArray<{ x: number; y: number }> },

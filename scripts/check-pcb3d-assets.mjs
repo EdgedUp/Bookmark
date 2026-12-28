@@ -8,6 +8,19 @@ const rootDir = path.resolve(__dirname, '..');
 const TEXT_ASSET_EXT_RE = /\.(js|mjs|css|html|svg|json)$/i;
 
 /**
+ * Lightweight CI bundle budgets for pcb-3d-viewer/assets/.
+ * Sized with comfortable headroom above the current baseline
+ * (57 files, 14.28 MiB total, 5.17 MiB JS+CSS, 623.6 KiB entry JS)
+ * so normal feature work passes while accidental dependency bloat fails fast.
+ */
+export const PCB3D_ASSET_BUDGETS = Object.freeze({
+  maxAssetCount: 75,
+  maxTotalBytes: 18 * 1024 * 1024,
+  maxJsCssBytes: 7 * 1024 * 1024,
+  maxEntryJsBytes: 768 * 1024,
+});
+
+/**
  * Walk the reachability graph starting at pcb-3d-viewer/index.html and
  * return any files inside pcb-3d-viewer/assets/ that are not referenced
  * by the entry HTML or any reachable bundle/worker/stylesheet.
@@ -57,6 +70,47 @@ export function findOrphanedPcb3dAssets(repoRoot = rootDir) {
   return { total: all.length, live, orphaned, missingDir: false };
 }
 
+export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASSET_BUDGETS) {
+  const assetsDir = path.join(repoRoot, 'pcb-3d-viewer', 'assets');
+  let count = 0;
+  let totalBytes = 0;
+  let jsCssBytes = 0;
+  let entryJsBytes = 0;
+
+  if (fs.existsSync(assetsDir)) {
+    for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const size = fs.statSync(path.join(assetsDir, entry.name)).size;
+      count += 1;
+      totalBytes += size;
+      if (/\.(js|mjs|css)$/i.test(entry.name)) jsCssBytes += size;
+      if (/^index-.*\.js$/i.test(entry.name)) entryJsBytes += size;
+    }
+  }
+
+  const violations = [];
+  if (count > budgets.maxAssetCount) {
+    violations.push(`asset count ${count} > budget ${budgets.maxAssetCount}`);
+  }
+  if (totalBytes > budgets.maxTotalBytes) {
+    violations.push(
+      `total size ${(totalBytes / 1024 / 1024).toFixed(2)} MiB > budget ${(budgets.maxTotalBytes / 1024 / 1024).toFixed(2)} MiB`,
+    );
+  }
+  if (jsCssBytes > budgets.maxJsCssBytes) {
+    violations.push(
+      `JS+CSS size ${(jsCssBytes / 1024 / 1024).toFixed(2)} MiB > budget ${(budgets.maxJsCssBytes / 1024 / 1024).toFixed(2)} MiB`,
+    );
+  }
+  if (entryJsBytes > budgets.maxEntryJsBytes) {
+    violations.push(
+      `entry JS size ${(entryJsBytes / 1024).toFixed(1)} KiB > budget ${(budgets.maxEntryJsBytes / 1024).toFixed(1)} KiB`,
+    );
+  }
+
+  return { count, totalBytes, jsCssBytes, entryJsBytes, violations };
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const result = findOrphanedPcb3dAssets();
@@ -74,5 +128,18 @@ if (isMain) {
     );
     process.exit(1);
   }
-  console.log(`pcb-3d-viewer/assets/ is clean (${result.live.length} live reachable file(s), 0 orphaned).`);
+  const metrics = measurePcb3dAssetBudgets();
+  if (metrics.violations.length > 0) {
+    console.error(
+      `pcb-3d-viewer/assets/ exceeded bundle budget:\n  ${metrics.violations.join('\n  ')}\n` +
+      'Inspect chunk sizes from `npm run build:pcb3d` or adjust PCB3D_ASSET_BUDGETS with justification.',
+    );
+    process.exit(1);
+  }
+  console.log(
+    `pcb-3d-viewer/assets/ is clean (${result.live.length} live reachable file(s), 0 orphaned; ` +
+    `${(metrics.totalBytes / 1024 / 1024).toFixed(2)} MiB total, ` +
+    `${(metrics.jsCssBytes / 1024 / 1024).toFixed(2)} MiB JS+CSS, ` +
+    `${(metrics.entryJsBytes / 1024).toFixed(1)} KiB entry JS).`,
+  );
 }

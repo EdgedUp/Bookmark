@@ -310,8 +310,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## Scripts (scripts/)
 
-### scripts/check-pcb3d-assets.mjs (79 lines)
-- L15:findOrphanedPcb3dAssets
+### scripts/check-pcb3d-assets.mjs (146 lines)
+- L16:PCB3D_ASSET_BUDGETS, L28:findOrphanedPcb3dAssets, L73:measurePcb3dAssetBudgets
 ### scripts/gen-index.mjs (268 lines)
 - L10:toPosix, L14:readLines, L18:listFiles, L28:listFilesRecursive, L49:wrapItems, L57:truncate, L62:collectHtmlSection
 - L98:extractSymbolsFromModule, L134:collectModulesSection, L165:collectCssSection, L201:collectTestsSection, L233:buildCodeMap
@@ -447,8 +447,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/core/conversionDiagnostics.ts (1207 lines)
 - L178:createLineIndex, L304:extractXmlSnippet, L434:resolveWarningSource, L535:scanAdditionalOccurrences, L628:extractBoardHeaderSnapshot, L707:extractGlbLayerZRanges, L755:createConversionExceptionRecord
 - L786:buildConversionDiagnosticBundle, L870:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:serializeDiagnosticReportMarkdown, L1176:filterDiagnosticWarnings, L1201:formatCompactCount
-### pcb-3d-studio/src/core/geometry/arcSegment.ts (54 lines)
-- L29:expandArcSegment
+### pcb-3d-studio/src/core/geometry/arcSegment.ts (217 lines)
+- L12:ARC_DEFAULT_SAGITTA_MM, L13:ARC_DEFAULT_MAX_SEGMENTS, L14:ARC_DRC_MAX_STEP_RAD, L15:ARC_DRC_MAX_SEGMENTS, L61:sampleArcPolyline, L121:expandArcSegmentWithMeta, L153:expandArcSegment
+- L166:arcSegmentBboxMm
 ### pcb-3d-studio/src/core/geometry/predicates.ts (162 lines)
 - L32:pointToSegmentDistance, L65:segmentIntersection, L85:segmentsIntersect, L101:segmentToSegmentDistance, L112:capsuleClearance, L117:pointInRing, L132:pointInPolygonWithHoles
 - L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
@@ -541,11 +542,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2997:filterNets, L3020:neighborhood, L3063:commonNets, L3075:netsOnLayer, L3079:allLayers, L3086:layoutNeighborhood, L3157:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/connectivityGeometry.ts (933 lines)
-- L11:CONTACT_EPS_MM, L12:TRACE_CELL_MM, L32:padContactShape, L153:resolveSpanLayers, L298:distPointToRingBoundary, L317:pointToOrientedRectDist, L328:segmentToOrientedRectDist
-- L356:rectCorners, L369:orientedRectDistance, L394:arcPolyline, L436:arcTraceBboxMm, L491:segEntryDistance, L521:pointToSegEntryDistSq, L534:rectToSegEntryDist
-- L594:RADIUS_TIER_CAPS_MM, L595:radiusTier, L602:pointExcludedByHole, L635:pointInOrNearPolygon, L715:segIntersectT, L732:polygonsOverlapOutsideCutouts, L796:resolveLayerIndexForCompat
-- L853:layersCompatible, L879:walkSegmentGridCells
+### pcb-3d-studio/src/plugins/connectivity/connectivityGeometry.ts (855 lines)
+- L16:CONTACT_EPS_MM, L17:TRACE_CELL_MM, L37:padContactShape, L158:resolveSpanLayers, L303:distPointToRingBoundary, L322:pointToOrientedRectDist, L333:segmentToOrientedRectDist
+- L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
+- L516:RADIUS_TIER_CAPS_MM, L517:radiusTier, L524:pointExcludedByHole, L557:pointInOrNearPolygon, L637:segIntersectT, L654:polygonsOverlapOutsideCutouts, L718:resolveLayerIndexForCompat
+- L775:layersCompatible, L801:walkSegmentGridCells
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1178 lines)
 - L110:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (347 lines)
@@ -1027,6 +1028,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L8: annotationSchema
 - L9: round-trips a valid annotation bundle JSON
 - L35: rejects malformed payloads and skips invalid entries
+### pcb-3d-studio/src/__tests__/arcSegment.test.ts (110 lines, 7 cases)
+- L25: core/geometry/arcSegment
+- L26: passes non-arc segments through unchanged
+- L34: rejects missing center, missing direction, degenerate radius, and inconsisten…
+- L48: expands CW and CCW semicircles onto opposite sides of the chord
+- L58: handles full-circle arcs instead of collapsing to a zero-length line
+- L75: honors sagitta bound for connectivity and capped budget for DRC
+- L100: keeps connectivityGeometry arcPolyline and arcTraceBboxMm identical
 ### pcb-3d-studio/src/__tests__/assemblyStorage.test.ts (33 lines, 2 cases)
 - L8: assemblyStorage
 - L9: groups BOM items by side/part/package in SMT-passive → SMT-IC → THMT order
