@@ -29,6 +29,7 @@ import {
   estimateGeometryBytes,
   type LruCacheStats,
 } from '../performance/geometryCache';
+import { packageResolveInputKey } from './footprintSignature';
 
 export type { PackageFamily, PackageSpec };
 export type ProceduralPackageSpec = PackageSpec;
@@ -126,6 +127,9 @@ function resolveCathodeSign(spec: PackageSpec, alongX: boolean): 1 | -1 {
   return flip;
 }
 
+const classifyPackageCache = new Map<string, PackageSpec>();
+const CLASSIFY_PACKAGE_CACHE_MAX = 512;
+
 export function classifyPackage(
   packageName: string,
   partName: string,
@@ -133,13 +137,24 @@ export function classifyPackage(
   pinCount: number,
   footprintHintMm?: { x: number; y: number; z?: number },
 ): PackageSpec {
-  return resolvePackageSpec({
+  const input = {
     packageName,
     partName,
     refDes,
     pinCount,
     placeholderMm: footprintHintMm,
-  });
+  };
+  const key = packageResolveInputKey(input);
+  const cached = classifyPackageCache.get(key);
+  if (cached) return cached;
+  const spec = resolvePackageSpec(input);
+  if (classifyPackageCache.size >= CLASSIFY_PACKAGE_CACHE_MAX) {
+    // FIFO eviction: unique-package count is normally far below the cap.
+    const oldest = classifyPackageCache.keys().next().value;
+    if (oldest !== undefined) classifyPackageCache.delete(oldest);
+  }
+  classifyPackageCache.set(key, spec);
+  return spec;
 }
 
 function mergeGeometries(geos: BufferGeometry[]): BufferGeometry {

@@ -3,10 +3,12 @@ import { resolvePackageSpec } from '../plugins/models/packageSpec';
 import {
   loadStoredFootprintSignatures,
   matchFootprintSignature,
+  packageResolveInputKey,
   resolvePackageSpecsTwoPass,
   saveStoredFootprintSignatures,
   SEED_FOOTPRINT_SIGNATURES,
 } from '../plugins/models/footprintSignature';
+import type { PackageResolveInput } from '../plugins/models/packageSpec';
 
 describe('footprint signatures', () => {
   it('seed SMD-0.5 matches DIODFN3 footprint and identifies 5962 SMD.5', () => {
@@ -85,5 +87,61 @@ describe('footprint signatures', () => {
     expect(loaded.every((s) => s.source !== 'seed')).toBe(true);
     store.set([...store.keys()][0], '{not json');
     expect(loadStoredFootprintSignatures(storage)).toEqual([]);
+  });
+
+  it('resolves once per unique package: duplicates share spec, assignments unchanged', () => {
+    const chip = (refDes: string, x: number): PackageResolveInput => ({
+      packageName: 'RESC1005X40',
+      partName: 'RC0402',
+      refDes,
+      pinCount: 2,
+      placement: {
+        refDes, part: 'RC0402', packageRef: 'RESC1005X40', layerRef: 'TOP',
+        side: 'TOP', mountType: 'SMT', heightMm: 0.4, x, y: 0, rotationDeg: 0,
+      },
+      pads: [0, 1].map((i) => ({
+        layerName: 'TOP', net: 'N', x: x + (i ? 0.5 : -0.5), y: 0,
+        widthMm: 0.5, heightMm: 0.5, diameterMm: 0, componentRef: refDes, pin: String(i + 1),
+      })),
+      placeholderMm: { x: 1, y: 0.5, z: 0.4, rotationDeg: 0 },
+    });
+    const inputs = [chip('R1', 0), chip('R2', 10), chip('R3', 20)];
+    const { specs } = resolvePackageSpecsTwoPass(inputs);
+    // Same unique package at different placements: one shared spec object,
+    // deep-equal to resolving each input individually.
+    expect(specs[1]).toBe(specs[0]);
+    expect(specs[2]).toBe(specs[0]);
+    inputs.forEach((input, i) => {
+      expect(specs[i]).toEqual(resolvePackageSpec(input));
+    });
+  });
+
+  it('dedupe key separates every resolution-relevant difference', () => {
+    const base: PackageResolveInput = {
+      packageName: 'RESC1005X40', partName: 'RC0402', refDes: 'R1', pinCount: 2,
+    };
+    const key = packageResolveInputKey(base);
+    // Instance number and placement position do not affect resolution.
+    expect(packageResolveInputKey({ ...base, refDes: 'R999' })).toBe(key);
+    // RefDes class, part, package, pins, attributes, height, placeholder do.
+    expect(packageResolveInputKey({ ...base, refDes: 'C1' })).not.toBe(key);
+    expect(packageResolveInputKey({ ...base, refDes: 'TP1' })).not.toBe(key);
+    expect(packageResolveInputKey({ ...base, partName: 'OTHER' })).not.toBe(key);
+    expect(packageResolveInputKey({ ...base, packageName: 'RESC1608X55' })).not.toBe(key);
+    expect(packageResolveInputKey({ ...base, pinCount: 3 })).not.toBe(key);
+    expect(packageResolveInputKey({ ...base, attributes: { A: 'B' } })).not.toBe(key);
+    expect(packageResolveInputKey({ ...base, componentHeightMm: 1.2 })).not.toBe(key);
+    expect(packageResolveInputKey({ ...base, placeholderMm: { x: 2, y: 1 } })).not.toBe(key);
+  });
+
+  it('weak-spec signature matching is shared across duplicates', () => {
+    const weak = (refDes: string): PackageResolveInput => ({
+      packageName: 'DIODFN3_1015X751X3', partName: 'UNKNOWN', refDes, pinCount: 3,
+    });
+    const { specs, matches } = resolvePackageSpecsTwoPass([weak('U1'), weak('U2'), weak('U3')]);
+    expect(specs[0].subtype).toBe('SMD-0.5');
+    expect(specs[1]).toBe(specs[0]);
+    expect(matches[1]).toBe(matches[0]);
+    expect(matches[2]).toBe(matches[0]);
   });
 });

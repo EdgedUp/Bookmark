@@ -571,9 +571,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (559 lines)
 - L104:stepMeshDataToPart, L153:createFastStepLoader
-### pcb-3d-studio/src/plugins/models/footprintSignature.ts (345 lines)
-- L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L151:matchFootprintSignature, L201:applySignatureMatch, L246:learnFootprintSignatures, L272:resolvePackageSpecsTwoPass
-- L312:loadStoredFootprintSignatures, L332:saveStoredFootprintSignatures
+### pcb-3d-studio/src/plugins/models/footprintSignature.ts (457 lines)
+- L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L151:matchFootprintSignature, L201:applySignatureMatch, L246:learnFootprintSignatures, L307:packageResolveInputKey
+- L357:resolvePackageSpecsTwoPass, L424:loadStoredFootprintSignatures, L444:saveStoredFootprintSignatures
 ### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (1039 lines)
 - L481:KICAD_ALIAS_INDEX, L651:matchKicadAlias, L831:createKicadAliasSource
 ### pcb-3d-studio/src/plugins/models/kicadIdbCache.ts (185 lines)
@@ -606,10 +606,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:POLARITY_OVERRIDES_STORAGE_KEY, L15:loadPolarityOverrides, L33:savePolarityOverrides, L40:togglePolarityOverride
 ### pcb-3d-studio/src/plugins/models/procedural.worker.ts (101 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1527 lines)
-- L37:resolveModelQuality, L61:sampleArrayPoints, L129:classifyPackage, L540:buildProceduralPackageGeometry, L1225:buildFarSimplifiedPackageGeometry, L1256:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1257:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
-- L1258:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1310:getProceduralCacheStats, L1315:setProceduralGeometryCacheLimits, L1323:clearProceduralCaches, L1333:getOrBuildProceduralGeometry, L1463:registerProceduralModelLoader, L1482:createProceduralModelSource
-- L1522:yieldToMain
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1542 lines)
+- L38:resolveModelQuality, L62:sampleArrayPoints, L133:classifyPackage, L555:buildProceduralPackageGeometry, L1240:buildFarSimplifiedPackageGeometry, L1271:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1272:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
+- L1273:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1325:getProceduralCacheStats, L1330:setProceduralGeometryCacheLimits, L1338:clearProceduralCaches, L1348:getOrBuildProceduralGeometry, L1478:registerProceduralModelLoader, L1497:createProceduralModelSource
+- L1537:yieldToMain
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (675 lines)
 - L74:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
@@ -1175,14 +1175,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L186: whitespace-only classification is ignored, never erases the real marking
 - L207: two different unknown markings are both preserved, not downgraded
 - L219: copy policy message does not embed forbidden tokens
-### pcb-3d-studio/src/__tests__/footprintSignature.test.ts (90 lines, 7 cases)
-- L11: footprint signatures
-- L12: seed SMD-0.5 matches DIODFN3 footprint and identifies 5962 SMD.5
-- L21: matches rotated footprints
-- L33: rejects false positives: wrong pin count, wrong size, missing token
-- L52: learns from a confirmed MIL identification and reuses it on unknowns
-- L65: vault-confirmed rows teach signatures
-- L73: persists learned signatures and survives malformed storage
+### pcb-3d-studio/src/__tests__/footprintSignature.test.ts (148 lines, 10 cases)
+- L13: footprint signatures
+- L14: seed SMD-0.5 matches DIODFN3 footprint and identifies 5962 SMD.5
+- L23: matches rotated footprints
+- L35: rejects false positives: wrong pin count, wrong size, missing token
+- L54: learns from a confirmed MIL identification and reuses it on unknowns
+- L67: vault-confirmed rows teach signatures
+- L75: persists learned signatures and survives malformed storage
+- L92: resolves once per unique package: duplicates share spec, assignments unchanged
+- L119: dedupe key separates every resolution-relevant difference
+- L137: weak-spec signature matching is shared across duplicates
 ### pcb-3d-studio/src/__tests__/geometryIndex.test.ts (184 lines, 3 cases)
 - L151: geometryIndex
 - L152: converts glTF Y-up meters to IPC-2581 board mm and mils

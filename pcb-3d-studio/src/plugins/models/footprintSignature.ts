@@ -259,6 +259,91 @@ export function learnFootprintSignatures(
   return [...byKey.values()];
 }
 
+const packageDefinitionIds = new WeakMap<object, number>();
+let nextPackageDefinitionId = 1;
+
+function packageDefinitionKey(definition: PackageResolveInput['packageDefinition']): string {
+  if (!definition) return '';
+  let id = packageDefinitionIds.get(definition);
+  if (id === undefined) {
+    id = nextPackageDefinitionId++;
+    packageDefinitionIds.set(definition, id);
+  }
+  return `def${id}`;
+}
+
+/**
+ * RefDes only influences resolution through its leading letter prefix
+ * (R/C/L/D/TP/FD/RT/J…), whether a digit follows it, and a Keystone-5015
+ * token embedded in it — never through its instance number. Collapsing
+ * R1…R4000 to one class is what makes per-package dedupe possible.
+ */
+function refDesClass(refDes: string | undefined): string {
+  const ref = (refDes ?? '').trim().toUpperCase();
+  const prefix = /^[A-Z]+/.exec(ref)?.[0] ?? '';
+  const digitAfter = /^\d/.test(ref.slice(prefix.length)) ? '1' : '0';
+  const keystone = /(?:STP\d*[_-]?KEY|KEYSTONE|KEY)[-_ ]?5015/.test(ref) ? 'K' : '';
+  // Keystone detection also reads KEY/TEST/STP/TP/5015 substrings anywhere
+  // in the refDes, not just its prefix.
+  const substrings = ['KEY', 'TEST', 'STP', 'TP', '5015']
+    .filter((token) => ref.includes(token))
+    .join(',');
+  return `${prefix}${digitAfter}${keystone}:${substrings}`;
+}
+
+const round6 = (value: number | null | undefined): number | null =>
+  value === null || value === undefined || !Number.isFinite(value)
+    ? null
+    : Math.round(value * 1e6) / 1e6;
+
+/**
+ * Exact key over every input field resolvePackageSpec actually reads.
+ * Components sharing a key resolve identically, so a component-heavy board
+ * resolves once per unique package/footprint instead of once per placement.
+ * Placement position itself is excluded; pads enter as placement-relative
+ * offsets (the only form resolution uses). Package definitions key by
+ * object identity — the pipeline passes one shared definition per package.
+ */
+export function packageResolveInputKey(input: PackageResolveInput): string {
+  const definition = input.packageDefinition ?? null;
+  const definitionPins = definition?.pins.length ? definition.pins.length : 0;
+  let padKey: unknown = null;
+  if (!definitionPins && input.placement && input.pads?.length) {
+    const placement = input.placement;
+    padKey = [
+      placement.side,
+      round6(placement.rotationDeg),
+      input.pads
+        .filter((pad) => pad.componentRef === placement.refDes)
+        .map((pad) => [
+          pad.pin ?? '',
+          round6(pad.x - placement.x),
+          round6(pad.y - placement.y),
+          round6(pad.widthMm),
+          round6(pad.heightMm),
+        ]),
+    ];
+  }
+  return JSON.stringify([
+    input.packageName,
+    input.partName ?? '',
+    refDesClass(input.refDes),
+    input.pinCount ?? 0,
+    input.attributes ? Object.entries(input.attributes) : [],
+    packageDefinitionKey(definition),
+    round6(input.componentHeightMm),
+    input.placeholderMm
+      ? [
+          round6(input.placeholderMm.x),
+          round6(input.placeholderMm.y),
+          round6(input.placeholderMm.z),
+          round6(input.placeholderMm.rotationDeg),
+        ]
+      : null,
+    padKey,
+  ]);
+}
+
 function isWeakSpec(spec: PackageSpec): boolean {
   return spec.family === 'generic' || spec.confidence < 0.85 ||
     (spec.family === 'qfn' && spec.pinCount <= 3);
@@ -278,18 +363,39 @@ export function resolvePackageSpecsTwoPass(
     now?: number;
   } = {},
 ): { specs: PackageSpec[]; signatures: FootprintSignature[]; matches: Array<SignatureMatch | null> } {
-  const first = inputs.map((input) => resolvePackageSpec(input));
+  // Resolve once per unique package/footprint: identical inputs share the
+  // resulting spec object (treated as immutable downstream), so cost scales
+  // with unique packages, not placements.
+  const inputKeys = inputs.map(packageResolveInputKey);
+  const specByInputKey = new Map<string, PackageSpec>();
+  const first = inputs.map((input, i) => {
+    let spec = specByInputKey.get(inputKeys[i]);
+    if (!spec) {
+      spec = resolvePackageSpec(input);
+      specByInputKey.set(inputKeys[i], spec);
+    }
+    return spec;
+  });
   const confirmed: ConfirmedIdentification[] = [];
+  const confirmedKeys = new Set<string>();
   first.forEach((spec, i) => {
     const milConfirmed = Boolean(spec.partNumberDecode && spec.confidence >= 0.85 &&
       spec.family !== 'generic');
-    if (options.vaultConfirmedIndexes?.has(i)) {
-      confirmed.push({ input: inputs[i], spec, confirmedBy: 'vault' });
-    } else if (milConfirmed) {
-      confirmed.push({ input: inputs[i], spec, confirmedBy: 'mil-pn' });
-    } else if (spec.confidence >= 0.92 && spec.family !== 'generic') {
-      confirmed.push({ input: inputs[i], spec, confirmedBy: 'learned' });
-    }
+    const confirmedBy: SignatureSource | null = options.vaultConfirmedIndexes?.has(i)
+      ? 'vault'
+      : milConfirmed
+        ? 'mil-pn'
+        : spec.confidence >= 0.92 && spec.family !== 'generic'
+          ? 'learned'
+          : null;
+    if (!confirmedBy) return;
+    // Learning de-duplicates by canonical+pinCount anyway; one entry per
+    // unique input+source keeps signatureFromSpec off the per-placement path
+    // while preserving vault-vs-learned provenance.
+    const key = `${confirmedBy}:${inputKeys[i]}`;
+    if (confirmedKeys.has(key)) return;
+    confirmedKeys.add(key);
+    confirmed.push({ input: inputs[i], spec, confirmedBy });
   });
   const signatures = learnFootprintSignatures(
     confirmed,
@@ -297,14 +403,20 @@ export function resolvePackageSpecsTwoPass(
     options.now,
   );
   const matches: Array<SignatureMatch | null> = [];
+  const matchedByInputKey = new Map<string, { match: SignatureMatch | null; spec: PackageSpec }>();
   const specs = first.map((spec, i) => {
     if (!isWeakSpec(spec)) {
       matches.push(null);
       return spec;
     }
-    const match = matchFootprintSignature(spec, inputs[i], signatures);
-    matches.push(match);
-    return match ? applySignatureMatch(spec, match) : spec;
+    let entry = matchedByInputKey.get(inputKeys[i]);
+    if (!entry) {
+      const match = matchFootprintSignature(spec, inputs[i], signatures);
+      entry = { match, spec: match ? applySignatureMatch(spec, match) : spec };
+      matchedByInputKey.set(inputKeys[i], entry);
+    }
+    matches.push(entry.match);
+    return entry.spec;
   });
   return { specs, signatures, matches };
 }
