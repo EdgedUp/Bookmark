@@ -1,5 +1,6 @@
-import type { ModelComponent, ModelFormat, ModelRef, ModelSource } from '@boardui/viewer';
+import type { ModelComponent, ModelFormat, ModelSource } from '@boardui/viewer';
 import { packageSpecKey, type PackageSpec } from './packageSpec';
+import { isRecord } from './modelVaultBundle';
 
 /**
  * Local Model Vault core (iteration 2).
@@ -54,133 +55,98 @@ export type {
   VaultTransform,
 };
 
-const VAULT_SCOPES: readonly VaultMappingScope[] = ['component', 'part', 'package', 'family', 'manual'];
-const SCOPE_RANK: Record<VaultMappingScope, number> = { component: 0, manual: 1, part: 2, package: 3, family: 4 };
+import {
+  applyVaultModelPatch,
+  dedupeVaultModels,
+  formatVaultBytes,
+  normalizeVaultKey,
+  normalizeVaultMapping,
+  normalizeVaultModelMeta,
+  normalizeVaultTags,
+  patchVaultModelList,
+  removeVaultMappings,
+  SCOPE_RANK,
+  selectVaultSnapshot,
+  setVaultMappingsEnabled,
+  toggleVaultMappingEnabled,
+  vaultFormatFromName,
+  vaultModelDisplayName,
+  validateVaultTransform,
+  vaultTransformToModelTransform,
+  withVaultMappingEnabled,
+  type VaultModelPatch,
+  type VaultSelection,
+} from './modelVaultNormalize';
+import {
+  checkVaultHealth,
+  detectVaultMappingConflicts,
+  repairVaultSnapshot,
+  type VaultHealthIssue,
+  type VaultHealthReport,
+  type VaultMappingConflict,
+  type VaultRepairOptions,
+  type VaultRepairResult,
+} from './modelVaultHealth';
+import {
+  base64EncodedSize,
+  base64ToBytes,
+  bytesToBase64,
+  estimateVaultBundleSize,
+  estimateVaultStorage,
+  extractVaultBundleBinaries,
+  isValidBase64,
+  parseVaultBundle,
+  serializeSelectedVaultBundle,
+  serializeVaultBundle,
+  validateVaultBundle,
+  type VaultBundleSizeEstimate,
+  type VaultBundleValidation,
+  type VaultStorageEstimate,
+} from './modelVaultBundle';
 
-export function normalizeVaultKey(value: string): string {
-  return value.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-}
-export function vaultFormatFromName(name: string): ModelFormat | null {
-  const ext = name.toLowerCase().split('.').pop() ?? '';
-  if (ext === 'stp' || ext === 'step') return 'step';
-  if (ext === 'obj' || ext === 'glb' || ext === 'gltf') return ext;
-  return null;
-}
-export function formatVaultBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const units = ['KiB', 'MiB', 'GiB'];
-  let value = bytes / 1024;
-  let unit = units[0];
-  for (let i = 1; i < units.length && value >= 1024; i++) { value /= 1024; unit = units[i]; }
-  return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${unit}`;
-}
-
-/* ------------------------------------------------------------------ */
-/* Normalization: tags / model meta / mappings / transforms            */
-/* ------------------------------------------------------------------ */
-
-/** Trim, drop empties, de-dupe case-insensitively (first spelling wins), cap count/length. */
-export function normalizeVaultTags(tags: readonly string[] | string | undefined | null): string[] {
-  const raw = typeof tags === 'string' ? tags.split(/[,\n;]+/) : tags ?? [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const tag of raw) {
-    const clean = String(tag).trim().replace(/\s+/g, ' ').slice(0, 48);
-    const key = clean.toLowerCase();
-    if (!clean || seen.has(key)) continue;
-    seen.add(key);
-    out.push(clean);
-    if (out.length >= 32) break;
-  }
-  return out;
-}
-
-export function vaultModelDisplayName(model: Pick<VaultModelMeta, 'name' | 'displayName'>): string {
-  return model.displayName?.trim() || model.name;
-}
-
-/** Fill defaults for records written by iteration 1 / older bundles. Never mutates input. */
-export function normalizeVaultModelMeta(model: VaultModelMeta): VaultModelMeta {
-  const displayName = model.displayName?.trim().slice(0, 200);
-  const notes = model.notes?.trim().slice(0, 4000);
-  return {
-    ...model,
-    displayName: displayName || undefined,
-    aliases: [...new Set((model.aliases ?? []).filter((a) => typeof a === 'string' && a && a !== model.name))],
-    format: model.format ?? vaultFormatFromName(model.name) ?? 'step',
-    sizeBytes: Number.isFinite(model.sizeBytes) && model.sizeBytes > 0 ? model.sizeBytes : 0,
-    stem: model.stem || model.name.replace(/\.[^.]+$/, ''),
-    tags: normalizeVaultTags(model.tags),
-    notes: notes || undefined,
-    createdAt: Number.isFinite(model.createdAt) ? model.createdAt : 0,
-    updatedAt: Number.isFinite(model.updatedAt) ? model.updatedAt : 0,
-  };
-}
-
-export function normalizeVaultMapping(mapping: VaultMapping): VaultMapping {
-  return {
-    ...mapping,
-    scope: VAULT_SCOPES.includes(mapping.scope) ? mapping.scope : 'package',
-    match: String(mapping.match ?? '').trim(),
-    transform: validateVaultTransform(mapping.transform ?? DEFAULT_VAULT_TRANSFORM),
-    enabled: mapping.enabled !== false,
-    priority: Number.isFinite(mapping.priority) ? mapping.priority : 0,
-    origin: ['manual', 'import', 'bundle', 'accepted-suggestion'].includes(mapping.origin) ? mapping.origin : 'manual',
-    createdAt: Number.isFinite(mapping.createdAt) ? mapping.createdAt : 0,
-    updatedAt: Number.isFinite(mapping.updatedAt) ? mapping.updatedAt : 0,
-  };
-}
-
-export function validateVaultTransform(t: VaultTransform): VaultTransform {
-  const triple = (v: readonly number[]): [number, number, number] => [
-    Number.isFinite(v[0]) ? v[0] : 0,
-    Number.isFinite(v[1]) ? v[1] : 0,
-    Number.isFinite(v[2]) ? v[2] : 0,
-  ];
-  const scale = Number.isFinite(t.scale) && t.scale > 0 ? Math.min(t.scale, 1000) : 1;
-  return {
-    offsetMm: triple(t.offsetMm ?? [0, 0, 0]),
-    rotationDeg: triple(t.rotationDeg ?? [0, 0, 0]),
-    scale,
-    pinOneCorner: ['nw', 'ne', 'sw', 'se', 'center'].includes(t.pinOneCorner) ? t.pinOneCorner : 'nw',
-  };
-}
-/** Pin-1 alignment is expressed as a Y rotation so vendor STEP orientation can be corrected without scaling. */
-export function vaultTransformToModelTransform(t: VaultTransform): NonNullable<ModelRef['transform']> {
-  const valid = validateVaultTransform(t);
-  const pinOneRotation = { nw: 0, ne: 270, se: 180, sw: 90, center: 0 }[valid.pinOneCorner];
-  return {
-    offsetMm: valid.offsetMm,
-    rotationDeg: [valid.rotationDeg[0], valid.rotationDeg[1] + pinOneRotation, valid.rotationDeg[2]],
-    scale: valid.scale,
-  };
-}
-
-export interface VaultModelPatch {
-  /** Rename: sets displayName, keeps the original file name/format. Empty string clears it. */
-  displayName?: string;
-  tags?: readonly string[] | string;
-  notes?: string;
-  aliases?: readonly string[];
-}
-/** Pure rename/tags/notes update. Returns a new meta; `now` is injectable for tests. */
-export function applyVaultModelPatch(model: VaultModelMeta, patch: VaultModelPatch, now = Date.now()): VaultModelMeta {
-  return normalizeVaultModelMeta({
-    ...model,
-    displayName: patch.displayName !== undefined ? patch.displayName : model.displayName,
-    tags: patch.tags !== undefined ? normalizeVaultTags(patch.tags) : model.tags,
-    notes: patch.notes !== undefined ? patch.notes : model.notes,
-    aliases: patch.aliases !== undefined ? [...patch.aliases] : model.aliases,
-    updatedAt: now,
-  });
-}
-/** Pure list version of applyVaultModelPatch; unknown ids return the list unchanged (copied). */
-export function patchVaultModelList(
-  models: readonly VaultModelMeta[], modelId: string, patch: VaultModelPatch, now = Date.now(),
-): VaultModelMeta[] {
-  return models.map((m) => (m.id === modelId ? applyVaultModelPatch(m, patch, now) : normalizeVaultModelMeta(m)));
-}
+export {
+  applyVaultModelPatch,
+  base64EncodedSize,
+  base64ToBytes,
+  bytesToBase64,
+  checkVaultHealth,
+  dedupeVaultModels,
+  detectVaultMappingConflicts,
+  estimateVaultBundleSize,
+  estimateVaultStorage,
+  extractVaultBundleBinaries,
+  formatVaultBytes,
+  isValidBase64,
+  normalizeVaultKey,
+  normalizeVaultMapping,
+  normalizeVaultModelMeta,
+  normalizeVaultTags,
+  parseVaultBundle,
+  patchVaultModelList,
+  removeVaultMappings,
+  repairVaultSnapshot,
+  selectVaultSnapshot,
+  serializeSelectedVaultBundle,
+  serializeVaultBundle,
+  setVaultMappingsEnabled,
+  toggleVaultMappingEnabled,
+  validateVaultBundle,
+  validateVaultTransform,
+  vaultFormatFromName,
+  vaultModelDisplayName,
+  vaultTransformToModelTransform,
+  withVaultMappingEnabled,
+  type VaultBundleSizeEstimate,
+  type VaultBundleValidation,
+  type VaultHealthIssue,
+  type VaultHealthReport,
+  type VaultMappingConflict,
+  type VaultModelPatch,
+  type VaultRepairOptions,
+  type VaultRepairResult,
+  type VaultSelection,
+  type VaultStorageEstimate,
+};
 
 /* ------------------------------------------------------------------ */
 /* Import validation                                                   */
@@ -416,24 +382,6 @@ export async function hashModelBytes(bytes: ArrayBuffer): Promise<string> {
   return sha256HexSync(bytes);
 }
 
-/** Merge same-id records: aliases/tags union, later displayName/notes win, size/updated max, created min. */
-export function dedupeVaultModels(models: readonly VaultModelMeta[]): VaultModelMeta[] {
-  const byId = new Map<string, VaultModelMeta>();
-  for (const raw of models) {
-    const model = normalizeVaultModelMeta(raw);
-    const existing = byId.get(model.id);
-    if (!existing) { byId.set(model.id, model); continue; }
-    existing.aliases = [...new Set([...existing.aliases, model.name, ...model.aliases])].filter((a) => a !== existing.name);
-    existing.tags = normalizeVaultTags([...(existing.tags ?? []), ...(model.tags ?? [])]);
-    if (model.displayName) existing.displayName = model.displayName;
-    if (model.notes) existing.notes = model.notes;
-    existing.sizeBytes = Math.max(existing.sizeBytes, model.sizeBytes);
-    existing.createdAt = Math.min(existing.createdAt || model.createdAt, model.createdAt || existing.createdAt);
-    existing.updatedAt = Math.max(existing.updatedAt, model.updatedAt);
-  }
-  return [...byId.values()].sort((a, b) => vaultModelDisplayName(a).localeCompare(vaultModelDisplayName(b)));
-}
-
 export function resolveVaultMapping(
   component: Pick<ModelComponent, 'id' | 'refDes' | 'part' | 'package'>,
   spec: PackageSpec | undefined,
@@ -642,67 +590,6 @@ export function createVaultMappingId(seed?: string): string {
   return `map-${suffix ? `${suffix}-` : ''}${Date.now().toString(36)}-${mappingIdCounter}-${Math.floor(Math.random() * 1e9).toString(36)}`;
 }
 
-export interface VaultMappingConflict {
-  /** scope|normalizedMatch|boardSha256 grouping key. */
-  key: string;
-  scope: VaultMappingScope;
-  match: string;
-  normalizedMatch: string;
-  boardSha256?: string;
-  mappingIds: string[];
-  modelIds: string[];
-  enabledMappingIds: string[];
-  /** Mapping resolveVaultMapping would pick among the enabled set (priority, then newest). */
-  winnerMappingId: string | null;
-  message: string;
-}
-
-function mappingGroupKey(mapping: VaultMapping): string {
-  return `${mapping.scope}|${normalizeVaultKey(mapping.match)}|${mapping.boardSha256 ?? ''}`;
-}
-function mappingWinner(mappings: readonly VaultMapping[]): VaultMapping | null {
-  const enabled = mappings.filter((m) => m.enabled);
-  if (!enabled.length) return null;
-  return [...enabled].sort((a, b) => b.priority - a.priority || b.updatedAt - a.updatedAt)[0];
-}
-
-/**
- * Same scope + same normalized match (+ same board) pointing at different
- * models. By default only enabled mappings conflict (disabled ones are inert);
- * pass includeDisabled to audit everything.
- */
-export function detectVaultMappingConflicts(
-  mappings: readonly VaultMapping[], options: { includeDisabled?: boolean } = {},
-): VaultMappingConflict[] {
-  const groups = new Map<string, VaultMapping[]>();
-  for (const raw of mappings) {
-    const mapping = normalizeVaultMapping(raw);
-    if (!options.includeDisabled && !mapping.enabled) continue;
-    const key = mappingGroupKey(mapping);
-    groups.set(key, [...(groups.get(key) ?? []), mapping]);
-  }
-  const conflicts: VaultMappingConflict[] = [];
-  for (const [key, group] of groups) {
-    const modelIds = [...new Set(group.map((m) => m.modelId))];
-    if (modelIds.length < 2) continue;
-    const winner = mappingWinner(group);
-    conflicts.push({
-      key,
-      scope: group[0].scope,
-      match: group[0].match,
-      normalizedMatch: normalizeVaultKey(group[0].match),
-      boardSha256: group[0].boardSha256,
-      mappingIds: group.map((m) => m.id),
-      modelIds,
-      enabledMappingIds: group.filter((m) => m.enabled).map((m) => m.id),
-      winnerMappingId: winner?.id ?? null,
-      message: `${group.length} ${group[0].scope} mappings for "${group[0].match}" point at ${modelIds.length} different models` +
-        (winner ? `; "${winner.id}" currently wins (priority/newest).` : '; none are enabled.'),
-    });
-  }
-  return conflicts.sort((a, b) => SCOPE_RANK[a.scope] - SCOPE_RANK[b.scope] || a.match.localeCompare(b.match));
-}
-
 /** Clone with a fresh id (unless overrides.id is given) and fresh timestamps. */
 export function cloneVaultMapping(
   mapping: VaultMapping, overrides: Partial<VaultMapping> = {}, now = Date.now(),
@@ -716,310 +603,6 @@ export function cloneVaultMapping(
     createdAt: now,
     updatedAt: now,
   });
-}
-export function withVaultMappingEnabled(mapping: VaultMapping, enabled: boolean, now = Date.now()): VaultMapping {
-  return { ...normalizeVaultMapping(mapping), enabled, updatedAt: now };
-}
-export function toggleVaultMappingEnabled(mapping: VaultMapping, now = Date.now()): VaultMapping {
-  return withVaultMappingEnabled(mapping, !mapping.enabled, now);
-}
-export function setVaultMappingsEnabled(
-  mappings: readonly VaultMapping[], mappingIds: Iterable<string>, enabled: boolean, now = Date.now(),
-): VaultMapping[] {
-  const ids = new Set(mappingIds);
-  return mappings.map((m) => (ids.has(m.id) ? withVaultMappingEnabled(m, enabled, now) : normalizeVaultMapping(m)));
-}
-/** Pure bulk delete from a mapping list. */
-export function removeVaultMappings(mappings: readonly VaultMapping[], mappingIds: Iterable<string>): VaultMapping[] {
-  const ids = new Set(mappingIds);
-  return mappings.filter((m) => !ids.has(m.id)).map(normalizeVaultMapping);
-}
-
-export interface VaultSelection {
-  modelIds?: Iterable<string>;
-  mappingIds?: Iterable<string>;
-  /** Default true when modelIds are given: also take mappings pointing at selected models. */
-  includeMappingsForSelectedModels?: boolean;
-}
-/**
- * Subset a snapshot for export/preview.
- * - modelIds only: those models + (by default) their mappings.
- * - mappingIds only: those mappings + the models they reference (bundle stays valid).
- * - both: union of the two rules. Neither: everything.
- */
-export function selectVaultSnapshot(snapshot: VaultSnapshot, selection: VaultSelection = {}): VaultSnapshot {
-  const modelIds = selection.modelIds ? new Set(selection.modelIds) : null;
-  const mappingIds = selection.mappingIds ? new Set(selection.mappingIds) : null;
-  if (!modelIds && !mappingIds) {
-    return { ...snapshot, models: dedupeVaultModels(snapshot.models), mappings: snapshot.mappings.map(normalizeVaultMapping) };
-  }
-  const includeForModels = selection.includeMappingsForSelectedModels !== false;
-  const mappings = snapshot.mappings.map(normalizeVaultMapping).filter((m) =>
-    (mappingIds?.has(m.id) ?? false) || (includeForModels && modelIds !== null && modelIds.has(m.modelId)));
-  const referenced = new Set(mappings.map((m) => m.modelId));
-  const models = dedupeVaultModels(snapshot.models).filter((m) =>
-    (modelIds?.has(m.id) ?? false) || referenced.has(m.id));
-  const keptModelIds = new Set(models.map((m) => m.id));
-  return {
-    ...snapshot,
-    models,
-    // Never export a mapping whose model was not selected.
-    mappings: mappings.filter((m) => keptModelIds.has(m.modelId)),
-  };
-}
-
-/* ------------------------------------------------------------------ */
-/* Health check + repair                                               */
-/* ------------------------------------------------------------------ */
-
-export interface VaultHealthIssue {
-  code: 'missing-blob' | 'orphan-blob' | 'orphan-mapping' | 'duplicate-model' | 'duplicate-name'
-    | 'duplicate-mapping' | 'mapping-conflict' | 'empty-match';
-  severity: 'error' | 'warning' | 'info';
-  message: string;
-  modelId?: string;
-  mappingId?: string;
-}
-export interface VaultHealthReport {
-  ok: boolean;
-  /** False when blobIds were not supplied: missing/orphan blob lists are then empty/unknown. */
-  checkedBlobs: boolean;
-  modelCount: number;
-  mappingCount: number;
-  totalModelBytes: number;
-  disabledMappingCount: number;
-  missingBlobModelIds: string[];
-  orphanBlobIds: string[];
-  orphanMappingIds: string[];
-  duplicateModelIds: string[];
-  duplicateModelGroups: { id: string; count: number; names: string[] }[];
-  duplicateNameGroups: { normalizedName: string; modelIds: string[]; names: string[] }[];
-  /** Extra mapping ids beyond the keeper for exact duplicates (same scope/match/board/model). */
-  duplicateMappingIds: string[];
-  conflicts: VaultMappingConflict[];
-  issues: VaultHealthIssue[];
-}
-
-export function checkVaultHealth(
-  snapshot: Pick<VaultSnapshot, 'models' | 'mappings'>,
-  options: { blobIds?: Iterable<string> | null } = {},
-): VaultHealthReport {
-  const models = snapshot.models.map(normalizeVaultModelMeta);
-  const mappings = snapshot.mappings.map(normalizeVaultMapping);
-  const modelIds = new Set(models.map((m) => m.id));
-  const issues: VaultHealthIssue[] = [];
-
-  const byId = new Map<string, VaultModelMeta[]>();
-  for (const model of models) byId.set(model.id, [...(byId.get(model.id) ?? []), model]);
-  const duplicateModelGroups = [...byId.entries()]
-    .filter(([, group]) => group.length > 1)
-    .map(([id, group]) => ({ id, count: group.length, names: group.map((m) => m.name) }));
-  for (const group of duplicateModelGroups) {
-    issues.push({ code: 'duplicate-model', severity: 'warning', modelId: group.id, message: `Model ${group.id.slice(0, 12)}… has ${group.count} metadata records (${group.names.join(', ')}); dedupe merges them.` });
-  }
-
-  const byName = new Map<string, VaultModelMeta[]>();
-  for (const model of dedupeVaultModels(models)) {
-    const key = normalizeVaultKey(model.stem);
-    byName.set(key, [...(byName.get(key) ?? []), model]);
-  }
-  const duplicateNameGroups = [...byName.entries()]
-    .filter(([, group]) => group.length > 1)
-    .map(([normalizedName, group]) => ({ normalizedName, modelIds: group.map((m) => m.id), names: group.map((m) => m.name) }));
-  for (const group of duplicateNameGroups) {
-    issues.push({ code: 'duplicate-name', severity: 'info', message: `${group.names.length} different models share the name stem "${group.names[0]}" (${group.names.join(', ')}); check they are really distinct revisions.` });
-  }
-
-  const orphanMappingIds = mappings.filter((m) => !modelIds.has(m.modelId)).map((m) => m.id);
-  for (const mapping of mappings.filter((m) => !modelIds.has(m.modelId))) {
-    issues.push({ code: 'orphan-mapping', severity: 'error', mappingId: mapping.id, modelId: mapping.modelId, message: `Mapping "${mapping.id}" (${mapping.scope}: ${mapping.match}) points at missing model ${mapping.modelId.slice(0, 12)}…` });
-  }
-  for (const mapping of mappings.filter((m) => !m.match)) {
-    issues.push({ code: 'empty-match', severity: 'error', mappingId: mapping.id, message: `Mapping "${mapping.id}" has an empty match string and can never resolve.` });
-  }
-
-  const exactGroups = new Map<string, VaultMapping[]>();
-  for (const mapping of mappings) {
-    const key = `${mappingGroupKey(mapping)}|${mapping.modelId}`;
-    exactGroups.set(key, [...(exactGroups.get(key) ?? []), mapping]);
-  }
-  const duplicateMappingIds: string[] = [];
-  for (const group of exactGroups.values()) {
-    if (group.length < 2) continue;
-    const keeper = [...group].sort((a, b) =>
-      Number(b.enabled) - Number(a.enabled) || b.priority - a.priority || b.updatedAt - a.updatedAt)[0];
-    for (const extra of group.filter((m) => m.id !== keeper.id)) {
-      duplicateMappingIds.push(extra.id);
-      issues.push({ code: 'duplicate-mapping', severity: 'warning', mappingId: extra.id, message: `Mapping "${extra.id}" duplicates "${keeper.id}" (${extra.scope}: ${extra.match} → same model).` });
-    }
-  }
-
-  const conflicts = detectVaultMappingConflicts(mappings);
-  for (const conflict of conflicts) {
-    issues.push({ code: 'mapping-conflict', severity: 'warning', message: conflict.message });
-  }
-
-  const checkedBlobs = options.blobIds !== undefined && options.blobIds !== null;
-  const blobIds = checkedBlobs ? new Set(options.blobIds) : new Set<string>();
-  const missingBlobModelIds = checkedBlobs
-    ? dedupeVaultModels(models).filter((m) => !blobIds.has(m.id)).map((m) => m.id) : [];
-  for (const modelId of missingBlobModelIds) {
-    const model = models.find((m) => m.id === modelId);
-    issues.push({ code: 'missing-blob', severity: 'error', modelId, message: `Model "${model ? vaultModelDisplayName(model) : modelId}" has metadata/mappings but no stored bytes; re-import the file or an embedded bundle.` });
-  }
-  const orphanBlobIds = checkedBlobs ? [...blobIds].filter((id) => !modelIds.has(id)) : [];
-  for (const blobId of orphanBlobIds) {
-    issues.push({ code: 'orphan-blob', severity: 'warning', modelId: blobId, message: `Stored bytes ${blobId.slice(0, 12)}… have no model metadata; cleanup can reclaim them.` });
-  }
-
-  return {
-    ok: !issues.some((i) => i.severity === 'error'),
-    checkedBlobs,
-    modelCount: dedupeVaultModels(models).length,
-    mappingCount: mappings.length,
-    totalModelBytes: dedupeVaultModels(models).reduce((sum, m) => sum + m.sizeBytes, 0),
-    disabledMappingCount: mappings.filter((m) => !m.enabled).length,
-    missingBlobModelIds,
-    orphanBlobIds,
-    orphanMappingIds,
-    duplicateModelIds: duplicateModelGroups.map((g) => g.id),
-    duplicateModelGroups,
-    duplicateNameGroups,
-    duplicateMappingIds,
-    conflicts,
-    issues,
-  };
-}
-
-export interface VaultRepairOptions {
-  blobIds?: Iterable<string> | null;
-  /** Default true. */
-  dedupeModels?: boolean;
-  /** Default true. */
-  removeOrphanMappings?: boolean;
-  /** Default true (exact duplicates only; conflicts are kept unless disabled below). */
-  removeDuplicateMappings?: boolean;
-  /** Default false: metadata is kept so re-importing the file restores mappings. */
-  removeMissingBlobModels?: boolean;
-  /** Default false: when true, non-winner enabled mappings in each conflict are disabled. */
-  disableConflictingMappings?: boolean;
-}
-export interface VaultRepairResult {
-  snapshot: VaultSnapshot;
-  removedModelIds: string[];
-  removedMappingIds: string[];
-  disabledMappingIds: string[];
-  orphanBlobIds: string[];
-  reportBefore: VaultHealthReport;
-  reportAfter: VaultHealthReport;
-}
-
-/** Pure repair preview: returns a cleaned snapshot plus exactly what changed. */
-export function repairVaultSnapshot(snapshot: VaultSnapshot, options: VaultRepairOptions = {}): VaultRepairResult {
-  const reportBefore = checkVaultHealth(snapshot, { blobIds: options.blobIds });
-  let models = options.dedupeModels === false
-    ? snapshot.models.map(normalizeVaultModelMeta) : dedupeVaultModels(snapshot.models);
-  let mappings = snapshot.mappings.map(normalizeVaultMapping);
-  const removedModelIds: string[] = [];
-  const removedMappingIds = new Set<string>();
-  const disabledMappingIds: string[] = [];
-
-  if (options.removeMissingBlobModels && reportBefore.checkedBlobs) {
-    const missing = new Set(reportBefore.missingBlobModelIds);
-    removedModelIds.push(...missing);
-    models = models.filter((m) => !missing.has(m.id));
-    for (const mapping of mappings.filter((m) => missing.has(m.modelId))) removedMappingIds.add(mapping.id);
-    mappings = mappings.filter((m) => !missing.has(m.modelId));
-  }
-  if (options.removeOrphanMappings !== false) {
-    const ids = new Set(models.map((m) => m.id));
-    for (const mapping of mappings.filter((m) => !ids.has(m.modelId) || !m.match)) removedMappingIds.add(mapping.id);
-    mappings = mappings.filter((m) => ids.has(m.modelId) && m.match);
-  }
-  if (options.removeDuplicateMappings !== false) {
-    const dupes = new Set(checkVaultHealth({ models, mappings }).duplicateMappingIds);
-    for (const id of dupes) removedMappingIds.add(id);
-    mappings = mappings.filter((m) => !dupes.has(m.id));
-  }
-  if (options.disableConflictingMappings) {
-    for (const conflict of detectVaultMappingConflicts(mappings)) {
-      for (const id of conflict.enabledMappingIds) {
-        if (id !== conflict.winnerMappingId) disabledMappingIds.push(id);
-      }
-    }
-    mappings = setVaultMappingsEnabled(mappings, disabledMappingIds, false);
-  }
-  const repaired: VaultSnapshot = {
-    ...snapshot, models, mappings,
-    status: `Vault repair: removed ${removedModelIds.length} model(s), ${removedMappingIds.size} mapping(s)` +
-      (disabledMappingIds.length ? `, disabled ${disabledMappingIds.length} conflicting mapping(s)` : '') + '.',
-  };
-  return {
-    snapshot: repaired,
-    removedModelIds,
-    removedMappingIds: [...removedMappingIds],
-    disabledMappingIds,
-    orphanBlobIds: reportBefore.orphanBlobIds,
-    reportBefore,
-    reportAfter: checkVaultHealth(repaired, { blobIds: options.blobIds }),
-  };
-}
-
-/* ------------------------------------------------------------------ */
-/* Storage quota estimate                                              */
-/* ------------------------------------------------------------------ */
-
-export interface VaultStorageEstimate {
-  modelCount: number;
-  mappingCount: number;
-  totalModelBytes: number;
-  metadataBytes: number;
-  /** Model bytes + metadata JSON; IndexedDB overhead makes real usage somewhat higher. */
-  estimatedBytes: number;
-  quotaBytes: number | null;
-  usageBytes: number | null;
-  availableBytes: number | null;
-  usageRatio: number | null;
-  overQuota: boolean;
-  warning: string | null;
-  source: 'navigator-storage' | 'snapshot-only';
-}
-
-/** Pure estimate; pass quota/usage from navigator.storage.estimate() when available. */
-export function estimateVaultStorage(
-  snapshot: Pick<VaultSnapshot, 'models' | 'mappings'>,
-  options: { quotaBytes?: number | null; usageBytes?: number | null } = {},
-): VaultStorageEstimate {
-  const models = dedupeVaultModels(snapshot.models);
-  const totalModelBytes = models.reduce((sum, m) => sum + m.sizeBytes, 0);
-  const metadataBytes = new TextEncoder().encode(JSON.stringify({ models, mappings: snapshot.mappings })).byteLength;
-  const estimatedBytes = totalModelBytes + metadataBytes;
-  const quotaBytes = options.quotaBytes && options.quotaBytes > 0 ? options.quotaBytes : null;
-  const usageBytes = options.usageBytes !== undefined && options.usageBytes !== null
-    ? options.usageBytes : (quotaBytes ? estimatedBytes : null);
-  const usageRatio = quotaBytes && usageBytes !== null ? usageBytes / quotaBytes : null;
-  let warning: string | null = null;
-  if (usageRatio !== null && usageRatio >= 1) {
-    warning = `Vault storage is over quota (${formatVaultBytes(usageBytes ?? 0)} of ${formatVaultBytes(quotaBytes ?? 0)}); imports may fail until models are deleted.`;
-  } else if (usageRatio !== null && usageRatio >= 0.95) {
-    warning = `Vault storage is ${(usageRatio * 100).toFixed(0)}% full (${formatVaultBytes(usageBytes ?? 0)} of ${formatVaultBytes(quotaBytes ?? 0)}); delete unused models soon.`;
-  } else if (usageRatio !== null && usageRatio >= 0.8) {
-    warning = `Vault storage is ${(usageRatio * 100).toFixed(0)}% full (${formatVaultBytes(usageBytes ?? 0)} of ${formatVaultBytes(quotaBytes ?? 0)}).`;
-  }
-  return {
-    modelCount: models.length,
-    mappingCount: snapshot.mappings.length,
-    totalModelBytes,
-    metadataBytes,
-    estimatedBytes,
-    quotaBytes,
-    usageBytes,
-    availableBytes: quotaBytes && usageBytes !== null ? Math.max(0, quotaBytes - usageBytes) : null,
-    usageRatio,
-    overQuota: usageRatio !== null && usageRatio >= 1,
-    warning,
-    source: quotaBytes ? 'navigator-storage' : 'snapshot-only',
-  };
 }
 
 /** Async estimate using navigator.storage.estimate() when the browser exposes it. */
@@ -1035,267 +618,6 @@ export async function getVaultStorageEstimate(
     }
   } catch { /* fall through to snapshot-only */ }
   return estimateVaultStorage(snap);
-}
-
-/* ------------------------------------------------------------------ */
-/* Bundle: schema validation, size estimate, embedded binaries         */
-/* ------------------------------------------------------------------ */
-
-import {
-  base64EncodedSize,
-  base64ToBytes,
-  bytesToBase64,
-  isValidBase64,
-} from './vaultBase64';
-export { base64EncodedSize, base64ToBytes, bytesToBase64, isValidBase64 };
-
-export interface VaultBundleSizeEstimate {
-  modelCount: number;
-  mappingCount: number;
-  metadataBytes: number;
-  binaryBytes: number;
-  base64Bytes: number;
-  estimatedTotalBytes: number;
-  includesBinaries: boolean;
-  /** True when the embedded bundle is large enough to confirm with the user first. */
-  requiresConfirmation: boolean;
-  warning: string | null;
-}
-
-/** Estimate export size before building it; binaries inflate ~33% as base64. */
-export function estimateVaultBundleSize(
-  snapshot: VaultSnapshot,
-  options: { includeBinaries?: boolean; selection?: VaultSelection } = {},
-): VaultBundleSizeEstimate {
-  const selected = options.selection ? selectVaultSnapshot(snapshot, options.selection) : snapshot;
-  const models = dedupeVaultModels(selected.models);
-  const metadataBytes = new TextEncoder().encode(JSON.stringify({
-    kind: 'pcb3d-model-vault', version: options.includeBinaries ? 2 : 1,
-    models, mappings: selected.mappings,
-  })).byteLength;
-  const binaryBytes = options.includeBinaries ? models.reduce((sum, m) => sum + m.sizeBytes, 0) : 0;
-  const base64Bytes = models.reduce((sum, m) => sum + base64EncodedSize(options.includeBinaries ? m.sizeBytes : 0), 0);
-  const estimatedTotalBytes = metadataBytes + base64Bytes;
-  const requiresConfirmation = Boolean(options.includeBinaries) && estimatedTotalBytes > VAULT_BUNDLE_WARN_BYTES;
-  return {
-    modelCount: models.length,
-    mappingCount: selected.mappings.length,
-    metadataBytes,
-    binaryBytes,
-    base64Bytes,
-    estimatedTotalBytes,
-    includesBinaries: Boolean(options.includeBinaries),
-    requiresConfirmation,
-    warning: requiresConfirmation
-      ? `Embedded bundle will be about ${formatVaultBytes(estimatedTotalBytes)} (base64 inflates binaries by ~33%). ` +
-        'Metadata-only export is far smaller but requires re-importing model files on the other machine.'
-      : null,
-  };
-}
-
-export interface VaultBundleValidation {
-  ok: boolean;
-  errors: string[];
-  warnings: string[];
-  /** Normalized bundle when ok; null when structural errors make it unusable. */
-  bundle: VaultBundle | null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-/**
- * Structural schema/version validation with normalization. Core fields are
- * strict (kind, version 1|2, model id/name/format, mapping id/modelId/match/
- * scope, binary base64/size/ownership); optional fields are coerced with
- * warnings so iteration-1 bundles keep importing.
- */
-export function validateVaultBundle(
-  value: unknown, options: { maxEmbeddedBytes?: number } = {},
-): VaultBundleValidation {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-  if (!isRecord(value)) return { ok: false, errors: ['Vault bundle is not a JSON object.'], warnings, bundle: null };
-  if (value.kind !== 'pcb3d-model-vault') errors.push(`Vault bundle kind must be "pcb3d-model-vault" (got ${JSON.stringify(value.kind)}).`);
-  if (value.version !== 1 && value.version !== 2) errors.push(`Unsupported vault bundle version ${JSON.stringify(value.version)}; this build reads versions 1 and 2.`);
-  if (!Array.isArray(value.models)) errors.push('Vault bundle "models" must be an array.');
-  if (!Array.isArray(value.mappings)) errors.push('Vault bundle "mappings" must be an array.');
-  if (value.binaries !== undefined && !Array.isArray(value.binaries)) errors.push('Vault bundle "binaries" must be an array when present.');
-  if (errors.length) return { ok: false, errors, warnings, bundle: null };
-
-  const rawModels = value.models as unknown[];
-  const rawMappings = value.mappings as unknown[];
-  const rawBinaries = (value.binaries as unknown[] | undefined) ?? [];
-  if (rawModels.length > 10000 || rawMappings.length > 50000) {
-    errors.push('Vault bundle is implausibly large (model/mapping count cap exceeded).');
-  }
-
-  const models: VaultModelMeta[] = [];
-  const seenModelIds = new Set<string>();
-  rawModels.forEach((raw, index) => {
-    if (!isRecord(raw) || typeof raw.id !== 'string' || !raw.id || typeof raw.name !== 'string' || !raw.name) {
-      errors.push(`Bundle model #${index} is missing a string id/name.`);
-      return;
-    }
-    const derived = vaultFormatFromName(raw.name);
-    if (!derived) { errors.push(`Bundle model "${raw.name}" has an unsupported extension.`); return; }
-    if (raw.format !== undefined && raw.format !== derived) {
-      errors.push(`Bundle model "${raw.name}" declares format ${JSON.stringify(raw.format)} but its extension means ${derived}.`);
-      return;
-    }
-    if (seenModelIds.has(raw.id)) warnings.push(`Bundle contains duplicate model id ${raw.id.slice(0, 12)}…; records were merged.`);
-    seenModelIds.add(raw.id);
-    if (raw.sizeBytes !== undefined && (typeof raw.sizeBytes !== 'number' || !Number.isFinite(raw.sizeBytes) || raw.sizeBytes < 0)) {
-      warnings.push(`Bundle model "${raw.name}" has an invalid sizeBytes; treated as 0.`);
-    }
-    models.push(normalizeVaultModelMeta({
-      id: raw.id,
-      name: raw.name,
-      displayName: typeof raw.displayName === 'string' ? raw.displayName : undefined,
-      aliases: Array.isArray(raw.aliases) ? raw.aliases.filter((a): a is string => typeof a === 'string') : [],
-      format: derived,
-      sizeBytes: typeof raw.sizeBytes === 'number' && raw.sizeBytes > 0 ? raw.sizeBytes : 0,
-      stem: typeof raw.stem === 'string' && raw.stem ? raw.stem : raw.name.replace(/\.[^.]+$/, ''),
-      tags: Array.isArray(raw.tags) ? raw.tags.filter((t): t is string => typeof t === 'string') : undefined,
-      notes: typeof raw.notes === 'string' ? raw.notes : undefined,
-      createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0,
-      updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
-    }));
-  });
-  const dedupedModels = dedupeVaultModels(models);
-  const modelById = new Map(dedupedModels.map((m) => [m.id, m]));
-
-  const mappingsById = new Map<string, VaultMapping>();
-  rawMappings.forEach((raw, index) => {
-    if (!isRecord(raw) || typeof raw.id !== 'string' || !raw.id ||
-        typeof raw.modelId !== 'string' || typeof raw.match !== 'string' || !raw.match.trim()) {
-      errors.push(`Bundle mapping #${index} is missing a string id/modelId/match.`);
-      return;
-    }
-    if (!modelById.has(raw.modelId)) {
-      errors.push(`Bundle mapping "${raw.id}" points at model ${raw.modelId.slice(0, 12)}… which is not in the bundle.`);
-      return;
-    }
-    if (raw.scope !== undefined && !VAULT_SCOPES.includes(raw.scope as VaultMappingScope)) {
-      errors.push(`Bundle mapping "${raw.id}" has unknown scope ${JSON.stringify(raw.scope)}.`);
-      return;
-    }
-    if (mappingsById.has(raw.id)) warnings.push(`Bundle contains duplicate mapping id "${raw.id}"; the last record wins.`);
-    mappingsById.set(raw.id, normalizeVaultMapping({
-      id: raw.id,
-      modelId: raw.modelId,
-      scope: (raw.scope as VaultMappingScope | undefined) ?? 'package',
-      match: raw.match,
-      boardSha256: typeof raw.boardSha256 === 'string' ? raw.boardSha256 : undefined,
-      transform: isRecord(raw.transform) ? (raw.transform as unknown as VaultTransform) : DEFAULT_VAULT_TRANSFORM,
-      enabled: raw.enabled !== false,
-      priority: typeof raw.priority === 'number' ? raw.priority : 0,
-      origin: (typeof raw.origin === 'string' ? raw.origin : 'bundle') as VaultMapping['origin'],
-      createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0,
-      updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
-    }));
-  });
-
-  const binaries: VaultBundleBinary[] = [];
-  const binaryModelIds = new Set<string>();
-  let embeddedBytes = 0;
-  rawBinaries.forEach((raw, index) => {
-    if (!isRecord(raw) || typeof raw.modelId !== 'string' || typeof raw.dataBase64 !== 'string') {
-      errors.push(`Bundle binary #${index} is missing modelId/dataBase64.`);
-      return;
-    }
-    const model = modelById.get(raw.modelId);
-    if (!model) { errors.push(`Bundle binary #${index} belongs to unknown model ${raw.modelId.slice(0, 12)}…`); return; }
-    if (binaryModelIds.has(raw.modelId)) { errors.push(`Bundle contains two binaries for model "${model.name}".`); return; }
-    if (raw.encoding !== undefined && raw.encoding !== 'base64') {
-      errors.push(`Bundle binary for "${model.name}" uses unsupported encoding ${JSON.stringify(raw.encoding)}.`);
-      return;
-    }
-    if (!isValidBase64(raw.dataBase64)) { errors.push(`Bundle binary for "${model.name}" is not valid base64.`); return; }
-    const decodedSize = (raw.dataBase64.length / 4) * 3 - (raw.dataBase64.endsWith('==') ? 2 : raw.dataBase64.endsWith('=') ? 1 : 0);
-    if (typeof raw.sizeBytes === 'number' && raw.sizeBytes !== decodedSize) {
-      errors.push(`Bundle binary for "${model.name}" declares ${raw.sizeBytes} bytes but decodes to ${decodedSize}.`);
-      return;
-    }
-    if (model.sizeBytes > 0 && model.sizeBytes !== decodedSize) {
-      errors.push(`Bundle binary for "${model.name}" decodes to ${decodedSize} bytes but the model record says ${model.sizeBytes}.`);
-      return;
-    }
-    binaryModelIds.add(raw.modelId);
-    embeddedBytes += decodedSize;
-    binaries.push({ modelId: raw.modelId, format: model.format, sizeBytes: decodedSize, encoding: 'base64', dataBase64: raw.dataBase64 });
-  });
-  const maxEmbedded = options.maxEmbeddedBytes ?? MAX_VAULT_BUNDLE_BINARY_BYTES;
-  if (embeddedBytes > maxEmbedded) {
-    errors.push(`Embedded binaries total ${formatVaultBytes(embeddedBytes)}, over the ${formatVaultBytes(maxEmbedded)} import cap.`);
-  } else if (embeddedBytes > VAULT_BUNDLE_WARN_BYTES) {
-    warnings.push(`Embedded binaries total ${formatVaultBytes(embeddedBytes)}; importing will consume that much IndexedDB quota.`);
-  }
-  if (binaries.length && value.version === 1) {
-    warnings.push('Version-1 bundle carries embedded binaries; accepted, but re-export will write version 2.');
-  }
-  if (value.includesBinaries === false && binaries.length) {
-    errors.push('Bundle declares includesBinaries=false but contains binaries; refusing inconsistent bundle.');
-  }
-  if (value.includesBinaries === true && !binaries.length) {
-    warnings.push('Bundle declares includesBinaries=true but contains no binaries; model files must be re-imported.');
-  }
-  if (errors.length) return { ok: false, errors, warnings, bundle: null };
-  return {
-    ok: true,
-    errors,
-    warnings,
-    bundle: {
-      kind: 'pcb3d-model-vault',
-      version: binaries.length ? 2 : ((value.version as 1 | 2) ?? 1),
-      exportedAt: typeof value.exportedAt === 'string' ? value.exportedAt : '',
-      includesBinaries: binaries.length > 0,
-      models: dedupedModels,
-      mappings: [...mappingsById.values()],
-      binaries: binaries.length ? binaries : undefined,
-    },
-  };
-}
-
-/** Metadata-only by default (iteration-1 behavior). Embedded export is async: exportVaultBundle. */
-export function serializeVaultBundle(
-  snapshot: VaultSnapshot, options: { selection?: VaultSelection; exportedAt?: string } = {},
-): string {
-  const selected = options.selection ? selectVaultSnapshot(snapshot, options.selection) : snapshot;
-  const bundle: VaultBundle = {
-    kind: 'pcb3d-model-vault', version: 1, exportedAt: options.exportedAt ?? new Date().toISOString(),
-    includesBinaries: false,
-    models: dedupeVaultModels(selected.models),
-    mappings: selected.mappings.map(normalizeVaultMapping),
-  };
-  return JSON.stringify(bundle, null, 2);
-}
-/** Metadata-only export of a selection (bulk export selected models/mappings). */
-export function serializeSelectedVaultBundle(snapshot: VaultSnapshot, selection: VaultSelection): string {
-  return serializeVaultBundle(snapshot, { selection });
-}
-
-export function parseVaultBundle(text: string, options: { maxEmbeddedBytes?: number } = {}): VaultBundle {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch (err) {
-    throw new Error(`Vault bundle is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  const validation = validateVaultBundle(parsed, options);
-  if (!validation.ok || !validation.bundle) {
-    throw new Error(`Invalid vault bundle: ${validation.errors.join(' ')}`);
-  }
-  return validation.bundle;
-}
-
-/** Decode embedded binaries from an already-validated bundle. */
-export function extractVaultBundleBinaries(bundle: VaultBundle): { modelId: string; bytes: ArrayBuffer }[] {
-  return (bundle.binaries ?? []).map((binary) => {
-    const decoded = base64ToBytes(binary.dataBase64);
-    return { modelId: binary.modelId, bytes: decoded.buffer.slice(decoded.byteOffset, decoded.byteOffset + decoded.byteLength) as ArrayBuffer };
-  });
 }
 
 /* ------------------------------------------------------------------ */

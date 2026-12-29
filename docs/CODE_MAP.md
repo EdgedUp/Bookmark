@@ -388,7 +388,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3627 lines)
+### pcb-3d-studio/src/App.tsx (3229 lines)
 - L228:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -500,12 +500,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L14:useBoardLighting
 ### pcb-3d-studio/src/hooks/useBoardLoader.ts (873 lines)
 - L90:warmBoardAnalyses, L146:useBoardLoader
+### pcb-3d-studio/src/hooks/useCinematicTour.ts (69 lines)
+- L13:useCinematicTour
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
 ### pcb-3d-studio/src/hooks/useExportActions.ts (193 lines)
 - L34:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
+### pcb-3d-studio/src/hooks/useHighlightControls.ts (153 lines)
+- L19:useHighlightControls
+### pcb-3d-studio/src/hooks/useLayerControls.ts (114 lines)
+- L23:useLayerControls
 ### pcb-3d-studio/src/hooks/useModelPipeline.ts (325 lines)
 - L68:useModelPipeline
 ### pcb-3d-studio/src/hooks/useModelVault.ts (504 lines)
@@ -514,6 +520,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17:useOverlaySlot
 ### pcb-3d-studio/src/hooks/useShareStateRestore.ts (118 lines)
 - L26:useShareStateRestore
+### pcb-3d-studio/src/hooks/useSuperCommandDispatcher.ts (261 lines)
+- L35:useSuperCommandDispatcher
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
 ### pcb-3d-studio/src/main.tsx (14 lines)
@@ -540,12 +548,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L41:compareTeamcenterBom
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3164 lines)
-- L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L396:classifyNetName
-- L1498:buildCopperIslandOverlay, L1711:buildConnectivity, L2158:articulationPoints, L2334:findShortCandidates, L2388:groundReturnDistances, L2650:buildPowerTreeFromRail, L2930:buildAllPowerTrees
-- L2997:filterNets, L3020:neighborhood, L3063:commonNets, L3075:netsOnLayer, L3079:allLayers, L3086:layoutNeighborhood, L3157:buildConnectivityMemo
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2740 lines)
+- L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
+- L1497:buildCopperIslandOverlay, L1710:buildConnectivity, L2157:articulationPoints, L2368:buildPowerTreeFromRail, L2648:buildAllPowerTrees, L2733:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/connectivity/connectivityChecks.ts (296 lines)
+- L37:findShortCandidates, L91:groundReturnDistances, L140:computeIntegrityChecks
 ### pcb-3d-studio/src/plugins/connectivity/connectivityGeometry.ts (855 lines)
 - L16:CONTACT_EPS_MM, L17:TRACE_CELL_MM, L37:padContactShape, L158:resolveSpanLayers, L303:distPointToRingBoundary, L322:pointToOrientedRectDist, L333:segmentToOrientedRectDist
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
@@ -558,6 +567,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L297:formatPathReport, L316:findPowerRailPaths
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (797 lines)
 - L231:PathTab
+### pcb-3d-studio/src/plugins/connectivity/connectivityQueries.ts (165 lines)
+- L25:filterNets, L48:neighborhood, L91:commonNets, L103:netsOnLayer, L107:allLayers, L114:layoutNeighborhood
 ### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (334 lines)
 - L28:serializeConnectivityJson, L84:serializeGraphJson, L105:serializeNetlistCsv, L118:serializePinNetCsv, L134:serializeConnectivityMarkdown, L225:serializePowerTreeReport, L238:serializePowerTreeCsv
 - L280:serializePowerTreeJson
@@ -633,13 +644,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
 - L104:buildPackageDiagnostics, L225:formatModelDiagnosticsText, L260:filterDiagnosticsConflictsOnly, L280:exportModelDiagnosticsCsv, L286:exportModelDiagnosticsJson, L296:exportModelDiagnosticsMarkdown, L324:wrapModelSource
 - L347:wrapModelRef
-### pcb-3d-studio/src/plugins/models/modelVault.ts (2519 lines)
-- L60:normalizeVaultKey, L63:vaultFormatFromName, L69:formatVaultBytes, L84:normalizeVaultTags, L99:vaultModelDisplayName, L104:normalizeVaultModelMeta, L121:normalizeVaultMapping
-- L135:validateVaultTransform, L150:vaultTransformToModelTransform, L168:applyVaultModelPatch, L179:patchVaultModelList, L257:validateVaultImport, L355:validateVaultModelBytes, L409:hashModelBytes
-- L420:dedupeVaultModels, L437:resolveVaultMapping, L476:vaultTeachingConfirmedIndexes, L542:filterVaultModels, L565:searchVaultModels, L570:sortVaultModels, L586:collectVaultTags
-- L598:filterVaultMappings, L612:searchVaultMappings, L615:sortVaultMappings, L636:createVaultMappingId, L674:detectVaultMappingConflicts, L707:cloneVaultMapping, L720:withVaultMappingEnabled
-- L723:toggleVaultMappingEnabled, L726:setVaultMappingsEnabled, L733:removeVaultMappings, L750:selectVaultSnapshot, L803:checkVaultHealth, L918:repairVaultSnapshot, L989:estimateVaultStorage
-- L1026:getVaultStorageEstimate, L1066:estimateVaultBundleSize, L1114:validateVaultBundle, L1262:serializeVaultBundle, L1275:serializeSelectedVaultBundle
+### pcb-3d-studio/src/plugins/models/modelVault.ts (1841 lines)
+- L223:validateVaultImport, L321:validateVaultModelBytes, L375:hashModelBytes, L385:resolveVaultMapping, L424:vaultTeachingConfirmedIndexes, L490:filterVaultModels, L513:searchVaultModels
+- L518:sortVaultModels, L534:collectVaultTags, L546:filterVaultMappings, L560:searchVaultMappings, L563:sortVaultMappings, L584:createVaultMappingId, L594:cloneVaultMapping
+- L609:getVaultStorageEstimate, L705:suggestVaultTransform, L758:groupUnresolvedQueue, L829:filterUnresolvedQueue, L843:searchUnresolvedQueue, L848:applyQueueDecision, L853:clearQueueDecision
+- L858:applyQueueDecisionsToGroups, L868:serializeVaultQueueDecisions, L872:parseVaultQueueDecisions, L907:loadVaultQueueDecisions, L916:saveVaultQueueDecisions, L926:recordVaultQueueDecision, L931:forgetVaultQueueDecision
+- L938:createSuggestedVaultMapping, L958:acceptUnresolvedGroup, L972:rejectUnresolvedGroup, L983:createPackageMappingFromMapping, L1005:applyVaultMappingToSamePackage, L1133:loadVaultSnapshot, L1177:listVaultBlobIds
+- L1189:loadVaultModelBytes, L1207:checkVaultHealthWithBlobs, L1217:importVaultFiles, L1317:replaceVaultMappings, L1358:saveVaultMapping
+### pcb-3d-studio/src/plugins/models/modelVaultBundle.ts (337 lines)
+- L53:estimateVaultStorage, L103:estimateVaultBundleSize, L141:isRecord, L151:validateVaultBundle, L299:serializeVaultBundle, L312:serializeSelectedVaultBundle, L316:parseVaultBundle
+- L331:extractVaultBundleBinaries
+### pcb-3d-studio/src/plugins/models/modelVaultHealth.ts (273 lines)
+- L45:detectVaultMappingConflicts, L109:checkVaultHealth, L224:repairVaultSnapshot
+### pcb-3d-studio/src/plugins/models/modelVaultNormalize.ts (211 lines)
+- L15:VAULT_SCOPES, L16:SCOPE_RANK, L18:normalizeVaultKey, L21:vaultFormatFromName, L27:formatVaultBytes, L42:normalizeVaultTags, L57:vaultModelDisplayName
+- L62:normalizeVaultModelMeta, L79:normalizeVaultMapping, L93:validateVaultTransform, L108:vaultTransformToModelTransform, L126:applyVaultModelPatch, L137:patchVaultModelList, L144:dedupeVaultModels
+- L161:withVaultMappingEnabled, L164:toggleVaultMappingEnabled, L167:setVaultMappingsEnabled, L174:removeVaultMappings, L191:selectVaultSnapshot
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
 ### pcb-3d-studio/src/plugins/models/packageSpec.ts (1832 lines)
@@ -700,15 +720,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/presentation/visuals.ts (527 lines)
 - L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L48:rethemeSvg, L78:placeholderSvg, L101:stackupSvg, L162:ARTWORK_ELEMENT_CAP, L188:layerArtworkSvg
 - L257:densitySvg, L313:outlineSvg, L397:graphSvg, L446:barChartSvg, L484:drcMapSvg
-### pcb-3d-studio/src/plugins/review/review.ts (2213 lines)
-- L24:REVIEW_SCHEMA_VERSION, L25:REVIEW_STORAGE_PREFIX, L301:reviewUid, L315:normalizeSeverity, L329:normalizeCategory, L351:sanitizeEvidence, L372:fingerprintFinding
-- L378:findDuplicateFindings, L422:CHECKLIST_TEMPLATES, L539:CHECKLIST_TEMPLATE_LIST, L554:instantiateChecklist, L576:createReviewSession, L617:updateMetadata, L632:applyChecklistTemplate
-- L655:updateChecklistItem, L689:checklistProgress, L704:FINDING_TRANSITIONS, L712:canTransitionFinding, L716:nextRid, L746:addFinding, L823:transitionFinding
-- L857:updateFinding, L879:addFindingComment, L897:addFindingAttachment, L923:isFindingOverdue, L942:ingestAutoFindings, L996:decideAutoFinding, L1056:normalizeEcoChangeType
-- L1071:fingerprintEcoChange, L1083:addEcoChanges, L1137:updateEcoMetadata, L1150:removeEcoChange, L1164:addRedline, L1186:updateRedlineStatus, L1231:analyzeEcoImpact
-- L1275:recordApproval, L1303:updateGateConfig, L1336:evaluateGate, L1415:computeMetrics, L1445:computeReadiness
+### pcb-3d-studio/src/plugins/review/review.ts (1743 lines)
+- L24:REVIEW_SCHEMA_VERSION, L25:REVIEW_STORAGE_PREFIX, L347:normalizeSeverity, L361:normalizeCategory, L383:sanitizeEvidence, L404:fingerprintFinding, L410:findDuplicateFindings
+- L435:instantiateChecklist, L457:createReviewSession, L498:updateMetadata, L513:applyChecklistTemplate, L536:updateChecklistItem, L570:checklistProgress, L585:FINDING_TRANSITIONS
+- L593:canTransitionFinding, L597:nextRid, L627:addFinding, L704:transitionFinding, L738:updateFinding, L760:addFindingComment, L778:addFindingAttachment
+- L804:isFindingOverdue, L823:ingestAutoFindings, L877:decideAutoFinding, L937:normalizeEcoChangeType, L952:fingerprintEcoChange, L964:addEcoChanges, L1018:updateEcoMetadata
+- L1031:removeEcoChange, L1045:addRedline, L1067:updateRedlineStatus, L1112:analyzeEcoImpact, L1156:recordApproval, L1184:updateGateConfig, L1217:evaluateGate
+- L1296:computeMetrics, L1326:computeReadiness, L1427:sanitizeReviewSession, L1633:reviewStorageKey, L1637:saveReviewSession
+### pcb-3d-studio/src/plugins/review/reviewFreeze.ts (143 lines)
+- L8:reviewUid, L14:nowIso, L18:audit, L22:touch, L31:canonicalStringify, L40:snapshotPayload, L46:fnv1a64Hex
+- L59:freezeSnapshotSync, L74:freezeSnapshot, L95:verifyFrozenSnapshot, L115:verifyFrozenSnapshotAsync
 ### pcb-3d-studio/src/plugins/review/reviewIntegration.ts (185 lines)
 - L26:buildAutoFindings, L144:buildEcoChanges
+### pcb-3d-studio/src/plugins/review/reviewMergeRedact.ts (240 lines)
+- L70:mergeReviewSessions, L186:redactSession
 ### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1436 lines)
 - L120:ReviewPanel
 ### pcb-3d-studio/src/plugins/review/ReviewPanelHelpers.tsx (79 lines)
@@ -717,6 +742,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L19:escapeHtml, L26:escapeReviewCsvCell, L36:reviewReportFileName, L65:buildFindingsCsv, L85:buildEcoCsv, L102:buildMarkdownReport, L268:buildHtmlReport
 ### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (96 lines)
 - L33:ReviewTabView
+### pcb-3d-studio/src/plugins/review/reviewTemplates.ts (142 lines)
+- L24:CHECKLIST_TEMPLATES, L141:CHECKLIST_TEMPLATE_LIST
 ### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (971 lines)
 - L611:Rework3DOverlay
 ### pcb-3d-studio/src/plugins/rework/reworkBondPoints.ts (363 lines)

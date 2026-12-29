@@ -15,12 +15,16 @@ import { useBoardLoader } from './hooks/useBoardLoader';
 import { useBoardLighting } from './hooks/useBoardLighting';
 import { useBareBoardView } from './hooks/useBareBoardView';
 import { useBoardKeyboardShortcuts } from './hooks/useBoardKeyboardShortcuts';
+import { useCinematicTour } from './hooks/useCinematicTour';
 import { useCommandPaletteEntries } from './hooks/useCommandPaletteEntries';
 import { useExportActions } from './hooks/useExportActions';
+import { useHighlightControls } from './hooks/useHighlightControls';
+import { useLayerControls } from './hooks/useLayerControls';
 import { useModelPipeline } from './hooks/useModelPipeline';
 import { useModelVault } from './hooks/useModelVault';
 import { useOverlaySlot } from './hooks/useOverlaySlot';
 import { useShareStateRestore } from './hooks/useShareStateRestore';
+import { useSuperCommandDispatcher } from './hooks/useSuperCommandDispatcher';
 import {
   loadPolarityOverrides,
   savePolarityOverrides,
@@ -36,7 +40,6 @@ import type { PendingFindingDraft } from './plugins/review/ReviewPanel';
 import type {
   CopperPathOverlayPick, CopperPathOverlayPickRequest,
 } from './plugins/signals/CopperPathOverlay';
-import type { RouteOverlayStep } from './plugins/connectivity/routeOverlayOrchestration';
 import type { RouteSnapshotViewer } from './plugins/connectivity/routeSnapshotCanvas';
 import type {
   RouteSnapshotCaptureResult,
@@ -143,15 +146,12 @@ import {
 } from './plugins/models/modelVault';
 import { loadPersistedQualityPreset } from './plugins/performance/performance';
 import type { ContextComponent } from './plugins/models/ComponentContextMenu';
-import { nextHighlightColor } from './plugins/search/commandIndex';
-import type { ParsedSuperCommand } from './plugins/search/commandParser';
 import { DEFAULT_APPEARANCE, useViewerStore } from './state/viewerStore';
 import {
   copyResultToast,
   copyToClipboard,
   downloadBlobFile,
   downloadTextFile,
-  formatElementCoordsMm,
   safeFileStem,
   type FormattedElementCoords,
 } from './utils/exportPipeline';
@@ -254,11 +254,8 @@ export default function App() {
     viewportRef, viewerRef, onContextMenu: setContextMenu,
     interceptPick: interceptOverlayPick,
   });
-  const netHighlightDisposersRef = useRef<Map<string, () => void>>(new Map());
   const pendingXmlRef = useRef<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const cinematicTimersRef = useRef<number[]>([]);
-  const cinematicCancelRef = useRef<(() => void) | null>(null);
   const handledMeasureSelectRef = useRef(false);
   const clickPointRef = useRef<{ x: number; y: number } | null>(null);
   const [measureOverlay, setMeasureOverlay] = useState<{
@@ -409,15 +406,6 @@ export default function App() {
     return out;
   }, [state.bomRows, state.geometryIndex, state.ipcGeometry]);
 
-  const clearCinematicTimers = useCallback(() => {
-    for (const id of cinematicTimersRef.current) window.clearTimeout(id);
-    cinematicTimersRef.current = [];
-    if (cinematicCancelRef.current) {
-      cinematicCancelRef.current();
-      cinematicCancelRef.current = null;
-    }
-  }, []);
-
   const showToast = useCallback((msg: string) => {
     useViewerStore.getState().setToast(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -426,6 +414,11 @@ export default function App() {
       useViewerStore.getState().setToast(null);
     }, 3600);
   }, []);
+
+  const { clearCinematicTimers, handleStartCinematicTour } = useCinematicTour({
+    viewerRef,
+    showToast,
+  });
 
   // Route snapshot capture: App owns the viewer, so the connectivity panel
   // hands its snapshot model here and gets back the composited image.
@@ -559,18 +552,22 @@ export default function App() {
     return subscribeToThemeSync((mode) => setThemeMode(mode));
   }, []);
 
-  // Clear all active net highlights helper
-  const clearAllHighlights = useCallback(() => {
-    for (const dispose of netHighlightDisposersRef.current.values()) {
-      try {
-        dispose();
-      } catch {
-        // board may have been unloaded already
-      }
-    }
-    netHighlightDisposersRef.current.clear();
-    useViewerStore.getState().setHighlightedNets([]);
-  }, []);
+  const bareBoardRef = useRef(false);
+  const disableBareBoardRef = useRef<() => void>(() => {});
+  const {
+    clearHighlightDisposers,
+    clearAllHighlights,
+    highlightNet,
+    removeNetHighlight,
+    focusElement,
+    handleRouteStepFocus,
+    selectAndFocus,
+  } = useHighlightControls({
+    viewerRef,
+    bareBoardRef,
+    disableBareBoardRef,
+    showToast,
+  });
 
   const recordModelOutcome = useCallback((outcome: ComponentModelOutcome) => {
     const previous = modelOutcomesRef.current.get(outcome.componentId);
@@ -642,187 +639,18 @@ export default function App() {
     modelResolutionMsRef,
   });
 
-  const highlightNet = useCallback((netId: string, netName: string, color?: string) => {
-    const viewer = viewerRef.current;
-    if (!viewer || !viewer.loaded) return;
-    const prev = netHighlightDisposersRef.current.get(netId);
-    if (prev) {
-      try {
-        prev();
-      } catch {
-        // ignore stale disposer
-      }
-    }
-    const resolvedColor =
-      color ??
-      nextHighlightColor(
-        useViewerStore
-          .getState()
-          .highlightedNets.filter((h) => h.netId !== netId)
-          .map((h) => h.color),
-      );
-    try {
-      const dispose = viewer.highlight({ net: netId }, { color: resolvedColor });
-      netHighlightDisposersRef.current.set(netId, dispose);
-      const curr = useViewerStore.getState().highlightedNets.filter((h) => h.netId !== netId);
-      useViewerStore.getState().setHighlightedNets([...curr, { netId, netName, color: resolvedColor }]);
-    } catch (err) {
-      showToast(`Could not highlight net: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, [showToast]);
-
-  const removeNetHighlight = useCallback((netId: string) => {
-    const prev = netHighlightDisposersRef.current.get(netId);
-    if (prev) {
-      try {
-        prev();
-      } catch {
-        // ignore stale disposer
-      }
-      netHighlightDisposersRef.current.delete(netId);
-    }
-    useViewerStore
-      .getState()
-      .setHighlightedNets(useViewerStore.getState().highlightedNets.filter((h) => h.netId !== netId));
-  }, []);
-
-  const focusElement = useCallback((id: string) => {
-    const viewer = viewerRef.current;
-    if (!viewer || !viewer.loaded) return;
-    try {
-      viewer.focus(id);
-    } catch {
-      // unknown element id
-    }
-  }, []);
-
-  /** Route step player focus: frame the leg bbox approaching from its
-   *  TOP/BOTTOM side; element focus fallback when geometry is unknown. */
-  const handleRouteStepFocus = useCallback((step: RouteOverlayStep) => {
-    const viewer = viewerRef.current;
-    if (!viewer?.loaded) return;
-    if (step.bboxMm) {
-      const bounds = viewer.getBoardBounds();
-      const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
-      const pose = poseForBoardBboxMm(
-        step.bboxMm, yCenter, step.side === 'BOTTOM' ? -1 : 1,
-      );
-      if (pose) {
-        viewer.setCameraState(pose, true);
-        return;
-      }
-    }
-    if (step.elementId) focusElement(step.elementId);
-  }, [focusElement]);
-
   const [splitCompareUrl, setSplitCompareUrl] = useState<string | null>(null);
-  const bareBoardRef = useRef(false);
-  const disableBareBoardRef = useRef<() => void>(() => {});
 
-  const selectAndFocus = useCallback(
-    (id: string | null, shouldFocus = false) => {
-      const viewer = viewerRef.current;
-      if (!viewer || !viewer.loaded) return;
-      try {
-        viewer.select(id);
-        const info = id ? viewer.info(id) : null;
-        const resolvedComp =
-          info?.kind === 'component'
-            ? info.id
-            : typeof info?.properties?.component === 'string'
-              ? info.properties.component
-              : null;
-        if (shouldFocus && resolvedComp && bareBoardRef.current) {
-          disableBareBoardRef.current();
-          showToast('Exited Bare Board view to reveal selected component.');
-        }
-        useViewerStore.getState().setSelection(info, resolvedComp);
-        if (id && shouldFocus) viewer.focus(id);
-      } catch {
-        // ignore unknown element
-      }
-    },
-    [showToast],
-  );
-
-  const toggleLayer = useCallback((id: string, visible: boolean) => {
-    const viewer = viewerRef.current;
-    if (!viewer || !viewer.loaded) return;
-    try {
-      viewer.setLayerVisible(id, visible);
-      useViewerStore.getState().setLayers(viewer.layers);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const isolateLayer = useCallback((id: string) => {
-    const viewer = viewerRef.current;
-    if (!viewer || !viewer.loaded) return;
-    for (const l of viewer.layers) {
-      viewer.setLayerVisible(l.id, l.id === id);
-    }
-    useViewerStore.getState().setLayers(viewer.layers);
-  }, []);
-
-  const applyLayerPreset = useCallback((preset: 'all-board' | 'copper' | 'top' | 'bottom' | 'all' | 'signals' | 'no-planes' | 'planes') => {
-    const viewer = viewerRef.current;
-    if (!viewer || !viewer.loaded) return;
-    const isPlaneName = (name: string) =>
-      /(?:^|[_\-.\s])(gnd|pgnd|agnd|dgnd|pwr|power|vcc|vdd|plane|ground)(?:$|[_\-.\s\d])/i.test(name);
-    for (const l of viewer.layers) {
-      let show = true;
-      const isOptional = Boolean(l.role && OPTIONAL_ROLES.has(l.role));
-      if (preset === 'all-board') show = !isOptional;
-      else if (preset === 'copper') show = l.kind === 'layer' && l.role === 'COPPER';
-      else if (preset === 'top') show = l.kind === 'drill' || (!isOptional && l.side === 'TOP');
-      else if (preset === 'bottom') show = l.kind === 'drill' || (!isOptional && l.side === 'BOTTOM');
-      else if (preset === 'signals') show = l.kind === 'drill' || ((/signal/i.test(l.name) || l.role === 'COPPER') && !isPlaneName(l.name)) || l.role === 'SOLDERMASK' || l.role === 'SILKSCREEN';
-      else if (preset === 'no-planes') show = !isOptional && !isPlaneName(l.name);
-      else if (preset === 'planes') show = l.kind === 'drill' || isPlaneName(l.name);
-      else show = true;
-      viewer.setLayerVisible(l.id, show);
-    }
-    useViewerStore.getState().setLayers(viewer.layers);
-  }, []);
-
-  const [autoIsolateLayer, setAutoIsolateLayer] = useState(false);
-  const autoIsolateLayerRef = useRef(autoIsolateLayer);
-  autoIsolateLayerRef.current = autoIsolateLayer;
-
-  const isolateLayerByName = useCallback(
-    (layerName: string) => {
-      const viewer = viewerRef.current;
-      if (!viewer || !viewer.loaded || !layerName) return;
-      const needle = layerName.trim().toLowerCase();
-      const match =
-        viewer.layers.find((l) => l.name.trim().toLowerCase() === needle) ??
-        viewer.layers.find((l) => l.id.trim().toLowerCase() === needle || l.id.toLowerCase().endsWith(`/${needle}`));
-      if (!match) return;
-      for (const l of viewer.layers) {
-        viewer.setLayerVisible(l.id, l.id === match.id || l.kind === 'drill');
-      }
-      useViewerStore.getState().setLayers(viewer.layers);
-    },
-    [],
-  );
-
-  const isolateLayerNames = useCallback(
-    (layerNames: string[]) => {
-      const viewer = viewerRef.current;
-      if (!viewer || !viewer.loaded || layerNames.length === 0) return;
-      const keys = new Set(layerNames.map((n) => n.trim().toLowerCase()));
-      for (const l of viewer.layers) {
-        const hit =
-          l.kind === 'drill' ||
-          keys.has(l.name.trim().toLowerCase()) ||
-          keys.has(l.id.trim().toLowerCase());
-        viewer.setLayerVisible(l.id, hit);
-      }
-      useViewerStore.getState().setLayers(viewer.layers);
-    },
-    [],
-  );
+  const {
+    autoIsolateLayer,
+    setAutoIsolateLayer,
+    autoIsolateLayerRef,
+    toggleLayer,
+    isolateLayer,
+    applyLayerPreset,
+    isolateLayerByName,
+    isolateLayerNames,
+  } = useLayerControls({ viewerRef });
 
   const {
     cancelPendingWorkers,
@@ -978,13 +806,13 @@ export default function App() {
   });
 
   const handleBoardUnload = useCallback(() => {
-    netHighlightDisposersRef.current.clear();
+    clearHighlightDisposers();
     resetDiffHighlightsRef();
     modelOutcomesRef.current.clear();
     setModelDiagnosticsVersion((v) => v + 1);
     clearSwapTimers();
     clearCinematicTimers();
-  }, [clearCinematicTimers, clearSwapTimers, resetDiffHighlightsRef]);
+  }, [clearCinematicTimers, clearHighlightDisposers, clearSwapTimers, resetDiffHighlightsRef]);
 
   const measurePairWithIds = useCallback(
     (fromId: string, toId: string, overrideToBox?: GeometryBox) => {
@@ -1302,213 +1130,23 @@ export default function App() {
     [showToast],
   );
 
-  const dispatchSuperCommand = useCallback(
-    (cmd: ParsedSuperCommand): boolean => {
-      const s = useViewerStore.getState();
-      const viewer = viewerRef.current;
-      const resolveElementId = (raw: string): string | null => {
-        const needle = raw.trim().toLowerCase();
-        if (!needle) return null;
-        const comp = s.bomRows.find(
-          (r) => r.id.toLowerCase() === needle || r.refDes.toLowerCase() === needle,
-        );
-        if (comp) return comp.id;
-        const net = s.nets.find(
-          (n) => n.id.toLowerCase() === needle || n.name.toLowerCase() === needle,
-        );
-        if (net) return net.id;
-        const pin = s.pins.find(
-          (p) =>
-            p.id.toLowerCase() === needle ||
-            `${p.refDes}.${p.number}`.toLowerCase() === needle ||
-            `${p.refDes}-${p.number}`.toLowerCase() === needle,
-        );
-        if (pin) return pin.id;
-        if (viewer?.loaded && viewer.info(raw.trim())) return raw.trim();
-        return null;
-      };
-      const matchLayers = (query: string) => {
-        const needle = query.trim().toLowerCase();
-        const exact = s.layers.filter(
-          (l) => l.id.toLowerCase() === needle || l.name.toLowerCase() === needle,
-        );
-        if (exact.length > 0) return exact;
-        return s.layers.filter((l) =>
-          `${l.id} ${l.name} ${l.role ?? ''} ${l.side ?? ''}`.toLowerCase().includes(needle),
-        );
-      };
-
-      switch (cmd.type) {
-        case 'focus': {
-          const targetId = resolveElementId(cmd.target);
-          if (!targetId) {
-            showToast(`Could not find "${cmd.target}".`);
-            return false;
-          }
-          selectAndFocus(targetId, true);
-          return true;
-        }
-        case 'net': {
-          const needle = cmd.name.trim().toLowerCase();
-          const net =
-            s.nets.find((n) => n.name.toLowerCase() === needle || n.id.toLowerCase() === needle) ??
-            s.nets.find((n) => n.name.toLowerCase().includes(needle));
-          if (!net) {
-            showToast(`Net "${cmd.name}" not found.`);
-            return false;
-          }
-          highlightNet(net.id, net.name, cmd.color);
-          focusElement(net.id);
-          s.setActiveTab('nets');
-          return true;
-        }
-        case 'clear-nets':
-          clearAllHighlights();
-          showToast('Cleared all net highlights.');
-          return true;
-        case 'explode':
-          handleChangeExplode(cmd.percent / 100, s.explodeAnimated);
-          showToast(`Layer explode set to ${Math.round(cmd.percent)}%.`);
-          return true;
-        case 'slice': {
-          if (cmd.axis === 'off') {
-            handleChangeClipping(null);
-            showToast('Cross-section clipping plane disabled.');
-            return true;
-          }
-          const bounds = viewer?.getBoardBounds() ?? null;
-          const idx = cmd.axis === 'x' ? 0 : cmd.axis === 'y' ? 1 : 2;
-          const lo = bounds ? bounds.min[idx] : -0.05;
-          const hi = bounds ? bounds.max[idx] : 0.05;
-          const span = Math.max(hi - lo, 0.001);
-          const pct = Math.max(0, Math.min(100, cmd.percent ?? 50));
-          const position = (lo - span * 0.02) + (pct / 100) * (span * 1.04);
-          handleChangeClipping({ axis: cmd.axis, position, flip: Boolean(cmd.flip) });
-          showToast(`Clip ${cmd.axis.toUpperCase()} @ ${Math.round(pct)}%${cmd.flip ? ' (flipped)' : ''}`);
-          return true;
-        }
-        case 'labels': {
-          const next = cmd.mode === 'toggle' ? !s.silkscreenLabelsVisible : cmd.mode === 'on';
-          handleToggleSilkscreenLabels(next);
-          showToast(`3D silkscreen RefDes labels ${next ? 'shown' : 'hidden'}.`);
-          return true;
-        }
-        case 'procedural': {
-          const next = cmd.mode === 'toggle' ? !s.proceduralModelsEnabled : cmd.mode === 'on';
-          s.setProceduralModelsEnabled(next);
-          showToast(`Procedural 3D packages ${next ? 'enabled' : 'disabled'}.`);
-          return true;
-        }
-        case 'drc':
-          s.setActiveTab('drc');
-          if (s.ipcGeometry) {
-            void import('./plugins/drc/drcEngine').then(({ DRC_PRESETS }) => {
-              handleRunDrc(DRC_PRESETS.standard.config);
-            });
-          }
-          return true;
-        case 'assembly':
-          s.setActiveTab('assembly');
-          s.setAssemblyMode(true);
-          return true;
-        case 'view':
-          if (!viewer?.loaded) return false;
-          if (cmd.preset === 'fit') viewer.frame();
-          else viewer.setView(cmd.preset);
-          return true;
-        case 'xray': {
-          const next = cmd.mode === 'toggle' ? !s.xray : cmd.mode === 'on';
-          s.setXray(next);
-          viewer?.setXray(next);
-          showToast(`X-Ray mode ${next ? 'enabled' : 'disabled'}.`);
-          return true;
-        }
-        case 'hide-layer':
-        case 'show-layer': {
-          if (!viewer?.loaded) return false;
-          const matches = matchLayers(cmd.query);
-          if (matches.length === 0) {
-            showToast(`No layer matches "${cmd.query}".`);
-            return false;
-          }
-          const visible = cmd.type === 'show-layer';
-          for (const l of matches) viewer.setLayerVisible(l.id, visible);
-          s.setLayers(viewer.layers);
-          showToast(`${visible ? 'Shown' : 'Hidden'} ${matches.length} layer(s).`);
-          return true;
-        }
-        case 'isolate-layer': {
-          if (!viewer?.loaded) return false;
-          const matches = matchLayers(cmd.query);
-          if (matches.length === 0) {
-            showToast(`No layer matches "${cmd.query}".`);
-            return false;
-          }
-          const keep = new Set(matches.map((l) => l.id));
-          for (const l of viewer.layers) viewer.setLayerVisible(l.id, keep.has(l.id));
-          s.setLayers(viewer.layers);
-          showToast(`Isolated ${matches.length} layer(s).`);
-          return true;
-        }
-        case 'layers-reset':
-          applyLayerPreset('all-board');
-          showToast('Restored default board layers.');
-          return true;
-        case 'finish':
-          handleChangeAppearance({ padFinish: cmd.preset });
-          showToast(`Pad finish set to ${cmd.preset.toUpperCase()}.`);
-          return true;
-        case 'mask':
-          handleChangeAppearance({
-            solderMaskPreset: cmd.preset,
-            solderMaskColor: undefined,
-            ...(cmd.finish ? { solderMaskFinish: cmd.finish } : {}),
-          });
-          showToast(`Solder mask set to ${cmd.preset}${cmd.finish ? ` (${cmd.finish})` : ''}.`);
-          return true;
-        case 'silk':
-          handleChangeAppearance({ silkscreenColor: cmd.preset });
-          showToast(`Silkscreen ink set to ${cmd.preset}.`);
-          return true;
-        case 'export':
-          handleExport(cmd.kind);
-          return true;
-        case 'copy-link':
-          void handleShareView();
-          return true;
-        case 'copy-xy': {
-          const id = cmd.target ? resolveElementId(cmd.target) : (s.selection?.id ?? null);
-          if (!id || !s.geometryIndex) {
-            showToast(cmd.target ? `No bounds found for "${cmd.target}".` : 'Select an element first.');
-            return false;
-          }
-          const box = s.geometryIndex.getBox(id);
-          if (!box) {
-            showToast(`No 3D bounds found for ${id}.`);
-            return false;
-          }
-          handleCopyCoords(formatElementCoordsMm(box), id);
-          return true;
-        }
-      }
-    },
-    [
-      applyLayerPreset,
-      clearAllHighlights,
-      focusElement,
-      handleChangeAppearance,
-      handleChangeClipping,
-      handleChangeExplode,
-      handleCopyCoords,
-      handleExport,
-      handleRunDrc,
-      handleShareView,
-      handleToggleSilkscreenLabels,
-      highlightNet,
-      selectAndFocus,
-      showToast,
-    ],
-  );
+  const dispatchSuperCommand = useSuperCommandDispatcher({
+    viewerRef,
+    applyLayerPreset,
+    clearAllHighlights,
+    focusElement,
+    handleChangeAppearance,
+    handleChangeClipping,
+    handleChangeExplode,
+    handleCopyCoords,
+    handleExport,
+    handleRunDrc,
+    handleShareView,
+    handleToggleSilkscreenLabels,
+    highlightNet,
+    selectAndFocus,
+    showToast,
+  });
 
   const handleLocalModelFiles = useCallback(
     async (files: FileList) => {
@@ -1584,42 +1222,6 @@ export default function App() {
     if (!ws) return;
     useViewerStore.getState().setActiveTab(ws.defaultTab);
   }, []);
-
-  const handleStartCinematicTour = useCallback(() => {
-    const viewer = viewerRef.current;
-    if (!viewer?.loaded) return;
-    clearCinematicTimers();
-    const b = viewer.getBoardBounds();
-    const dims = b ? `${((b.max[0] - b.min[0]) * 1000).toFixed(1)} × ${((b.max[2] - b.min[2]) * 1000).toFixed(1)} mm, thickness ${((b.max[1] - b.min[1]) * 1000).toFixed(2)} mm` : 'dimensions unavailable';
-    const steps: Array<[number, () => void, string]> = [
-      [0, () => viewer.setView('iso'), `Board ${dims}`],
-      [2500, () => viewer.setView('top'), 'Top side'],
-      [5000, () => { viewer.setExplode(0.6, true); viewer.setView('iso'); }, 'Exploded stackup'],
-      [8000, () => { viewer.setExplode(0, true); viewer.setView('bottom'); }, 'Bottom side'],
-      [10500, () => viewer.setView('iso'), 'Cinematic tour complete — original appearance unchanged'],
-    ];
-    let cancelled = false;
-    const cancel = () => {
-      if (cancelled) return;
-      cancelled = true;
-      window.removeEventListener('pointerdown', cancel, true);
-      for (const id of cinematicTimersRef.current) window.clearTimeout(id);
-      cinematicTimersRef.current = [];
-      cinematicCancelRef.current = null;
-      viewer.setExplode(0, true);
-    };
-    cinematicCancelRef.current = cancel;
-    window.addEventListener('pointerdown', cancel, true);
-    for (const [delay, fn, label] of steps) {
-      const id = window.setTimeout(() => { if (!cancelled) { fn(); showToast(label); } }, delay);
-      cinematicTimersRef.current.push(id);
-    }
-    const cleanupId = window.setTimeout(() => {
-      window.removeEventListener('pointerdown', cancel, true);
-      if (cinematicCancelRef.current === cancel) cinematicCancelRef.current = null;
-    }, 11000);
-    cinematicTimersRef.current.push(cleanupId);
-  }, [clearCinematicTimers, showToast]);
 
   const handleExportStandalone = useCallback(() => {
     const s = useViewerStore.getState();
