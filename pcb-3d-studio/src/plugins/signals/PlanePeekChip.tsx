@@ -5,7 +5,7 @@ import { PLANE_PEEK_LABEL, type PlanePeekControls } from './planePeek';
 /**
  * Opt-in Peek toggle for one plane hop. Honest label: the native
  * viewer highlight tints the whole net on all visible layers (not
- * just this pour); Peek also shows plane + drill + outer pad layers
+ * just this pour); Peek also isolates plane + drill + outer pad layers
  * and restores exact layer visibility when turned off.
  */
 export function PlanePeekChip({
@@ -22,7 +22,7 @@ export function PlanePeekChip({
       data-testid={testId}
       data-plane-layer={meta.layerName}
       aria-pressed={active}
-      title={`${PLANE_PEEK_LABEL}. Shows ${meta.layerName} + drill + `
+      title={`${PLANE_PEEK_LABEL}. Isolates ${meta.layerName} + drill + `
         + 'top/bottom outer pad layers; restores layer visibility '
         + 'exactly when turned off.'}
       onClick={() => controls.onToggle(meta)}

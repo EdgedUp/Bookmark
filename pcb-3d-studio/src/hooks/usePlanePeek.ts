@@ -60,7 +60,7 @@ export function usePlanePeek({
     sync();
     if (next) {
       showToast(
-        `Peeking plane ${meta.layerName}: native highlight tints `
+        `Peeking plane ${meta.layerName} (isolated with drill + outer layers): native highlight tints `
         + `${meta.netName} on all visible layers; layer visibility `
         + 'restores when Peek is turned off.',
       );

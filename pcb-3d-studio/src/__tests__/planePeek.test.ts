@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createPlanePeekController, planePeekNetId, planePeekShowLayerIds,
+  createPlanePeekController, planePeekClearPlan, planePeekNetId,
+  planePeekShowLayerIds, planePeekVisualCount,
   PLANE_PEEK_COLOR, type PlanePeekLayerState, type PlanePeekViewer,
 } from '../plugins/signals/planePeek';
 import {
@@ -74,7 +75,7 @@ describe('planePeekShowLayerIds', () => {
 });
 
 describe('createPlanePeekController', () => {
-  it('toggle on snapshots + shows plane/drill/outer, off restores exact', () => {
+  it('toggle on snapshots + isolates plane/drill/outer, off restores exact', () => {
     const viewer = fakeViewer();
     const onLayersChanged = vi.fn();
     const peek = createPlanePeekController({
@@ -83,13 +84,13 @@ describe('createPlanePeekController', () => {
     const before = visibility(viewer);
     expect(peek.toggle(meta(), 'board-a')).toBe(planeHopKey(meta()));
     expect(peek.activeKey).toBe(planeHopKey(meta()));
-    // Plane, drill, bottom outer forced visible; SIG2/SILK untouched.
+    // Isolate: only plane/drill/outer visible; SIG2/SILK hidden.
     expect(visibility(viewer)).toEqual({
       'layer/TOP': true,
       'layer/SIG2': false,
       'layer/pwr_19': true,
       'layer/BOTTOM': true,
-      'layer/SILK': true,
+      'layer/SILK': false,
       'drill/through': true,
     });
     expect(viewer.highlights).toEqual([
@@ -187,5 +188,37 @@ describe('plane hop metadata helpers', () => {
     ];
     expect(distinctPlaneHops(hops).map((m) => m.layerName))
       .toEqual(['pwr_19', 'GNDL']);
+  });
+});
+
+
+describe('peek clear accounting + isolate all-on', () => {
+  it('Clear counts and clears Peek with zero highlighted nets', () => {
+    expect(planePeekVisualCount('k')).toBe(1);
+    expect(planePeekVisualCount(null)).toBe(0);
+    expect(planePeekClearPlan(0, 'k'))
+      .toEqual({ clearPeek: true, clearHighlights: false });
+    expect(planePeekClearPlan(2, null))
+      .toEqual({ clearPeek: false, clearHighlights: true });
+    expect(planePeekClearPlan(2, 'k'))
+      .toEqual({ clearPeek: true, clearHighlights: true });
+  });
+
+  it('all layers on: isolate hides others, exit restores all-on exact', () => {
+    const viewer = fakeViewer();
+    for (const layer of viewer.layers) layer.visible = true;
+    const before = visibility(viewer);
+    const peek = createPlanePeekController({ getViewer: () => viewer });
+    peek.toggle(meta(), 'board-a');
+    expect(visibility(viewer)).toEqual({
+      'layer/TOP': true,
+      'layer/SIG2': false,
+      'layer/pwr_19': true,
+      'layer/BOTTOM': true,
+      'layer/SILK': false,
+      'drill/through': true,
+    });
+    peek.clear('board-a');
+    expect(visibility(viewer)).toEqual(before);
   });
 });

@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3423 lines)
-- L241:App
+### pcb-3d-studio/src/App.tsx (3434 lines)
+- L244:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -816,8 +816,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/signals/planeFill.ts (120 lines)
 - L19:PLANE_HOP_LEGEND_LABEL, L23:PLANE_HOP_MIN_AREA_MM2, L26:PLANE_HOP_MIN_BBOX_DIM_MM, L56:ringAreaMm2, L64:ringBbox, L76:isPlaneSizedPour, L87:isPlaneHop
 - L96:planeHopKey, L105:distinctPlaneHops
-### pcb-3d-studio/src/plugins/signals/planePeek.ts (215 lines)
-- L29:PLANE_PEEK_COLOR, L32:PLANE_PEEK_LABEL, L79:planePeekShowLayerIds, L108:planePeekNetId, L129:createPlanePeekController
+### pcb-3d-studio/src/plugins/signals/planePeek.ts (233 lines)
+- L29:PLANE_PEEK_COLOR, L32:PLANE_PEEK_LABEL, L37:planePeekVisualCount, L42:planePeekClearPlan, L96:planePeekShowLayerIds, L125:planePeekNetId, L146:createPlanePeekController
 ### pcb-3d-studio/src/plugins/signals/PlanePeekChip.tsx (45 lines)
 - L11:PlanePeekChip
 ### pcb-3d-studio/src/plugins/signals/pourGridRouter.ts (828 lines)
@@ -1884,20 +1884,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L149: Phase 4 — Procrustes diff & exact pour DRC
 - L150: recovers 90-degree rigid transform and detects net renames
 - L166: flags annular ring violations and evaluates pour hole clearance
-### pcb-3d-studio/src/__tests__/planePeek.test.ts (192 lines, 13 cases)
-- L53: planePeekShowLayerIds
-- L54: plane + drill + outer copper only
-- L61: falls back to first/last layer without role metadata
-- L70: net id prefixing
-- L76: createPlanePeekController
-- L77: toggle on snapshots + shows plane/drill/outer, off restores exact
-- L106: separate disposer: clear does not touch other highlights
-- L118: switching planes restores previous snapshot before re-snapshotting
-- L137: stale clear (board swap) drops snapshot without restoring
-- L155: highlight failure undoes visibility forcing
-- L165: viewer not loaded: toggle is a no-op
-- L174: plane hop metadata helpers
-- L175: thresholds + distinct dedupe
+### pcb-3d-studio/src/__tests__/planePeek.test.ts (225 lines, 16 cases)
+- L54: planePeekShowLayerIds
+- L55: plane + drill + outer copper only
+- L62: falls back to first/last layer without role metadata
+- L71: net id prefixing
+- L77: createPlanePeekController
+- L78: toggle on snapshots + isolates plane/drill/outer, off restores exact
+- L107: separate disposer: clear does not touch other highlights
+- L119: switching planes restores previous snapshot before re-snapshotting
+- L138: stale clear (board swap) drops snapshot without restoring
+- L156: highlight failure undoes visibility forcing
+- L166: viewer not loaded: toggle is a no-op
+- L175: plane hop metadata helpers
+- L176: thresholds + distinct dedupe
+- L195: peek clear accounting + isolate all-on
+- L196: Clear counts and clears Peek with zero highlighted nets
+- L207: all layers on: isolate hides others, exit restores all-on exact
 ### pcb-3d-studio/src/__tests__/polarityOverrides.test.ts (56 lines, 3 cases)
 - L20: polarityOverrides
 - L21: toggles, persists, and restores per-package/component polarity overrides

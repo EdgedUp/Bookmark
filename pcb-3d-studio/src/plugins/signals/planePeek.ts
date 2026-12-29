@@ -8,9 +8,9 @@
  *   useHighlightControls net map, so Peek neither clobbers nor is
  *   clobbered by ordinary net highlights' bookkeeping (the vendor
  *   stacks tints; a later highlight of the same net covers Peek's).
- * - On start, snapshot every viewer layer's visibility, then show
+ * - On start, snapshot every viewer layer's visibility, then isolate
  *   the plane layer + drill layers + top/bottom outer copper (pad)
- *   layers. Other layers are left exactly as they were.
+ *   layers: every other layer is hidden until Peek ends.
  * - On toggle off / clear, dispose the highlight and restore the
  *   snapshot exactly (layers added since are left alone).
  * - Stale clear (board swap: snapshot taken under a different board
@@ -30,7 +30,24 @@ export const PLANE_PEEK_COLOR = '#e879f9';
 
 /** Chip/note text: native highlight scope, stated honestly. */
 export const PLANE_PEEK_LABEL =
-  'Peek plane — native highlight tints the net on all visible layers';
+  'Peek plane — isolates plane + drill + outer layers; native highlight tints the net on all visible layers';
+
+/** Bottom-dock Clear accounting: Peek's disposer lives outside
+ *  highlightedNets, so it contributes its own visual-state count. */
+export function planePeekVisualCount(activeKey: string | null): number {
+  return activeKey ? 1 : 0;
+}
+
+/** Clear plan: Peek clears independently of highlighted nets. */
+export function planePeekClearPlan(
+  highlightedNetCount: number,
+  activeKey: string | null,
+): { clearPeek: boolean; clearHighlights: boolean } {
+  return {
+    clearPeek: activeKey !== null,
+    clearHighlights: highlightedNetCount > 0,
+  };
+}
 
 export interface PlanePeekLayerState {
   id: string;
@@ -179,8 +196,9 @@ export function createPlanePeekController(args: {
       snapshotBoardKey = boardKey;
       const show = new Set(planePeekShowLayerIds(viewer.layers, meta.layerName));
       for (const layer of viewer.layers) {
-        if (show.has(layer.id) && !layer.visible) {
-          try { viewer.setLayerVisible(layer.id, true); } catch { /* stale id */ }
+        const desired = show.has(layer.id);
+        if (layer.visible !== desired) {
+          try { viewer.setLayerVisible(layer.id, desired); } catch { /* stale id */ }
         }
       }
       args.onLayersChanged?.();

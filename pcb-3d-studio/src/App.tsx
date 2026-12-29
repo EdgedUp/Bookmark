@@ -24,6 +24,9 @@ import { useModelPipeline } from './hooks/useModelPipeline';
 import { useModelVault } from './hooks/useModelVault';
 import { useOverlaySlot } from './hooks/useOverlaySlot';
 import { usePlanePeek } from './hooks/usePlanePeek';
+import {
+  planePeekClearPlan, planePeekVisualCount,
+} from './plugins/signals/planePeek';
 import { useShareStateRestore } from './hooks/useShareStateRestore';
 import { useSuperCommandDispatcher } from './hooks/useSuperCommandDispatcher';
 import {
@@ -2282,6 +2285,7 @@ export default function App() {
                 pinMode={state.pinMode}
                 activeVisualCount={
                   state.highlightedNets.length +
+                  planePeekVisualCount(planePeek.activeKey) +
                   (state.selection ? 1 : 0) +
                   (state.drcActiveViolation || (!drcPinsHidden && state.drcReport && state.activeTab === 'drc') ? 1 : 0) +
                   (activeCrossingKey ? 1 : 0) +
@@ -2297,8 +2301,15 @@ export default function App() {
                 onClearVisuals={() => {
                   const s = useViewerStore.getState();
                   const cleared: string[] = [];
-                  if (s.highlightedNets.length > 0) {
-                    clearAllHighlightsAndPeek();
+                  const peekPlan = planePeekClearPlan(
+                    s.highlightedNets.length, planePeek.activeKey,
+                  );
+                  if (peekPlan.clearPeek) {
+                    clearPlanePeek();
+                    cleared.push('plane peek');
+                  }
+                  if (peekPlan.clearHighlights) {
+                    clearAllHighlights();
                     cleared.push('highlights');
                   }
                   if (s.selection) {
