@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4294 lines)
-- L286:App
+### pcb-3d-studio/src/App.tsx (4315 lines)
+- L287:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -421,14 +421,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (700 lines)
 - L83:TopToolbar
+### pcb-3d-studio/src/components/ui/Menu.tsx (83 lines)
+- L20:Menu
+### pcb-3d-studio/src/components/ui/navKeys.ts (86 lines)
+- L14:nextRovingIndex, L55:SUBTAB_ALLOWLIST, L74:sanitizeSubTab, L81:formatSubTabLabel
+### pcb-3d-studio/src/components/ui/Tabs.tsx (109 lines)
+- L28:Tabs, L97:TabPanel
 ### pcb-3d-studio/src/components/ViewportDock.tsx (718 lines)
 - L96:ViewportDock
 ### pcb-3d-studio/src/components/ViewportOverlays.tsx (118 lines)
 - L47:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
-### pcb-3d-studio/src/components/WorkspaceInspector.tsx (762 lines)
-- L124:WorkspaceInspector
+### pcb-3d-studio/src/components/WorkspaceInspector.tsx (772 lines)
+- L127:WorkspaceInspector
 ### pcb-3d-studio/src/config/workspaces.ts (250 lines)
 - L24:WORKSPACES, L231:ALL_WORKSPACE_TOOLS, L243:getWorkspaceForTab, L247:getToolMeta
 ### pcb-3d-studio/src/core/analysisCache.ts (190 lines)
@@ -569,9 +575,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13:WhatIfScenarioControls
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3262 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2400 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
-- L1498:buildCopperIslandOverlay, L1711:buildConnectivity, L2158:articulationPoints, L2380:buildPowerTreeFromRail, L3147:buildAllPowerTrees, L3255:buildConnectivityMemo
+- L1498:buildCopperIslandOverlay, L1711:buildConnectivity, L2158:articulationPoints, L2393:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/connectivityChecks.ts (296 lines)
@@ -581,7 +587,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
 - L518:RADIUS_TIER_CAPS_MM, L519:radiusTier, L526:pointExcludedByHole, L559:pointInOrNearPolygon, L639:segIntersectT, L656:polygonsOverlapOutsideCutouts, L720:resolveLayerIndexForCompat
 - L777:layersCompatible, L803:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1913 lines)
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1812 lines)
 - L182:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (628 lines)
 - L82:resolveEndpoint, L101:POWER_SHORTCUT_PENALTY, L102:GROUND_SHORTCUT_PENALTY, L103:CAPACITOR_HOP_PENALTY, L109:MULTI_PIN_IC_HOP_PENALTY, L112:MULTI_PIN_IC_REGULATOR_MAX_PINS, L118:VIRTUAL_JUMPER_HOP_PENALTY
@@ -605,6 +611,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (367 lines)
 - L101:POWER_TREE_CHAIN_CAP, L143:powerTreeJumperLabels, L150:powerTreeChainLabel, L170:powerTreeCollapsedLabel, L217:classifyPowerComponentRole, L229:isPowerPathComponent, L243:extractNominalVoltage
 - L269:isVoltageSupplyRailName, L281:listVoltageSupplyRails, L298:findPrimaryPowerInputRail, L315:formatPowerTreeReport
+### pcb-3d-studio/src/plugins/connectivity/powerTreeBuilder.ts (869 lines)
+- L27:buildPowerTreeFromRail, L794:buildAllPowerTrees
 ### pcb-3d-studio/src/plugins/connectivity/PowerTreeChain.tsx (102 lines)
 - L15:PowerTreeChainButtons, L86:powerTreePillSegments
 ### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (747 lines)
@@ -623,6 +631,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L141:buildRouteSnapshotModel, L271:deriveRouteSnapshotTitle, L297:formatMm, L300:formatPs, L303:formatOhm, L329:ROUTE_SNAPSHOT_JUMPER_LEGEND, L344:routeSnapshotLegendItems
 - L355:formatReturnPath, L380:serializeRouteSnapshotMarkdown, L453:redactRouteSnapshotJumperLabels, L482:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L483:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L484:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L504:chunkRouteSnapshotPdfSteps
 - L523:buildRouteSnapshotPdfDeck, L650:buildRouteSnapshotBundle, L679:planRouteSnapshotLegend, L774:exportRouteSnapshot
+### pcb-3d-studio/src/plugins/connectivity/useWhatIfDiffState.ts (282 lines)
+- L62:useWhatIfDiffState
 ### pcb-3d-studio/src/plugins/connectivity/whatIfChangeDiff.ts (645 lines)
 - L44:DIFF_MAX_SEEDS, L45:DIFF_MAX_PAIRS, L46:DIFF_MAX_HOPS, L52:DIFF_STATUS_ORDER, L148:normalizeChainTokens, L178:buildWhatIfChangeDiff
 ### pcb-3d-studio/src/plugins/connectivity/whatIfDiffExport.ts (517 lines)
@@ -630,8 +640,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L239:buildWhatIfDiffPdfDeck, L345:buildWhatIfDiffBundle, L359:planWhatIfDiffLegend, L421:exportWhatIfDiff
 ### pcb-3d-studio/src/plugins/connectivity/whatIfDiffOverlay.ts (262 lines)
 - L24:DIFF_OVERLAY_MAX_LEGS, L151:buildWhatIfDiffOverlay, L208:diffRowFocusEndpoint, L239:waitForWhatIfDiffOverlayPaint
-### pcb-3d-studio/src/plugins/connectivity/WhatIfDiffTab.tsx (254 lines)
-- L34:filterDiffRows, L68:WhatIfDiffTab
+### pcb-3d-studio/src/plugins/connectivity/WhatIfDiffTab.tsx (250 lines)
+- L32:filterDiffRows, L64:WhatIfDiffTab
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -929,8 +939,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L110:filterWorkspaceTools
 ### pcb-3d-studio/src/utils/tracePowerTarget.ts (90 lines)
 - L35:parseRailVoltage, L52:isGroundNetName, L56:isPowerNetName, L64:pickTracePowerTarget
-### pcb-3d-studio/src/utils/urlState.ts (263 lines)
-- L74:encodeViewStateHash, L131:decodeViewStateHash, L248:buildShareableUrl
+### pcb-3d-studio/src/utils/urlState.ts (290 lines)
+- L77:encodeViewStateHash, L136:decodeViewStateHash, L260:replaceNavHash, L275:buildShareableUrl
 
 ## CSS Section Map
 
@@ -953,9 +963,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1:"Shared cross-site navigation shell, skip link, and st…", L181:"Standalone Ctrl+K quick switcher", L338:@media print
 ### ecad-studio/src/index.css (147 lines)
 - L32:"Light-mode Aerospace Slate theme override synced with…"
-### pcb-3d-studio/src/index.css (358 lines)
-- L45:"Light-mode Aerospace Slate theme override synced with…", L310:"Essential control borders >= 3:1 on white (was #94a3b…", L323:"Anchored 3D widget styles", L334:"Batch 2B a11y: visible keyboard focus + reduced motio…"
-- L351:"Batch 2B dock: single-row overflow without a visible …"
+### pcb-3d-studio/src/index.css (495 lines)
+- L70:"Light-mode Aerospace Slate theme synced with dla-mils…", L128:"Reusable semantic component classes (dark & light nat…", L325:"Saturated badge/button fills retain true white text i…", L460:"Anchored 3D widget styles"
+- L471:"Batch 2B a11y: visible keyboard focus + reduced motio…", L488:"Batch 2B dock: single-row overflow without a visible …"
 
 ## Test Suites Map
 
@@ -1067,6 +1077,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
 ### tests/pcb-3d-e2e.test.js (1299 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
+### tests/pcb-3d-ui-smoke-e2e.test.js (345 lines, 2 cases)
+- L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
+- L279: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
 ### tests/rework-e2e.test.js (282 lines, 1 cases)
@@ -1509,6 +1522,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L406: storage null/throw still returns hash URL; route-chain degrades to root with …
 - L459: attempt gate suppresses unchanged slice churn, runs on change/force
 - L469: boardName wins over generic rawXmlName for outbound identity
+### pcb-3d-studio/src/__tests__/designTokens.test.ts (83 lines, 4 cases)
+- L18: semantic design tokens (Stage 2 / #7)
+- L22: maintains 1:1 token parity between dark and light themes
+- L27: contains zero !important declarations outside prefers-reduced-motion
+- L36: keeps every semantic token fg/bg pair WCAG AA in both themes
 ### pcb-3d-studio/src/__tests__/devicePixelRatio.test.ts (24 lines, 3 cases)
 - L4: getDevicePixelRatio
 - L9: reads the live window DPR
@@ -1829,6 +1847,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L122: matches component, part, package, manual, family scopes and honors boardSha256
 - L158: findComponentsAffectedByMappingChange
 - L159: detects added/removed mappings, modelId changes, and all transform field chan…
+### pcb-3d-studio/src/__tests__/navigationA11y.test.ts (113 lines, 11 cases)
+- L14: shared roving-focus navigation (Stage 3 / #8)
+- L15: moves horizontally with wrap-around and ignores vertical keys
+- L24: moves vertically and skips disabled items
+- L34: validates allow-listed sub-tabs and formats breadcrumb labels
+- L46: URL hash deep-links for tools & sub-tabs (Stage 3 / #8)
+- L47: supports rework tab and allow-listed sub= round-trip
+- L68: rejects arbitrary sub= values and keeps redacted shares free of identifiers
+- L84: replaceNavHash updates tab/sub without wiping share camera/nets
+- L92: WorkspaceInspector & ConnectivityPanel adopt shared a11y primitives
+- L93: uses nav breadcrumb, Tabs, and TabPanel in WorkspaceInspector
+- L104: uses shared Tabs in ConnectivityPanel
 ### pcb-3d-studio/src/__tests__/packageSpec.test.ts (569 lines, 31 cases)
 - L24: packageSpec resolver
 - L25: decodes IPC/Library Expert chip dimensions instead of using a generic box
@@ -2422,7 +2452,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L29: column precedence (P1-16)
 - L30: Part Number beats Item No; Find No is not RefDes
 - L38: description/manufacturer headers do not hijack official PN or RefDes
-### pcb-3d-studio/src/__tests__/uiBatch1.test.ts (351 lines, 24 cases)
+### pcb-3d-studio/src/__tests__/uiBatch1.test.ts (345 lines, 24 cases)
 - L29: shortcut guards
 - L30: flags form fields and contenteditable, incl. nested
 - L46: digits map 1-6 incl. Info; out of range is null
@@ -2446,7 +2476,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L293: dismissed queue never resurfaces the legacy banner
 - L303: light-theme selector coverage
 - L304: every used bg-amber/rose-950 opacity has a light override
-- L331: WhatIfDiffTab dark tokens all have light overrides
+- L331: WhatIfDiffTab uses semantic .pcb-* tokens with zero dark-tint palette classes
 ### pcb-3d-studio/src/__tests__/uiBatch2.test.ts (415 lines, 28 cases)
 - L24: Batch 2A BOM display formatters (display only)
 - L25: strips KiCad/ECAD library prefixes to scannable values
@@ -2476,7 +2506,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L355: gunmetal matte body, edge lines, recess + indicator, X-Ray safe
 - L389: edge geometry built from EdgesGeometry and disposed properly
 - L408: silkscreen labels surfaced once in Ctrl+K
-### pcb-3d-studio/src/__tests__/uiBatch3.test.ts (294 lines, 24 cases)
+### pcb-3d-studio/src/__tests__/uiBatch3.test.ts (296 lines, 24 cases)
 - L30: Batch 3A All Tools prefs (recent/pinned/filter)
 - L31: validates stored prefs against known tools, dedupes, caps recent
 - L43: records recent most-first capped at 5 and toggles pins
@@ -2499,8 +2529,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L250: Batch 3A P1/P2 review fixes
 - L251: moved dock popovers + mobile menus opt back into pointer events
 - L266: light theme keeps white text on saturated badge fills
-- L281: All Tools is a dialog (filter input + pin toggles), not a menu
-- L289: toast history marks read for entries arriving while open
+- L283: All Tools is a dialog (filter input + pin toggles), not a menu
+- L291: toast history marks read for entries arriving while open
 ### pcb-3d-studio/src/__tests__/urlState.test.ts (155 lines, 7 cases)
 - L9: urlState
 - L10: round-trips full shareable view state through URL hash
@@ -2542,22 +2572,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L311: redacted policy WHAT-IF exports
 - L317: BOM CSV banner/status scrub refDes but keep WHAT-IF marking
 - L342: route snapshot MD banner scrubs; PDF withheld fail-closed
-### pcb-3d-studio/src/__tests__/whatIfDiffStage2.test.ts (429 lines, 15 cases)
+### pcb-3d-studio/src/__tests__/whatIfDiffStage2.test.ts (432 lines, 15 cases)
 - L86: diff overlay
 - L87: caps legs at 48, selected row first + others dimmed, showing M of N
 - L129: lifted marker leg + mesh split-ring geometry, severed color, disposal
 - L166: panel refreshes on jumper/lifted/restore and disposes overlay
-- L195: lifted marker stays bright for selected row using it, dims otherwise
-- L219: All Supply Domains rail row focuses target rail via toSpec
-- L234: paint wait resolves only after expected legs mount + 2 frames
-- L257: paint wait times out when legs never mount
-- L270: diff export
-- L271: MD carries WHAT-IF banner + lifted modeled / trace cuts not modeled
-- L279: redacted model scrubs every field incl causes/labels/chains/scenario
-- L290: PDF pagination chunks rows; legend plan caps visible rows
-- L313: ZIP deterministic with valid CRC32 entries
-- L355: signature covers sides/lifted/selected; stale abort downloads zero files
-- L405: redacted export: MD only, binaries withheld, no dangling image
+- L198: lifted marker stays bright for selected row using it, dims otherwise
+- L222: All Supply Domains rail row focuses target rail via toSpec
+- L237: paint wait resolves only after expected legs mount + 2 frames
+- L260: paint wait times out when legs never mount
+- L273: diff export
+- L274: MD carries WHAT-IF banner + lifted modeled / trace cuts not modeled
+- L282: redacted model scrubs every field incl causes/labels/chains/scenario
+- L293: PDF pagination chunks rows; legend plan caps visible rows
+- L316: ZIP deterministic with valid CRC32 entries
+- L358: signature covers sides/lifted/selected; stale abort downloads zero files
+- L408: redacted export: MD only, binaries withheld, no dangling image
 ### pcb-3d-studio/src/__tests__/whatIfLiftedDiff.test.ts (438 lines, 25 cases)
 - L76: lifted-lead resolver
 - L80: lifted-lead resolves with lead side + liftedLeads entry

@@ -58,15 +58,11 @@ import { hasActivePowerTree, virtualDepopImpactSummary } from '../bom/virtualDep
 import type {
   JumperDiagnostic, LiftedLeadPin, VirtualJumper,
 } from '../rework/reworkJumperSync';
-import { buildWhatIfChangeDiff, type WhatIfDiffRow } from './whatIfChangeDiff';
-import {
-  buildWhatIfDiffOverlay, diffRowFocusEndpoint,
-  waitForWhatIfDiffOverlayPaint, type WhatIfDiffViewMode,
-} from './whatIfDiffOverlay';
-import {
-  exportWhatIfDiff, whatIfDiffSignature, type WhatIfDiffExportModel,
-} from './whatIfDiffExport';
+import { useWhatIfDiffState } from './useWhatIfDiffState';
+import type { WhatIfDiffExportModel } from './whatIfDiffExport';
 import { WhatIfDiffTab } from './WhatIfDiffTab';
+import { Tabs } from '../../components/ui/Tabs';
+import { sanitizeSubTab } from '../../components/ui/navKeys';
 import {
   planRailSnapshotExport, railRouteSelectionKey, waitForRailRouteReady,
 } from './powerTreeRailActions';
@@ -158,6 +154,10 @@ export interface ConnectivityPanelProps {
     fn: (() => void) | null,
     hasRoute: boolean,
   ) => void;
+  /** Optional initial inner sub-tab restored from URL hash (#tab=connectivity&sub=...). */
+  initialSubTab?: string | null;
+  /** Notifies App when inner sub-tab changes (breadcrumbs + URL hash). */
+  onSubTabChange?: (sub: string) => void;
 }
 
 type TabId = 'nets' | 'graph' | 'path' | 'changes' | 'checks' | 'saved';
@@ -387,7 +387,14 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const layers = useMemo(() => allLayers(graph), [graph]);
   const storageKey = isValidBoardKey(boardKey) ? boardKey : '';
 
-  const [tab, setTab] = useState<TabId>('nets');
+  const initialSub = sanitizeSubTab('connectivity', props.initialSubTab);
+  const [tab, setTab] = useState<TabId>(() => (
+    initialSub === 'power' ? 'path'
+      : initialSub === 'graph' || initialSub === 'path' || initialSub === 'changes'
+        || initialSub === 'checks' || initialSub === 'saved' || initialSub === 'nets'
+        ? initialSub
+        : 'nets'
+  ));
   const [query, setQuery] = useState('');
   const [classFilter, setClassFilter] = useState<NetClass | 'all'>('all');
   const [layerFilter, setLayerFilter] = useState('');
@@ -413,20 +420,20 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [scrollTop, setScrollTop] = useState(0);
   const [pathFrom, setPathFrom] = useState('');
   const [pathTo, setPathTo] = useState('');
-  const [pathMode, setPathMode] = useState<'logical' | 'power'>('logical');
+  const [pathMode, setPathMode] = useState<'logical' | 'power'>(
+    () => (initialSub === 'power' ? 'power' : 'logical'),
+  );
+  const activeSubKey = tab === 'path' && pathMode === 'power' ? 'power' : tab;
+  const onSubTabChange = props.onSubTabChange;
+  useEffect(() => {
+    onSubTabChange?.(activeSubKey);
+  }, [activeSubKey, onSubTabChange]);
   const [avoidRails, setAvoidRails] = useState(true);
   const [pathResults, setPathResults] = useState<PathResult[]>([]);
   const [treeDepth, setTreeDepth] = useState(4);
   const [voltageRailsOnly, setVoltageRailsOnly] = useState(true);
   const [powerTree, setPowerTree] = useState<PowerTreeResult | null>(null);
   const [powerTreeModalOpen, setPowerTreeModalOpen] = useState(false);
-  const [diffViewMode, setDiffViewMode] = useState<WhatIfDiffViewMode>('diff');
-  const [diffSelectedRowId, setDiffSelectedRowId] = useState<string | null>(null);
-  const [diffOverlayOn, setDiffOverlayOn] = useState(true);
-  const diffOverlayOnRef = useRef(diffOverlayOn);
-  diffOverlayOnRef.current = diffOverlayOn;
-  const [diffExporting, setDiffExporting] = useState(false);
-  const diffExportingRef = useRef(false);
   const [graphDepth, setGraphDepth] = useState(2);
   const [collapseRails, setCollapseRails] = useState(true);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
@@ -630,163 +637,48 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   }, [routeSelection, graph, routeStamp, ipcGeometry, ipcStackup]);
 
   // ---- What-If Change Diff (Changes tab) ----
-  const diffHasMods = (props.removedComponentIds?.size ?? 0) > 0
-    || (props.virtualJumpers?.length ?? 0) > 0
-    || (props.liftedLeads?.length ?? 0) > 0;
-  const whatIfDiff = useMemo(() => buildWhatIfChangeDiff({
+  const {
+    diffViewMode,
+    setDiffViewMode,
+    diffSelectedRowId,
+    diffOverlayOn,
+    setDiffOverlayOn,
+    diffExporting,
+    diffHasMods,
+    whatIfDiff,
+    diffOverlay,
+    handleExportDiff,
+    handleSelectDiffRow,
+  } = useWhatIfDiffState({
     graph,
+    boardName,
+    boardKey,
+    effectiveBoardKey,
+    scenarioName: props.scenarioName,
+    redact,
     removedComponentIds: props.removedComponentIds,
     manualRemovedIds: props.manualRemovedIds,
     reworkRemovedIds: props.reworkRemovedIds,
-    virtualJumpers: props.virtualJumpers,
-    liftedPins: props.liftedLeads,
-    diagnostics: props.jumperDiagnostics,
-    activeRoute: pathFrom.trim() && pathTo.trim()
-      ? { fromSpec: pathFrom.trim(), toSpec: pathTo.trim() } : null,
-    powerTreeRoot: powerTree?.rootLabel
-      && !powerTree.rootLabel.startsWith('All Supply')
-      ? powerTree.rootLabel : null,
-    powerTreeAllDomains: Boolean(
-      powerTree?.rootLabel.startsWith('All Supply'),
-    ),
-    avoidPowerGround: avoidRails,
-    treeDepth,
-    voltageRailsOnly,
-  }), [graph, props.removedComponentIds, props.manualRemovedIds,
-    props.reworkRemovedIds, props.virtualJumpers, props.liftedLeads,
-    props.jumperDiagnostics, pathFrom, pathTo, powerTree,
-    avoidRails, treeDepth, voltageRailsOnly]);
-  const diffOverlay = useMemo(() => buildWhatIfDiffOverlay(
-    graph, whatIfDiff, props.liftedLeads ?? [], {
-      view: diffViewMode, selectedRowId: diffSelectedRowId,
-    },
-  ), [graph, whatIfDiff, props.liftedLeads, diffViewMode, diffSelectedRowId]);
-  // Board swap disposes diff selection/overlay state.
-  useEffect(() => {
-    setDiffSelectedRowId(null);
-    setDiffViewMode('diff');
-    setDiffOverlayOn(true);
-  }, [effectiveBoardKey]);
-  const diffSignature = whatIfDiffSignature({
-    boardKey: boardKey ?? null,
-    scenarioName: props.scenarioName ?? null,
-    removedIds: [...(props.removedComponentIds ?? [])],
     dnpSyncOn: props.whatIf?.dnpSyncOn ?? false,
     jumperSyncOn: props.whatIf?.jumperSyncOn ?? false,
-    jumpers: props.virtualJumpers ?? [],
-    lifted: props.liftedLeads ?? [],
-    routeFrom: pathFrom, routeTo: pathTo, pathMode,
-    powerTreeRoot: powerTree?.rootLabel ?? null,
-    powerTreeAllDomains: Boolean(
-      powerTree?.rootLabel.startsWith('All Supply'),
-    ),
-    avoidPowerGround: avoidRails,
-    treeDepth, voltageRailsOnly,
-    viewMode: diffViewMode,
-    selectedRowId: diffSelectedRowId,
+    virtualJumpers: props.virtualJumpers,
+    liftedLeads: props.liftedLeads,
+    jumperDiagnostics: props.jumperDiagnostics,
+    pathFrom,
+    pathTo,
+    pathMode,
+    powerTree,
+    avoidRails,
+    treeDepth,
+    voltageRailsOnly,
+    onCaptureDiffView: props.onCaptureDiffView,
+    onClearHighlights,
+    onHighlightNet,
+    onFocusElement,
+    onSelectElement,
+    onSelectNetId: setSelectedNetId,
+    onToast,
   });
-  const diffSignatureRef = useRef(diffSignature);
-  diffSignatureRef.current = diffSignature;
-  const handleExportDiff = useCallback(async () => {
-    if (diffExportingRef.current) return;
-    diffExportingRef.current = true;
-    setDiffExporting(true);
-    try {
-      const model: WhatIfDiffExportModel = {
-        boardName,
-        scenarioName: props.scenarioName ?? null,
-        exportedAtIso: new Date().toISOString(),
-        diff: whatIfDiff,
-        viewMode: diffViewMode,
-        selectedRowId: diffSelectedRowId,
-      };
-      await exportWhatIfDiff({
-        model,
-        signature: diffSignatureRef.current,
-        getLiveSignature: () => diffSignatureRef.current,
-        localRedact: redact,
-        boardName,
-        sourceSha256: boardKey
-          || getActiveExportContext().boardIdentity.sourceSha256 || null,
-        captureView: async () => {
-          // Export PNG must show the diff legs: if the overlay is
-          // toggled off, enable it temporarily, wait until the
-          // expected legs are mounted and painted (not a fixed
-          // delay), capture, then restore the user's prior toggle.
-          const priorOverlayOn = diffOverlayOn;
-          try {
-            if (!priorOverlayOn) setDiffOverlayOn(true);
-            const painted = await waitForWhatIfDiffOverlayPaint(
-              diffOverlay.result.legs.map((leg) => leg.legId),
-            );
-            if (!painted) {
-              throw new Error(
-                'Diff overlay did not paint in time for capture.',
-              );
-            }
-            if (!props.onCaptureDiffView) {
-              throw new Error('3D view capture is unavailable.');
-            }
-            return await props.onCaptureDiffView(model);
-          } finally {
-            if (!priorOverlayOn && diffOverlayOnRef.current) {
-              setDiffOverlayOn(false);
-            }
-          }
-        },
-        downloadText: (content, filename, opts) =>
-          downloadTextFile(content, filename, 'text/markdown;charset=utf-8', opts),
-        downloadBundle: (bytes, filename, opts) =>
-          downloadBlobFile(
-            new Blob([bytes.slice().buffer as ArrayBuffer], { type: 'application/zip' }),
-            filename, opts,
-          ),
-        toast: (msg) => onToast?.(msg),
-      });
-    } finally {
-      diffExportingRef.current = false;
-      setDiffExporting(false);
-    }
-  }, [boardKey, boardName, diffOverlay, diffOverlayOn, diffSelectedRowId,
-    diffViewMode, onToast, props, redact, whatIfDiff]);
-  const handleSelectDiffRow = useCallback((row: WhatIfDiffRow | null) => {
-    setDiffSelectedRowId(row?.id ?? null);
-    if (!row) return;
-    setDiffOverlayOn(true);
-    // Focus/highlight the from endpoint (pin pad, component, or
-    // net); All Supply Domains rail rows fall back to the target
-    // rail (toSpec) since their fromSpec is a synthetic label.
-    const ep = diffRowFocusEndpoint(graph, row);
-    if (!ep) {
-      onToast?.(`${row.status}: ${row.fromLabel} → ${row.toLabel}`);
-      return;
-    }
-    if (ep.kind === 'net') {
-      const n = graph.netById.get(ep.id);
-      if (n) {
-        onClearHighlights?.();
-        onHighlightNet(n.id, n.name, nextHighlightColor([]));
-        onFocusElement(n.id);
-        setSelectedNetId(n.id);
-      }
-    } else if (ep.kind === 'pin' || ep.kind === 'lead') {
-      const pin = graph.pinById.get(ep.id);
-      if (pin?.netId) {
-        const n = graph.netById.get(pin.netId);
-        if (n) {
-          onClearHighlights?.();
-          onHighlightNet(n.id, n.name, nextHighlightColor([]));
-        }
-      }
-      onFocusElement(ep.id);
-      onSelectElement?.(ep.id);
-    } else {
-      onFocusElement(ep.id);
-      onSelectElement?.(ep.id);
-    }
-    onToast?.(`${row.status}: ${row.fromLabel} → ${row.toLabel}`);
-  }, [graph, onClearHighlights, onFocusElement, onHighlightNet,
-    onSelectElement, onToast]);
 
   // Publish to App's single overlay slot. Hover/active changes publish
   // a new wrapper around the same routeLegs reference, so the overlay
@@ -1597,35 +1489,42 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             </button>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Connectivity views">
-          {([['nets', 'Nets'], ['graph', 'Graph'], ['path', 'Path'], ['changes', `Changes (${whatIfDiff.rows.length})`], ['checks', `Checks (${graph.checks.length})`], ['saved', 'Saved']] as Array<[TabId, string]>).map(([id, label]) => (
-            <button
-              key={id} type="button" role="tab" aria-selected={id === 'path' ? tab === 'path' && pathMode === 'logical' : tab === id}
-              data-testid={`connectivity-tab-${id}`}
-              onClick={() => {
-                if (id === 'path') setPathMode('logical');
-                if (id === 'changes') {
-                  clearRouteOverlay();
-                  setCopperIslandOverlayOn(false);
-                }
-                setTab(id);
-              }}
-              className={`rounded px-2 py-0.5 text-[11px] ${(id === 'path' ? tab === 'path' && pathMode === 'logical' : tab === id) ? 'bg-cyan-800 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button" role="tab" aria-selected={tab === 'path' && pathMode === 'power'}
-            data-testid="connectivity-tab-power"
-            onClick={() => {
-              setPathMode('power');
-              setTab('path');
+        <div className="flex flex-wrap items-center gap-1">
+          <Tabs
+            ariaLabel="Connectivity views"
+            activeId={activeSubKey}
+            className="flex flex-wrap items-center gap-1"
+            onSelect={(id) => {
+              if (id === 'power') {
+                setPathMode('power');
+                setTab('path');
+                return;
+              }
+              if (id === 'path') setPathMode('logical');
+              if (id === 'changes') {
+                clearRouteOverlay();
+                setCopperIslandOverlayOn(false);
+              }
+              setTab(id as TabId);
             }}
-            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] ${tab === 'path' && pathMode === 'power' ? 'bg-amber-700 text-white' : 'bg-slate-800 text-amber-300 hover:bg-slate-700'}`}
-          >
-            <Zap className="h-3 w-3" /> Power Tree
-          </button>
+            items={[
+              { id: 'nets', testId: 'connectivity-tab-nets', label: 'Nets' },
+              { id: 'graph', testId: 'connectivity-tab-graph', label: 'Graph' },
+              { id: 'path', testId: 'connectivity-tab-path', label: 'Path' },
+              { id: 'changes', testId: 'connectivity-tab-changes', label: `Changes (${whatIfDiff.rows.length})` },
+              { id: 'checks', testId: 'connectivity-tab-checks', label: `Checks (${graph.checks.length})` },
+              { id: 'saved', testId: 'connectivity-tab-saved', label: 'Saved' },
+              {
+                id: 'power',
+                testId: 'connectivity-tab-power',
+                label: (
+                  <>
+                    <Zap className="h-3 w-3" /> Power Tree
+                  </>
+                ),
+              },
+            ]}
+          />
           {highlightedNets.length > 0 && onClearHighlights && (
             <button type="button" className={`${btn} ml-auto text-rose-300`} onClick={onClearHighlights}>
               <Trash2 className="h-3 w-3" /> Clear highlights ({highlightedNets.length})

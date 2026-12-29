@@ -10,6 +10,7 @@ import type {
 } from '@boardui/viewer';
 import type { PluginTabId } from '../core/pluginTypes';
 import type { ActiveNetHighlight } from '../state/viewerStore';
+import { sanitizeSubTab } from '../components/ui/navKeys';
 
 export interface ShareableViewState {
   /** When true, identifying fields (sample, nets, layer ids/names,
@@ -30,6 +31,7 @@ export interface ShareableViewState {
   appearance?: BoardAppearanceOptions;
   selectionId?: string | null;
   activeTab?: PluginTabId;
+  activeSubTab?: string | null;
 }
 
 const VALID_TABS = new Set<PluginTabId>([
@@ -48,6 +50,7 @@ const VALID_TABS = new Set<PluginTabId>([
   'performance',
   'connectivity',
   'review',
+  'rework',
   'present',
   'stats',
 ]);
@@ -124,6 +127,8 @@ export function encodeViewStateHash(state: ShareableViewState): string {
   }
   if (state.selectionId && !redacted) params.set('sel', state.selectionId);
   if (state.activeTab && state.activeTab !== 'bom') params.set('tab', state.activeTab);
+  const validSub = sanitizeSubTab(state.activeTab, state.activeSubTab);
+  if (validSub) params.set('sub', validSub);
   const str = params.toString();
   return str ? `#${str}` : '';
 }
@@ -242,7 +247,29 @@ export function decodeViewStateHash(hash: string): ShareableViewState | null {
   const tab = params.get('tab') as PluginTabId | null;
   if (tab && VALID_TABS.has(tab)) out.activeTab = tab;
 
+  const validSub = sanitizeSubTab(out.activeTab, params.get('sub'));
+  if (validSub) out.activeSubTab = validSub;
+
   return out;
+}
+
+/**
+ * Update `#tab=...&sub=...` in place via history.replaceState without wiping
+ * unrelated hash params (e.g., pending share camera/nets). Safe on file://.
+ */
+export function replaceNavHash(
+  currentHash: string,
+  tab: PluginTabId,
+  subTab?: string | null,
+): string {
+  const params = new URLSearchParams(String(currentHash || '').replace(/^#/, ''));
+  if (tab && tab !== 'bom') params.set('tab', tab);
+  else params.delete('tab');
+  const validSub = sanitizeSubTab(tab, subTab);
+  if (validSub) params.set('sub', validSub);
+  else params.delete('sub');
+  const str = params.toString();
+  return str ? `#${str}` : '';
 }
 
 export function buildShareableUrl(

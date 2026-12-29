@@ -1,9 +1,7 @@
 /**
  * Changes (N) — What-If From-To Change Diff view.
- * Zero state, status filters, collapsible mod ledger, row
- * click-to-focus, Diff | As-Built | What-If view modes, export.
- * Text >= 11px, targets >= 28px, aria-pressed/selected + visible
- * focus rings; slate palette works on light and dark shells.
+ * Reference consumer of semantic design tokens (.pcb-*): guaranteed dark/light
+ * WCAG AA contrast with zero hardcoded dark-tint utility overrides.
  */
 import { useMemo, useState } from 'react';
 import { Download, X } from 'lucide-react';
@@ -23,12 +21,12 @@ const FILTERS: Array<[WhatIfDiffFilter, string]> = [
 ];
 
 const STATUS_STYLE: Record<WhatIfDiffStatus, string> = {
-  severed: 'border-red-700 bg-red-950/70 text-red-200',
-  bridged: 'border-emerald-700 bg-emerald-950/70 text-emerald-200',
-  rerouted: 'border-amber-700 bg-amber-950/70 text-amber-200',
-  'rail-lost': 'border-red-700 bg-red-950/70 text-red-200',
-  'rail-gained': 'border-emerald-700 bg-emerald-950/70 text-emerald-200',
-  reparented: 'border-amber-700 bg-amber-950/70 text-amber-200',
+  severed: 'pcb-badge-danger',
+  bridged: 'pcb-badge-ok',
+  rerouted: 'pcb-badge-warn',
+  'rail-lost': 'pcb-badge-danger',
+  'rail-gained': 'pcb-badge-ok',
+  reparented: 'pcb-badge-warn',
 };
 
 export function filterDiffRows(
@@ -39,16 +37,14 @@ export function filterDiffRows(
   return rows.filter((r) => r.status === filter);
 }
 
-const btn = 'inline-flex min-h-[28px] items-center gap-1 rounded border '
-  + 'border-slate-600 bg-slate-800 px-2 py-1 text-[11px] text-slate-100 '
-  + 'hover:bg-slate-700 focus:outline-none focus-visible:ring-2 '
-  + 'focus-visible:ring-cyan-400 disabled:opacity-40';
-const chip = (active: boolean) => 'inline-flex min-h-[28px] items-center '
-  + 'rounded-full border px-2.5 py-1 text-[11px] font-medium '
-  + 'focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 '
-  + (active
-    ? 'border-cyan-500 bg-cyan-900/80 text-cyan-50'
-    : 'border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700');
+const btn = 'pcb-control inline-flex min-h-[28px] items-center gap-1 rounded '
+  + 'px-2 py-1 text-[11px] focus:outline-none '
+  + 'focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-40';
+const chip = (active: boolean) =>
+  (active ? 'pcb-chip-active' : 'pcb-chip')
+  + ' inline-flex min-h-[28px] items-center rounded-full px-2.5 py-1 '
+  + 'text-[11px] font-medium focus:outline-none focus-visible:ring-2 '
+  + 'focus-visible:ring-cyan-400';
 
 export interface WhatIfDiffTabProps {
   diff: WhatIfChangeDiff;
@@ -74,9 +70,9 @@ export function WhatIfDiffTab(props: WhatIfDiffTabProps) {
 
   if (!props.hasMods) {
     return (
-      <div className="space-y-2 p-3 text-[11px] text-slate-300"
+      <div className="pcb-text-secondary space-y-2 p-3 text-[11px]"
         data-testid="whatif-diff-zero">
-        <p className="font-semibold text-slate-100">
+        <p className="pcb-text-primary font-semibold">
           No what-if mods active.
         </p>
         <p>
@@ -93,13 +89,13 @@ export function WhatIfDiffTab(props: WhatIfDiffTabProps) {
   }
 
   return (
-    <div className="space-y-2 p-2.5 text-[11px] text-slate-200"
+    <div className="pcb-text-secondary space-y-2 p-2.5 text-[11px]"
       data-testid="whatif-diff-tab">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-semibold text-rose-200">
+        <span className="pcb-text-critical font-semibold">
           WHAT-IF: {diff.rows.length} change{diff.rows.length === 1 ? '' : 's'}
         </span>
-        <span className="text-slate-400">
+        <span className="pcb-text-muted">
           {diff.unchangedCount} unchanged omitted
           {diff.truncated ? ' · truncated at caps' : ''}
         </span>
@@ -136,7 +132,7 @@ export function WhatIfDiffTab(props: WhatIfDiffTabProps) {
           3D overlay {props.overlayOn ? 'on' : 'off'}
         </button>
         {props.overlayOn && props.showingLabel && (
-          <span className="text-slate-400" data-testid="whatif-diff-showing">
+          <span className="pcb-text-muted" data-testid="whatif-diff-showing">
             {props.showingLabel}
           </span>
         )}
@@ -152,12 +148,12 @@ export function WhatIfDiffTab(props: WhatIfDiffTabProps) {
         </button>
       </div>
 
-      <details className="rounded border border-slate-700 bg-slate-900/70 px-2 py-1"
+      <details className="pcb-card rounded px-2 py-1"
         data-testid="whatif-diff-ledger">
-        <summary className="min-h-[28px] cursor-pointer py-1 font-medium text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
+        <summary className="pcb-text-primary min-h-[28px] cursor-pointer py-1 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
           Mod ledger
         </summary>
-        <ul className="space-y-0.5 pb-1 text-slate-300">
+        <ul className="pcb-text-secondary space-y-0.5 pb-1">
           <li>Manual removals: {diff.ledger.manualRemoved.join(', ') || 'none'}</li>
           <li>Rework DNP removals: {diff.ledger.reworkRemoved.join(', ') || 'none'}</li>
           {diff.ledger.jumpers.map((j) => (
@@ -173,14 +169,14 @@ export function WhatIfDiffTab(props: WhatIfDiffTabProps) {
             </li>
           ))}
           {diff.ledger.skipped.map((m) => (
-            <li key={m} className="text-amber-300">Skipped: {m}</li>
+            <li key={m} className="pcb-text-warn">Skipped: {m}</li>
           ))}
-          <li className="text-slate-400">{diff.ledger.cutTraceNote}</li>
+          <li className="pcb-text-muted">{diff.ledger.cutTraceNote}</li>
         </ul>
       </details>
 
       {rows.length === 0 ? (
-        <p className="text-slate-400" data-testid="whatif-diff-empty">
+        <p className="pcb-text-muted" data-testid="whatif-diff-empty">
           No {filter === 'all' ? '' : `${filter} `}changes — every
           evaluated from-to pair is unchanged under these mods.
         </p>
@@ -196,43 +192,43 @@ export function WhatIfDiffTab(props: WhatIfDiffTabProps) {
                   data-testid="whatif-diff-row"
                   data-status={row.status}
                   onClick={() => props.onSelectRow(selected ? null : row)}
-                  className={'block min-h-[28px] w-full rounded border px-2 py-1.5 '
+                  className={
+                    (selected ? 'pcb-card-selected' : 'pcb-card')
+                    + ' block min-h-[28px] w-full rounded px-2 py-1.5 '
                     + 'text-left text-[11px] focus:outline-none '
-                    + 'focus-visible:ring-2 focus-visible:ring-cyan-400 '
-                    + (selected
-                      ? 'border-cyan-400 bg-cyan-950/60'
-                      : 'border-slate-700 bg-slate-900/80 hover:bg-slate-800')}
+                    + 'focus-visible:ring-2 focus-visible:ring-cyan-400'
+                  }
                 >
                   <span className="flex flex-wrap items-center gap-1.5">
-                    <span className={`rounded border px-1.5 py-0.5 font-semibold ${STATUS_STYLE[row.status]}`}>
+                    <span className={`rounded px-1.5 py-0.5 font-semibold ${STATUS_STYLE[row.status]}`}>
                       {row.status}
                     </span>
-                    <span className="font-mono text-slate-100">
+                    <span className="pcb-text-primary font-mono">
                       {row.fromLabel} → {row.toLabel}
                     </span>
                     {row.lengthDeltaMm !== null && (
-                      <span className="text-slate-400">
+                      <span className="pcb-text-muted">
                         Δ {row.lengthDeltaMm >= 0 ? '+' : ''}
                         {row.lengthDeltaMm.toFixed(2)} mm
                       </span>
                     )}
                     {row.causesEstimated && (
-                      <span className="rounded border border-amber-700 px-1.5 py-0.5 text-amber-200">
+                      <span className="pcb-badge-warn rounded px-1.5 py-0.5">
                         attribution estimated
                       </span>
                     )}
                   </span>
                   {(props.viewMode !== 'what-if') && (
-                    <span className="mt-0.5 block font-mono text-red-300/90">
+                    <span className="pcb-text-danger mt-0.5 block font-mono">
                       as-built: {row.baselineChain.join(' → ') || '(no path)'}
                     </span>
                   )}
                   {(props.viewMode !== 'as-built') && (
-                    <span className="mt-0.5 block font-mono text-emerald-300/90">
+                    <span className="pcb-text-ok mt-0.5 block font-mono">
                       what-if: {row.effectiveChain.join(' → ') || '(no path)'}
                     </span>
                   )}
-                  <span className="mt-0.5 block text-slate-400">
+                  <span className="pcb-text-muted mt-0.5 block">
                     Causes: {row.causes.join(', ') || '—'}
                     {row.estimatedNote ? ` · ${row.estimatedNote}` : ''}
                   </span>

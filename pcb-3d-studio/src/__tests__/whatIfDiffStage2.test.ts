@@ -167,6 +167,9 @@ describe('diff overlay', () => {
     const src = readFileSync(
       new URL('../plugins/connectivity/ConnectivityPanel.tsx', import.meta.url),
       'utf8',
+    ) + '\n' + readFileSync(
+      new URL('../plugins/connectivity/useWhatIfDiffState.ts', import.meta.url),
+      'utf8',
     );
     expect(src).toContain('prevLiftedRef');
     expect(src).toContain('restoredRef');

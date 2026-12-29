@@ -202,7 +202,8 @@ import {
   type FormattedElementCoords,
 } from './utils/exportPipeline';
 import { applyPcbTheme, subscribeToThemeSync, togglePcbTheme, type PcbThemeMode } from './utils/themeSync';
-import { decodeViewStateHash, type ShareableViewState } from './utils/urlState';
+import { decodeViewStateHash, replaceNavHash, type ShareableViewState } from './utils/urlState';
+import { formatSubTabLabel } from './components/ui/navKeys';
 import {
   CROSS_PROBE_TTL_MS,
   boardHashesForNames,
@@ -333,6 +334,11 @@ export default function App() {
   const pendingShareStateRef = useRef<ShareableViewState | null>(
     typeof window !== 'undefined' ? decodeViewStateHash(window.location.hash) : null,
   );
+  const [connectivitySubTab, setConnectivitySubTab] = useState<string | null>(
+    () => (pendingShareStateRef.current?.activeTab === 'connectivity'
+      ? (pendingShareStateRef.current?.activeSubTab ?? null)
+      : null),
+  );
   const [themeMode, setThemeMode] = useState<PcbThemeMode>(() => applyPcbTheme());
   const [dragActive, setDragActive] = useState(false);
   // Batch 2B first-run hint (dismissible, persisted).
@@ -433,6 +439,18 @@ export default function App() {
     setReworkMods(loaded);
     setActiveReworkModId(loaded[0]?.id ?? null);
   }, [reworkBoardKey]);
+  const activeSubTab = state.activeTab === 'connectivity' ? connectivitySubTab : null;
+  // Persist tool & sub-tab in URL hash without disturbing unrelated share params.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !state.boardSha256) return;
+    try {
+      const nextHash = replaceNavHash(window.location.hash, state.activeTab, activeSubTab);
+      if (nextHash !== window.location.hash) {
+        const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
+        window.history.replaceState(null, '', nextUrl);
+      }
+    } catch { /* file:// or sandboxed history */ }
+  }, [state.activeTab, activeSubTab, state.boardSha256]);
   const handleChangeReworkMods = useCallback((next: ReworkMod[]) => {
     setReworkMods(next);
     saveReworkMods(reworkBoardKey, next);
@@ -3415,6 +3433,7 @@ export default function App() {
         <WorkspaceInspector
           key={state.session.id}
           activeTab={state.activeTab}
+          subTabLabel={formatSubTabLabel(state.activeTab, activeSubTab)}
           sidebarOpen={state.sidebarOpen}
           onSelectTab={(tab) => state.setActiveTab(tab)}
           onToggleSidebar={(open) => state.setSidebarOpen(open ?? !state.sidebarOpen)}
@@ -3986,6 +4005,8 @@ export default function App() {
                     overlayPick={overlayPick}
                     onExportRouteSnapshot={captureRouteSnapshot}
                     onCaptureDiffView={captureDiffView}
+                    initialSubTab={connectivitySubTab}
+                    onSubTabChange={setConnectivitySubTab}
                     onCreateFinding={(draft) => {
                       setPendingFindingDraft({
                         ...draft,

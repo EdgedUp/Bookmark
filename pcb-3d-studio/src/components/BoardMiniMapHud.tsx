@@ -249,7 +249,7 @@ export function BoardMiniMapHud({
         data-testid="board-minimap-toggle"
         data-camera-nav-ignore
         onClick={() => setCollapsed(false)}
-        className="absolute bottom-3 left-3 z-20 inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900/90 px-2 py-1 text-[11px] font-medium text-slate-200 shadow-lg backdrop-blur hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        className="absolute bottom-3 left-3 z-20 hidden min-h-[28px] items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900/90 px-2 py-1 text-[11px] font-medium text-slate-200 shadow-lg backdrop-blur hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:inline-flex"
         title="Show board orientation mini-map"
       >
         <Compass className="h-3 w-3 text-cyan-400" />
@@ -262,7 +262,7 @@ export function BoardMiniMapHud({
     <div
       data-testid="board-minimap-hud"
       data-camera-nav-ignore
-      className="absolute bottom-3 left-3 z-20 overflow-hidden rounded-lg border border-slate-700/80 bg-slate-950/90 shadow-xl backdrop-blur"
+      className="absolute bottom-3 left-3 z-20 hidden overflow-hidden rounded-lg border border-slate-700/80 bg-slate-950/90 shadow-xl backdrop-blur sm:block"
     >
       <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-300">
         <span className="inline-flex items-center gap-1">

@@ -2,19 +2,208 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================================
+ * Semantic Design Tokens (Stage 2 / #7)
+ * Single source of truth for dark (default) and light themes.
+ * Every fg/bg pair is verified WCAG AA (>= 4.5:1 text, >= 3:1 UI borders)
+ * by src/__tests__/designTokens.test.ts.
+ * Zero !important declarations in theme overrides: :root[data-theme='light']
+ * rules rely on specificity (0,3,0) after @tailwind utilities (0,1,0).
+ * ============================================================================ */
 :root {
   color-scheme: dark;
   --pcb-bg: #020617;
   --pcb-surface: #0f172a;
   --pcb-surface-muted: #1e293b;
+  --pcb-surface-hover: #334155;
   --pcb-border: #334155;
+  --pcb-border-strong: #64748b;
+  --pcb-control-border: #64748b;
+  --pcb-divider: #1e293b;
   --pcb-text: #f1f5f9;
+  --pcb-text-secondary: #cbd5e1;
   --pcb-text-muted: #94a3b8;
+  --pcb-focus: #22d3ee;
+
+  --pcb-info-bg: #083344;
+  --pcb-info-bg-strong: #164e63;
+  --pcb-info-text: #cffafe;
+  --pcb-info-border: #0891b2;
+  --pcb-info-inline-text: #67e8f9;
+
+  --pcb-warn-bg: #451a03;
+  --pcb-warn-text: #fef3c7;
+  --pcb-warn-border: #d97706;
+  --pcb-warn-inline-text: #fcd34d;
+
+  --pcb-ok-bg: #022c22;
+  --pcb-ok-text: #a7f3d0;
+  --pcb-ok-border: #059669;
+  --pcb-ok-inline-text: #6ee7b7;
+
+  --pcb-danger-bg: #450a0a;
+  --pcb-danger-text: #fecaca;
+  --pcb-danger-border: #dc2626;
+  --pcb-danger-inline-text: #fca5a5;
+
+  --pcb-critical-bg: #4c0519;
+  --pcb-critical-text: #ffe4e6;
+  --pcb-critical-border: #e11d48;
+  --pcb-critical-inline-text: #fda4af;
+
+  --pcb-special-bg: #4a044e;
+  --pcb-special-text: #f5d0fe;
+  --pcb-special-border: #c026d3;
+
+  --pcb-accent-fill: #0e7490;
+  --pcb-ok-fill: #047857;
+  --pcb-badge-rose-bg: #e11d48;
+  --pcb-badge-amber-bg: #b45309;
+  --pcb-on-saturated: #ffffff;
+
+  --pcb-viewer-bg: radial-gradient(circle at 50% 40%, #242936 0%, #11151d 100%);
+  --pcb-scrollbar-track: #0f172a;
+  --pcb-scrollbar-thumb: #334155;
+  --pcb-scrollbar-thumb-hover: #475569;
+}
+
+/* Light-mode Aerospace Slate theme synced with dla-milspec-theme-v1 */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --pcb-bg: #f1f5f9;
+  --pcb-surface: #ffffff;
+  --pcb-surface-muted: #e2e8f0;
+  --pcb-surface-hover: #cbd5e1;
+  --pcb-border: #cbd5e1;
+  --pcb-border-strong: #94a3b8;
+  --pcb-control-border: #64748b;
+  --pcb-divider: #e2e8f0;
+  --pcb-text: #0f172a;
+  --pcb-text-secondary: #1e293b;
+  --pcb-text-muted: #475569;
+  --pcb-focus: #0284c7;
+
+  --pcb-info-bg: #e0f2fe;
+  --pcb-info-bg-strong: #cffafe;
+  --pcb-info-text: #075985;
+  --pcb-info-border: #0891b2;
+  --pcb-info-inline-text: #0369a1;
+
+  --pcb-warn-bg: #fef3c7;
+  --pcb-warn-text: #92400e;
+  --pcb-warn-border: #d97706;
+  --pcb-warn-inline-text: #b45309;
+
+  --pcb-ok-bg: #d1fae5;
+  --pcb-ok-text: #065f46;
+  --pcb-ok-border: #059669;
+  --pcb-ok-inline-text: #047857;
+
+  --pcb-danger-bg: #fee2e2;
+  --pcb-danger-text: #991b1b;
+  --pcb-danger-border: #dc2626;
+  --pcb-danger-inline-text: #991b1b;
+
+  --pcb-critical-bg: #ffe4e6;
+  --pcb-critical-text: #9f1239;
+  --pcb-critical-border: #e11d48;
+  --pcb-critical-inline-text: #be123c;
+
+  --pcb-special-bg: #fae8ff;
+  --pcb-special-text: #86198f;
+  --pcb-special-border: #c026d3;
+
+  --pcb-accent-fill: #0e7490;
+  --pcb-ok-fill: #047857;
+  --pcb-badge-rose-bg: #e11d48;
+  --pcb-badge-amber-bg: #b45309;
+  --pcb-on-saturated: #ffffff;
+
+  --pcb-viewer-bg: radial-gradient(circle at 50% 40%, #e2e8f0 0%, #cbd5e1 100%);
+  --pcb-scrollbar-track: #e2e8f0;
+  --pcb-scrollbar-thumb: #94a3b8;
+  --pcb-scrollbar-thumb-hover: #64748b;
+}
+
+/* Reusable semantic component classes (dark & light native, zero remaps needed) */
+@layer components {
+  .pcb-card {
+    background-color: var(--pcb-surface);
+    border: 1px solid var(--pcb-control-border);
+    color: var(--pcb-text);
+  }
+  .pcb-card:hover {
+    background-color: var(--pcb-surface-muted);
+  }
+  .pcb-card-selected {
+    background-color: var(--pcb-info-bg);
+    border: 1px solid var(--pcb-info-border);
+    color: var(--pcb-text);
+  }
+  .pcb-control {
+    background-color: var(--pcb-surface-muted);
+    border: 1px solid var(--pcb-control-border);
+    color: var(--pcb-text);
+  }
+  .pcb-control:hover:not(:disabled) {
+    background-color: var(--pcb-surface-hover);
+  }
+  .pcb-chip {
+    background-color: var(--pcb-surface-muted);
+    border: 1px solid var(--pcb-control-border);
+    color: var(--pcb-text-secondary);
+  }
+  .pcb-chip:hover:not(:disabled) {
+    background-color: var(--pcb-surface-hover);
+  }
+  .pcb-chip-active {
+    background-color: var(--pcb-info-bg-strong);
+    border: 1px solid var(--pcb-info-border);
+    color: var(--pcb-info-text);
+  }
+  .pcb-badge-danger {
+    background-color: var(--pcb-danger-bg);
+    border: 1px solid var(--pcb-danger-border);
+    color: var(--pcb-danger-text);
+  }
+  .pcb-badge-ok {
+    background-color: var(--pcb-ok-bg);
+    border: 1px solid var(--pcb-ok-border);
+    color: var(--pcb-ok-text);
+  }
+  .pcb-badge-warn {
+    background-color: var(--pcb-warn-bg);
+    border: 1px solid var(--pcb-warn-border);
+    color: var(--pcb-warn-text);
+  }
+  .pcb-badge-info {
+    background-color: var(--pcb-info-bg);
+    border: 1px solid var(--pcb-info-border);
+    color: var(--pcb-info-text);
+  }
+  .pcb-badge-critical {
+    background-color: var(--pcb-critical-bg);
+    border: 1px solid var(--pcb-critical-border);
+    color: var(--pcb-critical-text);
+  }
+  .pcb-badge-special {
+    background-color: var(--pcb-special-bg);
+    border: 1px solid var(--pcb-special-border);
+    color: var(--pcb-special-text);
+  }
+  .pcb-text-primary { color: var(--pcb-text); }
+  .pcb-text-secondary { color: var(--pcb-text-secondary); }
+  .pcb-text-muted { color: var(--pcb-text-muted); }
+  .pcb-text-danger { color: var(--pcb-danger-inline-text); }
+  .pcb-text-ok { color: var(--pcb-ok-inline-text); }
+  .pcb-text-warn { color: var(--pcb-warn-inline-text); }
+  .pcb-text-critical { color: var(--pcb-critical-inline-text); }
+  .pcb-text-info { color: var(--pcb-info-inline-text); }
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #334155 #0f172a;
+  scrollbar-color: var(--pcb-scrollbar-thumb) var(--pcb-scrollbar-track);
 }
 
 ::-webkit-scrollbar {
@@ -23,55 +212,33 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: var(--pcb-scrollbar-track);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: var(--pcb-scrollbar-thumb);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: var(--pcb-scrollbar-thumb-hover);
 }
 
 board-viewer {
   display: block;
   width: 100%;
   height: 100%;
-  background: radial-gradient(circle at 50% 40%, #242936 0%, #11151d 100%);
+  background: var(--pcb-viewer-bg);
 }
 
-/* Light-mode Aerospace Slate theme override synced with dla-milspec-theme-v1 */
-:root[data-theme='light'] {
-  color-scheme: light;
-  --pcb-bg: #f1f5f9;
-  --pcb-surface: #ffffff;
-  --pcb-surface-muted: #e2e8f0;
-  --pcb-border: #cbd5e1;
-  --pcb-text: #0f172a;
-  --pcb-text-muted: #475569;
-}
-
-:root[data-theme='light'] board-viewer {
-  background: radial-gradient(circle at 50% 40%, #e2e8f0 0%, #cbd5e1 100%);
-}
-
-:root[data-theme='light'] * {
-  scrollbar-color: #94a3b8 #e2e8f0;
-}
-
-:root[data-theme='light'] ::-webkit-scrollbar-track {
-  background: #e2e8f0;
-}
-
-:root[data-theme='light'] ::-webkit-scrollbar-thumb {
-  background: #94a3b8;
-}
-
+/* ============================================================================
+ * Legacy Tailwind light-theme token compatibility layer
+ * Driven strictly by var(--pcb-*) tokens with ZERO !important declarations.
+ * Keeps existing dark-authored panels AA-compliant until migrated to .pcb-*.
+ * ============================================================================ */
 :root[data-theme='light'] body {
-  background-color: #f1f5f9 !important;
-  color: #0f172a !important;
+  background-color: var(--pcb-bg);
+  color: var(--pcb-text);
 }
 
 :root[data-theme='light'] .bg-slate-950,
@@ -83,7 +250,7 @@ board-viewer {
 :root[data-theme='light'] .bg-slate-950\/50,
 :root[data-theme='light'] .bg-slate-950\/40,
 :root[data-theme='light'] .bg-slate-950\/30 {
-  background-color: #f1f5f9 !important;
+  background-color: var(--pcb-bg);
 }
 
 :root[data-theme='light'] .bg-slate-900,
@@ -97,7 +264,7 @@ board-viewer {
 :root[data-theme='light'] .bg-slate-900\/50,
 :root[data-theme='light'] .bg-slate-900\/40,
 :root[data-theme='light'] .bg-slate-900\/30 {
-  background-color: #ffffff !important;
+  background-color: var(--pcb-surface);
 }
 
 :root[data-theme='light'] .bg-slate-800,
@@ -106,7 +273,7 @@ board-viewer {
 :root[data-theme='light'] .bg-slate-800\/60,
 :root[data-theme='light'] .bg-slate-800\/50,
 :root[data-theme='light'] .bg-slate-700 {
-  background-color: #e2e8f0 !important;
+  background-color: var(--pcb-surface-muted);
 }
 
 :root[data-theme='light'] .hover\:bg-slate-700:hover,
@@ -114,69 +281,61 @@ board-viewer {
 :root[data-theme='light'] .hover\:bg-slate-800\/60:hover,
 :root[data-theme='light'] .hover\:bg-slate-800\/50:hover,
 :root[data-theme='light'] .hover\:bg-slate-800\/40:hover {
-  background-color: #cbd5e1 !important;
+  background-color: var(--pcb-surface-hover);
 }
 
 :root[data-theme='light'] .border-slate-800,
 :root[data-theme='light'] .border-slate-800\/80 {
-  border-color: #cbd5e1 !important;
+  border-color: var(--pcb-border);
 }
 
 :root[data-theme='light'] .border-slate-700,
 :root[data-theme='light'] .border-slate-700\/80,
 :root[data-theme='light'] .border-slate-700\/70,
 :root[data-theme='light'] .border-slate-600 {
-  border-color: #94a3b8 !important;
+  border-color: var(--pcb-control-border);
 }
 
 :root[data-theme='light'] kbd {
-  background-color: #e2e8f0 !important;
-  border-color: #94a3b8 !important;
-  color: #1e293b !important;
+  background-color: var(--pcb-surface-muted);
+  border-color: var(--pcb-border-strong);
+  color: var(--pcb-text-secondary);
 }
 
 :root[data-theme='light'] .divide-slate-800 > :not([hidden]) ~ :not([hidden]) {
-  border-color: #e2e8f0 !important;
+  border-color: var(--pcb-divider);
 }
 
 :root[data-theme='light'] .text-white,
 :root[data-theme='light'] .text-slate-50,
 :root[data-theme='light'] .text-slate-100,
 :root[data-theme='light'] .text-slate-200 {
-  color: #0f172a !important;
+  color: var(--pcb-text);
 }
 
 :root[data-theme='light'] .text-slate-300 {
-  color: #1e293b !important;
-}
-
-/* Saturated badge/button fills keep true white text in light theme
-   (the blanket .text-white remap above would drop rose-600 to ~3.8:1).
-   Cyan/emerald 600 + white is <4.5:1, so darken those fills a step. */
-:root[data-theme='light'] .bg-rose-600.text-white,
-:root[data-theme='light'] .bg-amber-700.text-white {
-  color: #ffffff !important;
-}
-
-:root[data-theme='light'] .bg-cyan-600.text-white {
-  background-color: #0e7490 !important;
-  color: #ffffff !important;
-}
-
-:root[data-theme='light'] .bg-emerald-600.text-white {
-  background-color: #047857 !important;
-  color: #ffffff !important;
+  color: var(--pcb-text-secondary);
 }
 
 :root[data-theme='light'] .text-slate-400,
 :root[data-theme='light'] .text-slate-500 {
-  color: #475569 !important;
+  color: var(--pcb-text-muted);
 }
 
-:root[data-theme='light'] .text-cyan-200,
-:root[data-theme='light'] .text-cyan-300,
-:root[data-theme='light'] .text-cyan-400 {
-  color: #0369a1 !important;
+/* Saturated badge/button fills retain true white text in light theme. */
+:root[data-theme='light'] .bg-rose-600.text-white,
+:root[data-theme='light'] .bg-amber-700.text-white {
+  color: var(--pcb-on-saturated);
+}
+
+:root[data-theme='light'] .bg-cyan-600.text-white {
+  background-color: var(--pcb-accent-fill);
+  color: var(--pcb-on-saturated);
+}
+
+:root[data-theme='light'] .bg-emerald-600.text-white {
+  background-color: var(--pcb-ok-fill);
+  color: var(--pcb-on-saturated);
 }
 
 :root[data-theme='light'] .bg-cyan-950,
@@ -186,61 +345,38 @@ board-viewer {
 :root[data-theme='light'] .bg-cyan-950\/40,
 :root[data-theme='light'] .bg-cyan-950\/30,
 :root[data-theme='light'] .bg-cyan-950\/20 {
-  background-color: #e0f2fe !important;
+  background-color: var(--pcb-info-bg);
+}
+
+:root[data-theme='light'] .bg-cyan-900\/80 {
+  background-color: var(--pcb-info-bg-strong);
 }
 
 :root[data-theme='light'] .bg-amber-950,
-:root[data-theme='light'] .bg-amber-950\/90,
-:root[data-theme='light'] .bg-amber-950\/60 {
-  background-color: #fef3c7 !important;
-}
-
-:root[data-theme='light'] .bg-emerald-950,
-:root[data-theme='light'] .bg-emerald-950\/95,
-:root[data-theme='light'] .bg-emerald-950\/60 {
-  background-color: #d1fae5 !important;
-}
-
-:root[data-theme='light'] .bg-rose-950,
-:root[data-theme='light'] .bg-rose-950\/95,
-:root[data-theme='light'] .bg-rose-950\/90 {
-  background-color: #ffe4e6 !important;
-}
-
-:root[data-theme='light'] .text-emerald-300,
-:root[data-theme='light'] .text-emerald-400 {
-  color: #047857 !important;
-}
-
-:root[data-theme='light'] .text-amber-200,
-:root[data-theme='light'] .text-amber-300,
-:root[data-theme='light'] .text-amber-400 {
-  color: #b45309 !important;
-}
-
-:root[data-theme='light'] .text-rose-300,
-:root[data-theme='light'] .text-rose-400 {
-  color: #be123c !important;
-}
-
-
-/* Batch 1B targeted light-theme contrast (WCAG AA): Rework controls,
-   Review approval-gate banner, toast queue, redaction pill, dock
-   chips. Dark pairs already pass; these map the pale-on-dark text
-   and translucent dark fills those surfaces use to light pairs
-   verified >= 4.5:1 (text) / >= 3:1 (UI borders). */
 :root[data-theme='light'] .bg-amber-950\/15,
 :root[data-theme='light'] .bg-amber-950\/20,
 :root[data-theme='light'] .bg-amber-950\/25,
 :root[data-theme='light'] .bg-amber-950\/30,
 :root[data-theme='light'] .bg-amber-950\/40,
 :root[data-theme='light'] .bg-amber-950\/50,
+:root[data-theme='light'] .bg-amber-950\/60,
 :root[data-theme='light'] .bg-amber-950\/70,
 :root[data-theme='light'] .bg-amber-950\/80,
+:root[data-theme='light'] .bg-amber-950\/90,
 :root[data-theme='light'] .bg-amber-950\/95 {
-  background-color: #fef3c7 !important;
+  background-color: var(--pcb-warn-bg);
 }
 
+:root[data-theme='light'] .bg-emerald-950,
+:root[data-theme='light'] .bg-emerald-950\/40,
+:root[data-theme='light'] .bg-emerald-950\/50,
+:root[data-theme='light'] .bg-emerald-950\/60,
+:root[data-theme='light'] .bg-emerald-950\/70,
+:root[data-theme='light'] .bg-emerald-950\/95 {
+  background-color: var(--pcb-ok-bg);
+}
+
+:root[data-theme='light'] .bg-rose-950,
 :root[data-theme='light'] .bg-rose-950\/20,
 :root[data-theme='light'] .bg-rose-950\/30,
 :root[data-theme='light'] .bg-rose-950\/35,
@@ -249,75 +385,76 @@ board-viewer {
 :root[data-theme='light'] .bg-rose-950\/60,
 :root[data-theme='light'] .bg-rose-950\/70,
 :root[data-theme='light'] .bg-rose-950\/75,
-:root[data-theme='light'] .bg-rose-950\/80 {
-  background-color: #ffe4e6 !important;
-}
-
-:root[data-theme='light'] .bg-emerald-950\/40,
-:root[data-theme='light'] .bg-emerald-950\/50,
-:root[data-theme='light'] .bg-emerald-950\/70 {
-  background-color: #d1fae5 !important;
+:root[data-theme='light'] .bg-rose-950\/80,
+:root[data-theme='light'] .bg-rose-950\/90,
+:root[data-theme='light'] .bg-rose-950\/95 {
+  background-color: var(--pcb-critical-bg);
 }
 
 :root[data-theme='light'] .bg-red-950\/50,
 :root[data-theme='light'] .bg-red-950\/70 {
-  background-color: #fee2e2 !important;
-}
-
-:root[data-theme='light'] .bg-cyan-900\/80 {
-  background-color: #cffafe !important;
-}
-
-:root[data-theme='light'] .bg-cyan-950\/60 {
-  background-color: #ecfeff !important;
+  background-color: var(--pcb-danger-bg);
 }
 
 :root[data-theme='light'] .bg-fuchsia-950\/50 {
-  background-color: #fae8ff !important;
+  background-color: var(--pcb-special-bg);
+}
+
+:root[data-theme='light'] .text-cyan-50,
+:root[data-theme='light'] .text-cyan-100 {
+  color: var(--pcb-info-text);
+}
+
+:root[data-theme='light'] .text-cyan-200,
+:root[data-theme='light'] .text-cyan-300,
+:root[data-theme='light'] .text-cyan-400 {
+  color: var(--pcb-info-inline-text);
+}
+
+:root[data-theme='light'] .text-emerald-200,
+:root[data-theme='light'] .text-emerald-300\/90 {
+  color: var(--pcb-ok-text);
+}
+
+:root[data-theme='light'] .text-emerald-300,
+:root[data-theme='light'] .text-emerald-400 {
+  color: var(--pcb-ok-inline-text);
 }
 
 :root[data-theme='light'] .text-amber-100,
 :root[data-theme='light'] .text-amber-200 {
-  color: #92400e !important;
+  color: var(--pcb-warn-text);
+}
+
+:root[data-theme='light'] .text-amber-300,
+:root[data-theme='light'] .text-amber-400 {
+  color: var(--pcb-warn-inline-text);
 }
 
 :root[data-theme='light'] .text-rose-100,
 :root[data-theme='light'] .text-rose-200 {
-  color: #9f1239 !important;
+  color: var(--pcb-critical-text);
 }
 
-:root[data-theme='light'] .text-cyan-100,
-:root[data-theme='light'] .text-cyan-50 {
-  color: #075985 !important;
+:root[data-theme='light'] .text-rose-300,
+:root[data-theme='light'] .text-rose-400 {
+  color: var(--pcb-critical-inline-text);
 }
 
 :root[data-theme='light'] .text-red-200,
 :root[data-theme='light'] .text-red-300,
 :root[data-theme='light'] .text-red-300\/90 {
-  color: #991b1b !important;
-}
-
-:root[data-theme='light'] .text-emerald-200,
-:root[data-theme='light'] .text-emerald-300\/90 {
-  color: #065f46 !important;
+  color: var(--pcb-danger-text);
 }
 
 :root[data-theme='light'] .text-fuchsia-200,
 :root[data-theme='light'] .text-fuchsia-300 {
-  color: #86198f !important;
-}
-
-/* Essential control borders >= 3:1 on white (was #94a3b8, 2.56:1). */
-:root[data-theme='light'] .border-slate-700,
-:root[data-theme='light'] .border-slate-700\/80,
-:root[data-theme='light'] .border-slate-700\/70,
-:root[data-theme='light'] .border-slate-600 {
-  border-color: #64748b !important;
+  color: var(--pcb-special-text);
 }
 
 :root[data-theme='light'] .placeholder-slate-400::placeholder,
 :root[data-theme='light'] .placeholder-slate-500::placeholder {
-  color: #475569 !important;
+  color: var(--pcb-text-muted);
 }
 
 /* Anchored 3D widget styles */
@@ -333,7 +470,7 @@ board-viewer {
 
 /* Batch 2B a11y: visible keyboard focus + reduced motion. */
 :focus-visible {
-  outline: 2px solid #22d3ee;
+  outline: 2px solid var(--pcb-focus);
   outline-offset: 1px;
 }
 

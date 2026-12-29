@@ -273,9 +273,11 @@ describe('Batch 3A P1/P2 review fixes', () => {
     ]) {
       expect(css).toContain(`:root[data-theme='light'] ${sel}`);
     }
-    // Cyan/emerald 600 + white is <4.5:1; fills darken one step.
-    expect(css).toContain('background-color: #0e7490 !important');
-    expect(css).toContain('background-color: #047857 !important');
+    // Cyan/emerald 600 + white is <4.5:1; fills darken one step via semantic tokens.
+    expect(css).toContain('--pcb-accent-fill: #0e7490');
+    expect(css).toContain('--pcb-ok-fill: #047857');
+    expect(css).toContain('background-color: var(--pcb-accent-fill)');
+    expect(css).toContain('background-color: var(--pcb-ok-fill)');
   });
 
   it('All Tools is a dialog (filter input + pin toggles), not a menu', () => {

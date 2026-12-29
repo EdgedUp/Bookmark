@@ -179,7 +179,7 @@ export function AppGlobalOverlays({
       {resolveToastDisplay(toasts, toastMessage) === 'queue' && toasts ? (
         <div
           id="pcbToast" data-testid="pcb-toast-queue"
-          className="fixed bottom-4 right-4 z-50 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-1.5"
+          className="fixed right-3 top-14 z-50 flex w-[min(360px,calc(100vw-1.5rem))] flex-col gap-1.5 sm:bottom-4 sm:right-4 sm:top-auto sm:w-[min(360px,calc(100vw-2rem))]"
         >
           {toasts.map((toast) => (
             <div
@@ -225,7 +225,7 @@ export function AppGlobalOverlays({
           id="pcbToast"
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-50 rounded-lg border border-cyan-500/40 bg-slate-900/95 px-3.5 py-2 text-xs text-slate-100 shadow-2xl"
+          className="fixed right-3 top-14 z-50 rounded-lg border border-cyan-500/40 bg-slate-900/95 px-3.5 py-2 text-xs text-slate-100 shadow-2xl sm:bottom-4 sm:right-4 sm:top-auto"
         >
           {toastMessage}
         </div>

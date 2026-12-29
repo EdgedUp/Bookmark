@@ -328,23 +328,17 @@ describe('light-theme selector coverage', () => {
     expect(missing).toEqual([]);
   });
 
-  it('WhatIfDiffTab dark tokens all have light overrides', () => {
+  it('WhatIfDiffTab uses semantic .pcb-* tokens with zero dark-tint palette classes', () => {
     const tab = readFileSync(
       new URL('../plugins/connectivity/WhatIfDiffTab.tsx', import.meta.url),
       'utf8',
     );
-    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
-    const used = new Set<string>();
-    for (const m of tab.matchAll(
+    expect(tab).toContain('pcb-badge-danger');
+    expect(tab).toContain('pcb-badge-ok');
+    expect(tab).toContain('pcb-chip-active');
+    const legacy = [...tab.matchAll(
       /(?<![\w:-])((?:bg|text)-(?:red|emerald|cyan|amber|rose|fuchsia)-(?:50|100|200|300|900|950)(?:\/\d+)?)/g,
-    )) used.add(m[1]);
-    expect(used.has('bg-red-950/70')).toBe(true);
-    expect(used.has('text-red-300/90')).toBe(true);
-    expect(used.has('bg-cyan-900/80')).toBe(true);
-    const missing = [...used].filter((cls) => {
-      const selector = `.${cls.replace('/', '\\/')}`;
-      return !css.includes(`[data-theme='light'] ${selector}`);
-    });
-    expect(missing).toEqual([]);
+    )].map((m) => m[1]);
+    expect(legacy).toEqual([]);
   });
 });
