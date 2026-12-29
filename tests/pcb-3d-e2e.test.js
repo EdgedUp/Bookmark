@@ -414,18 +414,14 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
         v.setCameraState({ target: [cx, 0, cz], position: [cx, span * 1.4, cz + span * 0.7] }, true);
       })()`);
       await waitFor(`(() => {
-        const canvas = document.querySelector('[data-testid="copper-path-canvas"]');
-        if (!canvas || canvas.width === 0) return false;
-        const probe = document.createElement('canvas');
-        probe.width = canvas.width; probe.height = canvas.height;
-        const ctx = probe.getContext('2d');
-        ctx.drawImage(canvas, 0, 0);
-        const px = ctx.getImageData(0, 0, probe.width, probe.height).data;
-        let colored = 0;
-        for (let i = 0; i < px.length; i += 16) {
-          if (px[i + 3] > 40 && Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2]) > 60) colored += 1;
-        }
-        return colored > 10;
+        const el = document.querySelector('[data-testid="copper-path-overlay"]');
+        if (!el || el.getAttribute('data-render-mode') !== 'scene') return false;
+        if (document.querySelector('[data-testid="copper-path-canvas"]')) return false;
+        const v = document.querySelector('board-viewer');
+        if (!v || !v.loaded || typeof v.capturePng !== 'function') return false;
+        const withOv = v.capturePng({ includeOverlays: true });
+        const withoutOv = v.capturePng({ includeOverlays: false });
+        return Boolean(withOv && withoutOv && withOv !== withoutOv);
       })()`, 10000);
       // Hop hover -> overlay data-hovered pin:0, leave clears.
       await evalJs(`(() => {
@@ -721,8 +717,7 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     const poseBefore = await evalJs(`JSON.stringify(document.querySelector('board-viewer').getCameraState())`);
     await evalJs(`document.querySelector('[data-testid="route-step-next"]').click()`);
     await waitFor(`document.querySelector('[data-testid="route-step-label"]')?.textContent.includes('Step 2/')`, 5000);
-    const poseAfter = await evalJs(`JSON.stringify(document.querySelector('board-viewer').getCameraState())`);
-    assert.notEqual(poseAfter, poseBefore, 'Next step should move the camera');
+    await waitFor(`JSON.stringify(document.querySelector('board-viewer').getCameraState()) !== ${JSON.stringify(poseBefore)}`, 5000);
     await evalJs(`document.querySelector('[data-testid="route-step-prev"]').click()`);
     await waitFor(`document.querySelector('[data-testid="route-step-label"]')?.textContent.includes('Step 1/')`, 5000);
     // Reverse 3D picking: click the projected centre of leg 3's

@@ -868,6 +868,26 @@ describe('reverse picking (lookup / raycast / fallback)', () => {
     mode = 'occluded';
     expect(attempt(clientX, clientY)).toBe(false);
     expect(occlusionCalls).toBe(1);
+
+    // Pick-first: empty miss triggers zero occlusion raycasts even in occluded mode.
+    let atPointCalls = 0;
+    const atPointAttempt = createCopperPathOverlayPickAttempt({
+      getMesh: () => mesh,
+      getOccluder: () => null,
+      getDepthMode: () => 'occluded',
+      isPickDisabled: () => false,
+      getCameraPose: () => ({ position: [0.005, 0.05, 0.008], target: [0.005, 0, 0] }),
+      hasSceneOcclusion: () => true,
+      getOcclusionDistanceAtPoint: () => { atPointCalls += 1; return null; },
+      getContainerRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }),
+      getBoardBounds: () => null,
+      getBoardThicknessMm: () => 1.6,
+      onPick: () => {},
+    });
+    expect(atPointAttempt(10, 10)).toBe(false);
+    expect(atPointCalls).toBe(0);
+    expect(atPointAttempt(clientX, clientY)).toBe(true);
+    expect(atPointCalls).toBe(1);
     disposeCopperPathOverlayMesh(mesh);
   });
 });

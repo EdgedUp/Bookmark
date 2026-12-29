@@ -2394,7 +2394,8 @@ replaceExact(
 );
 
 // 11. renderer.ts + element.ts — caller-owned #overlays group in main scene,
-// capturePng({ includeOverlays }), and opaque occlusion distance query.
+// capturePng({ includeOverlays }), candidate-ray opaque occlusion query
+// (per-face material-array check + bounding-sphere pre-check), and element pass-throughs.
 replaceExact(
   rendererPath,
   `import { Color, DirectionalLight, HemisphereLight, NeutralToneMapping, PerspectiveCamera, Raycaster, Scene, Sphere, Vector2, Vector3, } from 'three';`,
@@ -2433,7 +2434,8 @@ replaceExact(
     this.requestRender();
   }
 
-  clearOverlay(id: string): void {
+  clearOverlay(id: string, expectedObject?: Object3D): void {
+    if (expectedObject !== undefined && this.#overlayMap.get(id) !== expectedObject) return;
     this.setOverlay(id, null);
   }
 
@@ -2453,6 +2455,80 @@ replaceExact(
 
   getOverlayCamera(): PerspectiveCamera {
     return this.camera;
+  }
+
+  getOcclusionDistanceAtPoint(x: number, y: number, z: number, maxDistance = Infinity): number | null {
+    if (this.#content.length === 0) return null;
+    this.camera.updateMatrixWorld(true);
+    const dir = new Vector3(x, y, z).sub(this.camera.position);
+    const distToPt = dir.length();
+    if (distToPt <= 0) return null;
+    dir.divideScalar(distToPt);
+    this.#occlusionRaycaster.set(this.camera.position, dir);
+    const limit = Number.isFinite(maxDistance) ? Math.min(maxDistance, distToPt) : distToPt;
+    return this.#raycastOpaqueContent(limit);
+  }
+
+  getOcclusionDistance(clientX: number, clientY: number, maxDistance = Infinity): number | null {
+    if (this.#content.length === 0) return null;
+    this.camera.updateMatrixWorld(true);
+    this.rayAt(clientX, clientY, this.#occlusionRaycaster.ray);
+    return this.#raycastOpaqueContent(Number.isFinite(maxDistance) ? maxDistance : this.camera.far);
+  }
+
+  #raycastOpaqueContent(maxDistance: number): number | null {
+    const ray = this.#occlusionRaycaster.ray;
+    this.#occlusionRaycaster.near = this.camera.near;
+    this.#occlusionRaycaster.far = maxDistance;
+    let closest = maxDistance;
+    let hitAny = false;
+    const hits: import('three').Intersection[] = [];
+    const tmpSphere = new Sphere();
+    const isMatOpaque = (m: import('three').Material | undefined) =>
+      Boolean(m && m.visible !== false && !m.transparent && m.depthWrite !== false);
+    const testObj = (obj: Object3D) => {
+      if (!obj.visible) return;
+      const mesh = obj as import('three').Mesh & import('three').InstancedMesh;
+      if (mesh.isMesh || mesh.isInstancedMesh) {
+        const mat = mesh.material;
+        const isArray = Array.isArray(mat);
+        if (isArray) {
+          if (!mat.some(isMatOpaque)) return;
+        } else if (!isMatOpaque(mat)) {
+          return;
+        }
+        if (mesh.isInstancedMesh) {
+          if (mesh.boundingSphere && !ray.intersectsSphere(
+            tmpSphere.copy(mesh.boundingSphere).applyMatrix4(mesh.matrixWorld),
+          )) return;
+        } else if (mesh.geometry) {
+          if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+          if (mesh.geometry.boundingSphere && !ray.intersectsSphere(
+            tmpSphere.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld),
+          )) return;
+        }
+        hits.length = 0;
+        mesh.raycast(this.#occlusionRaycaster, hits);
+        for (let i = 0; i < hits.length; i++) {
+          const hit = hits[i];
+          if (isArray) {
+            const fm = mat[hit.face?.materialIndex ?? 0];
+            if (!isMatOpaque(fm)) continue;
+          }
+          const d = hit.distance;
+          if (d < closest) {
+            closest = d;
+            hitAny = true;
+            this.#occlusionRaycaster.far = d;
+          }
+        }
+        return;
+      }
+      const children = obj.children;
+      for (let i = 0; i < children.length; i++) testObj(children[i]);
+    };
+    for (let i = 0; i < this.#content.length; i++) testObj(this.#content[i]);
+    return hitAny ? closest : null;
   }
 
   /** Replaces what is shown (lights and environment stay). */`,
@@ -2486,6 +2562,48 @@ replaceExact(
     this.#overlayMap.clear();
     this.controls.dispose();`,
   'renderer dispose detach overlays without disposing',
+);
+replaceExact(
+  elementPath,
+  `  capturePng(options: CapturePngOptions = {}): string | null {
+    return this.#renderer?.capturePng(options) ?? null;
+  }`,
+  `  capturePng(options: CapturePngOptions = {}): string | null {
+    return this.#renderer?.capturePng(options) ?? null;
+  }
+
+  setOverlay(id: string, object: Object3D | null): void {
+    this.#renderer?.setOverlay(id, object);
+  }
+
+  clearOverlay(id: string, expectedObject?: Object3D): void {
+    this.#renderer?.clearOverlay(id, expectedObject);
+  }
+
+  clearOverlays(): void {
+    this.#renderer?.clearOverlays();
+  }
+
+  setOverlaysVisible(visible: boolean): void {
+    this.#renderer?.setOverlaysVisible(visible);
+  }
+
+  requestRender(): void {
+    this.#renderer?.requestRender();
+  }
+
+  getOverlayCamera(): PerspectiveCamera | null {
+    return this.#renderer?.getOverlayCamera() ?? null;
+  }
+
+  getOcclusionDistanceAtPoint(x: number, y: number, z: number, maxDistance?: number): number | null {
+    return this.#renderer?.getOcclusionDistanceAtPoint(x, y, z, maxDistance) ?? null;
+  }
+
+  getOcclusionDistance(clientX: number, clientY: number, maxDistance?: number): number | null {
+    return this.#renderer?.getOcclusionDistance(clientX, clientY, maxDistance) ?? null;
+  }`,
+  'element overlay pass-through methods',
 );
 
 console.log('Successfully patched @boardui/viewer source.');

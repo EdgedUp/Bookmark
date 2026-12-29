@@ -321,7 +321,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### scripts/pack-boardui.mjs (323 lines)
 - L31:run, L39:capture, L47:hasCommand, L57:ensureWasmTarget, L66:ensureWasmBindgen, L126:ensureWasmOpt, L153:copySampleFile
 - L163:verifyTarballContains, L174:main
-### scripts/patch-boardui-viewer.mjs (2492 lines)
+### scripts/patch-boardui-viewer.mjs (2610 lines)
 - L12:replaceExact, L192:XRAY_OPACITY, L194:XRAY_COPPER_OPACITY, L275:createFiberglassWeaveTexture, L340:hasAppearanceOverride, L352:appearanceKey, L365:BoardMaterials
 - L662:materialKey, L671:valueKey
 ### scripts/refresh-catalogs.mjs (471 lines)
@@ -760,11 +760,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1588 lines)
 - L166:normalizePinRef, L330:buildCopperPathGraph, L1374:queryPinToPin, L1579:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1624 lines)
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1659 lines)
 - L56:COPPER_PATH_OVERLAY_HOP_CAP, L62:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L105:COPPER_PATH_PICK_FALLBACK_CSS_PX, L122:ROUTE_OVERLAY_WARNING_COLOR, L124:ROUTE_OVERLAY_FALLBACK_COLOR, L130:EMPTY_LEGS, L132:EMPTY_ROUTE_LEGS
-- L141:copperPathOverlayGeometryLegs, L153:buildRouteOverlayPlaceholderData, L175:buildRouteOverlayData, L203:buildCopperPathOverlayData, L250:copperPathLayerColor, L299:COPPER_PATH_OVERLAY_ID, L310:CopperPathOverlay
-- L580:disposeCopperPathOverlayMesh, L637:copperPathOverlayColorRanges, L644:copperPathOverlayPickSegments, L652:copperPathOverlayPickTargets, L681:lookupCopperPathRangeForFace, L741:perspectiveCorrectPickSegmentT, L759:pickCopperPathOverlay
-- L965:createCopperPathOverlayPickAttempt, L1031:applyCopperPathOverlayHover, L1063:applyCopperPathOverlayDepthMode, L1080:buildCopperPathBoardOccluder, L1105:buildCopperPathOverlayMesh
+- L141:copperPathOverlayGeometryLegs, L153:buildRouteOverlayPlaceholderData, L175:buildRouteOverlayData, L203:buildCopperPathOverlayData, L250:copperPathLayerColor, L300:COPPER_PATH_OVERLAY_ID, L313:CopperPathOverlay
+- L585:disposeCopperPathOverlayMesh, L642:copperPathOverlayColorRanges, L649:copperPathOverlayPickSegments, L657:copperPathOverlayPickTargets, L686:lookupCopperPathRangeForFace, L749:perspectiveCorrectPickSegmentT, L767:pickCopperPathOverlay
+- L989:createCopperPathOverlayPickAttempt, L1066:applyCopperPathOverlayHover, L1098:applyCopperPathOverlayDepthMode, L1115:buildCopperPathBoardOccluder, L1140:buildCopperPathOverlayMesh
 ### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (747 lines)
 - L89:copperResistanceOhm, L102:propagationDelayPs, L112:isInternalLayer, L122:resolveLayerCopperOz, L152:resolveLayerDielectricEr, L191:resolveLayerElectrical, L225:estimateImpedanceOhm
 - L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
@@ -950,7 +950,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (1287 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (1283 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -1271,7 +1271,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L504: miao single-net build+query
 - L509: LDO single-net build+query
 - L517: testcase10 bounded net query
-### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (875 lines, 34 cases)
+### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (895 lines, 34 cases)
 - L59: buildCopperPathOverlayData
 - L60: drops disconnected/missing legs and caps hops with truncation flag
 - L75: validates hover leg/hop
