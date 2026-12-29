@@ -27,7 +27,7 @@ export function inferComponentKind(refDes: string, partNumber = '', packageName 
   if (['R', 'C', 'L', 'FB', 'F', 'RV', 'RT'].includes(prefix)) return 'passive';
   if (['D', 'Q', 'LED', 'CR'].includes(prefix)) return 'discrete';
   if (['U', 'IC', 'M'].includes(prefix)) return 'ic';
-  if (['MH', 'H', 'MP', 'FID'].includes(prefix) || /mounting|fiducial|standoff/.test(hay)) return 'mechanical';
+  if (['MH', 'H', 'MP', 'FID', 'SP', 'HW'].includes(prefix) || /mounting|fiducial|standoff|spacer|washer|hardware/.test(hay)) return 'mechanical';
   if (['Y', 'X', 'SW', 'S', 'K', 'T'].includes(prefix)) return 'discrete';
   return 'unknown';
 }

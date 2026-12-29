@@ -218,7 +218,7 @@ export function TopToolbar({
           ref={fileInputRef}
           id="pcbFileInput"
           type="file"
-          accept=".xml,.cvg,.glb"
+          accept=".xml,.cvg,.glb,.zip"
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -233,7 +233,7 @@ export function TopToolbar({
           disabled={loading}
           onClick={() => fileInputRef.current?.click()}
           className="inline-flex min-h-[28px] shrink-0 items-center gap-1.5 rounded-md bg-cyan-600 px-2.5 py-1 font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
-          title="Open local IPC-2581 (.xml, .cvg) or .glb file (100% client-side)"
+          title="Open local IPC-2581 (.xml, .cvg), .glb, or Board Snapshot (.zip) file (100% client-side)"
         >
           <FolderOpen className="h-3.5 w-3.5" />
           <span>Open</span>

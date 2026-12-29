@@ -89,6 +89,15 @@ import {
   emptyReworkJumperSync, isReworkJumperSyncOn, resolveVirtualJumpers,
   reworkJumperSyncForBoard, type LiftedLeadPin, type VirtualJumper,
 } from './plugins/rework/reworkJumperSync';
+import { useUserAccessories } from './hooks/useUserAccessories';
+import { isUserAccessoryBomId, userAccessoryIdFromBomId } from './plugins/models/userAccessories';
+
+const UserAccessoriesOverlay = lazy(() =>
+  import('./plugins/models/UserAccessoriesOverlay').then((m) => ({ default: m.UserAccessoriesOverlay })),
+);
+const UserAccessoriesSection = lazy(() =>
+  import('./plugins/models/UserAccessoriesSection').then((m) => ({ default: m.UserAccessoriesSection })),
+);
 
 /** Stable empty jumper list: identity must not churn per render or
  *  ConnectivityPanel would re-derive path/tree every frame. */
@@ -1162,6 +1171,14 @@ export default function App() {
   const depopRemovedRef = useRef(depopRemovedIds);
   depopRemovedRef.current = depopRemovedIds;
   const effectiveRemovedIds = virtualDepop.effectiveRemovedIds;
+  // User-added standalone CAD accessory models (.stp/.step/.glb/.gltf/.obj),
+  // persistent per boardSha256, opt-in BOM rows, and reusable board snapshots.
+  const userAccessories = useUserAccessories({
+    viewerRef,
+    removedComponentIds: effectiveRemovedIds,
+    showToast,
+  });
+  const snapshotFileInputRef = useRef<HTMLInputElement>(null);
   // Resolution is removed-aware: lifted-lead ends on virtually
   // removed parts skip; pad-lead-lifted bare pads stay allowed.
   const jumperResolution = useMemo(
@@ -1544,6 +1561,27 @@ export default function App() {
     applyShareStateIfPending,
     showToast,
   });
+
+  const handleOpenOrDropFile = useCallback(async (file: File) => {
+    if (file.name.toLowerCase().endsWith('.zip')) {
+      try {
+        const [{ isBoardSnapshotZip }, rawBuf] = await Promise.all([
+          import('./plugins/models/boardSnapshotBundle'),
+          file.arrayBuffer(),
+        ]);
+        const bytes = new Uint8Array(rawBuf);
+        if (isBoardSnapshotZip(bytes)) {
+          await userAccessories.handleOpenBoardSnapshotZip(file);
+          return;
+        }
+      } catch {
+        // Fall through to standard error toast below
+      }
+      showToast(`"${file.name}" is not a recognized Board Snapshot (.zip) bundle.`);
+      return;
+    }
+    await loadIpcFile(file);
+  }, [loadIpcFile, showToast, userAccessories]);
 
   const handleBoardUnload = useCallback(() => {
     clearHighlightDisposers();
@@ -2160,7 +2198,7 @@ export default function App() {
         e.preventDefault();
         setDragActive(false);
         const file = e.dataTransfer?.files?.[0];
-        if (file) void loadIpcFile(file);
+        if (file) void handleOpenOrDropFile(file);
       }}
     >
       <TopToolbar
@@ -2170,7 +2208,7 @@ export default function App() {
         hasBoard={hasBoard}
         themeMode={themeMode}
         featuresOpen={featuresOpen}
-        onPickFile={(f) => void loadIpcFile(f)}
+        onPickFile={(f) => void handleOpenOrDropFile(f)}
         onSelectSample={(s) => void loadSampleBoard(s)}
         onExport={handleExport}
         onExportStandalone={handleExportStandalone}
@@ -3282,6 +3320,30 @@ export default function App() {
             }}
           />
 
+          {hasBoard && userAccessories.accessories.length > 0 && (
+            <Suspense fallback={null}>
+              <UserAccessoriesOverlay
+                key={`accessories-${state.session.id}`}
+                visible={hasBoard}
+                accessories={userAccessories.accessories}
+                selectedAccessoryId={userAccessories.selectedAccessoryId}
+                xrayActive={state.xray}
+                lookup={userAccessories.anchorLookup}
+                getCameraPose={() => {
+                  const v = viewerRef.current;
+                  if (!v?.loaded) return null;
+                  const pose = v.getCameraState();
+                  return pose ? { position: pose.position, target: pose.target } : null;
+                }}
+                onSelectAccessory={(id) => {
+                  userAccessories.setSelectedAccessoryId(id);
+                  state.setActiveTab('models');
+                }}
+                onError={(msg) => showToast(msg)}
+              />
+            </Suspense>
+          )}
+
           <Rework3DOverlay
             key={state.session.id}
             visible={hasBoard && (state.activeTab === 'rework' || keepReworkOverlayVisible)}
@@ -3448,7 +3510,7 @@ export default function App() {
             <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center border-2 border-dashed border-cyan-400 bg-cyan-950/40 backdrop-blur-sm">
               <div className="flex flex-col items-center gap-2 rounded-xl bg-slate-900/95 px-6 py-4 text-sm font-semibold text-cyan-200 shadow-2xl">
                 <Upload className="h-7 w-7" />
-                <span>Drop IPC-2581 (.xml / .cvg) or .glb file</span>
+                <span>Drop IPC-2581 (.xml / .cvg), .glb, or Board Snapshot (.zip)</span>
               </div>
             </div>
           )}
@@ -3477,6 +3539,7 @@ export default function App() {
                 ...(planePeek.activeKey ? ['peek'] : []),
               ],
               bom: effectiveRemovedIds.size > 0 ? ['removals'] : [],
+              models: userAccessories.accessories.length > 0 ? ['accessories'] : [],
               rework: reworkMods.length > 0 ? ['rework'] : [],
             },
           }}
@@ -3484,12 +3547,29 @@ export default function App() {
               {state.activeTab === 'bom' && (
                 <BomCrossProbePanel
                   boardName={state.boardName}
-                  bomRows={state.bomRows}
+                  bomRows={userAccessories.effectiveBomRows}
                   externalColumns={state.externalBomColumns}
                   externalFileName={state.externalBomFileName}
-                  selectedComponentId={state.selectedComponentId}
-                  onSelectComponent={(id) => selectAndFocus(id, true)}
-                  onMergeResult={(rows, cols, fileName) => state.setBomMergeResult(rows, cols, fileName)}
+                  selectedComponentId={
+                    userAccessories.selectedAccessoryId
+                      ? `acc/${userAccessories.selectedAccessoryId}`
+                      : state.selectedComponentId
+                  }
+                  onSelectComponent={(id) => {
+                    if (isUserAccessoryBomId(id)) {
+                      const accId = userAccessoryIdFromBomId(id);
+                      userAccessories.setSelectedAccessoryId(accId);
+                      state.setActiveTab('models');
+                      return;
+                    }
+                    userAccessories.setSelectedAccessoryId(null);
+                    selectAndFocus(id, true);
+                  }}
+                  onMergeResult={(rows, cols, fileName) => state.setBomMergeResult(
+                    rows.filter((r) => r.extras._source !== 'user-accessory'),
+                    cols,
+                    fileName,
+                  )}
                   onToast={showToast}
                   depop={depopControls}
                 />
@@ -3790,6 +3870,80 @@ export default function App() {
                       else downloadTextFile(exportModelDiagnosticsMarkdown(modelDiagnostics.groups, modelDiagnostics.summary), `package-verifier-${stamp}.md`, 'text/markdown');
                       showToast(`Exported package verifier ${format.toUpperCase()}.`);
                     }}
+                    accessoriesSlot={(
+                      <UserAccessoriesSection
+                        boardSha256={state.boardSha256}
+                        accessories={userAccessories.accessories}
+                        selectedAccessoryId={userAccessories.selectedAccessoryId}
+                        vaultModels={userAccessories.vaultModels.length > 0 ? userAccessories.vaultModels : vaultSnapshot.models}
+                        boardBomRows={state.bomRows}
+                        anchorLookup={userAccessories.anchorLookup}
+                        suggestedAnchorRefDes={
+                          state.selectedComponentId
+                            ? (state.bomRows.find((r) => r.id === state.selectedComponentId)?.refDes ?? null)
+                            : null
+                        }
+                        onChangeAccessories={userAccessories.handleChangeAccessories}
+                        onSelectAccessory={userAccessories.setSelectedAccessoryId}
+                        onUploadModelFiles={userAccessories.handleUploadAccessoryModels}
+                        onExportAccessoriesPack={() => void userAccessories.handleExportAccessoriesPack()}
+                        onImportAccessoriesPack={(file) => void userAccessories.handleImportAccessoriesPack(file)}
+                        onToast={showToast}
+                      />
+                    )}
+                    snapshotSlot={(
+                      <section
+                        data-testid="board-snapshot-bundle-section"
+                        className="pcb-surface space-y-2 rounded border p-2.5 text-[11px]"
+                      >
+                        <div>
+                          <div className="font-semibold pcb-text-primary">Reusable Board Snapshot (.zip)</div>
+                          <div className="pcb-text-muted">
+                            Saves parsed board data, 3D GLB, cached graphs, and positioned accessories. Source XML stays untouched and is omitted unless checked.
+                          </div>
+                        </div>
+                        <label className="flex cursor-pointer items-center gap-1.5 pcb-text-secondary">
+                          <input
+                            type="checkbox"
+                            data-testid="snapshot-include-xml-toggle"
+                            className="h-3.5 w-3.5 accent-cyan-500"
+                            checked={userAccessories.includeRawXmlInSnapshot}
+                            onChange={(e) => userAccessories.setIncludeRawXmlInSnapshot(e.target.checked)}
+                          />
+                          <span>Include raw source IPC-2581 XML (off by default)</span>
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            data-testid="snapshot-save-btn"
+                            disabled={!hasBoard || !state.boardSha256}
+                            className="pcb-control inline-flex min-h-[28px] items-center gap-1 rounded px-2 py-1 text-[11px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-40"
+                            onClick={() => void userAccessories.handleExportBoardSnapshot()}
+                          >
+                            Save Snapshot (.zip)
+                          </button>
+                          <input
+                            ref={snapshotFileInputRef}
+                            type="file"
+                            accept=".zip,application/zip"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) void userAccessories.handleOpenBoardSnapshotZip(file);
+                              e.target.value = '';
+                            }}
+                          />
+                          <button
+                            type="button"
+                            data-testid="snapshot-open-btn"
+                            className="pcb-control inline-flex min-h-[28px] items-center gap-1 rounded px-2 py-1 text-[11px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                            onClick={() => snapshotFileInputRef.current?.click()}
+                          >
+                            Open Snapshot (.zip)
+                          </button>
+                        </div>
+                      </section>
+                    )}
                   />
                 )}
 

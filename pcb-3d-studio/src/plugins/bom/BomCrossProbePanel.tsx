@@ -160,22 +160,23 @@ export function BomCrossProbePanel({
     try {
       const { mergeExternalBomTable, parseExternalBomFile } = await import('./bomExtractor');
       const table = await parseExternalBomFile(file);
-      const result = mergeExternalBomTable(bomRows, table);
+      const boardOnlyRows = bomRows.filter((r) => r.extras._source !== 'user-accessory');
+      const result = mergeExternalBomTable(boardOnlyRows, table);
       if (result.matchedCount === 0) {
-        onToast(`BOM import rejected: ${file.name} matched 0 of ${bomRows.length} components.`);
+        onToast(`BOM import rejected: ${file.name} matched 0 of ${boardOnlyRows.length} components.`);
         return;
       }
       if (typeof window !== 'undefined' && !window.confirm(
-        `External BOM preview (${file.name}):\n• Matched: ${result.matchedCount}/${bomRows.length}\n• New columns: ${result.extraColumns.length}\n\nApply merge?`,
+        `External BOM preview (${file.name}):\n• Matched: ${result.matchedCount}/${boardOnlyRows.length}\n• New columns: ${result.extraColumns.length}\n\nApply merge?`,
       )) {
         onToast('BOM import cancelled.');
         return;
       }
-      const deepRows = JSON.parse(JSON.stringify(bomRows)) as BomRow[];
+      const deepRows = JSON.parse(JSON.stringify(boardOnlyRows)) as BomRow[];
       setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
       onMergeResult(result.rows, result.extraColumns, file.name);
       onToast(
-        `Merged ${result.matchedCount}/${bomRows.length} components from ${file.name} (${result.extraColumns.length} columns).`,
+        `Merged ${result.matchedCount}/${boardOnlyRows.length} components from ${file.name} (${result.extraColumns.length} columns).`,
       );
     } catch (err) {
       onToast(`Failed to parse BOM: ${err instanceof Error ? err.message : String(err)}`);
@@ -186,9 +187,10 @@ export function BomCrossProbePanel({
     try {
       const { parseExternalBomFile } = await import('./bomExtractor');
       const table = await parseExternalBomFile(file);
-      const result = compareTeamcenterBom(bomRows, table);
+      const boardOnlyRows = bomRows.filter((r) => r.extras._source !== 'user-accessory');
+      const result = compareTeamcenterBom(boardOnlyRows, table);
       if (result.matched === 0 && result.pnChanged === 0) {
-        onToast(`Teamcenter import rejected: ${file.name} matched 0 of ${bomRows.length} board components (existing BOM unchanged).`);
+        onToast(`Teamcenter import rejected: ${file.name} matched 0 of ${boardOnlyRows.length} board components (existing BOM unchanged).`);
         return;
       }
       const previewMsg =
@@ -210,7 +212,7 @@ export function BomCrossProbePanel({
         }
       }
       for (const col of externalColumns) tcColumns.add(col);
-      const deepRows = JSON.parse(JSON.stringify(bomRows)) as BomRow[];
+      const deepRows = JSON.parse(JSON.stringify(boardOnlyRows)) as BomRow[];
       setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
       setTcResult(result);
       onMergeResult(result.rows, [...tcColumns], `Teamcenter: ${file.name}`);
@@ -228,21 +230,22 @@ export function BomCrossProbePanel({
     }
     const { mergeExternalBomTable, parseDelimitedText } = await import('./bomExtractor');
     const table = parseDelimitedText(active.text);
-    const result = mergeExternalBomTable(bomRows, table);
+    const boardOnlyRows = bomRows.filter((r) => r.extras._source !== 'user-accessory');
+    const result = mergeExternalBomTable(boardOnlyRows, table);
     if (result.matchedCount === 0) {
-      onToast(`Active BOM pull rejected: ${active.fileName} matched 0 of ${bomRows.length} components.`);
+      onToast(`Active BOM pull rejected: ${active.fileName} matched 0 of ${boardOnlyRows.length} components.`);
       return;
     }
     if (typeof window !== 'undefined' && !window.confirm(
-      `Active BOM preview (${active.fileName}):\n• Matched: ${result.matchedCount}/${bomRows.length}\n• Columns: ${result.extraColumns.length}\n\nApply merge?`,
+      `Active BOM preview (${active.fileName}):\n• Matched: ${result.matchedCount}/${boardOnlyRows.length}\n• Columns: ${result.extraColumns.length}\n\nApply merge?`,
     )) {
       onToast('Active BOM pull cancelled.');
       return;
     }
-    const deepRows = JSON.parse(JSON.stringify(bomRows)) as BomRow[];
+    const deepRows = JSON.parse(JSON.stringify(boardOnlyRows)) as BomRow[];
     setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
     onMergeResult(result.rows, result.extraColumns, `${active.fileName} (${active.source})`);
-    onToast(`Pulled Active BOM: matched ${result.matchedCount}/${bomRows.length} components.`);
+    onToast(`Pulled Active BOM: matched ${result.matchedCount}/${boardOnlyRows.length} components.`);
   };
 
   const handlePushActiveBom = () => {
@@ -457,7 +460,7 @@ export function BomCrossProbePanel({
             <RotateCcw className="h-3.5 w-3.5" /> Undo
           </button>
           {(() => {
-            const dnp = bomRows.filter((r) => !isPopulatedValue(r.populate) && !(depop.effectiveRemovedIds ?? depop.removedIds).has(r.id));
+            const dnp = bomRows.filter((r) => r.extras._source !== 'user-accessory' && !isPopulatedValue(r.populate) && !(depop.effectiveRemovedIds ?? depop.removedIds).has(r.id));
             return dnp.length > 0 ? (
               <button
                 type="button"
@@ -584,6 +587,15 @@ export function BomCrossProbePanel({
                 >
                   <td className="whitespace-nowrap px-2 py-1 font-mono font-semibold">
                     {row.refDes}
+                    {row.extras._source === 'user-accessory' && (
+                      <span
+                        data-testid="bom-accessory-badge"
+                        className="pcb-badge-info ml-1.5 rounded-full px-1.5 py-px align-middle font-sans text-[11px] font-semibold no-underline"
+                        title="User-added 3D accessory model (non-electrical; source XML untouched)"
+                      >
+                        Accessory
+                      </span>
+                    )}
                     {!isPopulatedValue(row.populate) && (
                       <span
                         data-testid="bom-dnp-badge"
@@ -612,6 +624,9 @@ export function BomCrossProbePanel({
                   </td>
                   {depop && (
                     <td className="whitespace-nowrap px-2 py-1 no-underline">
+                      {row.extras._source === 'user-accessory' ? (
+                        <span className="text-[11px] pcb-text-muted" title="Manage visibility or remove in Explore → 3D Models">—</span>
+                      ) : (
                       <span className="inline-flex items-center gap-1">
                         <button
                           type="button"
@@ -669,6 +684,7 @@ export function BomCrossProbePanel({
                           </span>
                         )}
                       </span>
+                      )}
                     </td>
                   )}
                   {externalColumns.slice(0, 8).map((col) => (

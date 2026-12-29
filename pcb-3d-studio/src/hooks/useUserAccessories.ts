@@ -1,0 +1,333 @@
+/**
+ * Cohesive App hook managing per-board user-added .stp/3D accessory models,
+ * persistent boardStorage saving, optional BOM merging, Accessories Pack
+ * export/import (.zip), and Reusable Board Snapshot export/re-open (.zip).
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { BoardViewerElement } from '@boardui/viewer';
+import type { BomRow } from '../core/pluginTypes';
+import {
+  loadPersistedConformanceReport,
+  loadPersistedConnectivityGraph,
+  savePersistedConformanceReport,
+  savePersistedConnectivityGraph,
+} from '../core/analysisIdbCache';
+import { buildGeometryIndexFromGlb } from '../core/geometryIndex';
+import { drawerOpenOnLoad, useViewerStore } from '../state/viewerStore';
+import { downloadBlobFile } from '../utils/exportPipeline';
+import {
+  importVaultFiles,
+  loadVaultModelBytes,
+  loadVaultSnapshot,
+} from '../plugins/models/modelVault';
+import type { VaultModelMeta } from '../plugins/models/modelVaultTypes';
+import {
+  loadUserAccessories,
+  mergeBomWithAccessories,
+  saveUserAccessories,
+  type AnchorLookup,
+  type UserAccessory,
+} from '../plugins/models/userAccessories';
+import type { BuiltBundleModel } from '../plugins/models/boardSnapshotBundle';
+
+export interface UseUserAccessoriesOptions {
+  viewerRef: React.RefObject<BoardViewerElement | null>;
+  removedComponentIds?: ReadonlySet<string>;
+  showToast: (msg: string) => void;
+}
+
+export function useUserAccessories({
+  viewerRef,
+  removedComponentIds,
+  showToast,
+}: UseUserAccessoriesOptions) {
+  const boardSha256 = useViewerStore((s) => s.boardSha256);
+  const boardName = useViewerStore((s) => s.boardName);
+  const boardThicknessMm = useViewerStore((s) => s.boardThicknessMm);
+  const bomRows = useViewerStore((s) => s.bomRows);
+  const geometryIndex = useViewerStore((s) => s.geometryIndex);
+  const ipcGeometry = useViewerStore((s) => s.ipcGeometry);
+
+  const [accessories, setAccessories] = useState<UserAccessory[]>([]);
+  const [selectedAccessoryId, setSelectedAccessoryId] = useState<string | null>(null);
+  const [vaultModels, setVaultModels] = useState<VaultModelMeta[]>([]);
+  const [includeRawXmlInSnapshot, setIncludeRawXmlInSnapshot] = useState(false);
+
+  // Load saved accessories for active board
+  useEffect(() => {
+    setSelectedAccessoryId(null);
+    if (!boardSha256) {
+      setAccessories([]);
+      return;
+    }
+    setAccessories(loadUserAccessories(boardSha256));
+    void loadVaultSnapshot().then((snap) => setVaultModels(snap.models)).catch(() => {});
+  }, [boardSha256]);
+
+  const handleChangeAccessories = useCallback((next: UserAccessory[]) => {
+    setAccessories(next);
+    if (boardSha256) saveUserAccessories(boardSha256, next);
+  }, [boardSha256]);
+
+  const handleUploadAccessoryModels = useCallback(async (files: FileList | File[]): Promise<VaultModelMeta[]> => {
+    const fileArray = Array.from(files);
+    const res = await importVaultFiles(fileArray);
+    setVaultModels(res.snapshot.models);
+    const byId = new Map(res.snapshot.models.map((m) => [m.id, m]));
+    const imported: VaultModelMeta[] = [];
+    let firstErr: string | null = null;
+    for (const r of res.results) {
+      if (r.modelId) {
+        const meta = byId.get(r.modelId);
+        if (meta && !imported.some((m) => m.id === meta.id)) imported.push(meta);
+      }
+      if (!firstErr && r.errors.length > 0) firstErr = r.errors[0].message;
+    }
+    if (firstErr) {
+      showToast(`Model import warning: ${firstErr}`);
+    }
+    return imported;
+  }, [showToast]);
+
+  const anchorLookup = useMemo<AnchorLookup>(() => ({
+    getComponentBox: (compId: string) => geometryIndex?.getBox(compId) ?? null,
+    findComponent: (refDes: string) => {
+      const target = refDes.trim().toLowerCase();
+      if (!target) return null;
+      const row = bomRows.find((r) => r.refDes.trim().toLowerCase() === target);
+      if (!row) return null;
+      const ipcComp = ipcGeometry?.components.find(
+        (c) => c.refDes.trim().toLowerCase() === target,
+      );
+      return {
+        id: row.id,
+        refDes: row.refDes,
+        side: row.side,
+        rotationDeg: ipcComp?.rotationDeg ?? 0,
+      };
+    },
+    removedComponentIds,
+    boardThicknessMm,
+  }), [bomRows, boardThicknessMm, geometryIndex, ipcGeometry, removedComponentIds]);
+
+  /** Derived BOM rows with opt-in accessories appended (raw store bomRows stays immutable). */
+  const effectiveBomRows = useMemo<BomRow[]>(
+    () => mergeBomWithAccessories(bomRows, accessories),
+    [bomRows, accessories],
+  );
+
+  const collectReferencedModels = useCallback(async (items: readonly UserAccessory[]): Promise<BuiltBundleModel[]> => {
+    const snap = await loadVaultSnapshot();
+    const metaById = new Map(snap.models.map((m) => [m.id, m]));
+    const seen = new Set<string>();
+    const models: BuiltBundleModel[] = [];
+    for (const acc of items) {
+      if (seen.has(acc.modelId)) continue;
+      seen.add(acc.modelId);
+      const meta = metaById.get(acc.modelId);
+      if (!meta) continue;
+      const buf = await loadVaultModelBytes(acc.modelId);
+      if (!buf) continue;
+      models.push({ meta, bytes: new Uint8Array(buf) });
+    }
+    return models;
+  }, []);
+
+  const handleExportAccessoriesPack = useCallback(async () => {
+    if (!boardSha256 || accessories.length === 0) return;
+    try {
+      const [{ buildAccessoriesPackZip, gateBundleExport }, models] = await Promise.all([
+        import('../plugins/models/boardSnapshotBundle'),
+        collectReferencedModels(accessories),
+      ]);
+      const zip = buildAccessoriesPackZip({
+        boardSha256,
+        boardName,
+        exportedAtIso: new Date().toISOString(),
+        accessories,
+        models,
+      });
+      const gate = gateBundleExport('accessories-pack', zip, boardName, boardSha256);
+      if (!gate.ok) { showToast(gate.reason); return; }
+      downloadBlobFile(
+        new Blob([zip.slice().buffer as ArrayBuffer], { type: 'application/zip' }),
+        gate.fileName,
+        { format: 'zip', rawBytes: zip, sourceSha256: boardSha256, boardName },
+      );
+      showToast(`Exported ${gate.fileName} (${accessories.length} accessory item(s), ${models.length} model file(s)).`);
+    } catch (err) {
+      showToast(`Accessories pack export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [accessories, boardName, boardSha256, collectReferencedModels, showToast]);
+
+  const handleImportAccessoriesPack = useCallback(async (file: File) => {
+    try {
+      const [{ parseAccessoriesPackZip }, rawBuf] = await Promise.all([
+        import('../plugins/models/boardSnapshotBundle'),
+        file.arrayBuffer(),
+      ]);
+      const bytes = new Uint8Array(rawBuf);
+      const parsed = parseAccessoriesPackZip(bytes);
+      if (parsed.manifest.boardSha256 && boardSha256 && parsed.manifest.boardSha256 !== boardSha256) {
+        const proceed = window.confirm(
+          `This Accessories Pack was saved for board "${parsed.manifest.boardName}", which differs from the currently loaded board "${boardName}". Import anyway?`,
+        );
+        if (!proceed) return;
+      }
+      // Restore missing model binaries into local modelVault
+      const filesToImport: File[] = [];
+      for (const { meta, bytes: data } of parsed.modelBytesById.values()) {
+        filesToImport.push(new File([data.slice().buffer as ArrayBuffer], meta.name));
+      }
+      if (filesToImport.length > 0) {
+        const imported = await importVaultFiles(filesToImport);
+        setVaultModels(imported.snapshot.models);
+      }
+      const normalized = parsed.accessories.map((a) => ({
+        ...a,
+        boardSha256: boardSha256 || a.boardSha256,
+      }));
+      handleChangeAccessories(normalized);
+      showToast(`Imported ${normalized.length} accessory item(s) from ${file.name}.`);
+    } catch (err) {
+      showToast(`Accessories pack import failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [boardName, boardSha256, handleChangeAccessories, showToast]);
+
+  const handleExportBoardSnapshot = useCallback(async (includeRawXml = includeRawXmlInSnapshot) => {
+    const s = useViewerStore.getState();
+    if (!s.boardSha256) {
+      showToast('Load a board first before exporting a snapshot bundle.');
+      return;
+    }
+    try {
+      const [{ buildBoardSnapshotZip, gateBundleExport }, models, connectivityGraph, conformanceReport] = await Promise.all([
+        import('../plugins/models/boardSnapshotBundle'),
+        collectReferencedModels(accessories),
+        loadPersistedConnectivityGraph(s.boardSha256).catch(() => null),
+        loadPersistedConformanceReport(s.boardSha256).catch(() => null),
+      ]);
+      const zip = buildBoardSnapshotZip({
+        board: {
+          schemaVersion: 1,
+          boardSha256: s.boardSha256,
+          boardName: s.boardName,
+          boardThicknessMm: s.boardThicknessMm,
+          exportedBy: s.exportedBy,
+          functionMode: s.functionMode,
+          ipcGeometry: s.ipcGeometry,
+          ipcStackup: s.ipcStackup,
+          bomRows: s.bomRows,
+          pins: s.pins,
+          nets: s.nets,
+          connectivityGraph,
+          conformanceReport,
+        },
+        sourceFileName: s.rawXmlName,
+        glbBytes: s.glbBytes ? new Uint8Array(s.glbBytes) : null,
+        accessories,
+        models,
+        rawXmlText: includeRawXml ? s.rawOriginalXmlText ?? s.rawXmlText : null,
+        exportedAtIso: new Date().toISOString(),
+      });
+      const gate = gateBundleExport('board-snapshot', zip, s.boardName, s.boardSha256);
+      if (!gate.ok) { showToast(gate.reason); return; }
+      downloadBlobFile(
+        new Blob([zip.slice().buffer as ArrayBuffer], { type: 'application/zip' }),
+        gate.fileName,
+        { format: 'zip', rawBytes: zip, sourceSha256: s.boardSha256, boardName: s.boardName },
+      );
+      showToast(
+        `Exported reusable snapshot ${gate.fileName} (${models.length} model(s), raw XML ${includeRawXml ? 'included' : 'omitted'}).`,
+      );
+    } catch (err) {
+      showToast(`Board snapshot export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [accessories, collectReferencedModels, includeRawXmlInSnapshot, showToast]);
+
+  const handleOpenBoardSnapshotZip = useCallback(async (file: File) => {
+    try {
+      const [{ parseBoardSnapshotZip }, rawBuf] = await Promise.all([
+        import('../plugins/models/boardSnapshotBundle'),
+        file.arrayBuffer(),
+      ]);
+      const bytes = new Uint8Array(rawBuf);
+      const parsed = parseBoardSnapshotZip(bytes);
+      const { board, glbBytes, rawXmlText, accessories: snapAccs, modelBytesById } = parsed;
+      // Restore accessory model binaries into vault first
+      const modelFiles: File[] = [];
+      for (const { meta, bytes: data } of modelBytesById.values()) {
+        modelFiles.push(new File([data.slice().buffer as ArrayBuffer], meta.name));
+      }
+      if (modelFiles.length > 0) {
+        const res = await importVaultFiles(modelFiles);
+        setVaultModels(res.snapshot.models);
+      }
+      if (board.boardSha256) {
+        if (board.connectivityGraph) {
+          void savePersistedConnectivityGraph(board.boardSha256, board.connectivityGraph).catch(() => {});
+        }
+        if (board.conformanceReport) {
+          void savePersistedConformanceReport(board.boardSha256, board.conformanceReport).catch(() => {});
+        }
+        saveUserAccessories(board.boardSha256, snapAccs);
+      }
+      const store = useViewerStore.getState();
+      const glbBuffer = glbBytes ? (glbBytes.slice().buffer as ArrayBuffer) : null;
+      const sessionToken = store.beginSession('glb', board.boardName);
+      store.setBoardLoading(true, 'Opening reusable snapshot...', 0.25);
+      if (glbBuffer && viewerRef.current) {
+        await viewerRef.current.load(glbBuffer.slice(0));
+        if (useViewerStore.getState().session.id !== sessionToken) return;
+        store.setLayers(viewerRef.current.layers);
+      }
+      const geometryIndex = glbBuffer ? buildGeometryIndexFromGlb(glbBuffer.slice(0)) : null;
+      useViewerStore.setState({
+        boardName: board.boardName,
+        boardSha256: board.boardSha256,
+        boardThicknessMm: board.boardThicknessMm,
+        exportedBy: board.exportedBy,
+        functionMode: board.functionMode,
+        sampleId: null,
+        glbBytes: glbBuffer,
+        rawXmlName: parsed.manifest.sourceFileName,
+        rawXmlText,
+        rawOriginalXmlText: rawXmlText,
+        geometryIndex,
+        ipcGeometry: board.ipcGeometry,
+        ipcStackup: board.ipcStackup,
+        bomRows: board.bomRows,
+        pins: board.pins,
+        nets: board.nets,
+        sidebarOpen: drawerOpenOnLoad(),
+        errorText: null,
+        loading: false,
+        progressText: '',
+        progressFraction: 1,
+      });
+      setAccessories(snapAccs);
+      showToast(
+        `Opened snapshot "${board.boardName}" (${board.bomRows.length} BOM rows, ${snapAccs.length} accessory item(s)${rawXmlText ? '' : '; no source XML'}).`,
+      );
+    } catch (err) {
+      showToast(`Failed to open board snapshot: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [showToast, viewerRef]);
+
+  return {
+    accessories,
+    selectedAccessoryId,
+    setSelectedAccessoryId,
+    vaultModels,
+    anchorLookup,
+    effectiveBomRows,
+    includeRawXmlInSnapshot,
+    setIncludeRawXmlInSnapshot,
+    handleChangeAccessories,
+    handleUploadAccessoryModels,
+    handleExportAccessoriesPack,
+    handleImportAccessoriesPack,
+    handleExportBoardSnapshot,
+    handleOpenBoardSnapshotZip,
+  };
+}

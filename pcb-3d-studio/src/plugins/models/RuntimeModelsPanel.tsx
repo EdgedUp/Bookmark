@@ -69,6 +69,8 @@ export interface RuntimeModelsPanelProps {
   onAcknowledgeVerifierGroup?: (groupKey: string, packageName: string) => void;
   onClearVerifierWaiver?: (groupKey: string) => void;
   onExportVerifier?: (format: 'csv' | 'json' | 'markdown') => void;
+  accessoriesSlot?: React.ReactNode;
+  snapshotSlot?: React.ReactNode;
 }
 
 export function RuntimeModelsPanel({
@@ -109,6 +111,8 @@ export function RuntimeModelsPanel({
   onAcknowledgeVerifierGroup,
   onClearVerifierWaiver,
   onExportVerifier,
+  accessoriesSlot,
+  snapshotSlot,
 }: RuntimeModelsPanelProps) {
   const vaultFilesRef = useRef<HTMLInputElement>(null);
   const vaultBundleRef = useRef<HTMLInputElement>(null);
@@ -225,6 +229,9 @@ export function RuntimeModelsPanel({
           Replaces placeholder boxes with STEP (AP203/214/242 via OpenCascade WASM), OBJ, glTF/GLB, or procedural bodies.
         </p>
       </div>
+
+      {accessoriesSlot}
+      {snapshotSlot}
 
       <input
         ref={folderRef}
