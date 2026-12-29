@@ -5,6 +5,7 @@ import type { NetSummary, PinSummary } from '../../core/pluginTypes';
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import {
   buildReferencePourIndex, isCoveredByReferencePlane, resolveReferenceOptions,
+  selectReferenceVariant,
 } from './returnPath';
 import { DIFF_PAIR_PATTERNS } from '../search/commandIndex';
 
@@ -361,7 +362,20 @@ export function detectPlaneSplitCrossings(
       const resolution = resolveReferenceOptions(index, sigLayer, seg.net);
       if (resolution.status !== 'reference') continue;
       for (const ref of resolution.options) {
-        const { solids, cutouts } = ref.candidate;
+        // Same per-instance variant selection as per-hop analysis:
+        // the segment's own stepInstance, else the instance containing
+        // its midpoint/endpoints, else largest-area. Checking every
+        // adjacent reference (both stripline sides) is what makes this
+        // agree with the worst-side per-hop warning.
+        const { solids, cutouts } = selectReferenceVariant(
+          ref.candidate,
+          [
+            { x: (seg.x1 + seg.x2) / 2, y: (seg.y1 + seg.y2) / 2 },
+            { x: seg.x1, y: seg.y1 },
+            { x: seg.x2, y: seg.y2 },
+          ],
+          seg.stepInstance,
+        ).variant;
         const startCov = isCoveredByReferencePlane(seg.x1, seg.y1, solids, cutouts);
         const endCov = isCoveredByReferencePlane(seg.x2, seg.y2, solids, cutouts);
         if (!startCov.covered || !endCov.covered) continue;

@@ -9,6 +9,7 @@
  * the redaction pipeline (exportGateway scrub + leak scan).
  */
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
+import { formatReferenceSides } from './returnPath';
 import type {
   CopperPathConfidence, CopperPinRef, PinToPinMetrics,
 } from './copperPathGraph';
@@ -101,7 +102,8 @@ export function serializeSignalReportCsvExtended(
     'Return Path Min Coverage (%)', 'Return Path Worst Gap (mm)',
     'Return Path Uncovered (mm)', 'Return Path Warnings',
     'Return Path Severe', 'Return Path Split Crossings',
-    'Return Path Ref Transitions', 'Return Path Estimated',
+    'Return Path Ref Transitions', 'Return Path Reference Sides',
+    'Return Path Estimated',
     'Return Path Diagnostics',
     // Diff pair (only on member nets of an analyzed pair)
     'Diff Pair', 'Diff Pair Role', 'Diff Skew Source', 'Diff Ambiguous',
@@ -151,6 +153,11 @@ export function serializeSignalReportCsvExtended(
       p?.returnPath?.summary.severeCount ?? '',
       p?.returnPath?.summary.crossesSplitCount ?? '',
       p?.returnPath?.summary.referenceTransitionCount ?? '',
+      p?.returnPath
+        ? formatReferenceSides(p.returnPath.hops.find(
+          (h) => h.hopIndex === p.returnPath!.summary.worstHopIndex,
+        )?.referenceSides)
+        : '',
       p?.returnPath ? yesNo(p.returnPath.summary.estimated) : '',
       p?.returnPath ? p.returnPath.diagnostics.join('; ') : '',
       d?.path.pairKey ?? '', d?.role ?? '', d?.path.skewSource ?? '',
@@ -192,6 +199,7 @@ function serializePath(path: PinToPinMetrics | null): unknown {
       ...(h.isArc ? { isArc: true } : {}),
     })),
     // Every serialized return-path field (referenceNet/referenceLayer,
+    // per-side referenceSides/worstSide/bestSide incl. stepInstance,
     // transition nets, diagnostics, estimated reasons) is plain text
     // routed through the export gateway scrub + leak scan by callers.
     returnPath: path.returnPath
@@ -215,6 +223,27 @@ function serializePath(path: PinToPinMetrics | null): unknown {
           ...(h.referenceTransition !== undefined
             ? { referenceTransition: h.referenceTransition } : {}),
           ...(h.viaSides ? { viaSides: h.viaSides } : {}),
+          // Per-side stripline detail: referenceLayer/referenceNet/
+          // stepInstance inside each side are plain text scrubbed by
+          // the export gateway like the headline reference fields.
+          ...(h.referenceSides
+            ? {
+              referenceSides: h.referenceSides.map((side) => ({
+                side: side.side,
+                referenceLayer: side.referenceLayer,
+                referenceNet: side.referenceNet,
+                referenceClass: side.referenceClass,
+                coveragePct: side.coveragePct,
+                uncoveredMm: side.uncoveredMm,
+                worstGap: side.worstGap,
+                crossesSplit: side.crossesSplit,
+                severity: side.severity,
+                stepInstance: side.stepInstance,
+              })),
+              worstSide: h.worstSide ?? null,
+              bestSide: h.bestSide ?? null,
+            }
+            : {}),
         })),
       }
       : null,
@@ -340,7 +369,12 @@ export function serializePinPathSummary(
       + (rp.estimated ? ' (estimated)' : ''),
     );
     const worst = p.returnPath.hops.find((h) => h.hopIndex === rp.worstHopIndex);
-    if (worst?.referenceNet) {
+    if (worst?.referenceSides && worst.referenceSides.length > 1) {
+      lines.push(
+        `Worst hop references: ${formatReferenceSides(worst.referenceSides)}`
+        + ' (worst side drives warning)',
+      );
+    } else if (worst?.referenceNet) {
       lines.push(
         `Worst hop reference: ${worst.referenceNet}`
         + (worst.referenceLayer ? ` on ${worst.referenceLayer}` : '')

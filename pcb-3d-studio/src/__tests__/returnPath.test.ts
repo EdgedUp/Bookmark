@@ -12,8 +12,11 @@ import type { IpcStackupData, IpcStackupLayerEntry } from '../core/ipcStackupPar
 import type { CopperPathHop } from '../plugins/signals/copperPathGraph';
 import {
   analyzeReturnPath, buildReferencePourIndex, classifyReferenceNet,
+  formatReferenceSides,
   RETURN_PATH_MAX_SAMPLES_PER_HOP, returnPathSeverityFor,
 } from '../plugins/signals/returnPath';
+import { pointInRing } from '../core/geometry/predicates';
+import { pointInPolygon } from '../plugins/drc/drcEngine';
 import { detectPlaneSplitCrossings } from '../plugins/signals/signalAnalyzer';
 import { SignalsWorkerCore } from '../plugins/signals/signalsWorkerCore';
 import {
@@ -420,6 +423,210 @@ describe('returnPath engine', () => {
     expect(h.estimatedReasons.join(' ')).toMatch(/stepInstance/);
   });
 
+  it('panelized: hop on board[1,0] matches its own instance, not 0% severe', () => {
+    const g = geom({
+      polygons: [
+        rect('GNDL', 'GND', -5, -5, 5, 5, { stepInstance: 'board[0,0]' }),
+        rect('GNDL', 'GND', 5, -5, 15, 5, { stepInstance: 'board[1,0]' }),
+      ],
+    });
+    // No stepInstance on the hop: inferred from midpoint/endpoints.
+    const inferred = analyze(g, [hop({ from: { x: 6, y: 0 }, to: { x: 14, y: 0 } })]).hops[0];
+    expect(inferred.coveragePct).toBe(100);
+    expect(inferred.severity).toBe('ok');
+    expect(inferred.estimated).toBe(false);
+    expect(inferred.referenceSides?.[0].stepInstance).toBe('board[1,0]');
+    // Explicit stepInstance wins over containment.
+    const explicit = analyze(g, [hop({
+      from: { x: 6, y: 0 }, to: { x: 14, y: 0 }, stepInstance: 'board[1,0]',
+    })]).hops[0];
+    expect(explicit.coveragePct).toBe(100);
+    const explicitWrong = analyze(g, [hop({
+      from: { x: 6, y: 0 }, to: { x: 14, y: 0 }, stepInstance: 'board[0,0]',
+    })]).hops[0];
+    expect(explicitWrong.coveragePct).toBe(0);
+    expect(explicitWrong.severity).toBe('severe');
+    // Undeterminable instance: largest-area fallback, estimated.
+    const fallback = analyze(g, [hop({ from: { x: 100, y: 0 }, to: { x: 110, y: 0 } })]).hops[0];
+    expect(fallback.estimated).toBe(true);
+    expect(fallback.estimatedReasons.join(' ')).toMatch(/largest-area instance/);
+  });
+
+  it('panelized: unlabelled cutout from another instance does not cut this pour', () => {
+    const solids = [
+      rect('GNDL', 'GND', -5, -5, 5, 5, { stepInstance: 'board[0,0]' }),
+      rect('GNDL', 'GND', 5, -5, 15, 5, { stepInstance: 'board[1,0]' }),
+    ];
+    // Unlabelled-net hole belonging to board[1,0], geometrically over
+    // the board[0,0] hop: must be scoped out of board[0,0]'s variant.
+    const otherInstanceHole = geom({
+      polygons: [...solids,
+        rect('GNDL', '', -1, -1, 1, 1, { isHole: true, stepInstance: 'board[1,0]' })],
+    });
+    const idx = buildReferencePourIndex(otherInstanceHole, declaredStackup());
+    const candidate = idx.layers.get('GNDL')!.candidates[0];
+    const variant0 = candidate.instanceVariants
+      .find((v) => v.stepInstance === 'board[0,0]')!;
+    const variant1 = candidate.instanceVariants
+      .find((v) => v.stepInstance === 'board[1,0]')!;
+    expect(variant0.cutouts).toHaveLength(0);
+    expect(variant1.cutouts).toHaveLength(1);
+    const h = analyze(otherInstanceHole, [hop({ from: { x: -4, y: 0 }, to: { x: 4, y: 0 } })]).hops[0];
+    expect(h.coveragePct).toBe(100);
+    expect(h.severity).toBe('ok');
+    // Same hole in the hop's own instance does cut (heuristic, estimated).
+    const ownHole = geom({
+      polygons: [...solids,
+        rect('GNDL', '', -1, -1, 1, 1, { isHole: true, stepInstance: 'board[0,0]' })],
+    });
+    const h2 = analyze(ownHole, [hop({ from: { x: -4, y: 0 }, to: { x: 4, y: 0 } })]).hops[0];
+    expect(h2.coveragePct).toBeCloseTo(75, 9);
+    expect(h2.estimated).toBe(true);
+  });
+
+  it('panelized: planeSplitCrossings uses the segment instance variant', () => {
+    const g = geom({
+      traces: [{
+        layerName: 'TOP', net: 'SIG', x1: 6, y1: 0, x2: 14, y2: 0,
+        widthMm: 0.2, lengthMm: 8, isArc: false, stepInstance: 'board[1,0]',
+      }],
+      polygons: [
+        rect('GNDL', 'GND', -5, -5, 5, 5, { stepInstance: 'board[0,0]' }),
+        rect('GNDL', 'GND', 5, -5, 9, 5, { stepInstance: 'board[1,0]' }),
+        rect('GNDL', 'GND', 11, -5, 15, 5, { stepInstance: 'board[1,0]' }),
+      ],
+    });
+    const crossings = detectPlaneSplitCrossings(g, declaredStackup(), new Set());
+    expect(crossings).toHaveLength(1);
+    expect(crossings[0].refPlaneLayer).toBe('GNDL');
+    const h = analyze(g, [hop({
+      from: { x: 6, y: 0 }, to: { x: 14, y: 0 }, stepInstance: 'board[1,0]',
+    })]).hops[0];
+    expect(h.crossesSplit).toBe(true);
+    expect(h.coveragePct).toBeCloseTo(75, 9);
+  });
+
+  it('stripline: split above + solid below warns on worst side, matches planeCrossings', () => {
+    const su = stackup([['L2', 'GROUND'], ['L3', 'SIGNAL'], ['L4', 'POWER']]);
+    const g = geom({
+      conductorLayers: ['L2', 'L3', 'L4'],
+      traces: [{
+        layerName: 'L3', net: 'SIG', x1: 0, y1: 0, x2: 10, y2: 0,
+        widthMm: 0.2, lengthMm: 10, isArc: false,
+      }],
+      polygons: [
+        rect('L2', 'GND', -5, -5, 4, 5),
+        rect('L2', 'GND', 6, -5, 15, 5),
+        rect('L4', '+3V3', -5, -5, 15, 5),
+      ],
+    });
+    const h = analyze(g, [hop({ layerName: 'L3' })], 'SIG', su).hops[0];
+    expect(h.severity).toBe('warning');
+    expect(h.coveragePct).toBeCloseTo(80, 9);
+    expect(h.referenceLayer).toBe('L2');
+    expect(h.referenceNet).toBe('GND');
+    expect(h.crossesSplit).toBe(true);
+    expect(h.referenceSides).toHaveLength(2);
+    expect(h.referenceSides![0]).toMatchObject({
+      side: 'above', referenceLayer: 'L2', referenceNet: 'GND',
+      referenceClass: 'ground', severity: 'warning',
+    });
+    expect(h.referenceSides![0].coveragePct).toBeCloseTo(80, 9);
+    expect(h.referenceSides![1]).toMatchObject({
+      side: 'below', referenceLayer: 'L4', referenceNet: '+3V3',
+      referenceClass: 'power', severity: 'ok', coveragePct: 100,
+    });
+    expect(h.worstSide?.referenceLayer).toBe('L2');
+    expect(h.bestSide?.referenceLayer).toBe('L4');
+    expect(formatReferenceSides(h.referenceSides)).toBe('L2 GND 80% / L4 +3V3 100%');
+    // Same conclusion board-wide: the L2 split crossing is flagged.
+    const crossings = detectPlaneSplitCrossings(g, su, new Set());
+    expect(crossings).toHaveLength(1);
+    expect(crossings[0].refPlaneLayer).toBe('L2');
+  });
+
+  it('stripline: both solid is ok; severe worst side is severe; microstrip unchanged', () => {
+    const su = stackup([['L2', 'GROUND'], ['L3', 'SIGNAL'], ['L4', 'POWER']]);
+    const solid = geom({
+      conductorLayers: ['L2', 'L3', 'L4'],
+      traces: [{
+        layerName: 'L3', net: 'SIG', x1: 0, y1: 0, x2: 10, y2: 0,
+        widthMm: 0.2, lengthMm: 10, isArc: false,
+      }],
+      polygons: [rect('L2', 'GND', -5, -5, 15, 5), rect('L4', '+3V3', -5, -5, 15, 5)],
+    });
+    const ok = analyze(solid, [hop({ layerName: 'L3' })], 'SIG', su).hops[0];
+    expect(ok.severity).toBe('ok');
+    expect(ok.coveragePct).toBe(100);
+    expect(ok.referenceSides?.map((side) => side.coveragePct)).toEqual([100, 100]);
+    expect(detectPlaneSplitCrossings(solid, su, new Set())).toHaveLength(0);
+
+    const severe = geom({
+      conductorLayers: ['L2', 'L3', 'L4'],
+      polygons: [rect('L2', 'GND', -5, -5, 4, 5), rect('L4', '+3V3', -5, -5, 15, 5)],
+    });
+    const sev = analyze(severe, [hop({ layerName: 'L3' })], 'SIG', su).hops[0];
+    expect(sev.coveragePct).toBeCloseTo(40, 9);
+    expect(sev.severity).toBe('severe');
+    expect(sev.bestSide?.coveragePct).toBe(100);
+
+    // Microstrip: single adjacent reference, one side, same math.
+    const micro = analyze(geom({
+      polygons: [rect('GNDL', 'GND', -5, -5, 4, 5), rect('GNDL', 'GND', 6, -5, 15, 5)],
+    }), [hop({})]).hops[0];
+    expect(micro.referenceSides).toHaveLength(1);
+    expect(micro.coveragePct).toBeCloseTo(80, 9);
+    expect(micro.severity).toBe('warning');
+    expect(micro.worstSide).toBe(micro.bestSide);
+  });
+
+  it('stripline: unknown-geometry plane side is exposed estimated, not dropped', () => {
+    const su = stackup([['L2', 'GROUND'], ['L3', 'SIGNAL'], ['L4', 'POWER']]);
+    const g = geom({
+      conductorLayers: ['L2', 'L3', 'L4'],
+      polygons: [rect('L4', '+3V3', -5, -5, 15, 5)],
+    });
+    const h = analyze(g, [hop({ layerName: 'L3' })], 'SIG', su).hops[0];
+    expect(h.referenceSides).toHaveLength(2);
+    expect(h.referenceSides![0]).toMatchObject({
+      side: 'above', referenceLayer: 'L2', coveragePct: null, severity: 'info',
+    });
+    expect(h.coveragePct).toBe(100);
+    expect(h.severity).toBe('ok');
+    expect(h.estimated).toBe(true);
+    expect(h.estimatedReasons.join(' ')).toMatch(/could not be judged/);
+  });
+
+  it('pointInRing boundary semantics match drcEngine pointInPolygon exactly', () => {
+    const square = [
+      { x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 },
+    ];
+    const concave = [
+      { x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 },
+      { x: 5, y: 5 }, { x: 0, y: 10 },
+    ];
+    const probes: Array<[number, number]> = [
+      [5, 5], [-1, 5], [11, 5], [5, -1], [5, 11],
+      [0, 5], [10, 5], [5, 0], [5, 10],
+      [0, 0], [10, 0], [10, 10], [0, 10],
+      [0.001, 5], [9.999, 5], [5, 0.001], [5, 9.999],
+    ];
+    for (const ring of [square, concave]) {
+      for (const [x, y] of probes) {
+        expect(pointInRing(x, y, ring)).toBe(pointInPolygon(x, y, ring));
+      }
+    }
+    // Chosen (half-open ray-casting) semantics, pinned: left/bottom
+    // edges and the origin vertex are inside; right/top edges and the
+    // other vertices are outside.
+    expect(pointInRing(0, 5, square)).toBe(true);
+    expect(pointInRing(5, 0, square)).toBe(true);
+    expect(pointInRing(0, 0, square)).toBe(true);
+    expect(pointInRing(10, 5, square)).toBe(false);
+    expect(pointInRing(5, 10, square)).toBe(false);
+    expect(pointInRing(10, 10, square)).toBe(false);
+  });
+
   it('reconciles with detectPlaneSplitCrossings (shared scoping)', () => {
     const g = geom({
       traces: [{
@@ -523,7 +730,7 @@ describe('returnPath wiring (route warning, snapshot, exports, redaction)', () =
       format, label: 'return-path-test',
       policy: {
         redacted: true, classification: '',
-        forbiddenTokens: [SIG_NET, REF_NET, REF_LAYER, 'TOP', 'U1', 'U2', 'SECRET_BOARD'],
+        forbiddenTokens: [SIG_NET, REF_NET, REF_LAYER, 'REF_BELOW_SECRET', 'PWR_SECRET_REF', 'MID_SECRET', 'TOP', 'U1', 'U2', 'SECRET_BOARD'],
       },
       boardIdentity: { boardName: 'SECRET_BOARD', sourceSha256: null },
     }, text);
@@ -609,6 +816,7 @@ describe('returnPath wiring (route warning, snapshot, exports, redaction)', () =
                 warningCount: 1, severeCount: 0, crossesSplitCount: 1,
                 referenceTransitionCount: 0, estimated: true,
                 diagnostics: copper.returnPath!.diagnostics,
+                referenceSidesLabel: `${REF_LAYER} ${REF_NET} 80%`,
               },
             },
           }],
@@ -630,10 +838,12 @@ describe('returnPath wiring (route warning, snapshot, exports, redaction)', () =
     expect(md).toContain('return-path-gap');
     expect(md).toContain('80.0% cov');
     expect(md).toContain(REF_NET);
+    expect(md).toContain(`${REF_LAYER} ${REF_NET} 80%`);
     expect(md).toContain('antipad');
     const deckJson = JSON.stringify(buildRouteSnapshotPdfDeck(model, null));
     expect(deckJson).toContain('return-path-gap');
     expect(deckJson).toContain('80.0% cov');
+    expect(deckJson).toContain(`${REF_LAYER} ${REF_NET} 80%`);
     expect(deckJson).toContain(REF_NET);
     // Redaction audit: every serialized field (MD table, warnings,
     // diagnostics, PDF slide text) scrubs through the gateway.
@@ -642,6 +852,8 @@ describe('returnPath wiring (route warning, snapshot, exports, redaction)', () =
       expect(clean).not.toContain(SIG_NET);
       expect(clean).not.toContain(REF_NET);
       expect(clean).not.toContain(REF_LAYER);
+      expect(clean).not.toContain('REF_BELOW_SECRET');
+      expect(clean).not.toContain('PWR_SECRET_REF');
       expect(clean).not.toContain('SECRET_BOARD');
     }
   });
@@ -687,20 +899,171 @@ describe('returnPath wiring (route warning, snapshot, exports, redaction)', () =
   });
 });
 
+describe('returnPath stripline wiring (warning, snapshot label, exports, redaction)', () => {
+  const REF_NET = 'GND_SECRET_REF';
+  const REF_LAYER = 'REF_LAYER_SECRET';
+  const SIG_NET = 'SIG_SECRET';
+
+  function secretStripline(): PinToPinMetrics {
+    const g = geom({
+      conductorLayers: [REF_LAYER, 'MID_SECRET', 'REF_BELOW_SECRET'],
+      polygons: [
+        rect(REF_LAYER, REF_NET, -5, -5, 4, 5),
+        rect(REF_LAYER, REF_NET, 6, -5, 15, 5),
+        rect('REF_BELOW_SECRET', 'PWR_SECRET_REF', -5, -5, 15, 5),
+      ],
+    });
+    const su = stackup([
+      [REF_LAYER, 'GROUND'], ['MID_SECRET', 'SIGNAL'], ['REF_BELOW_SECRET', 'POWER'],
+    ]);
+    const hops = [hop({ layerName: 'MID_SECRET' })];
+    return {
+      found: true, netName: SIG_NET,
+      from: { componentRef: 'U1', pin: '1' }, to: { componentRef: 'U2', pin: '1' },
+      metric: 'length', lengthMm: 10, delayPs: 60, resistanceOhm: 0.01,
+      hops, confidence: 'exact', estimated: false, diagnostics: [],
+      returnPath: analyzeReturnPath(hops, SIG_NET, buildReferencePourIndex(g, su)),
+    };
+  }
+
+  function scrub(text: string, format: 'md' | 'json' | 'csv' | 'txt'): string {
+    const prepared = prepareTextExport({
+      format, label: 'return-path-stripline-test',
+      policy: {
+        redacted: true, classification: '',
+        forbiddenTokens: [
+          SIG_NET, REF_NET, REF_LAYER, 'REF_BELOW_SECRET', 'PWR_SECRET_REF',
+          'MID_SECRET', 'U1', 'U2',
+        ],
+      },
+      boardIdentity: { boardName: 'SECRET_BOARD', sourceSha256: null },
+    }, text);
+    if (!prepared.ok) throw new Error(prepared.reason);
+    return prepared.content;
+  }
+
+  it('warning + leg summary carry per-side label; exports serialize and scrub it', () => {
+    const copper = secretStripline();
+    const label = `${REF_LAYER} ${REF_NET} 80% / REF_BELOW_SECRET PWR_SECRET_REF 100%`;
+    expect(copper.returnPath!.hops[0].severity).toBe('warning');
+    const warnings = returnPathWarnings(copper);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].kind).toBe('return-path-gap');
+    expect(warnings[0].message).toContain(label);
+
+    const graph = buildConnectivity({
+      nets: [{ id: `net/${SIG_NET}`, name: SIG_NET, pinCount: 2 }],
+      pins: [
+        {
+          id: 'pin/U1.1', number: '1', name: '', componentId: 'comp/U1',
+          refDes: 'U1', netId: `net/${SIG_NET}`, netName: SIG_NET,
+        },
+        {
+          id: 'pin/U2.1', number: '1', name: '', componentId: 'comp/U2',
+          refDes: 'U2', netId: `net/${SIG_NET}`, netName: SIG_NET,
+        },
+      ],
+      bomRows: [], ipcGeometry: null, rawXml: null,
+    });
+    const leg = buildLogicalRouteOverlay(graph, findPath(graph, 'U1.1', 'U2.1'),
+      new Map([[routeOverlayNetEdgeKey(SIG_NET, 'U1.1', 'U2.1'), copper]]))
+      .legs.find((l) => l.netName === SIG_NET)!;
+    expect(leg.metrics?.returnPath?.referenceSidesLabel).toBe(label);
+    expect(leg.metrics?.returnPath?.minCoveragePct).toBeCloseTo(80, 9);
+
+    const result: SignalAnalysisResult = {
+      nets: [{
+        netId: `net/${SIG_NET}`, netName: SIG_NET, pinCount: 2,
+        segmentCount: 1, totalLengthMm: 10, avgWidthMm: 0.2,
+        minWidthMm: 0.2, viaCount: 0, dcResistanceOhm: 0.01,
+        propDelayPs: 60, perLayer: [], isEstimated: false,
+      }],
+      diffPairs: [], planeCrossings: [], totalTraceLengthMm: 10,
+      totalVias: 0, isEstimated: false, source: 'ipc-total-copper',
+    };
+    const query = {
+      path: copper,
+      timing: {
+        tier: 'small' as const, segmentCount: 1, budgetMs: 5,
+        buildMs: 1, queryMs: 1, cacheHit: false,
+      },
+    };
+    const json = serializeSignalReportJson(result, { pinPath: query });
+    expect(json).toContain('"referenceSides"');
+    expect(json).toContain('"worstSide"');
+    expect(json).toContain('REF_BELOW_SECRET');
+    expect(json).toContain('PWR_SECRET_REF');
+    const csv = serializeSignalReportCsvExtended(result, { pinPath: query });
+    expect(csv).toContain('Return Path Reference Sides');
+    expect(csv).toContain(label);
+    const summary = serializePinPathSummary(query, 10);
+    expect(summary).toContain(`Worst hop references: ${label}`);
+    for (const [text, format] of [
+      [json, 'json'], [csv, 'csv'], [summary, 'txt'],
+      [warnings[0].message, 'txt'], [label, 'md'],
+    ] as const) {
+      const clean = scrub(text, format);
+      expect(clean).not.toContain(SIG_NET);
+      expect(clean).not.toContain(REF_NET);
+      expect(clean).not.toContain(REF_LAYER);
+      expect(clean).not.toContain('REF_BELOW_SECRET');
+      expect(clean).not.toContain('PWR_SECRET_REF');
+      expect(clean).not.toContain('MID_SECRET');
+    }
+  });
+});
+
 describe('returnPath fixture smoke (bounded sample boards)', () => {
   const samplePath = (rel: string) =>
     path.resolve(__dirname, '../../public/samples', rel);
 
+  // Pinned fixture counts (2026-12-28): empty-net pours are
+  // intentionally never a reference, so testcase10 — whose GND1..GND5
+  // and PWR3 plane pours all carry an empty net — reports those six
+  // layers unknown-geometry (plus PWR2 with no pours) and zero
+  // planeCrossings, with PWR1/GND the only usable reference. If a
+  // parser/export change alters these numbers, update them here
+  // deliberately; the regression must be visible, never silent.
+  const FIXTURE_COUNTS: Record<string, {
+    emptyNetSolids: number;
+    planeCrossings: number;
+    planeLayers: number;
+    candidateLayers: string[];
+  }> = {
+    miao: {
+      emptyNetSolids: 0, planeCrossings: 3, planeLayers: 1,
+      candidateLayers: ['B.Cu'],
+    },
+    ldo: {
+      emptyNetSolids: 0, planeCrossings: 0, planeLayers: 1,
+      candidateLayers: ['Bottom Layer'],
+    },
+    testcase10: {
+      emptyNetSolids: 6, planeCrossings: 0, planeLayers: 8,
+      candidateLayers: ['PWR1'],
+    },
+  };
+
   function smoke(label: string, rel: string): void {
     const file = samplePath(rel);
-    if (!fs.existsSync(file)) {
-      console.info(`[returnPath smoke] ${label}: sample missing, skipped`);
-      return;
-    }
+    // A missing fixture is a failure, not a skip: these samples are
+    // tracked in-repo and the smoke coverage must not silently vanish.
+    expect(fs.existsSync(file), `fixture missing: ${rel}`).toBe(true);
     const xml = fs.readFileSync(file, 'utf8');
     const geometry = parseIpc2581Geometry(xml);
     const stackupData = parseIpc2581Stackup(xml);
     const index = buildReferencePourIndex(geometry, stackupData);
+    const expected = FIXTURE_COUNTS[label];
+    const emptyNetSolids = (geometry.polygons ?? [])
+      .filter((poly) => !poly.isHole && !(poly.net ?? '').trim()).length;
+    expect(emptyNetSolids).toBe(expected.emptyNetSolids);
+    expect(detectPlaneSplitCrossings(geometry, stackupData, new Set()))
+      .toHaveLength(expected.planeCrossings);
+    const planeInfos = [...index.layers.values()]
+      .filter((l) => l.planeFunction === 'plane');
+    expect(planeInfos).toHaveLength(expected.planeLayers);
+    expect(planeInfos.filter((l) => l.candidates.length > 0)
+      .map((l) => l.layerName)).toEqual(expected.candidateLayers);
     const planes = [...index.layers.values()]
       .filter((l) => l.planeFunction === 'plane')
       .map((l) => `${l.layerName}[${l.candidates.map((c) => `${c.net}:${c.referenceClass ?? '?'}`).join(',')}]${l.functionEstimated ? '(est)' : ''}`);

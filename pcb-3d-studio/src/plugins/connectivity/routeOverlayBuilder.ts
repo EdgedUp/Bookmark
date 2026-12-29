@@ -111,6 +111,10 @@ export interface RouteOverlayReturnPathSummary {
   referenceTransitionCount: number;
   estimated: boolean;
   diagnostics: string[];
+  /** Worst hop per-side label, e.g. "L2 GND 80% / L4 +3V3 100%".
+   *  Carries reference net/layer names: scrubbed by the export
+   *  gateway in redacted snapshots like every other field. */
+  referenceSidesLabel?: string;
 }
 
 export interface RouteOverlayLegMetrics {
@@ -348,11 +352,19 @@ function returnPathHopWarnings(
         parts.push(`worst gap ${h.worstGap.lengthMm.toFixed(2)} mm`);
       }
       if (h.crossesSplit) parts.push('crosses reference split/void');
+      if (h.referenceSides && h.referenceSides.length > 1) {
+        parts.push(
+          `references ${h.referenceSides.map((side) =>
+            `${side.referenceLayer} ${side.referenceNet ?? '?'} `
+            + `${side.coveragePct !== null ? `${side.coveragePct.toFixed(0)}%` : 'n/a'}`,
+          ).join(' / ')} (worst side drives warning)`,
+        );
+      }
       if (h.referenceTransition?.changed) {
         parts.push(
           `reference transition ${h.referenceTransition.fromNet} -> ${h.referenceTransition.toNet}`,
         );
-      } else if (h.referenceNet) {
+      } else if (!(h.referenceSides && h.referenceSides.length > 1) && h.referenceNet) {
         parts.push(
           `reference ${h.referenceNet}${h.referenceLayer ? ` on ${h.referenceLayer}` : ''}`,
         );
@@ -506,6 +518,19 @@ function buildNetLeg(
               copper.returnPath.summary.referenceTransitionCount,
             estimated: copper.returnPath.summary.estimated,
             diagnostics: [...copper.returnPath.diagnostics],
+            ...(() => {
+              const worst = copper.returnPath.hops.find(
+                (h) => h.hopIndex === copper.returnPath!.summary.worstHopIndex,
+              );
+              return worst?.referenceSides?.length
+                ? {
+                  referenceSidesLabel: worst.referenceSides.map((side) =>
+                    `${side.referenceLayer} ${side.referenceNet ?? '?'} `
+                    + `${side.coveragePct !== null ? `${side.coveragePct.toFixed(0)}%` : 'n/a'}`,
+                  ).join(' / '),
+                }
+                : {};
+            })(),
           }
           : null,
       }

@@ -69,6 +69,8 @@ export interface CopperPathHop {
   estimated: boolean;
   /** Trace hop derived from an arc segment (chord sub-segments). */
   isArc?: boolean;
+  /** StepRepeat instance of the source trace (panelized boards). */
+  stepInstance?: string;
 }
 
 export interface PinToPinMetrics {
@@ -126,6 +128,8 @@ export interface CopperGraphEdge {
   estimated?: boolean;
   /** Edge split from an arc trace segment. */
   isArc?: boolean;
+  /** StepRepeat instance of the source trace (panelized boards). */
+  stepInstance?: string;
 }
 
 export interface CopperPathGraph {
@@ -193,6 +197,7 @@ interface SubSeg {
   halfW: number;
   len: number;
   isArc: boolean;
+  stepInstance?: string;
   splits: Split[];
 }
 
@@ -430,6 +435,7 @@ export function buildCopperPathGraph(
         // Arc expansion emits straight chords; remember the provenance so
         // return-path sampling can flag chord sampling as estimated.
         isArc: trace.isArc,
+        ...(trace.stepInstance ? { stepInstance: trace.stepInstance } : {}),
         splits: [],
       };
       addSplit(seg, 0);
@@ -806,6 +812,7 @@ export function buildCopperPathGraph(
         a: a.nodeId, b: b.nodeId, kind: 'trace', layerName: seg.layerName,
         lengthMm: Math.hypot(b.x - a.x, b.y - a.y), widthMm: seg.widthMm,
         ...(seg.isArc ? { isArc: true } : {}),
+        ...(seg.stepInstance ? { stepInstance: seg.stepInstance } : {}),
       });
     }
     if (kept.length === 1) {
@@ -1572,6 +1579,7 @@ export function queryPinToPin(
       viaPour: edge.kind === 'pour',
       estimated: w.estimated,
       ...(edge.isArc ? { isArc: true } : {}),
+      ...(edge.stepInstance ? { stepInstance: edge.stepInstance } : {}),
     });
   }
 

@@ -31,6 +31,7 @@ import {
   serializeSignalReportCsvExtended,
   serializeSignalReportJson,
 } from './signalExport';
+import { formatReferenceSides } from './returnPath';
 import { useViewerStore } from '../../state/viewerStore';
 import {
   buildCopperPathOverlayData, copperPathLayerColor,
@@ -210,8 +211,13 @@ function ReturnPathBadge({ path }: { path: PinToPinMetrics }) {
         ? 'border-slate-600 bg-slate-900 text-slate-300'
         : 'border-emerald-500/50 bg-emerald-950/50 text-emerald-200';
   const cov = rp.summary.minCoveragePct;
+  const worstHop = rp.hops.find((h) => h.hopIndex === rp.summary.worstHopIndex);
+  const sidesLabel = (worstHop?.referenceSides?.filter(
+    (side) => side.coveragePct !== null,
+  ).length ?? 0) > 1
+    ? ` (${formatReferenceSides(worstHop!.referenceSides)})` : '';
   const label = cov !== null
-    ? `Return: ${cov.toFixed(0)}% ref coverage`
+    ? `Return: ${cov.toFixed(0)}% ref coverage${sidesLabel}`
       + (rp.summary.worstGapMm > 0
         ? ` · gap ${rp.summary.worstGapMm.toFixed(2)} mm` : '')
       + (rp.summary.referenceTransitionCount > 0
@@ -1491,7 +1497,9 @@ export function SignalPathPanel({
                                   : rh.severity === 'info'
                                     ? 'text-slate-400' : 'text-emerald-300';
                               const text = rh.coveragePct !== null
-                                ? `ref ${rh.coveragePct.toFixed(0)}%`
+                                ? (rh.referenceSides && rh.referenceSides.length > 1
+                                  ? formatReferenceSides(rh.referenceSides)
+                                  : `ref ${rh.coveragePct.toFixed(0)}%`)
                                   + (rh.worstGap && rh.worstGap.lengthMm > 0
                                     ? ` gap ${rh.worstGap.lengthMm.toFixed(2)}mm` : '')
                                   + (rh.crossesSplit ? ' split!' : '')
@@ -1506,9 +1514,11 @@ export function SignalPathPanel({
                                   data-severity={rh.severity}
                                   className={cls}
                                   title={[
-                                    rh.referenceNet
-                                      ? `reference ${rh.referenceNet} on ${rh.referenceLayer ?? ''} (${rh.referenceClass ?? 'unknown class'})`
-                                      : '',
+                                    rh.referenceSides && rh.referenceSides.length > 1
+                                      ? `references ${formatReferenceSides(rh.referenceSides)} (worst side drives warning)`
+                                      : rh.referenceNet
+                                        ? `reference ${rh.referenceNet} on ${rh.referenceLayer ?? ''} (${rh.referenceClass ?? 'unknown class'})`
+                                        : '',
                                     ...rh.diagnostics,
                                     ...rh.estimatedReasons,
                                   ].filter(Boolean).join('; ')}

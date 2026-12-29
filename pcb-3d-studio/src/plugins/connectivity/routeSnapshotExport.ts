@@ -313,6 +313,7 @@ export function formatReturnPath(step: RouteSnapshotStepEntry): string {
   if (rp.referenceTransitionCount > 0) {
     parts.push(`ref-transition x${rp.referenceTransitionCount}`);
   }
+  if (rp.referenceSidesLabel) parts.push(rp.referenceSidesLabel);
   if (rp.estimated) parts.push('est.');
   return parts.join(', ');
 }

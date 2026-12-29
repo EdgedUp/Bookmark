@@ -24,8 +24,29 @@
  * - The signal's own net is excluded as its own reference (normalized,
  *   trimmed, case-insensitive), and pours with an empty/unassigned net
  *   are not proven ground/power, so they never serve as a reference.
- * - Panelized `stepInstance` pours are restricted to a single instance
- *   group (largest reference area) instead of mixing instances.
+ * - Panelized `stepInstance` pours are kept as per-instance variants of
+ *   a candidate and never mixed: a hop/segment is matched to its own
+ *   instance (explicit `stepInstance` when the hop carries one, else the
+ *   instance whose pour contains the hop midpoint/endpoints). Only when
+ *   no instance can be determined does the largest-area variant serve,
+ *   flagged estimated. Cutouts — net-labelled and unlabelled alike — are
+ *   scoped to the selected instance the same way, so another instance's
+ *   hole never cuts this instance's pour.
+ * - Stripline semantics: when reference planes sit on BOTH adjacent
+ *   layers, return current uses both, so the WORST side drives the
+ *   hop's severity/coverage/gap and any warning (warn if ANY adjacent
+ *   reference splits below threshold). Per-side results are exposed on
+ *   `referenceSides` (+ worst/best) so a solid far plane never masks a
+ *   split near plane. Microstrip (one adjacent reference) is unchanged.
+ *   This is the same conclusion `detectPlaneSplitCrossings` reaches by
+ *   checking every adjacent reference.
+ * - Empty-net pours are intentionally never a reference (see above),
+ *   even on plane-named layers: e.g. testcase10-RevC-Full.xml exports
+ *   six plane layers (GND1..GND5, PWR3) whose single pour each carries
+ *   an empty net, so those layers report unknown-geometry and board
+ *   planeCrossings stay 0 rather than inventing a GND net from the
+ *   layer name. Fixture counts are pinned in returnPath.test.ts so a
+ *   parser/export change here is visible, not silent.
  *
  * The coverage predicate (`isCoveredByReferencePlane`) and pour index
  * are shared with `detectPlaneSplitCrossings` in signalAnalyzer.ts so
@@ -35,7 +56,13 @@
 import { normalizeLayerFunction } from '../../core/layerFunction';
 import type { IpcBoardGeometry, IpcPolygonFeature } from '../../core/ipcGeometryParser';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
-import { pointInPolygon } from '../drc/drcEngine';
+// pointInRing (core/geometry/predicates) is algorithm-identical to the
+// drcEngine pointInPolygon this module originally imported — same
+// ray-casting loop, same half-open edge rule, so boundary points
+// (on edge/vertex) classify identically. Using the core predicate
+// avoids coupling signals to the DRC plugin; equivalence on boundary
+// cases is pinned in returnPath.test.ts.
+import { pointInRing } from '../../core/geometry/predicates';
 import type { CopperPathHop } from './copperPathGraph';
 
 /* ------------------------------------------------------------ thresholds */
@@ -115,7 +142,7 @@ export function isCoveredByReferencePlane(
   let inSolid = false;
   for (const s of solids) {
     if (x < s.minX || x > s.maxX || y < s.minY || y > s.maxY) continue;
-    if (pointInPolygon(x, y, s.points)) {
+    if (pointInRing(x, y, s.points)) {
       inSolid = true;
       break;
     }
@@ -123,7 +150,7 @@ export function isCoveredByReferencePlane(
   if (!inSolid) return { covered: false, inHole: false };
   for (const h of cutouts) {
     if (x < h.minX || x > h.maxX || y < h.minY || y > h.maxY) continue;
-    if (pointInPolygon(x, y, h.points)) {
+    if (pointInRing(x, y, h.points)) {
       return { covered: false, inHole: true };
     }
   }
@@ -153,18 +180,110 @@ export function classifyReferenceNet(net: string | null | undefined): ReferenceC
 
 /* -------------------------------------------------------- reference index */
 
+/**
+ * One panel instance's slice of a reference candidate. Solids and
+ * cutouts (net-labelled AND unlabelled) are scoped to this instance:
+ * a cutout carrying a different `stepInstance` never appears here.
+ * Unlabelled-instance cutouts (`stepInstance` absent) cannot be
+ * attributed to an instance and are included in every variant as the
+ * labelled heuristic.
+ */
+export interface ReferenceInstanceVariant {
+  /** StepRepeat instance path; null for unlabelled (non-panelized) pours. */
+  stepInstance: string | null;
+  areaMm2: number;
+  solids: ReferencePolyBox[];
+  cutouts: ReferencePolyBox[];
+  /** True when unlabelled-net cutouts were subtracted (heuristic). */
+  heuristicCutouts: boolean;
+}
+
 export interface ReferenceCandidate {
   /** Reference net as spelled on the pours. */
   net: string;
   referenceClass: ReferenceClass | null;
+  /** Area of the largest instance variant (the default `solids`). */
   areaMm2: number;
+  /**
+   * Default solids/cutouts: the largest-area instance variant. Callers
+   * that know the hop/segment position must select the matching
+   * variant via `selectReferenceVariant` instead of using these.
+   */
   solids: ReferencePolyBox[];
-  /** Cutouts scoped to this net, plus unlabelled heuristic cutouts. */
   cutouts: ReferencePolyBox[];
-  /** True when unlabelled cutouts were subtracted layer-wide (heuristic). */
+  /** True when any variant subtracts unlabelled cutouts (heuristic). */
   heuristicCutouts: boolean;
-  /** True when panelized pours were restricted to one stepInstance. */
+  /** True when pours span multiple stepInstance variants. */
   stepInstanceRestricted: boolean;
+  /** Per-instance variants, largest area first. Always >= 1 entry. */
+  instanceVariants: ReferenceInstanceVariant[];
+}
+
+export interface SelectedReferenceVariant {
+  variant: ReferenceInstanceVariant;
+  /** How the variant was chosen. */
+  matchedBy: 'single' | 'explicit' | 'contained' | 'largest-fallback';
+  /** True only for the largest-area fallback (instance undetermined). */
+  estimated: boolean;
+  reason: string | null;
+}
+
+/**
+ * Pick the instance variant serving a hop/segment. Explicit
+ * `stepInstance` wins; else the variant whose pour solids contain the
+ * probe points (midpoint first, then endpoints — a variant must
+ * contain strictly more probes than every other, so a hop straddling
+ * two instances is ambiguous, not guessed); else the largest-area
+ * variant flagged estimated. Single-variant candidates never estimate.
+ */
+export function selectReferenceVariant(
+  candidate: ReferenceCandidate,
+  probes: ReadonlyArray<{ x: number; y: number }>,
+  explicitStepInstance?: string | null,
+): SelectedReferenceVariant {
+  const variants = candidate.instanceVariants;
+  if (variants.length <= 1) {
+    return { variant: variants[0], matchedBy: 'single', estimated: false, reason: null };
+  }
+  if (explicitStepInstance) {
+    const hit = variants.find((v) => v.stepInstance === explicitStepInstance);
+    if (hit) {
+      return { variant: hit, matchedBy: 'explicit', estimated: false, reason: null };
+    }
+  }
+  let best: ReferenceInstanceVariant | null = null;
+  let bestScore = 0;
+  let tied = false;
+  let variantsHit = 0;
+  for (const variant of variants) {
+    let score = 0;
+    for (const probe of probes) {
+      const inside = variant.solids.some((s) => probe.x >= s.minX && probe.x <= s.maxX
+        && probe.y >= s.minY && probe.y <= s.maxY
+        && pointInRing(probe.x, probe.y, s.points));
+      if (inside) score++;
+    }
+    if (score > 0) variantsHit++;
+    if (score > bestScore) {
+      best = variant;
+      bestScore = score;
+      tied = false;
+    } else if (score === bestScore && score > 0) {
+      tied = true;
+    }
+  }
+  // Probes landing in two instances = hop straddles instances (or the
+  // boundary classification is ambiguous): never guess by score.
+  if (best && !tied && variantsHit === 1) {
+    return { variant: best, matchedBy: 'contained', estimated: false, reason: null };
+  }
+  return {
+    variant: variants[0],
+    matchedBy: 'largest-fallback',
+    estimated: true,
+    reason: 'panelized stepInstance pours: hop instance could not be '
+      + 'determined; largest-area instance used',
+  };
 }
 
 export interface ReferenceLayerInfo {
@@ -356,39 +475,51 @@ export function buildReferencePourIndex(
         // (split plane of an oddly-named net); class stays unknown.
         if (cls === null && !isDominant) continue;
         if (candidates.length >= RETURN_PATH_MAX_REFERENCE_CANDIDATES) break;
-        let groupSolids = solids.filter(
+        const groupSolids = solids.filter(
           (s) => normalizeReturnPathNet(s.net) === normalizeReturnPathNet(group.net),
         );
-        let scopedCutouts = cutouts.filter(
+        const scopedCutouts = cutouts.filter(
           (c) => normalizeReturnPathNet(c.net) === normalizeReturnPathNet(group.net),
         );
-        // Panelization guard: never mix stepInstance pour groups.
-        const instances = new Set(
-          groupSolids.map((s) => s.stepInstance).filter(Boolean),
-        );
-        let stepInstanceRestricted = false;
-        if (instances.size > 1) {
-          const areaByInstance = new Map<string, number>();
-          for (const s of groupSolids) {
-            const key = s.stepInstance ?? '';
-            areaByInstance.set(key, (areaByInstance.get(key) ?? 0) + s.area);
-          }
-          const keep = [...areaByInstance.entries()]
-            .sort((a, b) => b[1] - a[1])[0][0];
-          groupSolids = groupSolids.filter((s) => (s.stepInstance ?? '') === keep);
-          scopedCutouts = scopedCutouts.filter(
-            (c) => !c.stepInstance || c.stepInstance === keep,
-          );
-          stepInstanceRestricted = true;
-        }
+        // Panelization guard: never mix stepInstance pour groups. Each
+        // instance becomes its own variant; BOTH net-labelled and
+        // unlabelled cutouts are scoped to the variant's instance, so
+        // another instance's hole cannot cut this instance's pour.
+        // (Cutouts with no stepInstance at all stay in every variant:
+        // unattributable, subtracted as the labelled heuristic.)
+        const instanceKeys = [...new Set(
+          groupSolids.map((s) => s.stepInstance ?? ''),
+        )];
+        const instanceVariants: ReferenceInstanceVariant[] = instanceKeys
+          .map((key) => {
+            const variantSolids = groupSolids.filter(
+              (s) => (s.stepInstance ?? '') === key,
+            );
+            const inInstance = (c: ReferencePolyBox) =>
+              !c.stepInstance || c.stepInstance === key;
+            const variantUnlabelled = unlabelledCutouts.filter(inInstance);
+            return {
+              stepInstance: key === '' ? null : key,
+              areaMm2: variantSolids.reduce((sum, s) => sum + s.area, 0),
+              solids: variantSolids,
+              cutouts: [
+                ...scopedCutouts.filter(inInstance),
+                ...variantUnlabelled,
+              ],
+              heuristicCutouts: variantUnlabelled.length > 0,
+            };
+          })
+          .sort((a, b) => b.areaMm2 - a.areaMm2);
+        const largest = instanceVariants[0];
         candidates.push({
           net: group.net,
           referenceClass: cls,
-          areaMm2: groupSolids.reduce((sum, s) => sum + s.area, 0),
-          solids: groupSolids,
-          cutouts: [...scopedCutouts, ...unlabelledCutouts],
-          heuristicCutouts: unlabelledCutouts.length > 0,
-          stepInstanceRestricted,
+          areaMm2: largest.areaMm2,
+          solids: largest.solids,
+          cutouts: largest.cutouts,
+          heuristicCutouts: instanceVariants.some((v) => v.heuristicCutouts),
+          stepInstanceRestricted: instanceVariants.length > 1,
+          instanceVariants,
         });
       }
       if (candidates.length === 0) {
@@ -415,15 +546,32 @@ export function buildReferencePourIndex(
 
 /* ------------------------------------------------------------- resolution */
 
+/** Which side of the signal layer a reference sits on, in stackup order. */
+export type ReferenceSide = 'above' | 'below';
+
 export interface ResolvedReference {
   referenceLayer: string;
+  /** 'above' = previous copper layer in stackup order, 'below' = next. */
+  side: ReferenceSide;
   candidate: ReferenceCandidate;
   functionEstimated: boolean;
   functionReasons: string[];
 }
 
+/** Adjacent plane layer whose pour geometry cannot prove a reference. */
+export interface UnresolvedReferenceSide {
+  side: ReferenceSide;
+  referenceLayer: string;
+  reason: string;
+}
+
 export type ReferenceResolution =
-  | { status: 'reference'; options: ResolvedReference[] }
+  | {
+      status: 'reference';
+      options: ResolvedReference[];
+      /** Plane sides that exist but could not be judged (estimated). */
+      unresolvedSides: UnresolvedReferenceSide[];
+    }
   | { status: 'no-reference'; reason: string }
   | { status: 'unknown'; reason: string };
 
@@ -447,17 +595,22 @@ export function resolveReferenceOptions(
   }
   const hopNet = normalizeReturnPathNet(hopNetName);
   const options: ResolvedReference[] = [];
+  const unresolvedSides: UnresolvedReferenceSide[] = [];
   let sawAdjacent = false;
   let unknownReason: string | null = null;
   let selfOnly = false;
   for (const adjIdx of [idx - 1, idx + 1]) {
     if (adjIdx < 0 || adjIdx >= index.orderedCopperLayers.length) continue;
     sawAdjacent = true;
+    const side: ReferenceSide = adjIdx < idx ? 'above' : 'below';
     const info = index.layers.get(index.orderedCopperLayers[adjIdx]);
     if (!info || info.planeFunction !== 'plane') continue;
     if (info.candidates.length === 0) {
       unknownReason = info.geometryUnknownReason
         ?? 'reference plane geometry unknown';
+      unresolvedSides.push({
+        side, referenceLayer: info.layerName, reason: unknownReason,
+      });
       continue;
     }
     const usable = info.candidates.filter(
@@ -470,13 +623,14 @@ export function resolveReferenceOptions(
     for (const candidate of usable) {
       options.push({
         referenceLayer: info.layerName,
+        side,
         candidate,
         functionEstimated: info.functionEstimated,
         functionReasons: info.functionReasons,
       });
     }
   }
-  if (options.length > 0) return { status: 'reference', options };
+  if (options.length > 0) return { status: 'reference', options, unresolvedSides };
   if (unknownReason) return { status: 'unknown', reason: unknownReason };
   if (selfOnly) {
     return {
@@ -510,6 +664,37 @@ export interface ReferenceTransition {
   toClass: ReferenceClass | null;
   /** Normalized reference nets differ (GND -> +3V3, GND1 -> GND2, ...). */
   changed: boolean;
+}
+
+/**
+ * Per-side reference result for a trace hop. Stripline hops carry two
+ * entries (above + below); microstrip hops one. A side whose plane
+ * geometry is unknown carries coveragePct null and severity 'info'
+ * (estimated at hop level) — it never silently disappears.
+ */
+export interface ReturnPathReferenceSide {
+  side: ReferenceSide;
+  referenceLayer: string;
+  referenceNet: string | null;
+  referenceClass: ReferenceClass | null;
+  coveragePct: number | null;
+  uncoveredMm: number;
+  worstGap: ReturnPathGap | null;
+  crossesSplit: boolean;
+  severity: ReturnPathSeverity;
+  /** Panel instance actually sampled; null when unlabelled/unknown. */
+  stepInstance: string | null;
+}
+
+/** Compact per-side label, e.g. "L2 GND 80% / L4 +3V3 100%". */
+export function formatReferenceSides(
+  sides: readonly ReturnPathReferenceSide[] | undefined,
+): string {
+  if (!sides?.length) return '';
+  return sides.map((s) => {
+    const cov = s.coveragePct !== null ? `${s.coveragePct.toFixed(0)}%` : 'n/a';
+    return `${s.referenceLayer} ${s.referenceNet ?? '?'} ${cov}`;
+  }).join(' / ');
 }
 
 export interface ViaReferenceSide {
@@ -546,6 +731,14 @@ export interface ReturnPathHopResult {
   /** Via hops only. */
   referenceTransition?: ReferenceTransition | null;
   viaSides?: ViaReferenceSide[];
+  /**
+   * Trace hops only: every adjacent reference side sampled. The hop's
+   * headline coveragePct/uncoveredMm/worstGap/reference* fields mirror
+   * `worstSide` (stripline: worst side drives the warning).
+   */
+  referenceSides?: ReturnPathReferenceSide[];
+  worstSide?: ReturnPathReferenceSide | null;
+  bestSide?: ReturnPathReferenceSide | null;
 }
 
 export interface ReturnPathSummary {
@@ -622,6 +815,7 @@ function applyReferenceCaveats(
   result: ReturnPathHopResult,
   ref: ResolvedReference,
   index: ReferencePourIndex,
+  selection?: SelectedReferenceVariant,
 ): void {
   if (ref.functionEstimated) {
     for (const r of ref.functionReasons) addEstimated(result, r);
@@ -629,18 +823,15 @@ function applyReferenceCaveats(
   if (ref.candidate.referenceClass === null) {
     addEstimated(result, 'reference net class unknown (not proven ground/power)');
   }
-  if (ref.candidate.heuristicCutouts) {
+  if (selection ? selection.variant.heuristicCutouts : ref.candidate.heuristicCutouts) {
     addEstimated(
       result,
       'unlabelled isHole cutouts subtracted layer-wide (heuristic; '
       + 'flat polygon model has no hole tree)',
     );
   }
-  if (ref.candidate.stepInstanceRestricted) {
-    addEstimated(
-      result,
-      'panelized stepInstance pours restricted to one instance group',
-    );
+  if (selection?.estimated && selection.reason) {
+    addEstimated(result, selection.reason);
   }
   if (index.hasHoles) {
     addEstimated(
@@ -663,7 +854,7 @@ interface SampledCoverage {
 function sampleHopCoverage(
   hop: CopperPathHop,
   lengthMm: number,
-  ref: ResolvedReference,
+  variant: ReferenceInstanceVariant,
 ): SampledCoverage {
   const uncapped = Math.max(1, Math.ceil(lengthMm / RETURN_PATH_SAMPLE_STEP_MM));
   const sampleCount = Math.min(uncapped, RETURN_PATH_MAX_SAMPLES_PER_HOP);
@@ -675,7 +866,7 @@ function sampleHopCoverage(
     const x = hop.from.x + (hop.to.x - hop.from.x) * t;
     const y = hop.from.y + (hop.to.y - hop.from.y) * t;
     covered[i] = isCoveredByReferencePlane(
-      x, y, ref.candidate.solids, ref.candidate.cutouts,
+      x, y, variant.solids, variant.cutouts,
     ).covered;
     if (covered[i]) coveredCount++;
   }
@@ -747,55 +938,147 @@ function analyzeTraceHop(
     }
     return result;
   }
-  // Best-coverage candidate wins (split planes: the hop belongs to the
-  // reference region it mostly runs over; the remainder is the gap).
-  // Ties prefer ground, then larger pour area, for determinism.
-  let best: { ref: ResolvedReference; sampled: SampledCoverage } | null = null;
-  for (const ref of resolution.options) {
-    const sampled = sampleHopCoverage(hop, lengthMm, ref);
-    if (!best
-      || sampled.coveragePct > best.sampled.coveragePct + 1e-9
-      || (Math.abs(sampled.coveragePct - best.sampled.coveragePct) <= 1e-9
-        && ((ref.candidate.referenceClass === 'ground'
-              && best.ref.candidate.referenceClass !== 'ground')
-          || (ref.candidate.referenceClass === best.ref.candidate.referenceClass
-            && ref.candidate.areaMm2 > best.ref.candidate.areaMm2)))) {
-      best = { ref, sampled };
-    }
+  // Per-side sampling. Within one side (one reference layer, possibly a
+  // split plane of several nets) the best-coverage candidate wins: the
+  // hop belongs to the reference region it mostly runs over and the
+  // remainder is the gap. Ties prefer ground, then larger pour area.
+  // Across sides (stripline: planes above AND below) the WORST side
+  // drives severity/coverage/gap — return current uses both planes, so
+  // a split on either side is a discontinuity even if the other side
+  // is solid. That matches detectPlaneSplitCrossings, which flags a
+  // crossing on ANY adjacent reference.
+  const probes = [
+    { x: (hop.from.x + hop.to.x) / 2, y: (hop.from.y + hop.to.y) / 2 },
+    hop.from, hop.to,
+  ];
+  interface SideEval {
+    ref: ResolvedReference;
+    selection: SelectedReferenceVariant;
+    sampled: SampledCoverage;
+    side: ReturnPathReferenceSide;
   }
-  const { ref, sampled } = best!;
-  result.status = 'sampled';
-  result.coveragePct = sampled.coveragePct;
-  result.uncoveredMm = sampled.uncoveredMm;
-  result.worstGap = sampled.worstGap;
-  result.crossesSplit = sampled.crossesSplit;
-  result.referenceLayer = ref.referenceLayer;
-  result.referenceNet = ref.candidate.net;
-  result.referenceClass = ref.candidate.referenceClass;
-  result.sampleStepMm = sampled.sampleStepMm;
-  result.sampleCount = sampled.sampleCount;
-  result.severity = returnPathSeverityFor(
-    sampled.coveragePct, sampled.worstGap?.lengthMm ?? 0,
-  );
-  applyReferenceCaveats(result, ref, index);
-  if (sampled.capped) {
+  const byLayer = new Map<string, ResolvedReference[]>();
+  for (const ref of resolution.options) {
+    const arr = byLayer.get(ref.referenceLayer) ?? [];
+    arr.push(ref);
+    byLayer.set(ref.referenceLayer, arr);
+  }
+  const evals: SideEval[] = [];
+  for (const refs of byLayer.values()) {
+    let best: SideEval | null = null;
+    for (const ref of refs) {
+      const selection = selectReferenceVariant(
+        ref.candidate, probes, hop.stepInstance,
+      );
+      const sampled = sampleHopCoverage(hop, lengthMm, selection.variant);
+      if (!best
+        || sampled.coveragePct > best.sampled.coveragePct + 1e-9
+        || (Math.abs(sampled.coveragePct - best.sampled.coveragePct) <= 1e-9
+          && ((ref.candidate.referenceClass === 'ground'
+                && best.ref.candidate.referenceClass !== 'ground')
+            || (ref.candidate.referenceClass === best.ref.candidate.referenceClass
+              && selection.variant.areaMm2 > best.selection.variant.areaMm2)))) {
+        best = {
+          ref, selection, sampled,
+          side: {
+            side: ref.side,
+            referenceLayer: ref.referenceLayer,
+            referenceNet: ref.candidate.net,
+            referenceClass: ref.candidate.referenceClass,
+            coveragePct: sampled.coveragePct,
+            uncoveredMm: sampled.uncoveredMm,
+            worstGap: sampled.worstGap,
+            crossesSplit: sampled.crossesSplit,
+            severity: returnPathSeverityFor(
+              sampled.coveragePct, sampled.worstGap?.lengthMm ?? 0,
+            ),
+            stepInstance: selection.variant.stepInstance,
+          },
+        };
+      }
+    }
+    evals.push(best!);
+  }
+  // Above before below, regardless of candidate discovery order.
+  evals.sort((a, b) => (a.side.side === b.side.side
+    ? 0 : a.side.side === 'above' ? -1 : 1));
+  const sides: ReturnPathReferenceSide[] = evals.map((e) => e.side);
+  for (const unresolved of resolution.unresolvedSides) {
+    sides.push({
+      side: unresolved.side,
+      referenceLayer: unresolved.referenceLayer,
+      referenceNet: null,
+      referenceClass: null,
+      coveragePct: null,
+      uncoveredMm: 0,
+      worstGap: null,
+      crossesSplit: false,
+      severity: 'info',
+      stepInstance: null,
+    });
     addEstimated(
       result,
-      `sampling capped at ${RETURN_PATH_MAX_SAMPLES_PER_HOP} samples/hop; `
-      + `actual step ${sampled.sampleStepMm.toFixed(3)} mm`,
+      `${unresolved.referenceLayer}: ${unresolved.reason} `
+      + '(that reference side could not be judged)',
+    );
+    result.diagnostics.push(
+      `${unresolved.referenceLayer}: ${unresolved.reason}`,
+    );
+  }
+  sides.sort((a, b) => (a.side === b.side ? 0 : a.side === 'above' ? -1 : 1));
+  const judged = evals.map((e) => e.side);
+  const worstSide = [...judged].sort((a, b) =>
+    SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]
+    || (a.coveragePct ?? Infinity) - (b.coveragePct ?? Infinity)
+    || (b.worstGap?.lengthMm ?? 0) - (a.worstGap?.lengthMm ?? 0))[0];
+  const bestSide = [...judged].sort((a, b) =>
+    SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]
+    || (b.coveragePct ?? -Infinity) - (a.coveragePct ?? -Infinity))[0];
+  const worstEval = evals.find((e) => e.side === worstSide)!;
+
+  result.status = 'sampled';
+  result.referenceSides = sides;
+  result.worstSide = worstSide;
+  result.bestSide = bestSide;
+  // Headline fields mirror the worst side (microstrip: the only side,
+  // identical to the pre-per-side behaviour).
+  result.coveragePct = worstSide.coveragePct;
+  result.uncoveredMm = worstSide.uncoveredMm;
+  result.worstGap = worstSide.worstGap;
+  result.crossesSplit = judged.some((s) => s.crossesSplit);
+  result.referenceLayer = worstSide.referenceLayer;
+  result.referenceNet = worstSide.referenceNet;
+  result.referenceClass = worstSide.referenceClass;
+  result.sampleStepMm = worstEval.sampled.sampleStepMm;
+  result.sampleCount = worstEval.sampled.sampleCount;
+  result.severity = worstSide.severity;
+  for (const e of evals) {
+    applyReferenceCaveats(result, e.ref, index, e.selection);
+    if (e.sampled.capped) {
+      addEstimated(
+        result,
+        `sampling capped at ${RETURN_PATH_MAX_SAMPLES_PER_HOP} samples/hop; `
+        + `actual step ${e.sampled.sampleStepMm.toFixed(3)} mm`,
+      );
+    }
+    if (e.side.crossesSplit) {
+      result.diagnostics.push(
+        `crosses reference split/void on ${e.side.referenceLayer} `
+        + `(${e.side.referenceNet}): worst gap `
+        + `${(e.side.worstGap?.lengthMm ?? 0).toFixed(2)} mm`,
+      );
+    }
+  }
+  if (judged.length > 1) {
+    result.diagnostics.push(
+      `stripline references ${formatReferenceSides(sides)}; `
+      + 'worst side drives the return-path warning',
     );
   }
   if (hop.isArc) {
     addEstimated(
       result,
       'arc hop sampled along its straight chord (no arc vertices on hop)',
-    );
-  }
-  if (result.crossesSplit) {
-    result.diagnostics.push(
-      `crosses reference split/void on ${ref.referenceLayer} `
-      + `(${ref.candidate.net}): worst gap `
-      + `${(sampled.worstGap?.lengthMm ?? 0).toFixed(2)} mm`,
     );
   }
   return result;
@@ -827,19 +1110,35 @@ function analyzeViaHop(
       refs.push(null);
       continue;
     }
+    for (const unresolved of resolution.unresolvedSides) {
+      addEstimated(
+        result,
+        `${unresolved.referenceLayer}: ${unresolved.reason} `
+        + '(that reference side could not be judged)',
+      );
+    }
     // Point coverage: prefer a candidate covering the via centre, then
     // ground, then larger area (same determinism rule as trace hops).
-    let best: { ref: ResolvedReference; covered: boolean } | null = null;
+    // Panel instance is matched to the via centre like trace hops.
+    let best: {
+      ref: ResolvedReference;
+      selection: SelectedReferenceVariant;
+      covered: boolean;
+    } | null = null;
     for (const ref of resolution.options) {
+      const selection = selectReferenceVariant(
+        ref.candidate, [hop.from], hop.stepInstance,
+      );
       const covered = isCoveredByReferencePlane(
-        hop.from.x, hop.from.y, ref.candidate.solids, ref.candidate.cutouts,
+        hop.from.x, hop.from.y,
+        selection.variant.solids, selection.variant.cutouts,
       ).covered;
       if (!best
         || (covered && !best.covered)
         || (covered === best.covered
           && ref.candidate.referenceClass === 'ground'
           && best.ref.candidate.referenceClass !== 'ground')) {
-        best = { ref, covered };
+        best = { ref, selection, covered };
       }
     }
     refs.push(best!.ref);
@@ -850,7 +1149,7 @@ function analyzeViaHop(
       referenceClass: best!.ref.candidate.referenceClass,
       covered: best!.covered,
     });
-    applyReferenceCaveats(result, best!.ref, index);
+    applyReferenceCaveats(result, best!.ref, index, best!.selection);
   }
   result.viaSides = sides;
   const [fromRef, toRef] = refs;
