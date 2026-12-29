@@ -148,6 +148,13 @@ export const ROUTE_OVERLAY_OPEN_RAIL_COLOR = ROUTE_OVERLAY_FALLBACK_COLOR;
 /** White-wire what-if jumper tint: distinct fuchsia, dashed with
  *  endpoint rings — never reads as copper, fallback, or warning. */
 export const ROUTE_OVERLAY_JUMPER_COLOR = '#e879f9';
+/** What-if change-diff tints: severed red, rerouted amber,
+ *  bridged emerald (jumper legs cyan), lifted marker violet. */
+export const DIFF_OVERLAY_SEVERED_COLOR = '#ef4444';
+export const DIFF_OVERLAY_REROUTED_COLOR = '#f59e0b';
+export const DIFF_OVERLAY_BRIDGED_COLOR = '#10b981';
+export const DIFF_OVERLAY_BRIDGED_JUMPER_COLOR = '#22d3ee';
+export const DIFF_OVERLAY_LIFTED_COLOR = '#a78bfa';
 
 /** Pour hops carry an electrical equivalent width (often tens of mm);
  *  the drawn ribbon is capped slender regardless — visual only, the
@@ -161,7 +168,8 @@ export const CHEVRON_MAX_SIZE_MM = 0.55;
 
 export type CopperPathVisualKind =
   | 'trace' | 'via' | 'pour' | 'viaPour' | 'pad' | 'contact'
-  | 'component-hop' | 'fallback-chord' | 'virtual-jumper';
+  | 'component-hop' | 'fallback-chord' | 'virtual-jumper'
+  | 'lifted-marker';
 
 /**
  * Shared visual half-width for signal hops and route segments.
@@ -1411,6 +1419,33 @@ export function buildCopperPathOverlayMesh(
       quad(outer[i], outer[j], inner[j], inner[i]);
     }
   };
+  /** Split ring + tick: lifted-lead marker (two arcs with gaps on
+   *  the tick axis, plus a radial tick) — reads as a severed bond,
+   *  never a plain endpoint ring. */
+  const splitRing = (cx: number, cy: number, rOuter: number, heightMm: number, c: Color) => {
+    const segments = 24;
+    const rInner = rOuter * 0.55;
+    for (let i = 0; i < segments; i++) {
+      const a0 = (i / segments) * Math.PI * 2;
+      const a1 = ((i + 1) / segments) * Math.PI * 2;
+      // Gaps centred on 0 and PI (the split).
+      const mid = (a0 + a1) / 2;
+      const gap = 0.35;
+      const nearSplit = Math.min(
+        Math.abs(Math.atan2(Math.sin(mid), Math.cos(mid))),
+        Math.abs(Math.abs(Math.atan2(Math.sin(mid), Math.cos(mid))) - Math.PI),
+      );
+      if (nearSplit < gap) continue;
+      quad(
+        vertex(cx + Math.cos(a0) * rOuter, cy + Math.sin(a0) * rOuter, heightMm, c),
+        vertex(cx + Math.cos(a1) * rOuter, cy + Math.sin(a1) * rOuter, heightMm, c),
+        vertex(cx + Math.cos(a1) * rInner, cy + Math.sin(a1) * rInner, heightMm, c),
+        vertex(cx + Math.cos(a0) * rInner, cy + Math.sin(a0) * rInner, heightMm, c),
+      );
+    }
+    // Radial tick through the +X gap.
+    ribbon(cx + rInner * 0.4, cy, cx + rOuter * 1.45, cy, 0.07, heightMm, c);
+  };
   const ribbon = (
     ax: number, ay: number, bx: number, by: number,
     halfWidthMm: number, heightMm: number, c: Color,
@@ -1745,13 +1780,28 @@ export function buildCopperPathOverlayMesh(
    *  warning/fallback route never starts/ends in progress tint. */
   const routeSegmentColor = (
     leg: RouteOverlayLeg, seg: RouteOverlayLeg['segments'][number], legIdx: number,
-  ): Color => (seg.kind === 'virtual-jumper'
-    ? new Color(ROUTE_OVERLAY_JUMPER_COLOR)
-    : seg.tintOverride === 'warning' || leg.tintOverride === 'warning'
-      ? new Color(ROUTE_OVERLAY_WARNING_COLOR)
-      : seg.kind === 'fallback-chord'
-        ? new Color(ROUTE_OVERLAY_FALLBACK_COLOR)
-        : progressColor(legIdx));
+  ): Color => {
+    const diffTint = seg.diffTint ?? leg.diffTint;
+    let color: Color;
+    if (diffTint === 'severed') color = new Color(DIFF_OVERLAY_SEVERED_COLOR);
+    else if (diffTint === 'rerouted') color = new Color(DIFF_OVERLAY_REROUTED_COLOR);
+    else if (diffTint === 'bridged') {
+      color = new Color(seg.kind === 'virtual-jumper'
+        ? DIFF_OVERLAY_BRIDGED_JUMPER_COLOR : DIFF_OVERLAY_BRIDGED_COLOR);
+    } else if (diffTint === 'lifted') color = new Color(DIFF_OVERLAY_LIFTED_COLOR);
+    else if (seg.kind === 'virtual-jumper') color = new Color(ROUTE_OVERLAY_JUMPER_COLOR);
+    else if (seg.tintOverride === 'warning' || leg.tintOverride === 'warning') {
+      color = new Color(ROUTE_OVERLAY_WARNING_COLOR);
+    } else if (seg.kind === 'fallback-chord') {
+      color = new Color(ROUTE_OVERLAY_FALLBACK_COLOR);
+    } else color = progressColor(legIdx);
+    // Selected diff row wins; other rows dim toward slate.
+    if (seg.diffDimmed ?? leg.diffDimmed) {
+      color = color.clone().lerp(new Color('#64748b'), 0.55)
+        .multiplyScalar(0.55);
+    }
+    return color;
+  };
   /** Open-rail fallback chord with exactly one known pin endpoint
    *  (seg.from xor seg.to): no chord can be drawn, so a marker ring
    *  at the known pin stands in for the step. */
@@ -1801,7 +1851,13 @@ export function buildCopperPathOverlayMesh(
         recordRange(leg.legId, -1, rangeStart, color);
         return;
       }
-      if (from && to) {
+      if (seg.kind === 'lifted-marker' && from) {
+        splitRing(from.x, from.y, 0.5, heightMm, color);
+        recordPickSegment(
+          leg.legId, seg.segmentIndex, from.x, from.y, heightMm,
+          from.x, from.y, heightMm,
+        );
+      } else if (from && to) {
         if (seg.kind === 'via') {
           const yA = layerYMm(seg.layerName ?? undefined);
           const yB = layerYMm(seg.toLayerName ?? seg.layerName ?? undefined);
@@ -1878,6 +1934,13 @@ export function buildCopperPathOverlayMesh(
         } else if (seg.kind === 'fallback-chord') {
           dashedRibbon(from.x, from.y, to.x, to.y,
             Math.max(halfWidth, 0.08), heightMm, color, 'fallback');
+          segmentChevrons(from.x, from.y, to.x, to.y, halfWidth, heightMm, color);
+          recordPickSegment(leg.legId, seg.segmentIndex, from.x, from.y, heightMm, to.x, to.y, heightMm);
+        } else if (seg.dashed
+          && (seg.diffTint === 'severed' || seg.diffTint === 'bridged')) {
+          // Severed baseline / bridged effective copper reads dashed.
+          dashedRibbon(from.x, from.y, to.x, to.y,
+            Math.max(halfWidth, 0.08), heightMm, color, 'jumper');
           segmentChevrons(from.x, from.y, to.x, to.y, halfWidth, heightMm, color);
           recordPickSegment(leg.legId, seg.segmentIndex, from.x, from.y, heightMm, to.x, to.y, heightMm);
         } else {

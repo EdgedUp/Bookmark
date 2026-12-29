@@ -340,6 +340,6 @@ export function scenarioLoadedSummary(args: {
   return `Loaded What-If scenario ${name}: `
     + `${resolution.matchedIds.length} removed${problemText}; `
     + `Rework DNP sync ${scenario.applyReworkDnp ? 'on' : 'off'}, `
-    + `jumpers ${scenario.applyReworkJumpers ? 'on' : 'off'}. `
+    + `jumpers ${scenario.applyReworkJumpers ? 'on (incl. lifted-lead modeling; trace cuts not severed)' : 'off'}. `
     + 'Undo (Ctrl+Z) restores removals only, not the sync toggles.';
 }

@@ -820,7 +820,7 @@ export function ReworkPanel({
                 >
                   <label
                     className="flex cursor-pointer items-start gap-1.5"
-                    title="Session-only what-if: visible white-wire / wire-and-deadbug mods (wire leg only) become estimated pin-to-pin jumpers for pathfinding and the power tree. Exact pads only; lifted-lead ends and component-only targets are skipped. Trace cuts are not severed. Independent of DNP sync."
+                    title="Session-only what-if: visible white-wire / wire-and-deadbug mods (wire leg only) become estimated jumpers for pathfinding and the power tree, with lifted-lead terminations modeled (lead severed from pad/component). Exact pads only; component-only targets are skipped. Trace cuts are NOT severed. Independent of DNP sync."
                   >
                     <input
                       type="checkbox"

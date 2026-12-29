@@ -2343,6 +2343,7 @@ import {
   type PowerTreeEdge,
   type PowerTreeNode,
   type PowerTreeOptions,
+  type PowerTreeLiftedTerminator,
   type PowerTreeRemovedTerminator,
   type PowerTreeResult,
   type PowerTreeViaComponent,
@@ -2363,6 +2364,7 @@ export {
   type PowerComponentRole,
   type PowerTreeEdge,
   type PowerTreeNode,
+  type PowerTreeLiftedTerminator,
   type PowerTreeOptions,
   type PowerTreeRemovedTerminator,
   type PowerTreeResult,
@@ -2395,6 +2397,21 @@ export function buildPowerTreeFromRail(
   const jumpers = (options.virtualJumpers ?? []).filter((j) =>
     j.fromPinId !== j.toPinId
     && graph.pinById.has(j.fromPinId) && graph.pinById.has(j.toPinId));
+  // Lifted leads, validated; lead-side jumper ends imply the sever
+  // even if liftedPins was not passed (fail closed).
+  const liftedByPin = new Map<string, { pinId: string; mode: 'pad-lead-lifted' | 'lifted-lead'; modIds: string[]; labels: string[] }>();
+  for (const l of options.liftedPins ?? []) {
+    if (graph.pinById.has(l.pinId)) liftedByPin.set(l.pinId, l);
+  }
+  for (const j of jumpers) {
+    for (const [pinId, side] of [[j.fromPinId, j.fromSide], [j.toPinId, j.toSide]] as const) {
+      if (side === 'lead' && !liftedByPin.has(pinId)) {
+        liftedByPin.set(pinId, {
+          pinId, mode: 'lifted-lead', modIds: [j.id], labels: [j.label],
+        });
+      }
+    }
+  }
   const islandAware = jumpers.length > 0;
   let islandUnknownSeen = false;
   let jumperHopSeen = false;
@@ -2485,6 +2502,10 @@ export function buildPowerTreeFromRail(
   const visitedAll = new Set<string>();
   const removedTerminators: PowerTreeRemovedTerminator[] = [];
   const terminatorKeys = new Set<string>();
+  const liftedTerminators: PowerTreeLiftedTerminator[] = [];
+  const liftedTerminatorKeys = new Set<string>();
+  /** (anchorNet, comp) already credited as lifted-fed load/decap. */
+  const liftedFedKeys = new Set<string>();
   const shownNodes = new Map<string, PowerTreeNode>();
   const edges: PowerTreeEdge[] = [];
   const emittedEdgeKeys = new Set<string>();
@@ -2553,6 +2574,14 @@ export function buildPowerTreeFromRail(
       if (!pin) continue;
       const comp = graph.componentById.get(pin.componentId);
       if (!comp) continue;
+      // Lifted pin: severed from this pad rail — it neither decaps
+      // nor loads the rail through this pin (another non-lifted pin
+      // of the same part on the net still qualifies it; a lead-side
+      // jumper feed credits it as estimated, once).
+      if (liftedByPin.has(pid)) {
+        if (/^C\d/i.test(comp.refDes)) seenDecapTotalIds.add(comp.id);
+        continue;
+      }
       if (/^C\d/i.test(comp.refDes)) {
         seenDecapTotalIds.add(comp.id);
         if (!excludedIds.has(comp.id)) seenDecapIds.add(comp.id);
@@ -2588,6 +2617,8 @@ export function buildPowerTreeFromRail(
       loadComponents: loadComponents.slice(0, 12),
       removedLoadComponents: removedLoadComponents.slice(0, 12),
       removedTerminators: [],
+      ...(liftedByPin.size > 0
+        ? { liftedTerminators: [], estimatedDecapCount: 0 } : {}),
       ...(flags.estimated ? { estimated: true } : {}),
       ...(flags.viaJumperLabel ? { viaJumperLabel: flags.viaJumperLabel } : {}),
       ...(flags.islandUnknown ? { islandUnknown: true } : {}),
@@ -2656,17 +2687,20 @@ export function buildPowerTreeFromRail(
 
     /** Shared hop handling for component and jumper bridges. */
     const hop = (
-      entry: BridgeEntry,
+      entryOrEntries: BridgeEntry | BridgeEntry[],
       nextNet: ConnNet,
       exitPin: ConnPin,
       hopUnknown: boolean,
     ): void => {
+      const entries = Array.isArray(entryOrEntries)
+        ? entryOrEntries : [entryOrEntries];
       const arrival = islandOfPin(nextNet, exitPin);
       const estimated = item.estimated
-        || entry.jumperLabel !== null || hopUnknown || arrival.unknown;
+        || entries.some((e) => e.jumperLabel !== null)
+        || hopUnknown || arrival.unknown;
       if (hopUnknown || arrival.unknown) islandUnknownSeen = true;
-      if (entry.jumperLabel !== null) jumperHopSeen = true;
-      const nextChain = [...bridgeChain, entry];
+      if (entries.some((e) => e.jumperLabel !== null)) jumperHopSeen = true;
+      const nextChain = [...bridgeChain, ...entries];
       const isVoltage = !voltageRailsOnly || isVoltageSupplyRailName(nextNet.name);
       if (isVoltage) {
         // Edge emission is separate from BFS expansion: a parallel path into
@@ -2782,18 +2816,187 @@ export function buildPowerTreeFromRail(
       }
     };
 
+    // ---- lifted-lead helpers (what-if sever + lead-jumper feed) ----
+    const recordLiftedTerminator = (
+      comp: ConnComponent, pin: ConnPin, downstream: string[],
+    ): void => {
+      const lifted = liftedByPin.get(pin.id);
+      if (!lifted || excludedIds.has(comp.id)) return;
+      const key = `${anchorNetId}\u0000${comp.id}\u0000${pin.id}`;
+      if (liftedTerminatorKeys.has(key)) return;
+      liftedTerminatorKeys.add(key);
+      const anchorNode = shownNodes.get(anchorNetId);
+      const term: PowerTreeLiftedTerminator = {
+        componentId: comp.id,
+        refDes: comp.refDes,
+        partNumber: comp.partNumber,
+        pinKey: pin.key,
+        mode: lifted.mode,
+        labels: [...lifted.labels],
+        fromNetId: anchorNetId,
+        fromNetName: anchorNode?.netName ?? net.name,
+        downstreamNetNames: [...new Set(downstream)].sort(),
+      };
+      liftedTerminators.push(term);
+      anchorNode?.liftedTerminators?.push(term);
+    };
+    /** Credit a lead-jumper-fed load/decap on the anchor rail once
+     *  (parallel jumpers / re-arrivals never double-count). */
+    const creditLiftedFeed = (
+      comp: ConnComponent, liftedPin: ConnPin, jumperLabel: string,
+    ): void => {
+      if (excludedIds.has(comp.id)) return;
+      const anchorNode = shownNodes.get(anchorNetId);
+      if (!anchorNode) return;
+      const key = `${anchorNetId}\u0000${comp.id}`;
+      if (liftedFedKeys.has(key)) return;
+      // Already counted through a non-lifted pin on the anchor net.
+      const anchorNet = graph.netById.get(anchorNetId);
+      const alreadyCounted = (anchorNet?.pinIds ?? []).some((pid) => {
+        const ap = graph.pinById.get(pid);
+        return ap?.componentId === comp.id && !liftedByPin.has(pid);
+      });
+      if (alreadyCounted) { liftedFedKeys.add(key); return; }
+      liftedFedKeys.add(key);
+      if (/^C\d/i.test(comp.refDes)) {
+        anchorNode.decapCount = (anchorNode.decapCount ?? 0) + 1;
+        anchorNode.estimatedDecapCount =
+          (anchorNode.estimatedDecapCount ?? 0) + 1;
+        if ((anchorNode.decapTotal ?? 0) < (anchorNode.decapCount ?? 0)) {
+          anchorNode.decapTotal = anchorNode.decapCount;
+        }
+      }
+      if ((comp.pinIds.length > 20 || /^J\d*/i.test(comp.refDes))
+        && !anchorNode.loadComponents.some((l) => l.id === comp.id)
+        && !(anchorNode.removedLoadComponents ?? [])
+          .some((l) => l.id === comp.id)) {
+        anchorNode.loadComponents.push({
+          id: comp.id, refDes: comp.refDes,
+          partNumber: comp.partNumber, pinCount: comp.pinIds.length,
+          estimated: true, viaJumperLabel: jumperLabel,
+          liftedPinKey: liftedPin.key,
+        });
+      }
+    };
+    /**
+     * Expand through a power-path component entered at `entryPin`
+     * (a normal pin, or a lifted lead fed by a jumper prefix).
+     * Lifted exit pins sever to their pad net; a lead-side jumper
+     * on an exit pin re-feeds onward (pad net, or the next
+     * component's lead) as estimated provenance. Cycle-safe via
+     * pathNetIds + chain component/jumper dedupe.
+     */
+    const expandThroughComp = (
+      comp: ConnComponent,
+      entryPin: ConnPin,
+      prefix: BridgeEntry[],
+      hopUnknown: boolean,
+    ): void => {
+      const seenNextNets = new Set<string>();
+      for (const cPid of comp.pinIds) {
+        if (cPid === entryPin.id) continue;
+        const cPin = graph.pinById.get(cPid);
+        if (!cPin) continue;
+        const compEntry: BridgeEntry = {
+          comp, jumperLabel: null,
+          fromPin: entryPin.number, toPin: cPin.number,
+          fromPinId: entryPin.id, toPinId: cPin.id,
+        };
+        if (bridgeChain.some((e) => e.comp?.id === comp.id
+          && e.fromPin === entryPin.number && e.toPin === cPin.number)) {
+          continue;
+        }
+        if (liftedByPin.has(cPid)) {
+          // Severed exit: terminator note + optional lead-jumper feed.
+          const downNet = cPin.netId ? graph.netById.get(cPin.netId) : null;
+          recordLiftedTerminator(comp, cPin,
+            downNet && downNet.netClass !== 'ground'
+              && downNet.netClass !== 'no-connect' ? [downNet.name] : []);
+          for (const jumper of jumpers) {
+            const ends = [
+              [jumper.fromPinId, jumper.fromSide, jumper.toPinId, jumper.toSide],
+              [jumper.toPinId, jumper.toSide, jumper.fromPinId, jumper.fromSide],
+            ] as const;
+            for (const [srcId, srcSide, dstId, dstSide] of ends) {
+              if (srcId !== cPid || srcSide !== 'lead') continue;
+              const dstPin = graph.pinById.get(dstId);
+              if (!dstPin) continue;
+              const jumperEntry: BridgeEntry = {
+                comp: null, jumperLabel: jumper.label,
+                fromPin: cPin.number, toPin: dstPin.number,
+                fromPinId: srcId, toPinId: dstId,
+              };
+              const chainSoFar = [...bridgeChain, ...prefix, compEntry];
+              if (chainSoFar.some((e) => e.jumperLabel === jumper.label
+                && e.fromPinId === srcId && e.toPinId === dstId)) continue;
+              if (dstSide === 'lead') {
+                const dstComp = graph.componentById.get(dstPin.componentId);
+                if (!dstComp || excludedIds.has(dstComp.id)) continue;
+                creditLiftedFeed(dstComp, dstPin, jumper.label);
+                if (isPowerPathComponent(dstComp)
+                  && !chainSoFar.some((e) => e.comp?.id === dstComp.id)) {
+                  expandThroughComp(dstComp, dstPin,
+                    [...prefix, compEntry, jumperEntry], hopUnknown);
+                }
+              } else if (dstPin.netId && dstPin.netId !== netId
+                && !pathNetIds.has(dstPin.netId)) {
+                const nextNet = graph.netById.get(dstPin.netId);
+                if (!nextNet || nextNet.netClass === 'ground'
+                  || nextNet.netClass === 'no-connect') continue;
+                hop([...prefix, compEntry, jumperEntry],
+                  nextNet, dstPin, hopUnknown);
+              }
+            }
+          }
+          continue;
+        }
+        if (!cPin.netId || cPin.netId === netId
+          || seenNextNets.has(cPin.netId)) continue;
+        seenNextNets.add(cPin.netId);
+        const nextNet = graph.netById.get(cPin.netId);
+        if (!nextNet || nextNet.netClass === 'ground'
+          || nextNet.netClass === 'no-connect') continue;
+        if (pathNetIds.has(nextNet.id)) continue;
+        hop([...prefix, compEntry], nextNet, cPin, hopUnknown);
+      }
+    };
+
     // Collect unique power-path components attached to this net, keeping the
-    // first island-allowed pin each component presents as its entry pin.
+    // first island-allowed non-lifted pin as entry. A component whose
+    // only island-allowed pins here are lifted is severed from this
+    // rail (lifted terminator, no expansion).
     const entryPinByComp = new Map<string, { pin: ConnPin; unknown: boolean }>();
+    const liftedEntryByComp = new Map<string, ConnPin>();
     for (const pid of net.pinIds) {
       const pin = graph.pinById.get(pid);
-      if (!pin || entryPinByComp.has(pin.componentId)) continue;
+      if (!pin) continue;
       const gate = pinGate(pin);
       if (!gate.allowed) continue;
+      if (liftedByPin.has(pid)) {
+        if (!liftedEntryByComp.has(pin.componentId)) {
+          liftedEntryByComp.set(pin.componentId, pin);
+        }
+        continue;
+      }
+      if (entryPinByComp.has(pin.componentId)) continue;
       entryPinByComp.set(pin.componentId, { pin, unknown: gate.unknown });
     }
+    for (const [compId, liftedPin] of liftedEntryByComp) {
+      if (entryPinByComp.has(compId)) continue;
+      const comp = graph.componentById.get(compId);
+      if (!comp || !isPowerPathComponent(comp)) continue;
+      const downstream = new Set<string>();
+      for (const cPid of comp.pinIds) {
+        const cPin = graph.pinById.get(cPid);
+        if (!cPin?.netId || cPin.netId === netId) continue;
+        const dn = graph.netById.get(cPin.netId);
+        if (dn && dn.netClass !== 'ground' && dn.netClass !== 'no-connect') {
+          downstream.add(dn.name);
+        }
+      }
+      recordLiftedTerminator(comp, liftedPin, [...downstream]);
+    }
     for (const [compId, entryInfo] of entryPinByComp) {
-      const fromPin = entryInfo.pin.number;
       const comp = graph.componentById.get(compId);
       if (!comp || !isPowerPathComponent(comp)) continue;
       if (excludedIds.has(comp.id)) {
@@ -2825,44 +3028,27 @@ export function buildPowerTreeFromRail(
         }
         continue;
       }
-
-      // One hop per component per destination net (first exit pin wins), so a
-      // multi-pin regulator with several pins on the same rail emits one edge.
-      const seenNextNets = new Set<string>();
-      for (const cPid of comp.pinIds) {
-        const cPin = graph.pinById.get(cPid);
-        if (!cPin?.netId || cPin.netId === netId || seenNextNets.has(cPin.netId)) continue;
-        seenNextNets.add(cPin.netId);
-        const nextNet = graph.netById.get(cPin.netId);
-        if (!nextNet || nextNet.netClass === 'ground' || nextNet.netClass === 'no-connect') continue;
-        // Cycle protection: never revisit a net already on this path.
-        if (pathNetIds.has(nextNet.id)) continue;
-        // Dedupe the same component traversed through the same pins; the same
-        // component through genuinely different pins may appear again.
-        if (bridgeChain.some((e) => e.comp?.id === comp.id && e.fromPin === fromPin && e.toPin === cPin.number)) continue;
-        hop(
-          {
-            comp, jumperLabel: null, fromPin, toPin: cPin.number,
-            fromPinId: entryInfo.pin.id, toPinId: cPin.id,
-          },
-          nextNet, cPin, entryInfo.unknown,
-        );
-      }
+      expandThroughComp(comp, entryInfo.pin, [], entryInfo.unknown);
     }
 
-    // White-wire jumpers leaving this net (either direction). Bare
-    // pads of removed components bridge fine; no component-internal
-    // traversal is involved. A jumper landing on another island of
-    // the same net energizes that island (estimated) without a
-    // self-edge; a jumper to a net already on this path is a cycle.
+    // White-wire jumpers leaving this net. Only a pad-side end
+    // triggers from its pad net (island gate on the pad); a
+    // lead-side end never energizes from the pad net — instead the
+    // wire feeds that component's lead (estimated), expanding
+    // through it when it is a power-path part. Bare pads of removed
+    // components bridge fine. A pad-to-pad jumper landing on
+    // another island of the same net energizes that island
+    // (estimated) without a self-edge; a jumper to a net already
+    // on this path is a cycle.
     for (const jumper of jumpers) {
-      for (const [srcId, dstId] of [
-        [jumper.fromPinId, jumper.toPinId],
-        [jumper.toPinId, jumper.fromPinId],
+      for (const [srcId, srcSide, dstId, dstSide] of [
+        [jumper.fromPinId, jumper.fromSide, jumper.toPinId, jumper.toSide],
+        [jumper.toPinId, jumper.toSide, jumper.fromPinId, jumper.fromSide],
       ] as const) {
+        if (srcSide === 'lead') continue;
         const srcPin = graph.pinById.get(srcId);
         const dstPin = graph.pinById.get(dstId);
-        if (!srcPin || !dstPin || srcPin.netId !== netId || !dstPin.netId) continue;
+        if (!srcPin || !dstPin || srcPin.netId !== netId) continue;
         const gate = pinGate(srcPin);
         if (!gate.allowed) continue;
         if (bridgeChain.some((e) => e.jumperLabel === jumper.label
@@ -2872,6 +3058,19 @@ export function buildPowerTreeFromRail(
           fromPin: srcPin.number, toPin: dstPin.number,
           fromPinId: srcId, toPinId: dstId,
         };
+        if (dstSide === 'lead') {
+          const dstComp = graph.componentById.get(dstPin.componentId);
+          if (!dstComp || excludedIds.has(dstComp.id)) continue;
+          jumperHopSeen = true;
+          if (gate.unknown) islandUnknownSeen = true;
+          creditLiftedFeed(dstComp, dstPin, jumper.label);
+          if (isPowerPathComponent(dstComp)
+            && !bridgeChain.some((e) => e.comp?.id === dstComp.id)) {
+            expandThroughComp(dstComp, dstPin, [entry], gate.unknown);
+          }
+          continue;
+        }
+        if (!dstPin.netId) continue;
         if (dstPin.netId === netId) {
           // Whole net already energized (net/component root): the
           // same-net jumper adds nothing.
@@ -2909,6 +3108,12 @@ export function buildPowerTreeFromRail(
     ? ` WHAT-IF: ${removedTerminators.length} removed series part(s) `
       + `(${removedTerminators.map((t) => t.refDes).join(', ')}) stop expansion; downstream rails unpowered.`
     : '';
+  const liftedNote = liftedTerminators.length
+    ? ` WHAT-IF: ${liftedTerminators.length} lifted lead(s) `
+      + `(${liftedTerminators.map((t) => t.pinKey).join(', ')}) sever `
+      + 'expansion from their pad rails; lead-side jumpers re-feed '
+      + 'as estimated where modeled.'
+    : '';
   const jumperNote = jumperHopSeen
     ? ' WHAT-IF: white-wire jumper(s) assumed (estimated) — rails reached '
       + 'through them are not as-built energized.'
@@ -2928,9 +3133,10 @@ export function buildPowerTreeFromRail(
     nodes,
     edges,
     removedTerminators,
+    ...(liftedByPin.size > 0 ? { liftedTerminators } : {}),
     note: (voltageRailsOnly
       ? `Expanded ${nodes.length} supply voltage rail(s) and ${edges.length} hop(s) from ${rootNet.name}${hiddenCount ? ` (${hiddenCount} non-V intermediate net(s) collapsed)` : ''}.`
-      : `Expanded ${nodes.length} rail(s) and ${edges.length} power-element hop(s) from ${rootNet.name} (GND, capacitors, and >20-pin ICs excluded as pass-throughs).`) + whatIfNote + jumperNote,
+      : `Expanded ${nodes.length} rail(s) and ${edges.length} power-element hop(s) from ${rootNet.name} (GND, capacitors, and >20-pin ICs excluded as pass-throughs).`) + whatIfNote + liftedNote + jumperNote,
   };
 }
 
@@ -2960,6 +3166,8 @@ export function buildAllPowerTrees(
   const allEdges: PowerTreeEdge[] = [];
   const allTerminators: PowerTreeRemovedTerminator[] = [];
   const terminatorSeen = new Set<string>();
+  const allLiftedTerminators: PowerTreeLiftedTerminator[] = [];
+  const liftedTerminatorSeen = new Set<string>();
   let domainCount = 0;
 
   for (const rail of candidates) {
@@ -2978,6 +3186,12 @@ export function buildAllPowerTrees(
       const key = `${t.fromNetId}\u0000${t.componentId}`;
       if (!terminatorSeen.has(key)) { terminatorSeen.add(key); allTerminators.push(t); }
     }
+    for (const t of sub.liftedTerminators ?? []) {
+      const key = `${t.fromNetId}\u0000${t.componentId}\u0000${t.pinKey}`;
+      if (!liftedTerminatorSeen.has(key)) {
+        liftedTerminatorSeen.add(key); allLiftedTerminators.push(t);
+      }
+    }
     const freshSet = new Set(freshNodes.map((n) => n.netId));
     for (const e of sub.edges) {
       if (freshSet.has(e.fromNetId) && freshSet.has(e.toNetId)) {
@@ -2994,9 +3208,14 @@ export function buildAllPowerTrees(
     nodes: allNodes,
     edges: allEdges,
     removedTerminators: allTerminators,
+    ...(allLiftedTerminators.length
+      ? { liftedTerminators: allLiftedTerminators } : {}),
     note: `Combined ${domainCount} independent supply domain(s): ${allNodes.length} rail(s) and ${allEdges.length} hop(s).`
       + (allTerminators.length
         ? ` WHAT-IF: ${allTerminators.length} removed series part(s) stop expansion.`
+        : '')
+      + (allLiftedTerminators.length
+        ? ` WHAT-IF: ${allLiftedTerminators.length} lifted lead(s) sever expansion from pad rails.`
         : ''),
   };
 }

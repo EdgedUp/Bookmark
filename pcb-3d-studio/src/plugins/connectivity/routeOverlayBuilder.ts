@@ -35,7 +35,11 @@ export interface RouteOverlayStamp {
 
 export type RouteOverlaySegmentKind =
   | 'trace' | 'via' | 'pour' | 'component-hop' | 'fallback-chord'
-  | 'virtual-jumper';
+  | 'virtual-jumper' | 'lifted-marker';
+
+/** What-if change-diff tint (data only; mesh owns colors). */
+export type RouteOverlayDiffTint =
+  | 'severed' | 'rerouted' | 'bridged' | 'lifted';
 
 export type RouteOverlayWarningKind =
   /** Intermediate power/ground net crossed as a shortcut (PathResult.shortcutNets). */
@@ -145,6 +149,10 @@ export interface RouteOverlaySegment {
   planeHop?: PlaneHopMetadata | null;
   /** Jumper label for virtual-jumper segments; null/absent else. */
   jumperLabel?: string | null;
+  /** Change-diff tint override; absent = normal route tinting. */
+  diffTint?: RouteOverlayDiffTint | null;
+  /** Dimmed because another diff row is selected. */
+  diffDimmed?: boolean;
 }
 
 /** Resolved pin-to-pin electrical metrics for one net leg. Present only
@@ -219,6 +227,10 @@ export interface RouteOverlayLeg {
   metrics?: RouteOverlayLegMetrics | null;
   /** Jumper label for virtual-jumper legs; null/absent else. */
   jumperLabel?: string | null;
+  diffTint?: RouteOverlayDiffTint | null;
+  diffDimmed?: boolean;
+  /** Change-diff row this leg belongs to. */
+  diffRowId?: string | null;
 }
 
 export interface RouteOverlayResult {
@@ -866,10 +878,13 @@ export function buildLogicalRouteOverlay(
 
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
-    const prevPin = i > 0 && steps[i - 1].kind === 'pin'
-      ? pinInfo(graph, steps[i - 1].id) : null;
-    const nextPin = i + 1 < steps.length && steps[i + 1].kind === 'pin'
-      ? pinInfo(graph, steps[i + 1].id) : null;
+    // Lead steps flank legs at their pin's pad position (the lead
+    // sits over the pad; the split-ring marker shows the sever).
+    const flank = (idx: number) => (idx >= 0 && idx < steps.length
+      && (steps[idx].kind === 'pin' || steps[idx].kind === 'lead')
+      ? pinInfo(graph, steps[idx].id) : null);
+    const prevPin = flank(i - 1);
+    const nextPin = flank(i + 1);
     if (step.kind === 'net') {
       const net = graph.netById.get(step.id);
       const netName = net?.name ?? step.label;
@@ -883,7 +898,8 @@ export function buildLogicalRouteOverlay(
         netName, netId: step.id, from: prevPin, to: nextPin,
         stepIndex: i, depth: null, parallelIndex: 0, extraWarnings: warnings,
       }, resolved, options, `${prefix}:logical:${legs.length}:net:${netName}`, legs.length));
-    } else if (step.kind === 'pin' && step.via === 'virtual-jumper' && prevPin) {
+    } else if ((step.kind === 'pin' || step.kind === 'lead')
+      && step.via === 'virtual-jumper' && prevPin) {
       const label = step.jumperLabel ?? 'jumper';
       legs.push(buildJumperLeg({
         label, from: prevPin, to: pinInfo(graph, step.id),

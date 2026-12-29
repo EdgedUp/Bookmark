@@ -55,6 +55,7 @@ import type {
   RouteSnapshotCaptureResult,
   RouteSnapshotModel,
 } from './plugins/connectivity/routeSnapshotExport';
+import type { WhatIfDiffExportModel } from './plugins/connectivity/whatIfDiffExport';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { AppGlobalOverlays } from './components/AppGlobalOverlays';
 import { BoardMiniMapHud } from './components/BoardMiniMapHud';
@@ -86,12 +87,14 @@ import {
 } from './plugins/rework/reworkDnpSync';
 import {
   emptyReworkJumperSync, isReworkJumperSyncOn, resolveVirtualJumpers,
-  reworkJumperSyncForBoard, type VirtualJumper,
+  reworkJumperSyncForBoard, type LiftedLeadPin, type VirtualJumper,
 } from './plugins/rework/reworkJumperSync';
 
 /** Stable empty jumper list: identity must not churn per render or
  *  ConnectivityPanel would re-derive path/tree every frame. */
 const EMPTY_VIRTUAL_JUMPERS: readonly VirtualJumper[] = [];
+const EMPTY_LIFTED_LEADS: readonly LiftedLeadPin[] = [];
+const EMPTY_ID_SET: ReadonlySet<string> = new Set<string>();
 import {
   addBondPointSeededWithVerdict,
   bondPointFromProjection,
@@ -543,6 +546,29 @@ export default function App() {
         background: themeMode === 'light' ? '#f1f5f9' : '#0f172a',
         maxLongEdge: 1920,
       });
+    },
+    [themeMode],
+  );
+  // What-if diff capture: same viewer, diff legend footer plan.
+  const captureDiffView = useCallback(
+    async (model: WhatIfDiffExportModel): Promise<RouteSnapshotCaptureResult | null> => {
+      const viewer = viewerRef.current;
+      if (!viewer?.loaded) {
+        throw new Error('3D viewer is not ready for diff capture.');
+      }
+      const [{ captureWithLegendPlan }, { planWhatIfDiffLegend }] =
+        await Promise.all([
+          import('./plugins/connectivity/routeSnapshotCanvas'),
+          import('./plugins/connectivity/whatIfDiffExport'),
+        ]);
+      return captureWithLegendPlan(
+        viewer as unknown as RouteSnapshotViewer,
+        (w) => planWhatIfDiffLegend(model, w),
+        {
+          background: themeMode === 'light' ? '#f1f5f9' : '#0f172a',
+          maxLongEdge: 1920,
+        },
+      );
     },
     [themeMode],
   );
@@ -1083,20 +1109,6 @@ export default function App() {
   const reworkJumperSyncOn = isReworkJumperSyncOn(
     reworkJumperSync, state.boardSha256,
   );
-  const jumperResolution = useMemo(
-    () => resolveVirtualJumpers(reworkMods, { pins: state.pins }),
-    [reworkMods, state.pins],
-  );
-  const virtualJumpers = reworkJumperSyncOn
-    ? jumperResolution.jumpers : EMPTY_VIRTUAL_JUMPERS;
-  const handleToggleReworkJumperSync = useCallback((on: boolean) => {
-    setReworkJumperSync({ boardKey: state.boardSha256, on });
-    showToast(on
-      ? `WHAT-IF: ${jumperResolution.jumpers.length} white-wire jumper(s) `
-        + 'assumed in connectivity (estimated).'
-      : 'White-wire jumpers off — connectivity is as-built again.');
-  }, [jumperResolution.jumpers.length, state.boardSha256, showToast]);
-
   // Virtual depopulate (what-if): session-only, Clear never restores.
   // Manual state/undo stay manual-only; the hook hides the effective
   // union (manual + rework DNP while sync is ON).
@@ -1107,6 +1119,27 @@ export default function App() {
   const depopRemovedRef = useRef(depopRemovedIds);
   depopRemovedRef.current = depopRemovedIds;
   const effectiveRemovedIds = virtualDepop.effectiveRemovedIds;
+  // Resolution is removed-aware: lifted-lead ends on virtually
+  // removed parts skip; pad-lead-lifted bare pads stay allowed.
+  const jumperResolution = useMemo(
+    () => resolveVirtualJumpers(reworkMods, { pins: state.pins }, {
+      removedComponentIds: effectiveRemovedIds,
+    }),
+    [reworkMods, state.pins, effectiveRemovedIds],
+  );
+  const virtualJumpers = reworkJumperSyncOn
+    ? jumperResolution.jumpers : EMPTY_VIRTUAL_JUMPERS;
+  const liftedLeads = reworkJumperSyncOn
+    ? jumperResolution.liftedLeads : EMPTY_LIFTED_LEADS;
+  const handleToggleReworkJumperSync = useCallback((on: boolean) => {
+    setReworkJumperSync({ boardKey: state.boardSha256, on });
+    showToast(on
+      ? `WHAT-IF: ${jumperResolution.jumpers.length} white-wire jumper(s) `
+        + `+ ${jumperResolution.liftedLeads.length} lifted lead(s) modeled `
+        + 'in connectivity (estimated; trace cuts NOT severed).'
+      : 'White-wire jumpers off — connectivity is as-built again.');
+  }, [jumperResolution.jumpers.length, jumperResolution.liftedLeads.length,
+    state.boardSha256, showToast]);
   const depopItems = useMemo(() => state.bomRows
     .filter((r) => effectiveRemovedIds.has(r.id))
     .map((r) => ({
@@ -1330,7 +1363,7 @@ export default function App() {
       }
       if (scenario.applyReworkJumpers && jumperResolution.jumpers.length === 0) {
         summary += ' No white-wire jumper mods resolve on this board yet — '
-          + 'jumper sync has no effect until they do.';
+          + 'jumper sync (incl. lifted-lead modeling) has no effect until they do.';
       }
       showToast(summary);
     })();
@@ -3895,6 +3928,10 @@ export default function App() {
                     removedComponentIds={effectiveRemovedIds}
                     removedRefDes={depopRemovedRefDes}
                     virtualJumpers={virtualJumpers}
+                    liftedLeads={liftedLeads}
+                    jumperDiagnostics={jumperResolution.diagnostics}
+                    manualRemovedIds={depopRemovedIds}
+                    reworkRemovedIds={reworkDnpSyncOn ? reworkDnpIds : EMPTY_ID_SET}
                     scenarioName={activeScenarioName}
                     whatIf={{
                       removedCount: effectiveRemovedIds.size,
@@ -3948,6 +3985,7 @@ export default function App() {
                     onRouteStepFocus={handleRouteStepFocus}
                     overlayPick={overlayPick}
                     onExportRouteSnapshot={captureRouteSnapshot}
+                    onCaptureDiffView={captureDiffView}
                     onCreateFinding={(draft) => {
                       setPendingFindingDraft({
                         ...draft,

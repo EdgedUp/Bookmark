@@ -55,7 +55,17 @@ import { planeHopKey } from '../signals/planeFill';
 import { GraphTab, NetsTab, type SortKey } from './ConnectivitySubTabs';
 import { PowerTreeModal } from './PowerTreeModal';
 import { hasActivePowerTree, virtualDepopImpactSummary } from '../bom/virtualDepop';
-import type { VirtualJumper } from '../rework/reworkJumperSync';
+import type {
+  JumperDiagnostic, LiftedLeadPin, VirtualJumper,
+} from '../rework/reworkJumperSync';
+import { buildWhatIfChangeDiff, type WhatIfDiffRow } from './whatIfChangeDiff';
+import {
+  buildWhatIfDiffOverlay, type WhatIfDiffViewMode,
+} from './whatIfDiffOverlay';
+import {
+  exportWhatIfDiff, whatIfDiffSignature, type WhatIfDiffExportModel,
+} from './whatIfDiffExport';
+import { WhatIfDiffTab } from './WhatIfDiffTab';
 import {
   planRailSnapshotExport, railRouteSelectionKey, waitForRailRouteReady,
 } from './powerTreeRailActions';
@@ -118,6 +128,15 @@ export interface ConnectivityPanelProps {
    *  empty/absent = as-built queries. Identity change re-derives
    *  the active path/tree on the main thread like depop does. */
   virtualJumpers?: readonly VirtualJumper[];
+  /** Lifted leads modeled while jumper sync is ON (empty = none). */
+  liftedLeads?: readonly LiftedLeadPin[];
+  jumperDiagnostics?: readonly JumperDiagnostic[];
+  manualRemovedIds?: ReadonlySet<string>;
+  reworkRemovedIds?: ReadonlySet<string>;
+  /** Capture live 3D view with diff legend footer (App-owned). */
+  onCaptureDiffView?: (
+    model: WhatIfDiffExportModel,
+  ) => Promise<RouteSnapshotCaptureResult | null>;
   /** Active what-if scenario name for snapshot/serializer banners. */
   scenarioName?: string | null;
   /** Batch 1A inline What-If bar: shown when removals, DNP mods or
@@ -140,7 +159,7 @@ export interface ConnectivityPanelProps {
   ) => void;
 }
 
-type TabId = 'nets' | 'graph' | 'path' | 'checks' | 'saved';
+type TabId = 'nets' | 'graph' | 'path' | 'changes' | 'checks' | 'saved';
 
 
 interface SavedSet { name: string; netIds: string[]; createdAt: number }
@@ -400,6 +419,11 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [voltageRailsOnly, setVoltageRailsOnly] = useState(true);
   const [powerTree, setPowerTree] = useState<PowerTreeResult | null>(null);
   const [powerTreeModalOpen, setPowerTreeModalOpen] = useState(false);
+  const [diffViewMode, setDiffViewMode] = useState<WhatIfDiffViewMode>('diff');
+  const [diffSelectedRowId, setDiffSelectedRowId] = useState<string | null>(null);
+  const [diffOverlayOn, setDiffOverlayOn] = useState(true);
+  const [diffExporting, setDiffExporting] = useState(false);
+  const diffExportingRef = useRef(false);
   const [graphDepth, setGraphDepth] = useState(2);
   const [collapseRails, setCollapseRails] = useState(true);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
@@ -602,6 +626,133 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     };
   }, [routeSelection, graph, routeStamp, ipcGeometry, ipcStackup]);
 
+  // ---- What-If Change Diff (Changes tab) ----
+  const diffHasMods = (props.removedComponentIds?.size ?? 0) > 0
+    || (props.virtualJumpers?.length ?? 0) > 0
+    || (props.liftedLeads?.length ?? 0) > 0;
+  const whatIfDiff = useMemo(() => buildWhatIfChangeDiff({
+    graph,
+    removedComponentIds: props.removedComponentIds,
+    manualRemovedIds: props.manualRemovedIds,
+    reworkRemovedIds: props.reworkRemovedIds,
+    virtualJumpers: props.virtualJumpers,
+    liftedPins: props.liftedLeads,
+    diagnostics: props.jumperDiagnostics,
+    activeRoute: pathFrom.trim() && pathTo.trim()
+      ? { fromSpec: pathFrom.trim(), toSpec: pathTo.trim() } : null,
+    powerTreeRoot: powerTree?.rootLabel
+      && !powerTree.rootLabel.startsWith('All Supply')
+      ? powerTree.rootLabel : null,
+    avoidPowerGround: avoidRails,
+    treeDepth,
+    voltageRailsOnly,
+  }), [graph, props.removedComponentIds, props.manualRemovedIds,
+    props.reworkRemovedIds, props.virtualJumpers, props.liftedLeads,
+    props.jumperDiagnostics, pathFrom, pathTo, powerTree,
+    avoidRails, treeDepth, voltageRailsOnly]);
+  const diffOverlay = useMemo(() => buildWhatIfDiffOverlay(
+    graph, whatIfDiff, props.liftedLeads ?? [], {
+      view: diffViewMode, selectedRowId: diffSelectedRowId,
+    },
+  ), [graph, whatIfDiff, props.liftedLeads, diffViewMode, diffSelectedRowId]);
+  // Board swap disposes diff selection/overlay state.
+  useEffect(() => {
+    setDiffSelectedRowId(null);
+    setDiffViewMode('diff');
+    setDiffOverlayOn(true);
+  }, [effectiveBoardKey]);
+  const diffSignature = whatIfDiffSignature({
+    boardKey: boardKey ?? null,
+    scenarioName: props.scenarioName ?? null,
+    removedIds: [...(props.removedComponentIds ?? [])],
+    dnpSyncOn: props.whatIf?.dnpSyncOn ?? false,
+    jumperSyncOn: props.whatIf?.jumperSyncOn ?? false,
+    jumpers: props.virtualJumpers ?? [],
+    lifted: props.liftedLeads ?? [],
+    routeFrom: pathFrom, routeTo: pathTo,
+    avoidPowerGround: avoidRails,
+    treeDepth, voltageRailsOnly,
+    viewMode: diffViewMode,
+    selectedRowId: diffSelectedRowId,
+  });
+  const diffSignatureRef = useRef(diffSignature);
+  diffSignatureRef.current = diffSignature;
+  const handleExportDiff = useCallback(async () => {
+    if (diffExportingRef.current) return;
+    diffExportingRef.current = true;
+    setDiffExporting(true);
+    try {
+      const model: WhatIfDiffExportModel = {
+        boardName,
+        scenarioName: props.scenarioName ?? null,
+        exportedAtIso: new Date().toISOString(),
+        diff: whatIfDiff,
+        viewMode: diffViewMode,
+        selectedRowId: diffSelectedRowId,
+      };
+      await exportWhatIfDiff({
+        model,
+        signature: diffSignatureRef.current,
+        getLiveSignature: () => diffSignatureRef.current,
+        localRedact: redact,
+        boardName,
+        sourceSha256: boardKey
+          || getActiveExportContext().boardIdentity.sourceSha256 || null,
+        captureView: async () => {
+          if (!props.onCaptureDiffView) {
+            throw new Error('3D view capture is unavailable.');
+          }
+          return props.onCaptureDiffView(model);
+        },
+        downloadText: (content, filename, opts) =>
+          downloadTextFile(content, filename, 'text/markdown;charset=utf-8', opts),
+        downloadBundle: (bytes, filename, opts) =>
+          downloadBlobFile(
+            new Blob([bytes.slice().buffer as ArrayBuffer], { type: 'application/zip' }),
+            filename, opts,
+          ),
+        toast: (msg) => onToast?.(msg),
+      });
+    } finally {
+      diffExportingRef.current = false;
+      setDiffExporting(false);
+    }
+  }, [boardKey, boardName, diffSelectedRowId, diffViewMode, onToast,
+    props, redact, whatIfDiff]);
+  const handleSelectDiffRow = useCallback((row: WhatIfDiffRow | null) => {
+    setDiffSelectedRowId(row?.id ?? null);
+    if (!row) return;
+    setDiffOverlayOn(true);
+    // Focus/highlight the from endpoint (pin pad, component, or net).
+    const ep = resolveEndpoint(graph, row.fromSpec);
+    if (!ep) return;
+    if (ep.kind === 'net') {
+      const n = graph.netById.get(ep.id);
+      if (n) {
+        onClearHighlights?.();
+        onHighlightNet(n.id, n.name, nextHighlightColor([]));
+        onFocusElement(n.id);
+        setSelectedNetId(n.id);
+      }
+    } else if (ep.kind === 'pin' || ep.kind === 'lead') {
+      const pin = graph.pinById.get(ep.id);
+      if (pin?.netId) {
+        const n = graph.netById.get(pin.netId);
+        if (n) {
+          onClearHighlights?.();
+          onHighlightNet(n.id, n.name, nextHighlightColor([]));
+        }
+      }
+      onFocusElement(ep.id);
+      onSelectElement?.(ep.id);
+    } else {
+      onFocusElement(ep.id);
+      onSelectElement?.(ep.id);
+    }
+    onToast?.(`${row.status}: ${row.fromLabel} → ${row.toLabel}`);
+  }, [graph, onClearHighlights, onFocusElement, onHighlightNet,
+    onSelectElement, onToast]);
+
   // Publish to App's single overlay slot. Hover/active changes publish
   // a new wrapper around the same routeLegs reference, so the overlay
   // recolors in place (color-only) without rebuilding geometry.
@@ -611,6 +762,19 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     : null;
   useEffect(() => {
     if (!onRouteOverlayChange) return;
+    if (tab === 'changes') {
+      // Diff overlay owns the slot on the Changes tab; Clear/off,
+      // tab leave, unmount, and board swap all dispose via null.
+      // Depop ghosts are a separate App overlay and remain.
+      if (!diffOverlayOn || diffOverlay.result.legs.length === 0) {
+        onRouteOverlayChange(null);
+      } else {
+        onRouteOverlayChange(buildRouteOverlayData(
+          diffOverlay.result, null, routeDepthMode,
+        ));
+      }
+      return;
+    }
     if (!routeSelectionKey) {
       onRouteOverlayChange(null);
       return;
@@ -629,7 +793,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       routeHoverLegId ? { legId: routeHoverLegId, hopIndex: null } : null,
       routeDepthMode,
     ));
-  }, [onRouteOverlayChange, routeSelectionKey, routeOutcome, routeHoverLegId, routeDepthMode]);
+  }, [onRouteOverlayChange, routeSelectionKey, routeOutcome, routeHoverLegId, routeDepthMode, tab, diffOverlayOn, diffOverlay]);
   const routeOverlayCallbackRef = useRef(onRouteOverlayChange);
   routeOverlayCallbackRef.current = onRouteOverlayChange;
   useEffect(() => () => routeOverlayCallbackRef.current?.(null), []);
@@ -1054,9 +1218,9 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     if (!pathFrom.trim() || !pathTo.trim()) return;
     clearRouteOverlay();
     if (pathMode === 'power') {
-      setPathResults(findPowerRailPaths(graph, pathFrom, pathTo, 3, { removedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers }));
+      setPathResults(findPowerRailPaths(graph, pathFrom, pathTo, 3, { removedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers, liftedPins: props.liftedLeads }));
     } else {
-      setPathResults(findAlternatePaths(graph, pathFrom, pathTo, 3, { avoidPowerGround: avoidRails, removedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers }));
+      setPathResults(findAlternatePaths(graph, pathFrom, pathTo, 3, { avoidPowerGround: avoidRails, removedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers, liftedPins: props.liftedLeads }));
     }
   };
 
@@ -1065,7 +1229,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     if (!root) return;
     clearRouteOverlay();
     if (rootOverride) setPathFrom(rootOverride);
-    setPowerTree(buildPowerTreeFromRail(graph, root, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers }));
+    setPowerTree(buildPowerTreeFromRail(graph, root, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers, liftedPins: props.liftedLeads }));
   };
 
   const runAutoInputRail = () => {
@@ -1076,13 +1240,13 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       return;
     }
     setPathFrom(rail.name);
-    setPowerTree(buildPowerTreeFromRail(graph, rail.name, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers }));
+    setPowerTree(buildPowerTreeFromRail(graph, rail.name, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers, liftedPins: props.liftedLeads }));
     onToast?.(`Auto-selected primary input rail: ${rail.name}`);
   };
 
   const runAllPowerTrees = () => {
     clearRouteOverlay();
-    const overview = buildAllPowerTrees(graph, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers });
+    const overview = buildAllPowerTrees(graph, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers, liftedPins: props.liftedLeads });
     setPowerTree(overview);
     if (overview.found) {
       setPowerTreeModalOpen(true);
@@ -1099,6 +1263,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const depopSeqRef = useRef(0);
   const prevRemovedRef = useRef<ReadonlySet<string> | undefined>(props.removedComponentIds);
   const prevJumpersRef = useRef<readonly VirtualJumper[] | undefined>(props.virtualJumpers);
+  const prevLiftedRef = useRef<readonly LiftedLeadPin[] | undefined>(props.liftedLeads);
   const pathStateRef = useRef({ pathResults, powerTree, pathFrom, pathTo, pathMode, avoidRails, treeDepth, voltageRailsOnly });
   pathStateRef.current = { pathResults, powerTree, pathFrom, pathTo, pathMode, avoidRails, treeDepth, voltageRailsOnly };
   useEffect(() => {
@@ -1108,7 +1273,11 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     const prevJumpers = prevJumpersRef.current;
     const nextJumpers = props.virtualJumpers;
     prevJumpersRef.current = nextJumpers;
-    if (prev === next && prevJumpers === nextJumpers) return;
+    const prevLifted = prevLiftedRef.current;
+    const nextLifted = props.liftedLeads;
+    prevLiftedRef.current = nextLifted;
+    if (prev === next && prevJumpers === nextJumpers
+      && prevLifted === nextLifted) return;
     const seq = ++depopSeqRef.current;
     const st = pathStateRef.current;
     const hasPath = st.pathResults.length > 0 && st.pathFrom.trim() && st.pathTo.trim();
@@ -1118,14 +1287,26 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     const addedRef = added
       .map((id) => graph.componentById.get(id)?.refDes ?? id)
       .join(', ');
+    const restoredRef = [...(prev ?? [])]
+      .filter((id) => !next?.has(id))
+      .map((id) => graph.componentById.get(id)?.refDes ?? id)
+      .join(', ');
+    // Refresh + toast on jumper/lifted/restore edits too, not only
+    // newly added removals.
+    const changeLabel = addedRef
+      || (restoredRef ? `restored ${restoredRef}` : '')
+      || (prevJumpers !== nextJumpers || prevLifted !== nextLifted
+        ? `jumpers/lifted leads (${nextJumpers?.length ?? 0} jumper(s), `
+          + `${nextLifted?.length ?? 0} lifted)`
+        : '');
     let pathAfter: boolean | null = null;
     let railsAfter: number | null = null;
     if (hasPath) {
       const results = st.pathMode === 'power'
-        ? findPowerRailPaths(graph, st.pathFrom, st.pathTo, 3, { removedComponentIds: next, virtualJumpers: nextJumpers })
+        ? findPowerRailPaths(graph, st.pathFrom, st.pathTo, 3, { removedComponentIds: next, virtualJumpers: nextJumpers, liftedPins: nextLifted })
         : findAlternatePaths(graph, st.pathFrom, st.pathTo, 3, {
           avoidPowerGround: st.avoidRails, removedComponentIds: next,
-          virtualJumpers: nextJumpers,
+          virtualJumpers: nextJumpers, liftedPins: nextLifted,
         });
       if (depopSeqRef.current !== seq) return;
       pathAfter = results[0]?.found ?? false;
@@ -1136,19 +1317,19 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         || st.powerTree.rootLabel.startsWith('All Supply')
         ? buildAllPowerTrees(graph, st.treeDepth, {
           voltageRailsOnly: st.voltageRailsOnly, excludedComponentIds: next,
-          virtualJumpers: nextJumpers,
+          virtualJumpers: nextJumpers, liftedPins: nextLifted,
         })
         : buildPowerTreeFromRail(graph, st.powerTree.rootLabel, st.treeDepth, {
           voltageRailsOnly: st.voltageRailsOnly, excludedComponentIds: next,
-          virtualJumpers: nextJumpers,
+          virtualJumpers: nextJumpers, liftedPins: nextLifted,
         });
       if (depopSeqRef.current !== seq) return;
       railsAfter = tree.nodes.length;
       setPowerTree(tree);
     }
-    if (addedRef) {
+    if (changeLabel) {
       onToast?.(virtualDepopImpactSummary({
-        refDes: addedRef,
+        refDes: changeLabel,
         pathBefore: hasPath ? (st.pathResults[0]?.found ?? false) : null,
         pathAfter,
         pathLabel: hasPath ? `${st.pathFrom} → ${st.pathTo}` : null,
@@ -1157,7 +1338,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.removedComponentIds, props.virtualJumpers, graph]);
+  }, [props.removedComponentIds, props.virtualJumpers, props.liftedLeads, graph]);
 
   const highlightPathNets = (netIds: readonly string[], focusCompId?: string) => {
     if (netIds.length === 0) return;
@@ -1206,6 +1387,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         voltageRailsOnly,
         excludedComponentIds: props.removedComponentIds,
         virtualJumpers: props.virtualJumpers,
+        liftedPins: props.liftedLeads,
       }));
       return;
     }
@@ -1220,7 +1402,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     } else {
       setQuery(focusNetName);
     }
-  }, [focusNetName, focusRequestToken, focusMode, graph, selectNet, treeDepth, voltageRailsOnly, props.removedComponentIds, props.virtualJumpers]);
+  }, [focusNetName, focusRequestToken, focusMode, graph, selectNet, treeDepth, voltageRailsOnly, props.removedComponentIds, props.virtualJumpers, props.liftedLeads]);
 
   if (isBuilding) {
     return (
@@ -1357,7 +1539,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
                   ? 'border-amber-600 bg-amber-950/80 text-amber-100'
                   : 'border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700'
               }`}
-              title="Apply white-wire jumper mods to connectivity"
+              title="Apply white-wire jumper mods incl. lifted-lead modeling to connectivity (trace cuts NOT severed)"
             >
               Jumpers {props.whatIf.jumperSyncOn ? 'on' : 'off'}
               {props.whatIf.jumperModCount > 0 ? ` (${props.whatIf.jumperModCount})` : ''}
@@ -1373,12 +1555,16 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Connectivity views">
-          {([['nets', 'Nets'], ['graph', 'Graph'], ['path', 'Path'], ['checks', `Checks (${graph.checks.length})`], ['saved', 'Saved']] as Array<[TabId, string]>).map(([id, label]) => (
+          {([['nets', 'Nets'], ['graph', 'Graph'], ['path', 'Path'], ['changes', `Changes (${whatIfDiff.rows.length})`], ['checks', `Checks (${graph.checks.length})`], ['saved', 'Saved']] as Array<[TabId, string]>).map(([id, label]) => (
             <button
               key={id} type="button" role="tab" aria-selected={id === 'path' ? tab === 'path' && pathMode === 'logical' : tab === id}
               data-testid={`connectivity-tab-${id}`}
               onClick={() => {
                 if (id === 'path') setPathMode('logical');
+                if (id === 'changes') {
+                  clearRouteOverlay();
+                  setCopperIslandOverlayOn(false);
+                }
                 setTab(id);
               }}
               className={`rounded px-2 py-0.5 text-[11px] ${(id === 'path' ? tab === 'path' && pathMode === 'logical' : tab === id) ? 'bg-cyan-800 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
@@ -1470,7 +1656,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               setVoltageRailsOnly(v);
               clearRouteOverlay();
               if (pathFrom.trim() && powerTree) {
-                setPowerTree(buildPowerTreeFromRail(graph, pathFrom.trim(), treeDepth, { voltageRailsOnly: v, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers }));
+                setPowerTree(buildPowerTreeFromRail(graph, pathFrom.trim(), treeDepth, { voltageRailsOnly: v, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers, liftedPins: props.liftedLeads }));
               }
             }}
             powerTree={powerTree} redact={redact} onRunTree={runPowerTree}
@@ -1540,6 +1726,22 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             removedRefDes={props.removedRefDes ?? []}
             jumperCount={props.virtualJumpers?.length ?? 0}
             scenarioName={props.scenarioName}
+          />
+        )}
+        {tab === 'changes' && (
+          <WhatIfDiffTab
+            diff={whatIfDiff}
+            hasMods={diffHasMods}
+            viewMode={diffViewMode}
+            onViewMode={setDiffViewMode}
+            selectedRowId={diffSelectedRowId}
+            onSelectRow={handleSelectDiffRow}
+            overlayOn={diffOverlayOn}
+            onToggleOverlay={setDiffOverlayOn}
+            showingLabel={diffOverlay.showingLabel}
+            exporting={diffExporting}
+            onExport={() => { void handleExportDiff(); }}
+            onOpenRework={() => props.whatIf?.onOpenRework()}
           />
         )}
         {tab === 'checks' && (

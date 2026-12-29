@@ -6,6 +6,11 @@
  * eligible visible `white-wire` / `wire-and-deadbug` mod (wire leg
  * only) resolves to a {@link VirtualJumper} — a pin-to-pin estimated
  * edge that pathfinding / power tree may traverse at a penalty.
+ * Lifted-lead terminations are modeled: `pad-lead-lifted` severs
+ * pin<->component (wire on the vacated pad), `lifted-lead` severs
+ * pad<->lead (wire on the lead node, bonded to the component only,
+ * never the pad net), and `lifted-lead-and-pad` stays bonded to the
+ * pad. Trace cuts (`cutTraceRequired`) are NOT severed.
  * Nothing here mutates the ConnectivityGraph, IPC geometry,
  * `row.populate`, or manual depopulate/undo state; jumpers are a
  * query-time overlay only, exactly like virtual depopulate.
@@ -32,6 +37,8 @@
 import type { ReworkMod } from './reworkData';
 
 /** One resolved white-wire what-if jumper: pin-to-pin, estimated. */
+export type JumperEndSide = 'pad' | 'lead';
+
 export interface VirtualJumper {
   /** Rework mod id (stable identity for diagnostics/overlay). */
   id: string;
@@ -39,6 +46,9 @@ export interface VirtualJumper {
   label: string;
   fromPinId: string;
   toPinId: string;
+  /** Which side of the pin the wire lands on. Absent = legacy pad. */
+  fromSide?: JumperEndSide;
+  toSide?: JumperEndSide;
   /**
    * The mod also requires a trace cut. The jumper bridges the two
    * pads, but the existing copper is NOT severed in the what-if
@@ -72,10 +82,29 @@ export interface JumperDiagnostic {
   message: string;
 }
 
+/** One pin whose lead is lifted in the what-if model (deduped by
+ *  pin + mode; same-mode duplicate mods merge, parallel jumpers
+ *  still each resolve). */
+export interface LiftedLeadPin {
+  pinId: string;
+  mode: 'pad-lead-lifted' | 'lifted-lead';
+  modIds: string[];
+  labels: string[];
+}
+
 export interface JumperResolution {
   jumpers: VirtualJumper[];
+  /** Deduped lifted pins from resolved mods, in first-seen order. */
+  liftedLeads: LiftedLeadPin[];
   /** One entry per eligible visible wire mod, in mod order. */
   diagnostics: JumperDiagnostic[];
+}
+
+export interface ResolveJumpersOptions {
+  /** Virtually removed components (id or refDes): a `lifted-lead`
+   *  end on one is skipped with a diagnostic (no lead to bond);
+   *  a `pad-lead-lifted` bare pad stays allowed. */
+  removedComponentIds?: ReadonlySet<string>;
 }
 
 /** Visible mods with a wire leg. Hidden mods are excluded from the
@@ -87,7 +116,11 @@ export function isEligibleJumperMod(mod: ReworkMod): boolean {
 }
 
 type EndResult =
-  | { pin: JumperPinRef }
+  | {
+    pin: JumperPinRef;
+    side: JumperEndSide | undefined;
+    termination: ReworkMod['fromTerminationMode'];
+  }
   | { error: string };
 
 function resolveEnd(
@@ -107,19 +140,14 @@ function resolveEnd(
   const termination = which === 'from'
     ? mod.fromTerminationMode : mod.toTerminationMode;
 
-  // A lifted lead is electrically detached from its pad net: the
-  // wire lands on the lead, so bridging pad-to-pad would invent a
-  // connection. Rejected even when the part is virtually removed
-  // (the bare pad is then not where the wire goes either).
-  // `pad-lead-lifted` (wire on the vacated pad) and
-  // `lifted-lead-and-pad` (wire bridged down to the pad) do land on
-  // the pad net, as does legacy undefined (estimated).
-  if (termination === 'lifted-lead') {
-    return {
-      error: `${endName} lifted-lead end skipped — wire lands on the `
-        + 'lifted lead, not the pad net',
-    };
-  }
+  // Lifted-lead modeling: `lifted-lead` lands on the lead node
+  // (component side only, severed from the pad net);
+  // `pad-lead-lifted` / `lifted-lead-and-pad` / `pad-with-lead`
+  // land on the pad. Legacy undefined keeps no side (pad, estimated).
+  const side: JumperEndSide | undefined = termination === undefined
+    ? undefined
+    : termination === 'lifted-lead' ? 'lead' : 'pad';
+  const ok = (pin: JumperPinRef): EndResult => ({ pin, side, termination });
   if (resolvedFlag === false) {
     return {
       error: `${endName} target "${target || label || '(empty)'}" is `
@@ -131,7 +159,7 @@ function resolveEnd(
   }
   // Exact pin id wins, whatever the label says.
   const byId = pinById.get(target);
-  if (byId) return { pin: byId };
+  if (byId) return ok(byId);
 
   const componentOnly = (): EndResult => ({
     error: mod.kind === 'wire-and-deadbug'
@@ -145,7 +173,7 @@ function resolveEnd(
     // nearest-pin lookup found nothing within range.
     if (!label.includes('.')) return componentOnly();
     const matches = pinsByKey.get(label) ?? [];
-    if (matches.length === 1) return { pin: matches[0] };
+    if (matches.length === 1) return ok(matches[0]);
     if (matches.length > 1) {
       return {
         error: `${endName} pad label "${label}" is ambiguous `
@@ -174,14 +202,21 @@ function resolveEnd(
 
 /**
  * Resolve eligible visible wire mods to virtual jumpers.
- * Removed-component bare pads are allowed (the pad copper remains);
- * only the lifted-lead termination rejects an end. Duplicate mods
- * bridging the same pin pair each resolve (parallel wires are real);
- * query layers price each hop once per traversal.
+ * Removed-component bare pads are allowed (the pad copper remains),
+ * including `pad-lead-lifted` ends; a `lifted-lead` end on a
+ * virtually removed component is skipped with a diagnostic (the
+ * lead is gone with the part). Duplicate mods bridging the same
+ * pin pair each resolve (parallel wires are real); query layers
+ * price each hop once per traversal. Same-mode lifted claims on a
+ * pin dedupe into one {@link LiftedLeadPin}; disagreeing claims
+ * (sever vs bonded, or the two sever modes) on one pin fail
+ * closed: every mod claiming that pin is skipped with a conflict
+ * diagnostic and no lifted entry is emitted for it.
  */
 export function resolveVirtualJumpers(
   mods: readonly ReworkMod[],
   index: JumperPinIndex,
+  options: ResolveJumpersOptions = {},
 ): JumperResolution {
   const pinById = index.pinById
     ?? new Map(index.pins.map((p) => [p.id, p]));
@@ -197,9 +232,20 @@ export function resolveVirtualJumpers(
     if (pin.componentId) componentIds.add(pin.componentId);
     refDesSet.add(pin.refDes);
   }
+  const removed = options.removedComponentIds ?? new Set<string>();
+  const pinKey = (pin: JumperPinRef): string =>
+    pin.key ?? `${pin.refDes}.${pin.number}`;
+  const isRemovedPin = (pin: JumperPinRef): boolean =>
+    removed.has(pin.refDes)
+    || (pin.componentId !== undefined && removed.has(pin.componentId));
 
-  const jumpers: VirtualJumper[] = [];
-  const diagnostics: JumperDiagnostic[] = [];
+  interface Candidate {
+    mod: ReworkMod;
+    from: Extract<EndResult, { pin: JumperPinRef }>;
+    to: Extract<EndResult, { pin: JumperPinRef }>;
+  }
+  const candidates: Candidate[] = [];
+  const skipped = new Map<string, JumperDiagnostic>();
   for (const mod of mods) {
     if (!isEligibleJumperMod(mod)) continue;
     const from = resolveEnd(mod, 'from', pinById, pinsByKey, componentIds, refDesSet);
@@ -208,44 +254,144 @@ export function resolveVirtualJumpers(
       : from;
     if (!('pin' in from) || !('pin' in to)) {
       const error = !('pin' in from) ? from.error : (to as { error: string }).error;
-      diagnostics.push({
+      skipped.set(mod.id, {
         modId: mod.id, label: mod.label, status: 'skipped',
         message: `${mod.label}: ${error}`,
       });
       continue;
     }
     if (from.pin.id === to.pin.id) {
-      diagnostics.push({
+      skipped.set(mod.id, {
         modId: mod.id, label: mod.label, status: 'skipped',
         message: `${mod.label}: both ends resolve to the same pin `
-          + `(${from.pin.key ?? `${from.pin.refDes}.${from.pin.number}`}) — skipped`,
+          + `(${pinKey(from.pin)}) — skipped`,
       });
       continue;
     }
-    const jumper: VirtualJumper = {
+    const liftedRemoved = [from, to].find(
+      (e) => e.termination === 'lifted-lead' && isRemovedPin(e.pin),
+    );
+    if (liftedRemoved) {
+      skipped.set(mod.id, {
+        modId: mod.id, label: mod.label, status: 'skipped',
+        message: `${mod.label}: lifted-lead end on ${pinKey(liftedRemoved.pin)} `
+          + 'skipped — component is virtually removed, no lead to bond',
+      });
+      continue;
+    }
+    candidates.push({ mod, from, to });
+  }
+
+  // Termination claims per pin. Sever modes and bonded modes are
+  // mutually exclusive physical states of one lead; undefined
+  // (legacy) claims nothing and never conflicts.
+  type Claim = 'pad-lead-lifted' | 'lifted-lead' | 'bonded';
+  const claimOf = (
+    t: ReworkMod['fromTerminationMode'],
+  ): Claim | null => (t === 'pad-lead-lifted' || t === 'lifted-lead'
+    ? t
+    : t === 'pad-with-lead' || t === 'lifted-lead-and-pad' ? 'bonded' : null);
+  const claimsByPin = new Map<string, Map<Claim, Candidate[]>>();
+  for (const cand of candidates) {
+    for (const end of [cand.from, cand.to]) {
+      const claim = claimOf(end.termination);
+      if (!claim) continue;
+      const byClaim = claimsByPin.get(end.pin.id) ?? new Map();
+      const list = byClaim.get(claim) ?? [];
+      if (!list.includes(cand)) list.push(cand);
+      byClaim.set(claim, list);
+      claimsByPin.set(end.pin.id, byClaim);
+    }
+  }
+  const conflicted = new Map<Candidate, string>();
+  for (const [pinId, byClaim] of claimsByPin) {
+    if (byClaim.size < 2) continue;
+    const pin = pinById.get(pinId);
+    const modes = [...byClaim.keys()].sort().join(' vs ');
+    for (const list of byClaim.values()) {
+      for (const cand of list) {
+        if (!conflicted.has(cand)) {
+          conflicted.set(cand,
+            `conflicting termination modes on ${pin ? pinKey(pin) : pinId} `
+            + `(${modes}) — skipped (fail closed)`);
+        }
+      }
+    }
+  }
+
+  const jumpers: VirtualJumper[] = [];
+  const liftedByPin = new Map<string, LiftedLeadPin>();
+  const resolvedDiag = new Map<string, JumperDiagnostic>();
+  for (const cand of candidates) {
+    const { mod, from, to } = cand;
+    const conflict = conflicted.get(cand);
+    if (conflict) {
+      skipped.set(mod.id, {
+        modId: mod.id, label: mod.label, status: 'skipped',
+        message: `${mod.label}: ${conflict}`,
+      });
+      continue;
+    }
+    jumpers.push({
       id: mod.id,
       label: mod.label,
       fromPinId: from.pin.id,
       toPinId: to.pin.id,
+      ...(from.side ? { fromSide: from.side } : {}),
+      ...(to.side ? { toSide: to.side } : {}),
       ...(mod.cutTraceRequired ? { cutTraceRequired: true } : {}),
       estimated: true,
-    };
-    jumpers.push(jumper);
+    });
     const notes: string[] = [];
+    for (const end of [from, to]) {
+      if (end.termination === 'pad-lead-lifted'
+        || end.termination === 'lifted-lead') {
+        const existing = liftedByPin.get(end.pin.id);
+        if (existing) {
+          if (!existing.modIds.includes(mod.id)) existing.modIds.push(mod.id);
+          if (!existing.labels.includes(mod.label)) {
+            existing.labels.push(mod.label);
+          }
+        } else {
+          liftedByPin.set(end.pin.id, {
+            pinId: end.pin.id,
+            mode: end.termination,
+            modIds: [mod.id],
+            labels: [mod.label],
+          });
+        }
+        notes.push(end.termination === 'lifted-lead'
+          ? `lifted lead modeled at ${pinKey(end.pin)} `
+            + '(lead severed from pad net; wire bonds lead to component)'
+          : `lifted lead modeled at ${pinKey(end.pin)} `
+            + '(lead severed from pad; wire on vacated pad)');
+      } else if (end.termination === 'lifted-lead-and-pad') {
+        notes.push(`lifted-lead-and-pad at ${pinKey(end.pin)} `
+          + 'bonded to pad (not severed)');
+      }
+    }
     if (mod.kind === 'wire-and-deadbug') {
       notes.push('wire leg only — deadbug component not modeled');
     }
     if (mod.cutTraceRequired) {
       notes.push('trace cut required but NOT severed in what-if model');
     }
-    diagnostics.push({
+    const endLabel = (e: Candidate['from']): string =>
+      `${pinKey(e.pin)}${e.side === 'lead' ? ' (lead)' : ''}`;
+    resolvedDiag.set(mod.id, {
       modId: mod.id, label: mod.label, status: 'resolved',
-      message: `${mod.label}: ${from.pin.key ?? `${from.pin.refDes}.${from.pin.number}`}`
-        + ` → ${to.pin.key ?? `${to.pin.refDes}.${to.pin.number}`} (estimated)`
+      message: `${mod.label}: ${endLabel(from)}`
+        + ` → ${endLabel(to)} (estimated)`
         + (notes.length ? ` — ${notes.join('; ')}` : ''),
     });
   }
-  return { jumpers, diagnostics };
+  const diagnostics: JumperDiagnostic[] = [];
+  for (const mod of mods) {
+    if (!isEligibleJumperMod(mod)) continue;
+    const diag = resolvedDiag.get(mod.id) ?? skipped.get(mod.id);
+    if (diag) diagnostics.push(diag);
+  }
+  return { jumpers, liftedLeads: [...liftedByPin.values()], diagnostics };
 }
 
 /** Session-only jumper toggle, scoped to one board identity. */

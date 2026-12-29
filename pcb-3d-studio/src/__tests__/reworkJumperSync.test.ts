@@ -166,14 +166,15 @@ describe('jumper resolver', () => {
     }
   });
 
-  it('lifted-lead either end rejected; pad-landing modes + legacy accepted', () => {
+  it('lifted-lead either end modeled on lead side; pad modes + legacy accepted', () => {
     for (const patch of [
       { fromTerminationMode: 'lifted-lead' as const },
       { toTerminationMode: 'lifted-lead' as const },
     ]) {
       const r = resolveVirtualJumpers([wireMod(patch)], index);
-      expect(r.jumpers).toHaveLength(0);
-      expect(r.diagnostics[0].message).toContain('lifted-lead end skipped');
+      expect(r.jumpers).toHaveLength(1);
+      expect(r.liftedLeads).toHaveLength(1);
+      expect(r.diagnostics[0].message).toContain('lifted lead modeled');
     }
     for (const mode of ['pad-with-lead', 'pad-lead-lifted', 'lifted-lead-and-pad'] as const) {
       const r = resolveVirtualJumpers([wireMod({

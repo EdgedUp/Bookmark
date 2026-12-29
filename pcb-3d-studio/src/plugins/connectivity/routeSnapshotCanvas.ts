@@ -13,6 +13,7 @@ import { withCapturedOverlayVisibility } from '../presentation/capture';
 import {
   planRouteSnapshotLegend,
   type RouteSnapshotCaptureResult,
+  type RouteSnapshotLegendPlan,
   type RouteSnapshotModel,
 } from './routeSnapshotExport';
 
@@ -138,6 +139,21 @@ export async function captureRouteSnapshotView(
   model: RouteSnapshotModel,
   opts: { background: string; maxLongEdge?: number },
 ): Promise<RouteSnapshotCaptureResult> {
+  return captureWithLegendPlan(
+    viewer, (w) => planRouteSnapshotLegend(model, w), opts,
+  );
+}
+
+/**
+ * Capture the live 3D view (overlay forced visible) composited over
+ * an opaque background with a capped legend footer appended.
+ * Shared by route snapshots and the what-if change diff export.
+ */
+export async function captureWithLegendPlan(
+  viewer: RouteSnapshotViewer,
+  planForWidth: (imageWidth: number) => RouteSnapshotLegendPlan,
+  opts: { background: string; maxLongEdge?: number },
+): Promise<RouteSnapshotCaptureResult> {
   const maxLongEdge = typeof opts.maxLongEdge === 'number'
     && Number.isFinite(opts.maxLongEdge) && opts.maxLongEdge > 0
     ? Math.floor(opts.maxLongEdge)
@@ -167,7 +183,7 @@ export async function captureRouteSnapshotView(
   const imageWidth = Math.max(1, Math.round(srcWidth * downscale));
   const imageHeight = Math.max(1, Math.round(srcHeight * downscale));
 
-  const plan = planRouteSnapshotLegend(model, imageWidth);
+  const plan = planForWidth(imageWidth);
   const footerHeight = Math.max(0, Math.round(plan.footerHeightPx));
   const fontPx = Math.max(1, plan.fontPx);
   const paddingPx = Math.max(0, plan.paddingPx);

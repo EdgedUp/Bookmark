@@ -1,17 +1,17 @@
 import type { Confidence, ConnectivityGraph } from './connectivity';
-import type { VirtualJumper } from '../rework/reworkJumperSync';
+import type { LiftedLeadPin, VirtualJumper } from '../rework/reworkJumperSync';
 
-export type { VirtualJumper } from '../rework/reworkJumperSync';
+export type { LiftedLeadPin, VirtualJumper } from '../rework/reworkJumperSync';
 import { isPowerPathComponent } from './powerTree';
 import { isCapacitorComponent } from './componentKind';
-export type PathNodeKind = 'pin' | 'component' | 'net';
+export type PathNodeKind = 'pin' | 'component' | 'net' | 'lead';
 export interface PathStep {
   kind: PathNodeKind;
   id: string;
   label: string;
   /** How we arrived here from the previous step. */
   via: 'start' | 'net-membership' | 'component-internal' | 'pin-of-component'
-    | 'virtual-jumper';
+    | 'virtual-jumper' | 'lifted-lead';
   confidence: Confidence;
   /** Jumper label when arrival via === 'virtual-jumper'. */
   jumperLabel?: string;
@@ -34,6 +34,8 @@ export interface PathResult {
   /** White-wire what-if jumper labels traversed (estimated hops).
    *  Optional for backwards compatibility; findPath always sets it. */
   virtualJumperLabels?: string[];
+  /** Lifted-lead pin ids whose lead node the path traversed. */
+  liftedLeadPinIds?: string[];
   hops: number;
   cost: number;
   physical: {
@@ -68,6 +70,12 @@ export interface PathOptions {
    *  of removed components stay bridgeable; component-internal hops
    *  through removed parts remain banned. */
   virtualJumpers?: readonly VirtualJumper[];
+  /** Lifted leads (what-if): `pad-lead-lifted` blocks pin<->component
+   *  (pad keeps net + pad-side jumpers); `lifted-lead` adds a
+   *  `lead:<pinId>` node bonded only to the component and lead-side
+   *  jumpers, never the pad net. Pin queries address the pad;
+   *  component queries reach the lead through the component. */
+  liftedPins?: readonly LiftedLeadPin[];
 }
 
 /** Resolve "U1", "U1.3", a net name, or a raw id to a graph node id. */
@@ -159,14 +167,49 @@ export function multiPinIcHopPenalty(comp: MultiPinHopComponent): number {
   return isMultiPinIcHop(comp) ? MULTI_PIN_IC_HOP_PENALTY : 0;
 }
 
+type NeighbourEdge = {
+  node: NodeId; cost: number; via: PathStep['via'];
+  confidence: Confidence; jumperLabel?: string;
+};
+
 function neighbours(
   graph: ConnectivityGraph, node: NodeId,
-  opts: Required<Omit<PathOptions, 'bannedNodeIds' | 'exemptComponentIds' | 'removedComponentIds' | 'virtualJumpers'>>,
+  opts: Required<Omit<PathOptions, 'bannedNodeIds' | 'exemptComponentIds' | 'removedComponentIds' | 'virtualJumpers' | 'liftedPins'>>,
   endpointNetIds: ReadonlySet<string>, goal: NodeId,
   exemptCompNodeIds: ReadonlySet<string>,
-  jumperEdges: ReadonlyMap<string, ReadonlyArray<{ pinId: string; label: string }>>,
-): Array<{ node: NodeId; cost: number; via: PathStep['via']; confidence: Confidence; jumperLabel?: string }> {
-  const out: Array<{ node: NodeId; cost: number; via: PathStep['via']; confidence: Confidence; jumperLabel?: string }> = [];
+  jumperEdges: ReadonlyMap<string, ReadonlyArray<{ node: NodeId; label: string }>>,
+  liftedByPin: ReadonlyMap<string, LiftedLeadPin>,
+): NeighbourEdge[] {
+  const out: NeighbourEdge[] = [];
+  const compHopCost = (pinComponentId: string): number => {
+    const comp = graph.componentById.get(pinComponentId);
+    const capPenalty = comp && `comp:${comp.id}` !== goal
+      && isCapacitorComponent(comp.refDes, comp.partNumber, comp.packageName)
+      ? CAPACITOR_HOP_PENALTY : 0;
+    const multiPinPenalty = comp
+      && !exemptCompNodeIds.has(`comp:${comp.id}`)
+      ? multiPinIcHopPenalty(comp) : 0;
+    return opts.componentPenalty + capPenalty + multiPinPenalty;
+  };
+  if (node.startsWith('lead:')) {
+    // Lifted lead node: bonded to its component (same capacitor /
+    // multi-pin IC penalties as a pin entry — the lead does not
+    // bypass MULTI_PIN_IC_HOP_PENALTY) and to lead-side jumpers.
+    // Never to the pad net.
+    const pin = graph.pinById.get(node.slice(5));
+    if (!pin || liftedByPin.get(pin.id)?.mode !== 'lifted-lead') return out;
+    out.push({
+      node: `comp:${pin.componentId}`, cost: compHopCost(pin.componentId),
+      via: 'lifted-lead', confidence: 'estimated',
+    });
+    for (const j of jumperEdges.get(node) ?? []) {
+      out.push({
+        node: j.node, cost: VIRTUAL_JUMPER_HOP_PENALTY,
+        via: 'virtual-jumper', confidence: 'estimated', jumperLabel: j.label,
+      });
+    }
+    return out;
+  }
   if (node.startsWith('pin:')) {
     const pin = graph.pinById.get(node.slice(4));
     if (!pin) return out;
@@ -184,19 +227,18 @@ function neighbours(
         });
       }
     }
-    const comp = graph.componentById.get(pin.componentId);
-    const capPenalty = comp && `comp:${comp.id}` !== goal
-      && isCapacitorComponent(comp.refDes, comp.partNumber, comp.packageName)
-      ? CAPACITOR_HOP_PENALTY : 0;
-    const multiPinPenalty = comp
-      && !exemptCompNodeIds.has(`comp:${comp.id}`)
-      ? multiPinIcHopPenalty(comp) : 0;
-    out.push({ node: `comp:${pin.componentId}`, cost: opts.componentPenalty + capPenalty + multiPinPenalty, via: 'component-internal', confidence: 'heuristic' });
-    // White-wire what-if jumpers: pin-to-pin only, bidirectional,
-    // estimated. No copper length / via count is invented for them.
-    for (const j of jumperEdges.get(pin.id) ?? []) {
+    // Lifted pin (either mode): pad<->component bond severed. The
+    // pad keeps its net and pad-side jumpers; the component is
+    // reachable only through other pins or the lead node.
+    if (!liftedByPin.has(pin.id)) {
+      out.push({ node: `comp:${pin.componentId}`, cost: compHopCost(pin.componentId), via: 'component-internal', confidence: 'heuristic' });
+    }
+    // White-wire what-if jumpers: bidirectional, estimated, landing
+    // on the pad or lead node per end side. No copper length / via
+    // count is invented for them.
+    for (const j of jumperEdges.get(node) ?? []) {
       out.push({
-        node: `pin:${j.pinId}`, cost: VIRTUAL_JUMPER_HOP_PENALTY,
+        node: j.node, cost: VIRTUAL_JUMPER_HOP_PENALTY,
         via: 'virtual-jumper', confidence: 'estimated', jumperLabel: j.label,
       });
     }
@@ -210,7 +252,15 @@ function neighbours(
     const comp = graph.componentById.get(node.slice(5));
     if (!comp) return out;
     for (const pid of comp.pinIds) {
-      out.push({ node: `pin:${pid}`, cost: 0.1, via: 'pin-of-component', confidence: 'proven' });
+      const lifted = liftedByPin.get(pid);
+      if (!lifted) {
+        out.push({ node: `pin:${pid}`, cost: 0.1, via: 'pin-of-component', confidence: 'proven' });
+      } else if (lifted.mode === 'lifted-lead') {
+        // Component query / traversal exits through the lead node,
+        // never the severed pad.
+        out.push({ node: `lead:${pid}`, cost: 0.1, via: 'lifted-lead', confidence: 'estimated' });
+      }
+      // pad-lead-lifted: lead dangles isolated — no exit at all.
     }
   }
   return out;
@@ -254,16 +304,20 @@ class MinHeap {
 }
 
 const nodeKind = (node: NodeId): PathNodeKind =>
-  node.startsWith('pin:') ? 'pin' : node.startsWith('net:') ? 'net' : 'component';
+  node.startsWith('pin:') ? 'pin'
+    : node.startsWith('lead:') ? 'lead'
+    : node.startsWith('net:') ? 'net' : 'component';
 const nodeRawId = (node: NodeId): string => node.slice(node.indexOf(':') + 1);
 export const toNode = (kind: PathNodeKind, id: string): NodeId =>
-  kind === 'pin' ? `pin:${id}` : kind === 'net' ? `net:${id}` : `comp:${id}`;
+  kind === 'pin' ? `pin:${id}`
+    : kind === 'lead' ? `lead:${id}`
+    : kind === 'net' ? `net:${id}` : `comp:${id}`;
 
 export function findPath(
   graph: ConnectivityGraph, fromSpec: string, toSpec: string, options: PathOptions = {},
 ): PathResult {
   const empty: PathResult = {
-    found: false, steps: [], netIds: [], componentIds: [], shortcutNets: [], capacitorComponents: [], multiPinIcComponents: [], virtualJumperLabels: [], hops: 0, cost: 0,
+    found: false, steps: [], netIds: [], componentIds: [], shortcutNets: [], capacitorComponents: [], multiPinIcComponents: [], virtualJumperLabels: [], liftedLeadPinIds: [], hops: 0, cost: 0,
     physical: { layers: [], viaCount: 0, copperLengthMm: 0, layerTransitions: 0, manhattanMm: null, estimated: true },
     note: '',
   };
@@ -322,18 +376,42 @@ export function findPath(
       ?? graph.components.find((c) => c.refDes === spec);
     if (comp) exemptCompNodeIds.add(`comp:${comp.id}`);
   }
-  // Jumper adjacency, validated against the graph: endpoints that
-  // are not graph pins (stale/other board) simply never traverse.
-  const jumperEdges = new Map<string, Array<{ pinId: string; label: string }>>();
+  // Lifted pins validated against the graph; a lead-side jumper
+  // end implies the lifted-lead sever even if the caller forgot
+  // liftedPins (fail closed: never bond lead wire to pad net).
+  const liftedByPin = new Map<string, LiftedLeadPin>();
+  for (const l of options.liftedPins ?? []) {
+    if (graph.pinById.has(l.pinId)) liftedByPin.set(l.pinId, l);
+  }
+  for (const j of options.virtualJumpers ?? []) {
+    for (const [pinId, side] of [
+      [j.fromPinId, j.fromSide], [j.toPinId, j.toSide],
+    ] as const) {
+      if (side === 'lead' && graph.pinById.has(pinId)
+        && !liftedByPin.has(pinId)) {
+        liftedByPin.set(pinId, {
+          pinId, mode: 'lifted-lead', modIds: [j.id], labels: [j.label],
+        });
+      }
+    }
+  }
+  // Jumper adjacency keyed by endpoint node (pad or lead),
+  // validated against the graph: endpoints that are not graph pins
+  // (stale/other board) simply never traverse.
+  const jumperEdges = new Map<string, Array<{ node: NodeId; label: string }>>();
+  const endNode = (pinId: string, side: VirtualJumper['fromSide']): NodeId =>
+    side === 'lead' ? `lead:${pinId}` : `pin:${pinId}`;
   for (const j of options.virtualJumpers ?? []) {
     if (j.fromPinId === j.toPinId) continue;
     if (!graph.pinById.has(j.fromPinId) || !graph.pinById.has(j.toPinId)) continue;
-    const fwd = jumperEdges.get(j.fromPinId) ?? [];
-    fwd.push({ pinId: j.toPinId, label: j.label });
-    jumperEdges.set(j.fromPinId, fwd);
-    const rev = jumperEdges.get(j.toPinId) ?? [];
-    rev.push({ pinId: j.fromPinId, label: j.label });
-    jumperEdges.set(j.toPinId, rev);
+    const fromNode = endNode(j.fromPinId, j.fromSide);
+    const toNodeId = endNode(j.toPinId, j.toSide);
+    const fwd = jumperEdges.get(fromNode) ?? [];
+    fwd.push({ node: toNodeId, label: j.label });
+    jumperEdges.set(fromNode, fwd);
+    const rev = jumperEdges.get(toNodeId) ?? [];
+    rev.push({ node: fromNode, label: j.label });
+    jumperEdges.set(toNodeId, rev);
   }
   const dist = new Map<NodeId, number>([[start, 0]]);
   const prev = new Map<NodeId, { from: NodeId; via: PathStep['via']; confidence: Confidence; jumperLabel?: string }>();
@@ -345,7 +423,7 @@ export function findPath(
     if (settled.has(node)) continue;
     settled.add(node);
     if (node === goal) break;
-    for (const edge of neighbours(graph, node, opts, endpointNetIds, goal, exemptCompNodeIds, jumperEdges)) {
+    for (const edge of neighbours(graph, node, opts, endpointNetIds, goal, exemptCompNodeIds, jumperEdges, liftedByPin)) {
       if (banned.has(edge.node) && edge.node !== goal) continue;
       const nd = d + edge.cost;
       if (nd < (dist.get(edge.node) ?? Infinity)) {
@@ -359,7 +437,10 @@ export function findPath(
     const removedNote = removedComps.size
       ? ` ${removedComps.size} component(s) virtually removed (what-if): ${[...removedComps.values()].join(', ')}.`
       : '';
-    return { ...empty, note: `No logical path between ${from.label} and ${to.label} (separate islands, or only reachable through unconnected pins).${removedNote}` };
+    const liftedNote = liftedByPin.size
+      ? ` ${liftedByPin.size} lifted lead(s) modeled severed from pad/component.`
+      : '';
+    return { ...empty, note: `No logical path between ${from.label} and ${to.label} (separate islands, or only reachable through unconnected pins).${removedNote}${liftedNote}` };
   }
   const nodes: NodeId[] = [goal];
   while (nodes[nodes.length - 1] !== start) {
@@ -372,6 +453,7 @@ export function findPath(
     const kind = nodeKind(node);
     const id = nodeRawId(node);
     const label = kind === 'pin' ? graph.pinById.get(id)?.key ?? id
+      : kind === 'lead' ? `${graph.pinById.get(id)?.key ?? id} (lifted lead)`
       : kind === 'net' ? graph.netById.get(id)?.name ?? id
       : graph.componentById.get(id)?.refDes ?? id;
     const arrival = i === 0 ? null : prev.get(node);
@@ -403,6 +485,8 @@ export function findPath(
   const virtualJumperLabels = [...new Set(steps
     .map((s) => prev.get(toNode(s.kind, s.id))?.jumperLabel)
     .filter((l): l is string => Boolean(l)))];
+  const liftedLeadPinIds = [...new Set(steps
+    .filter((s) => s.kind === 'lead').map((s) => s.id))];
   const shortcutNets = [...new Set(steps
     .filter((s) => s.kind === 'net' && !endpointNetIds.has(s.id))
     .map((s) => graph.netById.get(s.id))
@@ -424,13 +508,14 @@ export function findPath(
     found: true, steps, netIds, componentIds, shortcutNets, capacitorComponents,
     multiPinIcComponents,
     virtualJumperLabels,
+    liftedLeadPinIds,
     hops: Math.max(0, steps.length - 1), cost: dist.get(goal) ?? 0,
     physical: {
       layers: [...layers], viaCount, copperLengthMm: copper,
       layerTransitions: transitions, manhattanMm: manhattan,
       // A jumper hop is estimated even when the copper legs resolved;
       // it contributes no copper length or vias of its own.
-      estimated: copper === 0 || virtualJumperLabels.length > 0,
+      estimated: copper === 0 || virtualJumperLabels.length > 0 || liftedLeadPinIds.length > 0,
     },
     note: [
       capacitorComponents.length
@@ -442,6 +527,9 @@ export function findPath(
       shortcutNets.length ? `Uses power/ground shortcut net(s): ${shortcutNets.join(', ')}.` : '',
       virtualJumperLabels.length
         ? `Uses white-wire what-if jumper(s) ${virtualJumperLabels.join(', ')} — estimated, not as-built copper.`
+        : '',
+      liftedLeadPinIds.length
+        ? `Traverses lifted lead(s) ${liftedLeadPinIds.map((id) => graph.pinById.get(id)?.key ?? id).join(', ')} — modeled sever from pad net (estimated).`
         : '',
       throughComponent
         ? 'Path traverses at least one component internally — that hop is a logical assumption, not proven copper.'
@@ -485,6 +573,9 @@ export function formatPathReport(path: PathResult, fromLabel: string, toLabel: s
     ...((path.virtualJumperLabels ?? []).length
       ? [`White-wire what-if jumper(s): ${(path.virtualJumperLabels ?? []).join(', ')} (estimated)`]
       : []),
+    ...((path.liftedLeadPinIds ?? []).length
+      ? [`Lifted lead(s) traversed: ${(path.liftedLeadPinIds ?? []).join(', ')} (modeled, estimated)`]
+      : []),
     ...((path.multiPinIcComponents ?? []).length
       ? [`Dual-rail IC hop: ${(path.multiPinIcComponents ?? []).join(', ')} — verify internally connected`]
       : []),
@@ -504,7 +595,7 @@ export function findPowerRailPaths(
   fromSpec: string,
   toSpec: string,
   k = 3,
-  options: Pick<PathOptions, 'removedComponentIds' | 'virtualJumpers'> = {},
+  options: Pick<PathOptions, 'removedComponentIds' | 'virtualJumpers' | 'liftedPins'> = {},
 ): PathResult[] {
   const from = resolveEndpoint(graph, fromSpec);
   const to = resolveEndpoint(graph, toSpec);
@@ -531,5 +622,6 @@ export function findPowerRailPaths(
     bannedNodeIds: banned,
     removedComponentIds: options.removedComponentIds,
     virtualJumpers: options.virtualJumpers,
+    liftedPins: options.liftedPins,
   });
 }

@@ -1,7 +1,7 @@
 import type { ConnComponent, ConnNet, ConnectivityGraph, NetClass } from './connectivity';
-import type { VirtualJumper } from '../rework/reworkJumperSync';
+import type { LiftedLeadPin, VirtualJumper } from '../rework/reworkJumperSync';
 
-export type { VirtualJumper } from '../rework/reworkJumperSync';
+export type { LiftedLeadPin, VirtualJumper } from '../rework/reworkJumperSync';
 
 export type PowerComponentRole =
   | 'inductor/choke'
@@ -32,7 +32,18 @@ export interface PowerTreeNode {
   viaCount: number;
   copperLengthMm: number;
   childrenNetIds: string[];
-  loadComponents: Array<{ id: string; refDes: string; partNumber: string; pinCount: number }>;
+  loadComponents: Array<{
+    id: string; refDes: string; partNumber: string; pinCount: number;
+    /** Fed only through a lifted-lead jumper (estimated provenance). */
+    estimated?: boolean;
+    viaJumperLabel?: string;
+    liftedPinKey?: string;
+  }>;
+  /** Decaps fed only through lifted-lead jumpers (estimated);
+   *  included in decapCount, never double-counted. */
+  estimatedDecapCount?: number;
+  /** Lifted-lead terminators severing expansion from this rail. */
+  liftedTerminators?: PowerTreeLiftedTerminator[];
   /** Virtually removed loads on this rail (excluded from loadComponents). */
   removedLoadComponents?: Array<{ id: string; refDes: string; partNumber: string; pinCount: number }>;
   /** Removed series parts that would have expanded from this rail. */
@@ -51,6 +62,20 @@ export interface PowerTreeNode {
 
 /** A virtually removed series element: expansion stops here and the
  *  downstream nets it fed are unpowered in the what-if scenario. */
+/** A lifted lead severing a series element from a rail: expansion
+ *  stops here unless a lead-side jumper re-feeds the component. */
+export interface PowerTreeLiftedTerminator {
+  componentId: string;
+  refDes: string;
+  partNumber: string;
+  pinKey: string;
+  mode: 'pad-lead-lifted' | 'lifted-lead';
+  labels: string[];
+  fromNetId: string;
+  fromNetName: string;
+  downstreamNetNames: string[];
+}
+
 export interface PowerTreeRemovedTerminator {
   componentId: string;
   refDes: string;
@@ -162,6 +187,7 @@ export interface PowerTreeResult {
   edges: PowerTreeEdge[];
   /** Removed series terminators (what-if); empty/absent as-built. */
   removedTerminators?: PowerTreeRemovedTerminator[];
+  liftedTerminators?: PowerTreeLiftedTerminator[];
   note: string;
 }
 
@@ -181,6 +207,11 @@ export interface PowerTreeOptions {
    *  a split net only expands from pins on the island actually
    *  reached; unknown island membership marks hops estimated. */
   virtualJumpers?: readonly VirtualJumper[];
+  /** Lifted leads (what-if): sever the component from the pad rail,
+   *  emit lifted terminator notes, and let lead-side jumpers feed
+   *  the component / downstream rails / loads / decaps as estimated
+   *  provenance. Island rules apply on the pad side. */
+  liftedPins?: readonly LiftedLeadPin[];
 }
 
 export function classifyPowerComponentRole(comp: Pick<ConnComponent, 'refDes' | 'pinIds'>): PowerComponentRole {
@@ -319,6 +350,9 @@ export function formatPowerTreeReport(tree: PowerTreeResult): string {
     lines.push(`${indent}- ${via}${n.netName} (${n.pinCount} pins, ${n.viaCount} vias${decap}, layers: ${n.layers.join('/') || '?'})${estBadge}${loads}`);
     for (const t of n.removedTerminators ?? []) {
       lines.push(`${indent}  - ~~${t.refDes}~~ Removed (what-if) — downstream unpowered: ${t.downstreamNetNames.join(', ') || 'none'}`);
+    }
+    for (const t of n.liftedTerminators ?? []) {
+      lines.push(`${indent}  - ${t.pinKey} lifted lead (${t.mode}, ${t.labels.join(', ')}) severed from ${t.fromNetName} — downstream not fed from this rail: ${t.downstreamNetNames.join(', ') || 'none'}`);
     }
   }
   for (const e of tree.edges) {
