@@ -3,7 +3,7 @@
  * Cross-Probe. Duplicated verbatim in both apps (activeBomHandoff
  * pattern): pcb-3d-studio/src/utils/crossProbeHandoff.ts and
  * ecad-studio/src/utils/crossProbeHandoff.ts MUST stay identical; the
- * board-hash parity test vector in both suites guards the stem rules.
+ * tests/cross-probe-handoff-parity.test.mjs guards full-file identity.
  *
  * Two channels, written synchronously in the click handler:
  *  - localStorage `dla-milspec-cross-probe-v1`:
@@ -58,6 +58,8 @@ export interface CrossProbeRecord {
   /** Storage only, capped at 64 unique; never in the hash. */
   routeNetNames?: string[];
   boardHash?: string;
+  /** Storage write failed at source; hash carries root/refdes only. */
+  degradedStorage?: boolean;
 }
 
 export interface CrossProbeOutboundInput {
@@ -135,6 +137,47 @@ function fnv1a64Hex(text: string): string {
 export function boardHashForName(rawName: string | null | undefined): string | null {
   const stem = normalizeBoardStem(rawName);
   return stem ? fnv1a64Hex(stem) : null;
+}
+
+/** Outbound identity precedence: real board name beats generic raw export filename. */
+export function preferredCrossProbeBoardName(names: {
+  boardName?: string | null;
+  rawXmlName?: string | null;
+  sampleId?: string | null;
+}): string | null {
+  return names.boardName || names.rawXmlName || names.sampleId || null;
+}
+
+const crossProbeIdentityIds = new WeakMap<object, number>();
+let crossProbeIdentitySeq = 0;
+/** Stable identity token for slice gating (arrays/index objects). */
+export function crossProbeIdentityKey(value: object | null | undefined): string {
+  if (!value) return 'null';
+  let id = crossProbeIdentityIds.get(value);
+  if (id === undefined) {
+    id = ++crossProbeIdentitySeq;
+    crossProbeIdentityIds.set(value, id);
+  }
+  return `#${id}`;
+}
+
+/**
+ * Gate for store-subscribe attempt(): run only when the relevant
+ * slice key changes (or forced by mount/hashchange/expiry timer),
+ * so hover/selection/toast churn never re-reads the handoff or
+ * resets the pending expiry timer.
+ */
+export function createCrossProbeAttemptGate(): {
+  shouldRun: (sliceKey: string, force?: boolean) => boolean;
+} {
+  let lastKey: string | null = null;
+  return {
+    shouldRun(sliceKey: string, force = false): boolean {
+      if (!force && sliceKey === lastKey) return false;
+      lastKey = sliceKey;
+      return true;
+    },
+  };
 }
 
 export function boardHashesForNames(
@@ -255,6 +298,7 @@ export function encodeCrossProbeHash(record: CrossProbeRecord): string | null {
   if (record.refDes) payload.r = record.refDes;
   if (record.netName) payload.n = record.netName;
   if (record.boardHash) payload.b = record.boardHash;
+  if (record.degradedStorage) payload.d = 1;
   const encoded = base64UrlEncodeUtf8(JSON.stringify(payload));
   if (encoded.length > CROSS_PROBE_MAX_HASH_PAYLOAD) return null;
   return `#xp=${encoded}`;
@@ -306,6 +350,10 @@ export function decodeCrossProbeHash(hash: string, nowMs: number): CrossProbeHas
       return { status: 'invalid' };
     }
     record.boardHash = parsed.b;
+  }
+  if (parsed.d !== undefined) {
+    if (parsed.d !== 1) return { status: 'invalid' };
+    record.degradedStorage = true;
   }
   return { status: 'ok', record };
 }
@@ -400,8 +448,15 @@ export function clearCrossProbeHandoff(
 }
 
 export type CrossProbeOutboundResult =
-  | { ok: true; url: string; record: CrossProbeRecord }
-  | { ok: false; reason: 'redacted' | 'invalid' | 'too-large' | 'storage'; toast: string };
+  | {
+      ok: true;
+      url: string;
+      record: CrossProbeRecord;
+      /** Storage unavailable: hash-only link (route-chain = root net only). */
+      degradedStorage?: boolean;
+      note?: string;
+    }
+  | { ok: false; reason: 'redacted' | 'invalid' | 'too-large'; toast: string };
 
 /**
  * Synchronous outbound: policy check, storage write, and URL build in
@@ -438,23 +493,34 @@ export function buildCrossProbeNavigation(args: {
       toast: 'Cross-probe handoff too large to encode safely.',
     };
   }
+  // Blocked storage (restricted file://, sandboxed iframe, quota)
+  // must not kill the hash fallback: navigate hash-only, flagging
+  // route-chain degradation (root net only) in the hash (d:1) so
+  // the receiving app can surface it, plus a note for the caller.
+  let degradedStorage = false;
   if (!storage) {
-    return {
-      ok: false,
-      reason: 'storage',
-      toast: 'Cross-probe handoff unavailable: browser storage is blocked.',
-    };
+    degradedStorage = true;
+  } else {
+    try {
+      storage.setItem(CROSS_PROBE_STORAGE_KEY, serializeRecord(record));
+    } catch {
+      degradedStorage = true;
+    }
   }
-  try {
-    storage.setItem(CROSS_PROBE_STORAGE_KEY, serializeRecord(record));
-  } catch {
-    return {
-      ok: false,
-      reason: 'storage',
-      toast: 'Cross-probe handoff unavailable: browser storage is blocked.',
-    };
+  if (!degradedStorage) {
+    return { ok: true, url: `${args.baseHref.split('#')[0]}${hash}`, record };
   }
-  return { ok: true, url: `${args.baseHref.split('#')[0]}${hash}`, record };
+  record.degradedStorage = true;
+  const degradedHash = encodeCrossProbeHash(record) ?? hash;
+  return {
+    ok: true,
+    url: `${args.baseHref.split('#')[0]}${degradedHash}`,
+    record,
+    degradedStorage: true,
+    note: record.kind === 'route-chain'
+      ? 'Browser storage is blocked, so the cross-probe link carries the root net only.'
+      : 'Browser storage is blocked, so the cross-probe link is hash-only.',
+  };
 }
 
 export type CrossProbeInboundRead =
@@ -663,6 +729,9 @@ export function evaluateCrossProbeInbound(args: {
     if (args.netExists(candidates[i])) {
       const notes: string[] = [];
       if (i > 0) notes.push('partial: earlier route nets not found here');
+      if (record.degradedStorage && !record.routeNetNames?.length) {
+        notes.push('storage blocked at source; root net only');
+      }
       if (candidates.length >= CROSS_PROBE_MAX_ROUTE_NETS) {
         notes.push('route list capped at 64 nets; may be truncated');
       }

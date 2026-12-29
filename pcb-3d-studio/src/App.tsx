@@ -161,6 +161,9 @@ import {
   CROSS_PROBE_TTL_MS,
   boardHashesForNames,
   buildCrossProbeNavigation,
+  createCrossProbeAttemptGate,
+  crossProbeIdentityKey,
+  preferredCrossProbeBoardName,
   consumeCrossProbeHandoff,
   evaluateCrossProbeInbound,
   readCrossProbeInbound,
@@ -672,8 +675,21 @@ export default function App() {
       }
       showToast(decision.toast);
     };
+    const gate = createCrossProbeAttemptGate();
+    const sliceKey = () => {
+      const st = useViewerStore.getState();
+      return [
+        st.redactionEnabled, st.boardName, st.rawXmlName, st.sampleId,
+        crossProbeIdentityKey(st.bomRows), st.bomRows.length,
+        crossProbeIdentityKey(st.pins), st.pins.length,
+        crossProbeIdentityKey(st.nets), st.nets.length,
+        Boolean(viewerRef.current?.loaded),
+      ].join('|');
+    };
+    const gatedAttempt = () => { if (gate.shouldRun(sliceKey())) attempt(); };
     attempt();
-    const unsubscribe = useViewerStore.subscribe(attempt);
+    gate.shouldRun(sliceKey(), true);
+    const unsubscribe = useViewerStore.subscribe(gatedAttempt);
     window.addEventListener('hashchange', attempt);
     return () => {
       unsubscribe();
@@ -735,11 +751,12 @@ export default function App() {
       input: {
         source: 'pcb-3d',
         ...crossProbeOutbound.input,
-        boardName: st.rawXmlName || st.boardName || st.sampleId,
+        boardName: preferredCrossProbeBoardName(st),
       },
       redacted: st.redactionEnabled,
     });
     if (res.ok) {
+      if (res.note) showToast(res.note);
       window.location.href = res.url;
     } else {
       showToast(res.toast);

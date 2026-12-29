@@ -331,8 +331,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## ECAD Studio (ecad-studio/src/)
 
-### ecad-studio/src/App.tsx (571 lines)
-- L37:App
+### ecad-studio/src/App.tsx (587 lines)
+- L39:App
 ### ecad-studio/src/components/AuditReportModal.tsx (603 lines)
 - L35:AuditReportModal
 ### ecad-studio/src/components/BomCompareModal.tsx (785 lines)
@@ -345,7 +345,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L30:DnpVerifierModal
 ### ecad-studio/src/components/DrawingViewer.tsx (1356 lines)
 - L29:DrawingViewer
-### ecad-studio/src/components/TopToolbar.tsx (650 lines)
+### ecad-studio/src/components/TopToolbar.tsx (651 lines)
 - L47:TopToolbar
 ### ecad-studio/src/main.tsx (11 lines)
 - (no top-level named functions/exports)
@@ -361,10 +361,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L30:parseDelimitedText, L115:expandRefDesString, L181:detectHeaderRowAndMapping, L271:selectBestBomSheet, L305:parseBomMatrix, L394:parseBomText, L427:parseBomFile
 ### ecad-studio/src/utils/bomReconciler.ts (148 lines)
 - L13:computeBomReconciliation
-### ecad-studio/src/utils/crossProbeHandoff.ts (684 lines)
-- L39:CROSS_PROBE_STORAGE_KEY, L40:CROSS_PROBE_TTL_MS, L41:CROSS_PROBE_MAX_HASH_PAYLOAD, L42:CROSS_PROBE_MAX_ROUTE_NETS, L86:normalizeBoardStem, L135:boardHashForName, L140:boardHashesForNames
-- L161:capRouteNetNames, L248:encodeCrossProbeHash, L268:decodeCrossProbeHash, L314:stripCrossProbeFromHash, L392:clearCrossProbeHandoff, L412:buildCrossProbeNavigation, L475:readCrossProbeInbound
-- L538:consumeCrossProbeHandoff, L574:evaluateCrossProbeInbound
+### ecad-studio/src/utils/crossProbeHandoff.ts (753 lines)
+- L39:CROSS_PROBE_STORAGE_KEY, L40:CROSS_PROBE_TTL_MS, L41:CROSS_PROBE_MAX_HASH_PAYLOAD, L42:CROSS_PROBE_MAX_ROUTE_NETS, L88:normalizeBoardStem, L137:boardHashForName, L143:preferredCrossProbeBoardName
+- L154:crossProbeIdentityKey, L170:createCrossProbeAttemptGate, L183:boardHashesForNames, L204:capRouteNetNames, L291:encodeCrossProbeHash, L312:decodeCrossProbeHash, L362:stripCrossProbeFromHash
+- L440:clearCrossProbeHandoff, L467:buildCrossProbeNavigation, L541:readCrossProbeInbound, L604:consumeCrossProbeHandoff, L640:evaluateCrossProbeInbound
 ### ecad-studio/src/utils/demoGenerator.ts (220 lines)
 - L187:generateDemoPackage, L206:buildDemoComparePdf
 ### ecad-studio/src/utils/dnpVerifier.ts (135 lines)
@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3379 lines)
-- L237:App
+### pcb-3d-studio/src/App.tsx (3396 lines)
+- L240:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -840,10 +840,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L12:BOARD_STORAGE_SCHEMA_VERSION, L26:isValidBoardKey, L31:buildBoardStorageKey, L64:readBoardStorageJson, L85:onBoardStorageError, L90:writeBoardStorageJson, L117:removeBoardStorageKey
 ### pcb-3d-studio/src/utils/conversionTolerance.ts (71 lines)
 - L18:DEFAULT_TOLERANCE_M, L37:resolveConversionTolerance, L62:estimateFeatureCount
-### pcb-3d-studio/src/utils/crossProbeHandoff.ts (684 lines)
-- L39:CROSS_PROBE_STORAGE_KEY, L40:CROSS_PROBE_TTL_MS, L41:CROSS_PROBE_MAX_HASH_PAYLOAD, L42:CROSS_PROBE_MAX_ROUTE_NETS, L86:normalizeBoardStem, L135:boardHashForName, L140:boardHashesForNames
-- L161:capRouteNetNames, L248:encodeCrossProbeHash, L268:decodeCrossProbeHash, L314:stripCrossProbeFromHash, L392:clearCrossProbeHandoff, L412:buildCrossProbeNavigation, L475:readCrossProbeInbound
-- L538:consumeCrossProbeHandoff, L574:evaluateCrossProbeInbound
+### pcb-3d-studio/src/utils/crossProbeHandoff.ts (753 lines)
+- L39:CROSS_PROBE_STORAGE_KEY, L40:CROSS_PROBE_TTL_MS, L41:CROSS_PROBE_MAX_HASH_PAYLOAD, L42:CROSS_PROBE_MAX_ROUTE_NETS, L88:normalizeBoardStem, L137:boardHashForName, L143:preferredCrossProbeBoardName
+- L154:crossProbeIdentityKey, L170:createCrossProbeAttemptGate, L183:boardHashesForNames, L204:capRouteNetNames, L291:encodeCrossProbeHash, L312:decodeCrossProbeHash, L362:stripCrossProbeFromHash
+- L440:clearCrossProbeHandoff, L467:buildCrossProbeNavigation, L541:readCrossProbeInbound, L604:consumeCrossProbeHandoff, L640:evaluateCrossProbeInbound
 ### pcb-3d-studio/src/utils/devicePixelRatio.ts (15 lines)
 - L12:getDevicePixelRatio
 ### pcb-3d-studio/src/utils/exportGateway.ts (490 lines)
@@ -1045,26 +1045,30 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1396: ReviewDossier conditionally includes Section 12 Lessons Learned Checklist onl…
 ### tests/xray-3d-e2e.test.js (235 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Real-Time X-Ray & CT Laminography Inspection Lab
-### ecad-studio/src/utils/__tests__/crossProbeHandoff.test.ts (402 lines, 19 cases)
-- L49: crossProbeHandoff board stem parity
-- L50: shared parity vector: PCB export, schematic, BOM, and plain names hash identi…
-- L70: crossProbeHandoff encode/decode
-- L71: round-trips refdes and net handoffs; hash carries root only, never route nets
-- L107: rejects payloads over 512 chars, v !== 1, malformed base64url, missing/expire…
-- L132: caps route nets at 64 unique in storage
-- L148: crossProbeHandoff pending, TTL, consume-once
-- L149: stays pending with no board loaded, survives reload in TTL, consumes exactly …
-- L196: expired handoff is rejected and storage-only expiry is cleared
-- L213: own-source handoff is left untouched for the target app
-- L226: crossProbeHandoff mismatch and redaction
-- L227: board mismatch consumes with toast and never highlights a same-named net
-- L255: outbound redaction refuses the write, clears stale handoff, and does not navi…
-- L271: inbound redaction blocks apply; caller clears storage and strips #xp immediat…
-- L299: crossProbeHandoff existence semantics
-- L300: ECAD absent net: not-found decision leaves activeNet untouched
-- L320: PCB absent refdes/net produce not-found toasts; present ones select/highlight
-- L345: route-chain highlights first matching net with partial/truncated wording
-- L374: incompatible storage record never supplies route nets to a hash handoff
+### ecad-studio/src/utils/__tests__/crossProbeHandoff.test.ts (479 lines, 23 cases)
+- L51: crossProbeHandoff board stem parity
+- L52: shared parity vector: PCB export, schematic, BOM, and plain names hash identi…
+- L72: crossProbeHandoff encode/decode
+- L73: round-trips refdes and net handoffs; hash carries root only, never route nets
+- L109: rejects payloads over 512 chars, v !== 1, malformed base64url, missing/expire…
+- L134: caps route nets at 64 unique in storage
+- L150: crossProbeHandoff pending, TTL, consume-once
+- L151: stays pending with no board loaded, survives reload in TTL, consumes exactly …
+- L198: expired handoff is rejected and storage-only expiry is cleared
+- L215: own-source handoff is left untouched for the target app
+- L228: crossProbeHandoff mismatch and redaction
+- L229: board mismatch consumes with toast and never highlights a same-named net
+- L257: outbound redaction refuses the write, clears stale handoff, and does not navi…
+- L273: inbound redaction blocks apply; caller clears storage and strips #xp immediat…
+- L301: crossProbeHandoff existence semantics
+- L302: ECAD absent net: not-found decision leaves activeNet untouched
+- L322: PCB absent refdes/net produce not-found toasts; present ones select/highlight
+- L347: route-chain highlights first matching net with partial/truncated wording
+- L376: incompatible storage record never supplies route nets to a hash handoff
+- L405: crossProbeHandoff storage fallback + gating + board precedence
+- L406: storage null/throw still returns hash URL; route-chain degrades to root with …
+- L459: attempt gate suppresses unchanged slice churn, runs on change/force
+- L469: boardName wins over generic rawXmlName for outbound identity
 ### ecad-studio/src/utils/__tests__/ecadEngine.test.ts (518 lines, 18 cases)
 - L21: ECAD Cross-Probe Studio Engine
 - L22: expands comma, hyphen, prefix-less tail, and alpha multi-unit RefDes ranges
@@ -1397,26 +1401,30 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L834: uses toneMapped=false, renderOrder=11, and real scene occlusionDistance only …
 - L900: passes bounded maxDistance to getOcclusionDistanceAtPoint, caps fallback cand…
 - (+4 more)
-### pcb-3d-studio/src/__tests__/crossProbeHandoff.test.ts (402 lines, 19 cases)
-- L49: crossProbeHandoff board stem parity
-- L50: shared parity vector: PCB export, schematic, BOM, and plain names hash identi…
-- L70: crossProbeHandoff encode/decode
-- L71: round-trips refdes and net handoffs; hash carries root only, never route nets
-- L107: rejects payloads over 512 chars, v !== 1, malformed base64url, missing/expire…
-- L132: caps route nets at 64 unique in storage
-- L148: crossProbeHandoff pending, TTL, consume-once
-- L149: stays pending with no board loaded, survives reload in TTL, consumes exactly …
-- L196: expired handoff is rejected and storage-only expiry is cleared
-- L213: own-source handoff is left untouched for the target app
-- L226: crossProbeHandoff mismatch and redaction
-- L227: board mismatch consumes with toast and never highlights a same-named net
-- L255: outbound redaction refuses the write, clears stale handoff, and does not navi…
-- L271: inbound redaction blocks apply; caller clears storage and strips #xp immediat…
-- L299: crossProbeHandoff existence semantics
-- L300: ECAD absent net: not-found decision leaves activeNet untouched
-- L320: PCB absent refdes/net produce not-found toasts; present ones select/highlight
-- L345: route-chain highlights first matching net with partial/truncated wording
-- L374: incompatible storage record never supplies route nets to a hash handoff
+### pcb-3d-studio/src/__tests__/crossProbeHandoff.test.ts (479 lines, 23 cases)
+- L51: crossProbeHandoff board stem parity
+- L52: shared parity vector: PCB export, schematic, BOM, and plain names hash identi…
+- L72: crossProbeHandoff encode/decode
+- L73: round-trips refdes and net handoffs; hash carries root only, never route nets
+- L109: rejects payloads over 512 chars, v !== 1, malformed base64url, missing/expire…
+- L134: caps route nets at 64 unique in storage
+- L150: crossProbeHandoff pending, TTL, consume-once
+- L151: stays pending with no board loaded, survives reload in TTL, consumes exactly …
+- L198: expired handoff is rejected and storage-only expiry is cleared
+- L215: own-source handoff is left untouched for the target app
+- L228: crossProbeHandoff mismatch and redaction
+- L229: board mismatch consumes with toast and never highlights a same-named net
+- L257: outbound redaction refuses the write, clears stale handoff, and does not navi…
+- L273: inbound redaction blocks apply; caller clears storage and strips #xp immediat…
+- L301: crossProbeHandoff existence semantics
+- L302: ECAD absent net: not-found decision leaves activeNet untouched
+- L322: PCB absent refdes/net produce not-found toasts; present ones select/highlight
+- L347: route-chain highlights first matching net with partial/truncated wording
+- L376: incompatible storage record never supplies route nets to a hash handoff
+- L405: crossProbeHandoff storage fallback + gating + board precedence
+- L406: storage null/throw still returns hash URL; route-chain degrades to root with …
+- L459: attempt gate suppresses unchanged slice churn, runs on change/force
+- L469: boardName wins over generic rawXmlName for outbound identity
 ### pcb-3d-studio/src/__tests__/devicePixelRatio.test.ts (24 lines, 3 cases)
 - L4: getDevicePixelRatio
 - L9: reads the live window DPR

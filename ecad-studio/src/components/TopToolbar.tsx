@@ -170,6 +170,7 @@ export const TopToolbar: React.FC = () => {
       redacted: st.redactionEnabled,
     });
     if (res.ok) {
+      if (res.note) setExportNotice({ tone: 'warning', message: res.note });
       window.location.href = res.url;
     } else {
       setExportNotice({ tone: 'error', message: res.toast });

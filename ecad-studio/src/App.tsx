@@ -12,6 +12,8 @@ import {
   CROSS_PROBE_TTL_MS,
   boardHashesForNames,
   consumeCrossProbeHandoff,
+  createCrossProbeAttemptGate,
+  crossProbeIdentityKey,
   evaluateCrossProbeInbound,
   readCrossProbeInbound,
 } from './utils/crossProbeHandoff';
@@ -223,8 +225,22 @@ export function App() {
         message: decision.toast,
       });
     };
+    const gate = createCrossProbeAttemptGate();
+    const sliceKey = () => {
+      const st = useCrossProbeStore.getState();
+      return [
+        st.redactionEnabled, st.activeSessionName, st.bomFileName,
+        st.schematicFileName, st.pbaFileName,
+        crossProbeIdentityKey(st.bomRows), st.bomRows.length,
+        crossProbeIdentityKey(st.schematicIndex),
+        crossProbeIdentityKey(st.pbaIndex),
+        crossProbeIdentityKey(st.refDesToRowId),
+      ].join('|');
+    };
+    const gatedAttempt = () => { if (gate.shouldRun(sliceKey())) attempt(); };
     attempt();
-    const unsubscribe = useCrossProbeStore.subscribe(attempt);
+    gate.shouldRun(sliceKey(), true);
+    const unsubscribe = useCrossProbeStore.subscribe(gatedAttempt);
     window.addEventListener('hashchange', attempt);
     return () => {
       unsubscribe();

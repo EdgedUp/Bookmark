@@ -6,6 +6,8 @@ import {
   boardHashForName,
   buildCrossProbeNavigation,
   capRouteNetNames,
+  createCrossProbeAttemptGate,
+  preferredCrossProbeBoardName,
   consumeCrossProbeHandoff,
   decodeCrossProbeHash,
   encodeCrossProbeHash,
@@ -397,5 +399,80 @@ describe('crossProbeHandoff existence semantics', () => {
       });
       expect(decision.action).toBe('not-found');
     }
+  });
+});
+
+describe('crossProbeHandoff storage fallback + gating + board precedence', () => {
+  it('storage null/throw still returns hash URL; route-chain degrades to root with note', () => {
+    const noStorage = buildCrossProbeNavigation({
+      baseHref: '../ecad-cross-probe/index.html',
+      input: { source: 'pcb-3d', kind: 'net', netName: 'VBUS' },
+      redacted: false, storage: null, nowMs: NOW,
+    });
+    expect(noStorage.ok).toBe(true);
+    if (noStorage.ok) {
+      expect(noStorage.degradedStorage).toBe(true);
+      expect(noStorage.note).toContain('hash-only');
+      const d = decodeCrossProbeHash(noStorage.url.slice(noStorage.url.indexOf('#')), NOW);
+      expect(d.status === 'ok' && d.record.netName).toBe('VBUS');
+      expect(d.status === 'ok' && d.record.degradedStorage).toBe(true);
+    }
+    const throwing: CrossProbeStorage = {
+      getItem: () => null,
+      setItem: () => { throw new Error('quota'); },
+      removeItem: () => {},
+    };
+    const route = buildCrossProbeNavigation({
+      baseHref: '../ecad-cross-probe/index.html',
+      input: {
+        source: 'pcb-3d', kind: 'route-chain', netName: 'VBUS',
+        routeNetNames: ['VBUS', 'VCC'],
+      },
+      redacted: false, storage: throwing, nowMs: NOW,
+    });
+    expect(route.ok).toBe(true);
+    if (route.ok) {
+      expect(route.note).toContain('root net only');
+      const read = readCrossProbeInbound({
+        ownSource: 'ecad',
+        hash: route.url.slice(route.url.indexOf('#')),
+        redacted: false, storage: null, nowMs: NOW,
+      });
+      expect(read.status).toBe('pending');
+      if (read.status === 'pending') {
+        expect(read.record.routeNetNames).toBeUndefined();
+        const decision = evaluateCrossProbeInbound({
+          record: read.record, ownSource: 'ecad', redacted: false, ready: true,
+          loadedBoardHashes: [],
+          refDesExists: () => false,
+          netExists: (n) => n === 'VBUS',
+          nowMs: NOW,
+        });
+        expect(decision.action).toBe('highlight-net');
+        if (decision.action === 'highlight-net') {
+          expect(decision.toast).toContain('storage blocked at source; root net only');
+        }
+      }
+    }
+  });
+
+  it('attempt gate suppresses unchanged slice churn, runs on change/force', () => {
+    const gate = createCrossProbeAttemptGate();
+    expect(gate.shouldRun('a')).toBe(true);
+    expect(gate.shouldRun('a')).toBe(false);
+    expect(gate.shouldRun('a')).toBe(false);
+    expect(gate.shouldRun('b')).toBe(true);
+    expect(gate.shouldRun('b', true)).toBe(true);
+    expect(gate.shouldRun('b')).toBe(false);
+  });
+
+  it('boardName wins over generic rawXmlName for outbound identity', () => {
+    expect(preferredCrossProbeBoardName({
+      boardName: 'Controller_RevC', rawXmlName: 'export.xml', sampleId: 'sample',
+    })).toBe('Controller_RevC');
+    expect(preferredCrossProbeBoardName({
+      boardName: null, rawXmlName: 'export.xml', sampleId: 'sample',
+    })).toBe('export.xml');
+    expect(preferredCrossProbeBoardName({})).toBeNull();
   });
 });
