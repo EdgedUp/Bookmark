@@ -2393,4 +2393,99 @@ replaceExact(
   'renderer clear pixel ratio timer in dispose',
 );
 
+// 11. renderer.ts + element.ts — caller-owned #overlays group in main scene,
+// capturePng({ includeOverlays }), and opaque occlusion distance query.
+replaceExact(
+  rendererPath,
+  `import { Color, DirectionalLight, HemisphereLight, NeutralToneMapping, PerspectiveCamera, Raycaster, Scene, Sphere, Vector2, Vector3, } from 'three';`,
+  `import { Color, DirectionalLight, Group, HemisphereLight, NeutralToneMapping, PerspectiveCamera, Raycaster, Scene, Sphere, Vector2, Vector3, } from 'three';`,
+  'renderer Group import for overlays',
+);
+replaceExact(
+  rendererPath,
+  `  #content: Object3D[] = [];`,
+  `  #content: Object3D[] = [];
+  /** Caller-owned overlay objects (never cleared by setContent or disposed by renderer). */
+  #overlays = new Group();
+  #overlayMap = new Map<string, Object3D>();
+  #occlusionRaycaster = new Raycaster();`,
+  'renderer #overlays fields',
+);
+replaceExact(
+  rendererPath,
+  `    this.scene.add(this.#keyLight, this.#underLight, this.#ambientLight);`,
+  `    this.scene.add(this.#keyLight, this.#underLight, this.#ambientLight, this.#overlays);`,
+  'renderer add #overlays to scene',
+);
+replaceExact(
+  rendererPath,
+  `  /** Replaces what is shown (lights and environment stay). */`,
+  `  setOverlay(id: string, object: Object3D | null): void {
+    const prev = this.#overlayMap.get(id);
+    if (prev) {
+      this.#overlays.remove(prev);
+      this.#overlayMap.delete(id);
+    }
+    if (object) {
+      this.#overlayMap.set(id, object);
+      this.#overlays.add(object);
+    }
+    this.requestRender();
+  }
+
+  clearOverlay(id: string): void {
+    this.setOverlay(id, null);
+  }
+
+  clearOverlays(): void {
+    this.#overlays.clear();
+    this.#overlayMap.clear();
+    this.requestRender();
+  }
+
+  setOverlaysVisible(visible: boolean): void {
+    const next = Boolean(visible);
+    if (this.#overlays.visible !== next) {
+      this.#overlays.visible = next;
+      this.requestRender();
+    }
+  }
+
+  getOverlayCamera(): PerspectiveCamera {
+    return this.camera;
+  }
+
+  /** Replaces what is shown (lights and environment stay). */`,
+  'renderer overlay API methods',
+);
+replaceExact(
+  rendererPath,
+  `    const prevBackground = this.scene.background;`,
+  `    const prevBackground = this.scene.background;
+    const prevOverlaysVisible = this.#overlays.visible;`,
+  'renderer capturePng save overlays visible',
+);
+replaceExact(
+  rendererPath,
+  `      this.scene.background = options.transparent`,
+  `      this.#overlays.visible = Boolean(options.includeOverlays);
+      this.scene.background = options.transparent`,
+  'renderer capturePng set overlays visible',
+);
+replaceExact(
+  rendererPath,
+  `      this.scene.background = prevBackground;`,
+  `      this.scene.background = prevBackground;
+      this.#overlays.visible = prevOverlaysVisible;`,
+  'renderer capturePng restore overlays visible',
+);
+replaceExact(
+  rendererPath,
+  `    this.controls.dispose();`,
+  `    this.#overlays.clear();
+    this.#overlayMap.clear();
+    this.controls.dispose();`,
+  'renderer dispose detach overlays without disposing',
+);
+
 console.log('Successfully patched @boardui/viewer source.');

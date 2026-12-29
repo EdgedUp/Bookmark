@@ -260,6 +260,14 @@ export function copperPathLayerColor(
   return LAYER_COLORS[2 + ((idx - 1) % (LAYER_COLORS.length - 2))];
 }
 
+export interface CopperPathViewerHost {
+  setOverlay(id: string, object: Mesh | null): void;
+  clearOverlay(id: string): void;
+  requestRender(): void;
+  getOverlayCamera(): PerspectiveCamera | null;
+  getOcclusionDistance(clientX: number, clientY: number, maxDistance?: number): number | null;
+}
+
 export interface CopperPathOverlayProps {
   visible: boolean;
   data: CopperPathOverlayData | null;
@@ -269,6 +277,9 @@ export interface CopperPathOverlayProps {
   layerSides?: Record<string, string>;
   viewerLayers?: readonly CopperIslandOverlayLayerState[];
   getCameraPose: () => { position: [number, number, number]; target: [number, number, number] } | null;
+  /** Main viewer host for direct scene injection (true component occlusion,
+   *  zero extra WebGL context). When omitted, falls back cleanly. */
+  getViewerHost?: () => CopperPathViewerHost | null;
   /** Reverse picking: called with the hit leg/hop on a stationary
    *  primary click. Read through a ref, so changing it never rebuilds
    *  geometry. */
@@ -285,6 +296,17 @@ export interface CopperPathOverlayProps {
   ) => void;
 }
 
+export const COPPER_PATH_OVERLAY_ID = 'copper-path';
+
+/**
+ * Renders the copper-path / sequential route overlay.
+ *
+ * When `getViewerHost` returns a live viewer, the mesh is mounted directly
+ * into the main `BoardRenderer.scene` `#overlays` group (true component-aware
+ * depth occlusion, zero extra WebGL context, zero camera-sync lag, naturally
+ * unclipped by the section clipping plane). Ownership stays strictly here:
+ * we detach via `clearOverlay()` before disposing our own mesh.
+ */
 export function CopperPathOverlay({
   visible,
   data,
@@ -294,6 +316,7 @@ export function CopperPathOverlay({
   layerSides,
   viewerLayers,
   getCameraPose,
+  getViewerHost,
   onPick,
   pickDisabled,
   onRegisterPickAttempt,
@@ -308,6 +331,8 @@ export function CopperPathOverlay({
   dataRef.current = data;
   const getCameraPoseRef = useRef(getCameraPose);
   getCameraPoseRef.current = getCameraPose;
+  const getViewerHostRef = useRef(getViewerHost);
+  getViewerHostRef.current = getViewerHost;
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
   const pickDisabledRef = useRef(Boolean(pickDisabled));
@@ -319,6 +344,7 @@ export function CopperPathOverlay({
   const registerPickAttemptRef = useRef(onRegisterPickAttempt);
   registerPickAttemptRef.current = onRegisterPickAttempt;
 
+  const hasHost = Boolean(getViewerHost?.());
   const show = visible && Boolean(data) && Boolean(boardBounds);
   const conductorKey = conductorLayers.join('|');
   const viewerLayersKey = (viewerLayers ?? [])
@@ -336,8 +362,9 @@ export function CopperPathOverlay({
 
   // Reverse picking: register one attempt closure for the overlay's
   // lifetime. Every input is read through a ref at click time (mesh,
-  // occluder, depth mode, measure/pin guard, onPick), so hover, depth
-  // and callback changes never rebuild geometry or re-register.
+  // viewer host / occluder, depth mode, measure/pin guard, onPick),
+  // so hover, depth and callback changes never rebuild geometry or
+  // re-register.
   useEffect(() => {
     if (!show) return;
     const attempt = createCopperPathOverlayPickAttempt({
@@ -346,6 +373,10 @@ export function CopperPathOverlay({
       getDepthMode: () => depthModeRef.current,
       isPickDisabled: () => pickDisabledRef.current || !onPickRef.current,
       getCameraPose: () => getCameraPoseRef.current(),
+      getOverlayCamera: () => getViewerHostRef.current?.()?.getOverlayCamera() ?? null,
+      getOcclusionDistance: (clientX, clientY, maxDistance) =>
+        getViewerHostRef.current?.()?.getOcclusionDistance(clientX, clientY, maxDistance) ?? null,
+      hasSceneOcclusion: () => Boolean(getViewerHostRef.current?.()),
       getContainerRect: () => containerRef.current?.getBoundingClientRect() ?? null,
       getBoardBounds: () => boardBoundsRef.current,
       getBoardThicknessMm: () => boardThicknessRef.current,
@@ -355,8 +386,9 @@ export function CopperPathOverlay({
     return () => registerPickAttemptRef.current?.(null);
   }, [show]);
 
+  // Legacy separate-canvas fallback (only when no main viewer host is supplied).
   useEffect(() => {
-    if (!show) return;
+    if (!show || hasHost) return;
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
@@ -420,16 +452,17 @@ export function CopperPathOverlay({
       meshRef.current = null;
       occluderRef.current = null;
     };
-  }, [show]);
+  }, [show, hasHost]);
 
   // Geometry: rebuilt only when the path legs or layer state change.
   // Hover and depth-mode changes are handled by the color/material
   // effects below and must never reach this effect — the panel keeps
   // `legs` referentially stable across hover/depth updates.
   useEffect(() => {
-    const root = rootRef.current;
     const current = dataRef.current;
-    if (!show || !root || !current || (!legs && !routeLegs)) return;
+    const host = getViewerHostRef.current?.() ?? null;
+    const root = rootRef.current;
+    if (!show || (!host && !root) || !current || (!legs && !routeLegs)) return;
     const mesh = buildCopperPathOverlayMesh(current, {
       boardThicknessMm: boardThicknessMm ?? 1.6,
       conductorLayers,
@@ -437,9 +470,11 @@ export function CopperPathOverlay({
       viewerLayers: viewerLayers ?? [],
     });
     meshRef.current = mesh;
-    if (mesh) root.add(mesh);
-    // Projectable per-leg pick centres (world metres) for E2E /
-    // debugging: the midpoint of each leg's longest pick segment.
+    if (host) {
+      host.setOverlay(COPPER_PATH_OVERLAY_ID, mesh);
+    } else if (root && mesh) {
+      root.add(mesh);
+    }
     const container = containerRef.current;
     if (container) {
       if (mesh) {
@@ -453,28 +488,43 @@ export function CopperPathOverlay({
     geometryVersionRef.current += 1;
     return () => {
       if (mesh) {
-        root.remove(mesh);
+        const liveHost = getViewerHostRef.current?.() ?? null;
+        if (liveHost) {
+          liveHost.clearOverlay(COPPER_PATH_OVERLAY_ID);
+        } else if (root) {
+          root.remove(mesh);
+        }
         disposeMesh(mesh);
       }
       if (meshRef.current === mesh) meshRef.current = null;
       geometryVersionRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, legs, routeLegs, boardThicknessMm, conductorKey, viewerLayersKey]);
+  }, [show, hasHost, legs, routeLegs, boardThicknessMm, conductorKey, viewerLayersKey]);
 
   // Hover: vertex-color rewrite only, no geometry rebuild.
   useEffect(() => {
     if (!show || !meshRef.current) return;
     if (applyCopperPathOverlayHover(meshRef.current, hovered)) {
+      getViewerHostRef.current?.()?.requestRender();
       geometryVersionRef.current += 1;
     }
   }, [show, legs, routeLegs, hovered]);
 
-  // Depth mode: material flag + board-slab occluder, no path rebuild.
+  // Depth mode: material flag (and slab occluder only in legacy canvas mode).
   useEffect(() => {
+    if (!show) return;
+    if (meshRef.current) {
+      applyCopperPathOverlayDepthMode(meshRef.current, depthMode);
+    }
+    const host = getViewerHostRef.current?.() ?? null;
+    if (host) {
+      host.requestRender();
+      geometryVersionRef.current += 1;
+      return;
+    }
     const root = rootRef.current;
-    if (!show || !root) return;
-    if (meshRef.current) applyCopperPathOverlayDepthMode(meshRef.current, depthMode);
+    if (!root) return;
     if (occluderRef.current) {
       root.remove(occluderRef.current);
       disposeMesh(occluderRef.current);
@@ -493,7 +543,7 @@ export function CopperPathOverlay({
     // boardBounds identity changes per App render; boardBoundsKey is
     // the value-stable dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, legs, routeLegs, depthMode, boardBoundsKey, boardThicknessMm]);
+  }, [show, hasHost, legs, routeLegs, depthMode, boardBoundsKey, boardThicknessMm]);
 
   if (!show || !data) return null;
   return (
@@ -509,12 +559,15 @@ export function CopperPathOverlay({
         ? `${data.hovered.legId}:${data.hovered.hopIndex ?? 'leg'}`
         : ''}
       data-depth-mode={depthMode}
+      data-render-mode={hasHost ? 'scene' : 'canvas'}
       data-route-legs={(data.routeLegs ?? []).length}
       data-overlay-kind={data.route ? 'route' : 'copper-path'}
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
       aria-hidden="true"
     >
-      <canvas ref={canvasRef} data-testid="copper-path-canvas" className="block h-full w-full" />
+      {!hasHost && (
+        <canvas ref={canvasRef} data-testid="copper-path-canvas" className="block h-full w-full" />
+      )}
     </div>
   );
 }
@@ -660,7 +713,12 @@ export interface CopperPathPickOptions {
   cssHeight?: number;
   /** Fallback radius in CSS pixels. Default 6. */
   fallbackCssPx?: number;
+  /** Closest opaque board/component hit distance from the main viewer scene
+   *  (used in Occluded mode when scene-injected; overrides slab proxy). */
+  occlusionDistance?: number | null;
 }
+
+const OCCLUSION_LIFT_BIAS_M = 2e-5;
 
 // Reused across picks (click rate): no per-pick raycaster churn.
 const pickRaycaster = new Raycaster();
@@ -691,15 +749,12 @@ export function perspectiveCorrectPickSegmentT(
 }
 
 /**
- * Pick the overlay at NDC (x, y). Exact triangle raycast first; when
- * an occluder (board slab) is supplied — Occluded depth mode — a
- * closer occluder hit rejects geometry behind the slab, while X-ray
- * mode passes no occluder and picks through the board. On an exact
- * miss, the screen-space fallback picks the hop whose projected
- * centreline is within `fallbackCssPx` CSS pixels (needs the CSS
- * viewport size; DPR never enters the math), still rejecting
- * behind-slab candidates when an occluder is supplied. Disposed or
- * range-less meshes never pick.
+ * Pick the overlay at NDC (x, y). Exact triangle raycast first; in
+ * Occluded mode, compares against either `options.occlusionDistance`
+ * (real opaque scene depth from the main viewer) or the legacy board-slab
+ * `occluder` mesh. In X-ray mode neither is passed and picking goes
+ * through the board intentionally. On an exact miss, falls back to a
+ * CSS-pixel segment distance check (`fallbackCssPx`, default 6 px).
  */
 export function pickCopperPathOverlay(
   mesh: Mesh | null | undefined,
@@ -724,13 +779,18 @@ export function pickCopperPathOverlay(
   const meshHit = hits.find((h) => h.object === mesh);
   const occluderHit = liveOccluder
     ? hits.find((h) => h.object === liveOccluder) : undefined;
-  if (meshHit && (!occluderHit || meshHit.distance <= occluderHit.distance)) {
+  const maxOpaqueDist = options.occlusionDistance !== undefined && options.occlusionDistance !== null
+    ? options.occlusionDistance
+    : occluderHit
+      ? occluderHit.distance
+      : null;
+  if (meshHit && (maxOpaqueDist === null || meshHit.distance <= maxOpaqueDist + OCCLUSION_LIFT_BIAS_M)) {
     const pick = lookupCopperPathRangeForFace(mesh, meshHit.faceIndex);
     if (pick) return pick;
   }
   // Screen-space fallback (also reached when the exact hit sits
-  // behind the slab: behind-slab candidates are rejected below, but
-  // a near-face hop within the radius may still legitimately win).
+  // behind an opaque body: behind-body candidates are rejected below,
+  // while a near-face hop within the radius may still legitimately win).
   const cssWidth = options.cssWidth ?? 0;
   const cssHeight = options.cssHeight ?? 0;
   if (!(cssWidth > 0) || !(cssHeight > 0)) return null;
@@ -772,16 +832,13 @@ export function pickCopperPathOverlay(
   }
   candidates.sort((a, b) => a.distPx - b.distPx || a.depth - b.depth);
   for (const candidate of candidates) {
-    // Occluded mode: test the actual line of sight to the candidate
-    // point against the slab, not the click ray's slab depth. The
-    // candidate can sit up to `radius` CSS px off the click ray, so
-    // on a tilted board the slab depth at the click differs from
-    // the depth at the candidate by far more than any fixed epsilon
-    // — and the click ray can miss the slab edge entirely while the
-    // candidate behind it is still hidden.
-    if (liveOccluder && pickCandidateBehindOccluder(
+    if (options.occlusionDistance !== undefined && options.occlusionDistance !== null) {
+      if (candidate.depth > options.occlusionDistance + OCCLUSION_LIFT_BIAS_M) continue;
+    } else if (liveOccluder && pickCandidateBehindOccluder(
       camera, candidate.point, candidate.depth, liveOccluder,
-    )) continue;
+    )) {
+      continue;
+    }
     return candidate.pick;
   }
   return null;
@@ -884,6 +941,12 @@ export interface CopperPathPickAttemptDeps {
     position: [number, number, number];
     target: [number, number, number];
   } | null;
+  /** Live viewer PerspectiveCamera when scene-injected (avoids drift). */
+  getOverlayCamera?: () => PerspectiveCamera | null;
+  /** Closest opaque board/component hit distance along (clientX, clientY). */
+  getOcclusionDistance?: (clientX: number, clientY: number, maxDistance?: number) => number | null;
+  /** True when mounted in the main viewer scene (skip flat slab proxy). */
+  hasSceneOcclusion?: () => boolean;
   getContainerRect: () => {
     left: number; top: number; width: number; height: number;
   } | null;
@@ -894,17 +957,16 @@ export interface CopperPathPickAttemptDeps {
 
 /**
  * Stationary-click pick attempt registered with viewport navigation.
- * Syncs a dedicated camera to the live pose at click time (the
- * navigation layer restores the pre-click pose before calling), then
- * raycasts with the board-slab occluder in Occluded mode only.
- * Returns true on a hit (viewer pick suppressed), false on a miss or
- * when disabled (viewer pick proceeds untouched).
+ * In Occluded mode with a live viewer host, checks exact opaque
+ * board/component depth (stationary clicks only); in X-ray mode skips
+ * occlusion and picks through intentionally. Returns true on a hit
+ * (viewer pick suppressed), false on a miss or when disabled.
  */
 export function createCopperPathOverlayPickAttempt(
   deps: CopperPathPickAttemptDeps,
 ): (clientX: number, clientY: number) => boolean {
-  const camera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 1e-4, 10);
-  camera.up.set(0, 1, 0);
+  const fallbackCamera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 1e-4, 10);
+  fallbackCamera.up.set(0, 1, 0);
   return (clientX, clientY) => {
     if (deps.isPickDisabled()) return false;
     const mesh = deps.getMesh();
@@ -915,21 +977,27 @@ export function createCopperPathOverlayPickAttempt(
     }
     if (clientX < rect.left || clientX > rect.left + rect.width
       || clientY < rect.top || clientY > rect.top + rect.height) return false;
-    camera.aspect = rect.width / rect.height;
-    camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
-    camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld(true);
+    const liveCamera = deps.getOverlayCamera?.() ?? null;
+    const camera = liveCamera ?? fallbackCamera;
+    if (!liveCamera) {
+      fallbackCamera.aspect = rect.width / rect.height;
+      fallbackCamera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+      fallbackCamera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+      fallbackCamera.updateProjectionMatrix();
+      fallbackCamera.updateMatrixWorld(true);
+    }
     const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
     const ndcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
+    const isOccluded = deps.getDepthMode() === 'occluded';
+    const useSceneOcclusion = isOccluded && Boolean(deps.hasSceneOcclusion?.());
+    let occlusionDistance: number | null | undefined;
     let occluder: Mesh | null = null;
     let tempOccluder: Mesh | null = null;
-    if (deps.getDepthMode() === 'occluded') {
+    if (useSceneOcclusion) {
+      occlusionDistance = deps.getOcclusionDistance?.(clientX, clientY) ?? null;
+    } else if (isOccluded) {
       occluder = deps.getOccluder();
       if (!occluder) {
-        // Depth effect may not have built the slab yet (mode just
-        // toggled): build a throwaway so behind-board geometry is
-        // still rejected on this click.
         const bounds = deps.getBoardBounds();
         if (bounds) {
           tempOccluder = buildCopperPathBoardOccluder(
@@ -943,6 +1011,7 @@ export function createCopperPathOverlayPickAttempt(
       const pick = pickCopperPathOverlay(mesh, camera, ndcX, ndcY, occluder, {
         cssWidth: rect.width,
         cssHeight: rect.height,
+        occlusionDistance,
       });
       if (!pick) return false;
       deps.onPick(pick);
@@ -1218,11 +1287,61 @@ export function buildCopperPathOverlayMesh(
     }
   };
   /**
-   * Component-internal hop: dashed arch from entry pin to exit pin,
-   * lifted toward the component body side (+Y TOP, -Y BOTTOM) by body
-   * height when known (modest fixed lift otherwise), with a marker
-   * ring at the apex and a direction chevron. Logical assumption,
-   * never drawn as flat copper.
+   * True pitched 3D tube dash between two board-space points (mm) using a
+   * minimal orthonormal frame (no gimbal twist). Emits every vertex inside
+   * the caller's `recordRange` scope so color-only hover and binary-search
+   * reverse picking remain exact.
+   */
+  const tubeSegment3D = (
+    ax: number, ay: number, ah: number,
+    bx: number, by: number, bh: number,
+    radiusMm: number, c: Color, sides = 6,
+  ) => {
+    const tx = bx - ax;
+    const ty = by - ay;
+    const th = bh - ah;
+    const len = Math.hypot(tx, ty, th);
+    if (len < 1e-6) return;
+    const ux = tx / len;
+    const uy = ty / len;
+    const uh = th / len;
+    // Reference axis least aligned with tangent (x, y, h).
+    let rx = 0; let ry = 0; let rh = 1;
+    if (Math.abs(uh) > 0.9) { rx = 1; ry = 0; rh = 0; }
+    // n = normalize(t x ref)
+    let nx = uy * rh - uh * ry;
+    let ny = uh * rx - ux * rh;
+    let nh = ux * ry - uy * rx;
+    const nLen = Math.hypot(nx, ny, nh) || 1;
+    nx /= nLen; ny /= nLen; nh /= nLen;
+    // b = t x n
+    const bxAxis = uy * nh - uh * ny;
+    const byAxis = uh * nx - ux * nh;
+    const bhAxis = ux * ny - uy * nx;
+
+    const ringA: number[] = [];
+    const ringB: number[] = [];
+    for (let s = 0; s < sides; s++) {
+      const ang = (s / sides) * Math.PI * 2;
+      const ca = Math.cos(ang) * radiusMm;
+      const sa = Math.sin(ang) * radiusMm;
+      const ox = nx * ca + bxAxis * sa;
+      const oy = ny * ca + byAxis * sa;
+      const oh = nh * ca + bhAxis * sa;
+      ringA.push(vertex(ax + ox, ay + oy, ah + oh, c));
+      ringB.push(vertex(bx + ox, by + oy, bh + oh, c));
+    }
+    for (let s = 0; s < sides; s++) {
+      const n = (s + 1) % sides;
+      quad(ringA[s], ringA[n], ringB[n], ringB[s]);
+    }
+  };
+  /**
+   * Component-internal hop: dashed 3D pitched arch tube from entry pin to
+   * exit pin, lifted toward the component body side (+Y TOP, -Y BOTTOM) by
+   * body height when known (modest fixed lift otherwise), with a marker
+   * ring at the apex and a direction chevron. Logical assumption, never
+   * drawn as flat copper.
    */
   const componentArch = (
     ax: number, ay: number, bx: number, by: number,
@@ -1233,6 +1352,7 @@ export function buildCopperPathOverlayMesh(
       ? Math.min(6, Math.max(0.5, bodyHeightMm))
       : 0.9;
     const steps = 18;
+    const tubeRadiusMm = Math.max(0.06, halfWidthMm * 0.9);
     const pt = (t: number) => ({
       x: ax + (bx - ax) * t,
       y: ay + (by - ay) * t,
@@ -1241,8 +1361,7 @@ export function buildCopperPathOverlayMesh(
     for (let i = 0; i < steps; i += 2) {
       const a = pt(i / steps);
       const b = pt(Math.min(1, (i + 1) / steps));
-      // Ribbon in XY at mean height; short dashes approximate the arc.
-      ribbon(a.x, a.y, b.x, b.y, halfWidthMm, (a.h + b.h) / 2, c);
+      tubeSegment3D(a.x, a.y, a.h, b.x, b.y, b.h, tubeRadiusMm, c, 6);
     }
     const apex = pt(0.5);
     ring(apex.x, apex.y, Math.max(0.3, halfWidthMm * 2.4), apex.h, c);
@@ -1473,6 +1592,7 @@ export function buildCopperPathOverlayMesh(
     side: DoubleSide,
     depthWrite: false,
     depthTest: (opts.depthMode ?? data.depthMode) === 'occluded',
+    toneMapped: false,
   });
   // Picking invariant: ranges are monotonic and partition the vertex
   // buffer with no gaps/overlaps, and every triangle's vertices lie

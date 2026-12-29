@@ -321,7 +321,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### scripts/pack-boardui.mjs (323 lines)
 - L31:run, L39:capture, L47:hasCommand, L57:ensureWasmTarget, L66:ensureWasmBindgen, L126:ensureWasmOpt, L153:copySampleFile
 - L163:verifyTarballContains, L174:main
-### scripts/patch-boardui-viewer.mjs (2397 lines)
+### scripts/patch-boardui-viewer.mjs (2492 lines)
 - L12:replaceExact, L192:XRAY_OPACITY, L194:XRAY_COPPER_OPACITY, L275:createFiberglassWeaveTexture, L340:hasAppearanceOverride, L352:appearanceKey, L365:BoardMaterials
 - L662:materialKey, L671:valueKey
 ### scripts/refresh-catalogs.mjs (471 lines)
@@ -384,7 +384,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3597 lines)
+### pcb-3d-studio/src/App.tsx (3598 lines)
 - L223:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -760,11 +760,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1588 lines)
 - L166:normalizePinRef, L330:buildCopperPathGraph, L1374:queryPinToPin, L1579:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1504 lines)
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1624 lines)
 - L56:COPPER_PATH_OVERLAY_HOP_CAP, L62:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L105:COPPER_PATH_PICK_FALLBACK_CSS_PX, L122:ROUTE_OVERLAY_WARNING_COLOR, L124:ROUTE_OVERLAY_FALLBACK_COLOR, L130:EMPTY_LEGS, L132:EMPTY_ROUTE_LEGS
-- L141:copperPathOverlayGeometryLegs, L153:buildRouteOverlayPlaceholderData, L175:buildRouteOverlayData, L203:buildCopperPathOverlayData, L250:copperPathLayerColor, L288:CopperPathOverlay, L527:disposeCopperPathOverlayMesh
-- L584:copperPathOverlayColorRanges, L591:copperPathOverlayPickSegments, L599:copperPathOverlayPickTargets, L628:lookupCopperPathRangeForFace, L683:perspectiveCorrectPickSegmentT, L704:pickCopperPathOverlay, L903:createCopperPathOverlayPickAttempt
-- L962:applyCopperPathOverlayHover, L994:applyCopperPathOverlayDepthMode, L1011:buildCopperPathBoardOccluder, L1036:buildCopperPathOverlayMesh
+- L141:copperPathOverlayGeometryLegs, L153:buildRouteOverlayPlaceholderData, L175:buildRouteOverlayData, L203:buildCopperPathOverlayData, L250:copperPathLayerColor, L299:COPPER_PATH_OVERLAY_ID, L310:CopperPathOverlay
+- L580:disposeCopperPathOverlayMesh, L637:copperPathOverlayColorRanges, L644:copperPathOverlayPickSegments, L652:copperPathOverlayPickTargets, L681:lookupCopperPathRangeForFace, L741:perspectiveCorrectPickSegmentT, L759:pickCopperPathOverlay
+- L965:createCopperPathOverlayPickAttempt, L1031:applyCopperPathOverlayHover, L1063:applyCopperPathOverlayDepthMode, L1080:buildCopperPathBoardOccluder, L1105:buildCopperPathOverlayMesh
 ### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (747 lines)
 - L89:copperResistanceOhm, L102:propagationDelayPs, L112:isInternalLayer, L122:resolveLayerCopperOz, L152:resolveLayerDielectricEr, L191:resolveLayerElectrical, L225:estimateImpedanceOhm
 - L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
@@ -1271,7 +1271,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L504: miao single-net build+query
 - L509: LDO single-net build+query
 - L517: testcase10 bounded net query
-### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (828 lines, 33 cases)
+### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (875 lines, 34 cases)
 - L59: buildCopperPathOverlayData
 - L60: drops disconnected/missing legs and caps hops with truncation flag
 - L75: validates hover leg/hop
@@ -1305,6 +1305,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L723: fallback slab test uses candidate line of sight, not click-ray depth
 - L764: hidden layers emit no pick segments; disposed mesh never picks
 - L790: pick attempt: measure/pin guard, pose sync, onPick via deps
+- L828: uses toneMapped=false, renderOrder=11, and real scene occlusionDistance only …
 ### pcb-3d-studio/src/__tests__/devicePixelRatio.test.ts (24 lines, 3 cases)
 - L4: getDevicePixelRatio
 - L9: reads the live window DPR

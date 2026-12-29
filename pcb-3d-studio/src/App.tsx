@@ -2709,6 +2709,7 @@ export default function App() {
                   const pose = v.getCameraState();
                   return pose ? { position: pose.position, target: pose.target } : null;
                 }}
+                getViewerHost={() => (viewerRef.current?.loaded ? viewerRef.current : null)}
                 onPick={handleOverlayPick}
                 pickDisabled={state.measureMode || state.pinMode}
                 onRegisterPickAttempt={registerOverlayPickAttempt}

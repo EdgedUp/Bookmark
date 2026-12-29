@@ -824,4 +824,51 @@ describe('reverse picking (lookup / raycast / fallback)', () => {
     disposeCopperPathOverlayMesh(mesh);
     expect(attempt(clientX, clientY)).toBe(false); // stale/disposed guard
   });
+
+  it('uses toneMapped=false, renderOrder=11, and real scene occlusionDistance only in occluded mode', () => {
+    const mesh = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({})]),
+    }])!, opts)!;
+    const mat = mesh.material as { toneMapped: boolean };
+    expect(mat.toneMapped).toBe(false);
+    expect(mesh.renderOrder).toBe(11);
+
+    const camera = topCamera();
+    const [nx, ny] = ndcOf(camera, 5, 0, 0.86);
+    const clientX = ((nx + 1) / 2) * 1000;
+    const clientY = ((1 - ny) / 2) * 1000;
+
+    // Closer opaque component blocks pick in occluded mode.
+    expect(pickCopperPathOverlay(mesh, camera, nx, ny, null, {
+      occlusionDistance: 0.01,
+    })).toBeNull();
+    // Farther opaque surface (board behind trace) allows pick in occluded mode.
+    expect(pickCopperPathOverlay(mesh, camera, nx, ny, null, {
+      occlusionDistance: 0.2,
+    })).toEqual({ legId: 'pin', hopIndex: 0 });
+
+    let mode: 'xray' | 'occluded' = 'xray';
+    let occlusionCalls = 0;
+    const attempt = createCopperPathOverlayPickAttempt({
+      getMesh: () => mesh,
+      getOccluder: () => null,
+      getDepthMode: () => mode,
+      isPickDisabled: () => false,
+      getCameraPose: () => ({ position: [0.005, 0.05, 0.008], target: [0.005, 0, 0] }),
+      hasSceneOcclusion: () => true,
+      getOcclusionDistance: () => { occlusionCalls += 1; return 0.01; },
+      getContainerRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }),
+      getBoardBounds: () => null,
+      getBoardThicknessMm: () => 1.6,
+      onPick: () => {},
+    });
+    expect(attempt(clientX, clientY)).toBe(true);
+    expect(occlusionCalls).toBe(0);
+    mode = 'occluded';
+    expect(attempt(clientX, clientY)).toBe(false);
+    expect(occlusionCalls).toBe(1);
+    disposeCopperPathOverlayMesh(mesh);
+  });
 });
+
