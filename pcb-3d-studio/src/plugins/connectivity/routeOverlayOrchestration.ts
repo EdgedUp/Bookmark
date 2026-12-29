@@ -32,7 +32,10 @@ import {
   type RouteOverlayResult,
   type RouteOverlayStamp,
 } from './routeOverlayBuilder';
-import type { PinToPinMetrics } from '../signals/copperPathGraph';
+import type {
+  PinToPinMetrics, PlaneHopMetadata,
+} from '../signals/copperPathGraph';
+import { distinctPlaneHops } from '../signals/planeFill';
 
 export type RouteOverlaySelection =
   | { kind: 'logical'; path: PathResult }
@@ -209,6 +212,8 @@ export interface RouteOverlayStep {
   bboxMm: { minX: number; minY: number; maxX: number; maxY: number } | null;
   estimated: boolean;
   warning: boolean;
+  /** Distinct plane hops in this leg (Peek chips); usually 0 or 1. */
+  planeHops: PlaneHopMetadata[];
 }
 
 const BOTTOM_LAYER_RE = /\b(bot|bottom|b\.cu|back|solder)\b/i;
@@ -278,6 +283,7 @@ export function deriveRouteSteps(
       bboxMm: bbox,
       estimated: leg.estimated,
       warning: leg.tintOverride === 'warning',
+      planeHops: distinctPlaneHops(leg.segments),
     };
   });
 }

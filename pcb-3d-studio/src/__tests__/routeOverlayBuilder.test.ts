@@ -15,6 +15,7 @@ import {
   type ResolvedCopperHops,
 } from '../plugins/connectivity/routeOverlayBuilder';
 import type { CopperPathHop, PinToPinMetrics } from '../plugins/signals/copperPathGraph';
+import { deriveRouteSteps } from '../plugins/connectivity/routeOverlayOrchestration';
 
 function bom(refDes: string, partNumber = 'PART-1', packageName = 'QFN-32'): BomRow {
   return {
@@ -93,6 +94,11 @@ function ldoResolved(): ResolvedCopperHops {
         hop({
           kind: 'pour', viaPour: true, layerName: 'B.Cu',
           from: { x: 12, y: 2 }, to: { x: 20, y: 2 },
+          planeHop: {
+            layerName: 'B.Cu', netName: '+3V3', areaMm2: 1200,
+            bboxMm: { minX: 0, minY: 0, maxX: 40, maxY: 30 },
+            estimated: true,
+          },
         }),
       ])],
   ]);
@@ -134,6 +140,16 @@ describe('buildLogicalRouteOverlay', () => {
     expect(outLeg.fromPin).toBe('U1.5');
     expect(outLeg.toPin).toBe('J2.1');
     expect(outLeg.segments.map((s) => s.kind)).toEqual(['pour']);
+    // Plane-hop metadata passes through by reference, no coordinates.
+    expect(outLeg.segments[0].planeHop).toMatchObject({
+      layerName: 'B.Cu', netName: '+3V3', estimated: true,
+    });
+    expect(outLeg.segments[0]).not.toHaveProperty('pourPolygon');
+    // Step player carries distinct plane hops for Peek chips.
+    const steps = deriveRouteSteps(result, {});
+    expect(steps[2].planeHops).toHaveLength(1);
+    expect(steps[2].planeHops[0].layerName).toBe('B.Cu');
+    expect(steps[0].planeHops).toEqual([]);
     // +3V3 is an intermediate power net: shortcut warning overrides tint.
     expect(pathResult.shortcutNets).toEqual(['+3V3']);
     expect(outLeg.warnings.map((w) => w.kind)).toContain('shortcut-net');

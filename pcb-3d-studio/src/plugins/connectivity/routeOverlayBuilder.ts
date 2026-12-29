@@ -21,7 +21,7 @@ import type { ConnectivityGraph } from './connectivity';
 import type { PathResult } from './connectivityPaths';
 import type { PowerTreeEdge, PowerTreeResult } from './powerTree';
 import type {
-  CopperPathHop, CopperPourPolygon, PinToPinMetrics,
+  CopperPathHop, PinToPinMetrics, PlaneHopMetadata,
 } from '../signals/copperPathGraph';
 
 /* ------------------------------------------------------------------ types */
@@ -132,12 +132,13 @@ export interface RouteOverlaySegment {
   widthMm: number | null;
   viaPour: boolean;
   /**
-   * Plane-sized pour segments only: bounded connected-pour polygon
-   * for the plane-hop fill (shared by reference across segments in
-   * the same pour). Optional/backwards-compatible; absent segments
-   * keep the capped dashed ribbon. Visual only.
+   * Plane-sized pour segments only: lightweight plane-hop metadata
+   * (no coordinates; shared by reference across segments in the same
+   * pour) for rings-only rendering + opt-in Peek. Optional/
+   * backwards-compatible; absent segments keep the capped dashed
+   * ribbon. Visual only.
    */
-  pourPolygon?: CopperPourPolygon | null;
+  planeHop?: PlaneHopMetadata | null;
 }
 
 /** Resolved pin-to-pin electrical metrics for one net leg. Present only
@@ -494,7 +495,7 @@ function buildNetLeg(
         lengthMm: hop.lengthMm,
         widthMm: hop.widthMm,
         viaPour: hop.viaPour,
-        ...(hop.pourPolygon ? { pourPolygon: hop.pourPolygon } : {}),
+        ...(hop.planeHop ? { planeHop: hop.planeHop } : {}),
       });
     });
   } else {

@@ -201,24 +201,20 @@ function serializePath(path: PinToPinMetrics | null): unknown {
       ...(h.viaPadDiameterMm ? { viaPadDiameterMm: h.viaPadDiameterMm } : {}),
       ...(h.viaDrillDiameterMm
         ? { viaDrillDiameterMm: h.viaDrillDiameterMm } : {}),
-      // Plane-hop fill: summary only, never the polygon coordinates.
-      // layerName/netName/stepInstance are plain text scrubbed by the
-      // export gateway like every other serialized field.
-      ...(h.pourPolygon
+      // Plane hop: metadata summary only (no polygon coordinates
+      // exist to leak). layerName/netName/stepInstance are plain text
+      // scrubbed by the export gateway like every other field;
+      // areaMm2/bboxMm/estimated are numbers/boolean.
+      ...(h.planeHop
         ? {
           planeHop: {
-            layerName: h.pourPolygon.layerName,
-            netName: h.pourPolygon.netName,
-            ...(h.pourPolygon.stepInstance
-              ? { stepInstance: h.pourPolygon.stepInstance } : {}),
-            areaMm2: h.pourPolygon.areaMm2,
-            bboxMm: h.pourPolygon.bboxMm,
-            vertexCount: h.pourPolygon.outer.length
-              + h.pourPolygon.cutouts.reduce((s, r) => s + r.length, 0),
-            cutoutCount: h.pourPolygon.cutouts.length,
-            truncated: h.pourPolygon.truncated,
-            componentApproximated:
-              h.pourPolygon.componentApproximated ?? false,
+            layerName: h.planeHop.layerName,
+            netName: h.planeHop.netName,
+            ...(h.planeHop.stepInstance
+              ? { stepInstance: h.planeHop.stepInstance } : {}),
+            areaMm2: h.planeHop.areaMm2,
+            bboxMm: h.planeHop.bboxMm,
+            estimated: h.planeHop.estimated,
           },
         }
         : {}),

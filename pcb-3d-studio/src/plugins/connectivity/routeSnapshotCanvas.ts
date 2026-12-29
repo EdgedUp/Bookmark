@@ -252,8 +252,21 @@ export async function captureRouteSnapshotView(
         }
       }
       const rowCenterY = cursorY + row * lineHeightPx + lineHeightPx / 2;
-      ctx.fillStyle = item.color;
-      ctx.fillRect(x, rowCenterY - swatchHeight / 2, swatchWidth, swatchHeight);
+      if (item.swatch === 'ring') {
+        // Plane hop: entry/exit rings only — two stroked circles,
+        // never a filled bar (no fill/chord is drawn for a plane).
+        ctx.strokeStyle = item.color;
+        ctx.lineWidth = Math.max(1.5, fontPx * 0.12);
+        const r = Math.max(2, Math.min(swatchWidth / 4, fontPx * 0.32));
+        for (const cx of [x + r, x + swatchWidth - r]) {
+          ctx.beginPath();
+          ctx.arc(cx, rowCenterY, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = item.color;
+        ctx.fillRect(x, rowCenterY - swatchHeight / 2, swatchWidth, swatchHeight);
+      }
       ctx.fillStyle = textColor;
       if (label) ctx.fillText(label, x + swatchWidth + swatchGap, rowCenterY);
       lastItemEndX = x + itemWidth;

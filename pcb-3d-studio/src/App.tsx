@@ -23,6 +23,7 @@ import { useLayerControls } from './hooks/useLayerControls';
 import { useModelPipeline } from './hooks/useModelPipeline';
 import { useModelVault } from './hooks/useModelVault';
 import { useOverlaySlot } from './hooks/useOverlaySlot';
+import { usePlanePeek } from './hooks/usePlanePeek';
 import { useShareStateRestore } from './hooks/useShareStateRestore';
 import { useSuperCommandDispatcher } from './hooks/useSuperCommandDispatcher';
 import {
@@ -804,6 +805,10 @@ export default function App() {
 
   const [splitCompareUrl, setSplitCompareUrl] = useState<string | null>(null);
 
+  const planePeekClearRef = useRef<(() => void) | null>(null);
+  const clearPlanePeekBeforeLayerChange = useCallback(() => {
+    planePeekClearRef.current?.();
+  }, []);
   const {
     autoIsolateLayer,
     setAutoIsolateLayer,
@@ -813,7 +818,12 @@ export default function App() {
     applyLayerPreset,
     isolateLayerByName,
     isolateLayerNames,
-  } = useLayerControls({ viewerRef });
+  } = useLayerControls({
+    viewerRef,
+    // Any layer mutation (incl. isolateLayerNames) ends plane Peek
+    // first: snapshot restore, then the user's change applies.
+    onBeforeVisibilityChange: clearPlanePeekBeforeLayerChange,
+  });
 
   const {
     cancelPendingWorkers,
@@ -928,6 +938,21 @@ export default function App() {
   } = useBareBoardView(viewerRef, state.boardSha256, state.modelsShown, showToast);
   bareBoardRef.current = bareBoard;
   disableBareBoardRef.current = disableBareBoard;
+
+  // Opt-in plane Peek (native viewer highlight; see planePeek.ts).
+  const planePeek = usePlanePeek({
+    viewerRef,
+    boardSha256: state.boardSha256,
+    bareBoard,
+    showToast,
+  });
+  planePeekClearRef.current = planePeek.clear;
+  const clearPlanePeek = planePeek.clear;
+  // Clear highlights also ends Peek (restore layer visibility).
+  const clearAllHighlightsAndPeek = useCallback(() => {
+    clearPlanePeek();
+    clearAllHighlights();
+  }, [clearPlanePeek, clearAllHighlights]);
 
   const applyShareStateIfPending = useShareStateRestore({
     pendingShareStateRef,
@@ -1296,7 +1321,7 @@ export default function App() {
   const dispatchSuperCommand = useSuperCommandDispatcher({
     viewerRef,
     applyLayerPreset,
-    clearAllHighlights,
+    clearAllHighlights: clearAllHighlightsAndPeek,
     focusElement,
     handleChangeAppearance,
     handleChangeClipping,
@@ -1354,7 +1379,7 @@ export default function App() {
     layers: state.layers,
     packageSpecById,
     polarityOverridesRef,
-    clearAllHighlights,
+    clearAllHighlights: clearAllHighlightsAndPeek,
     focusElement,
     handleChangeLighting,
     handleRunDrc,
@@ -2273,7 +2298,7 @@ export default function App() {
                   const s = useViewerStore.getState();
                   const cleared: string[] = [];
                   if (s.highlightedNets.length > 0) {
-                    clearAllHighlights();
+                    clearAllHighlightsAndPeek();
                     cleared.push('highlights');
                   }
                   if (s.selection) {
@@ -2618,7 +2643,7 @@ export default function App() {
                     highlightedNets={state.highlightedNets}
                     onHighlightNet={highlightNet}
                     onRemoveHighlight={removeNetHighlight}
-                    onClearAllHighlights={clearAllHighlights}
+                    onClearAllHighlights={clearAllHighlightsAndPeek}
                     onFocusNet={focusElement}
                   />
                 )}
@@ -2686,6 +2711,7 @@ export default function App() {
                     overlayPick={overlayPick}
                     onHighlightNet={highlightNet}
                     onSelectElement={(id) => selectAndFocus(id, false)}
+                    planePeek={planePeek.controls}
                   />
                 )}
 
@@ -3067,13 +3093,14 @@ export default function App() {
                     focusNetName={connectivityFocus?.netName ?? null}
                     focusRequestToken={connectivityFocus?.token}
                     xrayActive={state.xray}
+                    planePeek={planePeek.controls}
                     onShowPlanes={() => {
                       applyLayerPreset('planes');
                       showToast('Plane layers enabled for X-Ray inspection.');
                     }}
                     onHighlightNet={highlightNet}
                     onRemoveHighlight={removeNetHighlight}
-                    onClearHighlights={clearAllHighlights}
+                    onClearHighlights={clearAllHighlightsAndPeek}
                     onFocusElement={focusElement}
                     onSelectElement={(id) => selectAndFocus(id, false)}
                     onIsolateLayerNames={(layerNames) => {

@@ -12,7 +12,11 @@ import {
 import { PowerTreeChainButtons, powerTreePillSegments } from './PowerTreeChain';
 import type { RouteOverlayStep } from './routeOverlayOrchestration';
 import type { CopperPathOverlayDepthMode } from '../signals/CopperPathOverlay';
-import { PLANE_HOP_LEGEND_LABEL } from '../signals/planeFill';
+import {
+  distinctPlaneHops, planeHopKey, PLANE_HOP_LEGEND_LABEL,
+} from '../signals/planeFill';
+import type { PlanePeekControls } from '../signals/planePeek';
+import { PlanePeekChip } from '../signals/PlanePeekChip';
 
 export interface RouteOverlayUiState {
   /** 'logical:<resultIndex>' | 'power-tree' | 'power-edge:<edgeIndex>' */
@@ -71,6 +75,9 @@ export interface PathTabProps {
   onRouteNextStep?: () => void;
   /** Export the active route as a snapshot bundle (image + report). */
   onExportRouteSnapshot?: () => void | Promise<void>;
+  /** Opt-in plane Peek controls (App-owned); chips render per
+   *  distinct plane hop in the active route. */
+  planePeek?: PlanePeekControls | null;
   /** Hover/click sync for logical path step chips while its route is on. */
   onPathStepHover?: (resultIndex: number, pathStepIndex: number | null) => void;
   onPathStepClick?: (resultIndex: number, pathStepIndex: number) => void;
@@ -91,7 +98,7 @@ function RouteOverlayControls(p: PathTabProps) {
   const legend: Array<[string, string, string]> = [
     ['solid', 'bg-gradient-to-r from-cyan-400 to-orange-400', 'copper (start → end)'],
     ['pour', 'bg-[repeating-linear-gradient(90deg,#22d3ee_0_4px,transparent_4px_7px)]', 'pour hop'],
-    ['plane', 'bg-cyan-400/25', PLANE_HOP_LEGEND_LABEL],
+    ['plane', 'ring', PLANE_HOP_LEGEND_LABEL],
     ['fallback', 'bg-[repeating-linear-gradient(90deg,#94a3b8_0_5px,transparent_5px_11px)]', 'estimated chord'],
     ['arch', 'bg-violet-400', 'component hop (assumed)'],
     ['warning', 'bg-yellow-400', 'shortcut / capacitor warning'],
@@ -106,7 +113,14 @@ function RouteOverlayControls(p: PathTabProps) {
         <span className="font-semibold text-cyan-300">3D Route</span>
         {legend.map(([key, swatch, label]) => (
           <span key={key} className="inline-flex items-center gap-1">
-            <span className={`inline-block h-1.5 w-5 rounded ${swatch}`} aria-hidden="true" />
+            {swatch === 'ring' ? (
+              <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-cyan-400" />
+                <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-cyan-400" />
+              </span>
+            ) : (
+              <span className={`inline-block h-1.5 w-5 rounded ${swatch}`} aria-hidden="true" />
+            )}
             {label}
           </span>
         ))}
@@ -163,6 +177,18 @@ function RouteOverlayControls(p: PathTabProps) {
           {route.warningCount > 0 && ` · ${route.warningCount} warning leg(s)`}
         </p>
       )}
+      {p.planePeek && distinctPlaneHops(
+        route.steps.flatMap((step) => step.planeHops.map(
+          (planeHop) => ({ planeHop }),
+        )),
+      ).map((meta) => (
+        <PlanePeekChip
+          key={planeHopKey(meta)}
+          meta={meta}
+          controls={p.planePeek!}
+          testId="route-plane-peek"
+        />
+      ))}
       <div className="flex justify-end">
         <button
           type="button"

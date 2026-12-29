@@ -43,19 +43,13 @@ import {
 } from './signalAnalyzer';
 import { routePourGrid, segmentCrossesCutout } from './pourGridRouter';
 import {
-  buildPlaneFillPolygon, classifyPourCutouts,
-  extractConnectedPourComponent, isPlaneSizedPour,
-  PLANE_FILL_MAX_COMPONENTS_PER_POUR, pourPolygonVertexCount,
-  ringAreaMm2, ringBbox,
-  type CopperPourPolygon,
+  isPlaneSizedPour, ringAreaMm2, ringBbox,
+  type PlaneHopMetadata,
 } from './planeFill';
 import type { ReturnPathAnalysis } from './returnPath';
 
-export type { CopperPourPolygon } from './planeFill';
+export type { PlaneHopMetadata } from './planeFill';
 
-/** Distinct pourPolygon vertices per query past which a diagnostic
- *  notes worker postMessage size (each polygon already capped). */
-export const POUR_POLYGON_MESSAGE_VERTEX_WARN = 16384;
 
 /* ------------------------------------------------------------------ types */
 
@@ -89,14 +83,14 @@ export interface CopperPathHop {
   /** StepRepeat instance of the source trace (panelized boards). */
   stepInstance?: string;
   /**
-   * Pour hops in a plane-sized pour only: bounded connected-pour
-   * polygon (outer ring + scoped interior cutouts) for the plane-hop
-   * fill overlay. Shared by reference across hops in the same pour
-   * (structured clone preserves identity); absent on narrow pours,
-   * which keep the capped dashed ribbon. Visual only — never feeds
-   * widthMm/resistance.
+   * Pour hops in a plane-sized pour only: lightweight plane-hop
+   * metadata (layer/net/area/bbox, no coordinates) for the rings-only
+   * overlay + opt-in native-viewer Peek. Shared by reference across
+   * hops in the same pour (structured clone preserves identity);
+   * absent on narrow pours, which keep the capped dashed ribbon.
+   * Visual only — never feeds widthMm/resistance.
    */
-  pourPolygon?: CopperPourPolygon;
+  planeHop?: PlaneHopMetadata;
   /** Via hops only: parsed pad diameter (return-path ring radius). */
   viaPadDiameterMm?: number;
   /** Via hops only: parsed drill diameter. */
@@ -155,8 +149,8 @@ export interface CopperGraphEdge {
   viaToLayerIdx?: number;
   drillDiameterMm?: number;
   padDiameterMm?: number;
-  /** Plane-sized pour edges only: shared fill payload (see hop). */
-  pourPolygon?: CopperPourPolygon;
+  /** Plane-sized pour edges only: shared metadata (see hop). */
+  planeHop?: PlaneHopMetadata;
   /** Topology-level estimation (assumed span, unknown drill, ...). */
   estimated?: boolean;
   /** Edge split from an arc trace segment. */
@@ -1209,7 +1203,7 @@ export function buildCopperPathGraph(
       }
     }
     const widthMm = Math.min(20, Math.max(0.2, Math.sqrt(Math.max(pourAreaMm2[pourIdx], 0.04)) / 2));
-    // Edges created for this pour, for plane-fill payload assignment.
+    // Edges created for this pour, for plane-hop metadata assignment.
     const pourEdgeIndices: number[] = [];
     const addPourEdge = (edge: CopperGraphEdge): void => {
       const before = edges.length;
@@ -1336,101 +1330,36 @@ export function buildCopperPathGraph(
       }
     }
 
-    /* Plane-hop fill payload: plane-sized pours only (narrow pours
-     * keep the dashed ribbon and carry no polygon). The payload is
-     * this pour's connected copper only — never every pour of the
-     * net/layer. Interior cutouts ride along as holes; when a
-     * boundary-crossing cutout can split the ring, each pour-edge
-     * component gets its own raster-extracted connected component
-     * seeded at an edge endpoint, so a disconnected island of the
-     * same ring is never filled. One shared object per component. */
-    if (pourEdgeIndices.length > 0
-      && isPlaneSizedPour(pourAreaMm2[pourIdx], ringBbox(pour.points))) {
-      const { interior, boundaryCrossing } = classifyPourCutouts(
-        pour.points, pourCutouts,
-      );
-      const netArea = Math.max(
-        0,
-        pourAreaMm2[pourIdx]
-          - interior.reduce((sum, ring) => sum + ringAreaMm2(ring), 0),
-      );
-      if (boundaryCrossing.length === 0) {
-        if (isPlaneSizedPour(netArea, ringBbox(pour.points))) {
-          const built = buildPlaneFillPolygon({
-            outer: pour.points,
-            interiorCutouts: interior,
-            layerName: pour.layerName,
-            netName: net,
-            stepInstance: pour.stepInstance,
-            areaMm2: netArea,
-          });
-          for (const idx of pourEdgeIndices) {
-            edges[idx].pourPolygon = built.polygon;
-          }
-          diagnostics.push(...built.diagnostics);
-        }
-      } else {
-        // Group this pour's edges by endpoint connectivity; extract
-        // one component per group (seeded inside that group).
-        const groupParent = new Map<number, number>();
-        const gFind = (n: number): number => {
-          let root = n;
-          while ((groupParent.get(root) ?? root) !== root) {
-            root = groupParent.get(root)!;
-          }
-          return root;
+    /* Plane-hop metadata: plane-sized pours only (narrow pours keep
+     * the dashed ribbon and carry no metadata). Whole-pour figures:
+     * ring area net of scoped cutout ring areas whose bbox intersects
+     * the pour, whole-ring bbox. No connected-component extraction and
+     * no coordinates leave the graph — the overlay draws rings only
+     * and Peek reuses the native viewer for the true plane geometry,
+     * so a boundary-crossing cutout splitting the ring only makes the
+     * area/bbox an over-estimate, flagged `estimated`. One shared
+     * object per pour. */
+    if (pourEdgeIndices.length > 0) {
+      const bboxMm = ringBbox(pour.points);
+      let cutoutAreaMm2 = 0;
+      let intersectingCutouts = 0;
+      for (const cut of pourCutouts) {
+        if (cut.maxX < bboxMm.minX || cut.minX > bboxMm.maxX
+          || cut.maxY < bboxMm.minY || cut.minY > bboxMm.maxY) continue;
+        intersectingCutouts += 1;
+        cutoutAreaMm2 += ringAreaMm2(cut.points);
+      }
+      const areaMm2 = Math.max(0, pourAreaMm2[pourIdx] - cutoutAreaMm2);
+      if (isPlaneSizedPour(areaMm2, bboxMm)) {
+        const planeHop: PlaneHopMetadata = {
+          layerName: pour.layerName,
+          netName: net,
+          ...(pour.stepInstance ? { stepInstance: pour.stepInstance } : {}),
+          areaMm2,
+          bboxMm,
+          estimated: intersectingCutouts > 0,
         };
-        for (const idx of pourEdgeIndices) {
-          const e = edges[idx];
-          if (!groupParent.has(e.a)) groupParent.set(e.a, e.a);
-          if (!groupParent.has(e.b)) groupParent.set(e.b, e.b);
-          const ra = gFind(e.a);
-          const rb = gFind(e.b);
-          if (ra !== rb) groupParent.set(ra, rb);
-        }
-        const byGroup = new Map<number, number[]>();
-        for (const idx of pourEdgeIndices) {
-          const root = gFind(edges[idx].a);
-          const arr = byGroup.get(root) ?? [];
-          arr.push(idx);
-          byGroup.set(root, arr);
-        }
-        const allCutouts = [...interior, ...boundaryCrossing];
-        let extracted = 0;
-        for (const groupEdges of byGroup.values()) {
-          if (extracted >= PLANE_FILL_MAX_COMPONENTS_PER_POUR) {
-            diagnostics.push(
-              `pour on ${pour.layerName}: plane fill component cap `
-              + `(${PLANE_FILL_MAX_COMPONENTS_PER_POUR}) reached; `
-              + 'remaining pour hops keep dashed ribbon',
-            );
-            break;
-          }
-          extracted++;
-          const seedNode = nodes[edges[groupEdges[0]].a];
-          const built = extractConnectedPourComponent({
-            outer: pour.points,
-            cutouts: allCutouts,
-            seed: { x: seedNode.x, y: seedNode.y },
-            layerName: pour.layerName,
-            netName: net,
-            stepInstance: pour.stepInstance,
-          });
-          if (!built) {
-            diagnostics.push(
-              `pour on ${pour.layerName}: plane fill component could not `
-              + 'be extracted; pour hop keeps dashed ribbon',
-            );
-            continue;
-          }
-          if (!isPlaneSizedPour(built.polygon.areaMm2, built.polygon.bboxMm)) {
-            continue; // component itself is ribbon-sized
-          }
-          for (const idx of groupEdges) {
-            edges[idx].pourPolygon = built.polygon;
-          }
-          diagnostics.push(...built.diagnostics);
-        }
+        for (const idx of pourEdgeIndices) edges[idx].planeHop = planeHop;
       }
     }
   });
@@ -1748,33 +1677,12 @@ export function queryPinToPin(
       estimated: w.estimated,
       ...(edge.isArc ? { isArc: true } : {}),
       ...(edge.stepInstance ? { stepInstance: edge.stepInstance } : {}),
-      ...(edge.pourPolygon ? { pourPolygon: edge.pourPolygon } : {}),
+      ...(edge.planeHop ? { planeHop: edge.planeHop } : {}),
       ...(edge.kind === 'via' && edge.padDiameterMm
         ? { viaPadDiameterMm: edge.padDiameterMm } : {}),
       ...(edge.kind === 'via' && edge.drillDiameterMm
         ? { viaDrillDiameterMm: edge.drillDiameterMm } : {}),
     });
-  }
-
-  // Worker postMessage payload guardrail (design note): pourPolygon
-  // is shared per connected component and vertex-capped, but a query
-  // spanning many distinct planes can still grow the message. Surface
-  // it as a diagnostic past a named total instead of silently bloating.
-  {
-    const distinct = new Set<CopperPourPolygon>();
-    let vertices = 0;
-    for (const h of hops) {
-      if (h.pourPolygon && !distinct.has(h.pourPolygon)) {
-        distinct.add(h.pourPolygon);
-        vertices += pourPolygonVertexCount(h.pourPolygon);
-      }
-    }
-    if (vertices > POUR_POLYGON_MESSAGE_VERTEX_WARN) {
-      diagnostics.push(
-        `pour polygons: ${distinct.size} distinct plane(s), ${vertices} `
-        + 'vertices in worker message (vertex-capped per polygon)',
-      );
-    }
   }
 
   return {

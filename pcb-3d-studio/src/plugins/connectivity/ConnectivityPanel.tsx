@@ -50,6 +50,8 @@ import {
   type PowerTreeResult,
 } from './connectivity';
 import { PathTab, type RouteOverlayUiState } from './ConnectivityPathTab';
+import type { PlanePeekControls } from '../signals/planePeek';
+import { planeHopKey } from '../signals/planeFill';
 import { GraphTab, NetsTab, type SortKey } from './ConnectivitySubTabs';
 import { PowerTreeModal } from './PowerTreeModal';
 import {
@@ -102,6 +104,8 @@ export interface ConnectivityPanelProps {
   onToast?: (msg: string) => void;
   focusNetName?: string | null;
   focusRequestToken?: number;
+  /** Opt-in plane Peek controls (App-owned), forwarded to PathTab. */
+  planePeek?: PlanePeekControls | null;
 }
 
 type TabId = 'nets' | 'graph' | 'path' | 'checks' | 'saved';
@@ -451,7 +455,18 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const routeStampRef = useRef(routeStamp);
   routeStampRef.current = routeStamp;
 
+  // Latest Peek controls for callbacks/effects without re-binding.
+  const planePeekRef = useRef(props.planePeek ?? null);
+  planePeekRef.current = props.planePeek ?? null;
+  // Panel unmount (tab switch) ends Peek with layer restore.
+  useEffect(() => () => {
+    planePeekRef.current?.onClear();
+  }, []);
+
   const clearRouteOverlay = useCallback(() => {
+    // Route close / new route / board change ends Peek (restore;
+    // App hook drops the snapshot instead when the board changed).
+    planePeekRef.current?.onClear();
     routeGenerationRef.current += 1;
     setRouteSelectionKey(null);
     setRouteOutcome(null);
@@ -726,6 +741,18 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     depthMode: routeDepthMode,
     snapshotExporting: routeSnapshotExporting,
   } : null;
+
+  // Peek whose plane hop left the active route is stale: clear it.
+  const planePeekActiveKey = props.planePeek?.activeKey ?? null;
+  useEffect(() => {
+    if (!planePeekActiveKey || !routeOutcome) return;
+    const keys = routeOutcome.steps.flatMap(
+      (step) => step.planeHops.map(planeHopKey),
+    );
+    if (!keys.includes(planePeekActiveKey)) {
+      planePeekRef.current?.onClear();
+    }
+  }, [planePeekActiveKey, routeOutcome]);
 
   const highlightedById = useMemo(
     () => new Map(highlightedNets.map((h) => [h.netId, h.color])),
@@ -1277,6 +1304,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             }}
             onCopy={async (text) => { onToast?.(copyResultToast(await copyToClipboard(text, { policy: { redacted: redact, classification: '' } }), 'Report copied')); }}
             route={routeUiState}
+            planePeek={props.planePeek ?? null}
             onToggleLogicalRoute={(i) => toggleRouteOverlay(`logical:${i}`)}
             onTogglePowerTreeRoute={() => toggleRouteOverlay('power-tree')}
             onTogglePowerEdgeRoute={(edgeIndex) => toggleRouteOverlay(`power-edge:${edgeIndex}`)}

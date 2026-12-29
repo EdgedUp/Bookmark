@@ -14,18 +14,25 @@ export type LayerPreset =
 
 export interface UseLayerControlsOptions {
   viewerRef: RefObject<BoardViewerElement | null>;
+  /** Runs before every visibility mutation (toggle/isolate/preset/
+   *  isolateLayerNames): App clears plane Peek here so its snapshot
+   *  restore happens before — never undoes — the user's change. */
+  onBeforeVisibilityChange?: () => void;
 }
 
 /**
  * Layer visibility, preset, and auto-isolate controls synchronized with the
  * BoardViewer element and Zustand store (extracted from App.tsx).
  */
-export function useLayerControls({ viewerRef }: UseLayerControlsOptions) {
+export function useLayerControls({
+  viewerRef, onBeforeVisibilityChange,
+}: UseLayerControlsOptions) {
   const [autoIsolateLayer, setAutoIsolateLayer] = useState(false);
   const autoIsolateLayerRef = useRef(autoIsolateLayer);
   autoIsolateLayerRef.current = autoIsolateLayer;
 
   const toggleLayer = useCallback((id: string, visible: boolean) => {
+    onBeforeVisibilityChange?.();
     const viewer = viewerRef.current;
     if (!viewer || !viewer.loaded) return;
     try {
@@ -34,18 +41,20 @@ export function useLayerControls({ viewerRef }: UseLayerControlsOptions) {
     } catch {
       // ignore
     }
-  }, [viewerRef]);
+  }, [viewerRef, onBeforeVisibilityChange]);
 
   const isolateLayer = useCallback((id: string) => {
+    onBeforeVisibilityChange?.();
     const viewer = viewerRef.current;
     if (!viewer || !viewer.loaded) return;
     for (const l of viewer.layers) {
       viewer.setLayerVisible(l.id, l.id === id);
     }
     useViewerStore.getState().setLayers(viewer.layers);
-  }, [viewerRef]);
+  }, [viewerRef, onBeforeVisibilityChange]);
 
   const applyLayerPreset = useCallback((preset: LayerPreset) => {
+    onBeforeVisibilityChange?.();
     const viewer = viewerRef.current;
     if (!viewer || !viewer.loaded) return;
     const isPlaneName = (name: string) =>
@@ -64,10 +73,11 @@ export function useLayerControls({ viewerRef }: UseLayerControlsOptions) {
       viewer.setLayerVisible(l.id, show);
     }
     useViewerStore.getState().setLayers(viewer.layers);
-  }, [viewerRef]);
+  }, [viewerRef, onBeforeVisibilityChange]);
 
   const isolateLayerByName = useCallback(
     (layerName: string) => {
+      onBeforeVisibilityChange?.();
       const viewer = viewerRef.current;
       if (!viewer || !viewer.loaded || !layerName) return;
       const needle = layerName.trim().toLowerCase();
@@ -80,11 +90,12 @@ export function useLayerControls({ viewerRef }: UseLayerControlsOptions) {
       }
       useViewerStore.getState().setLayers(viewer.layers);
     },
-    [viewerRef],
+    [viewerRef, onBeforeVisibilityChange],
   );
 
   const isolateLayerNames = useCallback(
     (layerNames: string[]) => {
+      onBeforeVisibilityChange?.();
       const viewer = viewerRef.current;
       if (!viewer || !viewer.loaded || layerNames.length === 0) return;
       const keys = new Set(layerNames.map((n) => n.trim().toLowerCase()));
@@ -97,7 +108,7 @@ export function useLayerControls({ viewerRef }: UseLayerControlsOptions) {
       }
       useViewerStore.getState().setLayers(viewer.layers);
     },
-    [viewerRef],
+    [viewerRef, onBeforeVisibilityChange],
   );
 
   return {

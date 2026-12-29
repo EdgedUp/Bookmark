@@ -32,7 +32,11 @@ import {
   serializeSignalReportJson,
 } from './signalExport';
 import { formatReferenceSides } from './returnPath';
-import { PLANE_HOP_LEGEND_LABEL } from './planeFill';
+import {
+  distinctPlaneHops, planeHopKey, PLANE_HOP_LEGEND_LABEL,
+} from './planeFill';
+import type { PlanePeekControls } from './planePeek';
+import { PlanePeekChip } from './PlanePeekChip';
 import { useViewerStore } from '../../state/viewerStore';
 import {
   buildCopperPathOverlayData, copperPathLayerColor,
@@ -80,6 +84,8 @@ export interface SignalPathPanelProps {
    *  copper island) owns the slot, the pin overlay starts off instead
    *  of silently replacing it; toggling it on takes the slot. */
   activeOverlayKind?: 'copper-island' | 'copper-path' | 'route' | null;
+  /** Opt-in plane Peek controls (App-owned). */
+  planePeek?: PlanePeekControls | null;
 }
 
 type SortKey = 'length' | 'resistance' | 'delay' | 'vias' | 'name';
@@ -329,6 +335,7 @@ export function SignalPathPanel({
   overlayPick = null,
   onHighlightNet,
   onSelectElement,
+  planePeek = null,
 }: SignalPathPanelProps) {
   const [defaultCopperOz, setDefaultCopperOz] = useState(1);
   const [defaultEr, setDefaultEr] = useState(4.2);
@@ -406,6 +413,14 @@ export function SignalPathPanel({
   useEffect(() => {
     onCrossingsChange?.(result.planeCrossings);
   }, [onCrossingsChange, result.planeCrossings]);
+
+  // Panel unmount (tab switch) ends Peek with layer restore; the
+  // ref keeps the cleanup on the latest controls without re-running.
+  const planePeekRef = useRef(planePeek);
+  planePeekRef.current = planePeek;
+  useEffect(() => () => {
+    planePeekRef.current?.onClear();
+  }, []);
 
   // No worker teardown on unmount: the shared client (and its
   // queryPinPath topology cache) outlives tab switches.
@@ -708,6 +723,18 @@ export function SignalPathPanel({
 
   const pinTotal = totalByNet.get(pinNetName.toLowerCase())?.totalLengthMm ?? null;
   const pinPath = currentPinResult?.path ?? null;
+
+  // Peek whose plane hop left the current pin path is stale: clear
+  // it (restore layers) instead of leaving a chip-less highlight.
+  const planePeekActiveKey = planePeek?.activeKey ?? null;
+  useEffect(() => {
+    if (!planePeekActiveKey) return;
+    const keys = pinPath
+      ? distinctPlaneHops(pinPath.hops).map(planeHopKey) : [];
+    if (!keys.includes(planePeekActiveKey)) {
+      planePeekRef.current?.onClear();
+    }
+  }, [planePeekActiveKey, pinPath]);
 
   // Milestone 4: publish 3D hop overlay data to App. Diff-pair overlay
   // (P/N leg colors) wins while selected; otherwise the pin path
@@ -1327,6 +1354,7 @@ export function SignalPathPanel({
                     onChange={(e) => {
                       setPinOverlayOn(e.target.checked);
                       if (e.target.checked) setDiffOverlayPairKey(null);
+                      else planePeek?.onClear();
                       setOverlayHover(null);
                     }}
                     className="h-3 w-3 accent-cyan-400"
@@ -1370,15 +1398,23 @@ export function SignalPathPanel({
                         {layer}
                       </span>
                     ))}
-                    {pinPath.hops.some((h) => h.pourPolygon) && (
+                    {pinPath.hops.some((h) => h.planeHop) && (
                       <span className="inline-flex items-center gap-0.5">
-                        <span
-                          className="inline-block h-2 w-3 rounded-sm bg-cyan-400/25"
-                          aria-hidden="true"
-                        />
+                        <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                          <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-cyan-400" />
+                          <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-cyan-400" />
+                        </span>
                         {PLANE_HOP_LEGEND_LABEL}
                       </span>
                     )}
+                    {planePeek && distinctPlaneHops(pinPath.hops).map((meta) => (
+                      <PlanePeekChip
+                        key={planeHopKey(meta)}
+                        meta={meta}
+                        controls={planePeek}
+                        testId="signal-plane-peek"
+                      />
+                    ))}
                     <span>hover a hop to highlight</span>
                   </span>
                 )}

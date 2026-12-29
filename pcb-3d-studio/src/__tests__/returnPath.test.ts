@@ -1332,14 +1332,11 @@ describe('via ring return path (antipad centre, split, power-rail)', () => {
     ]);
     const hops = [viaHop({
       viaPadDiameterMm: 0.65,
-      pourPolygon: {
-        outer: [
-          { x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 30 }, { x: 0, y: 30 },
-        ],
-        cutouts: [], layerName: REF_LAYER, netName: 'SIG_SECRET',
+      planeHop: {
+        layerName: REF_LAYER, netName: 'SIG_SECRET',
         stepInstance: 'STEP_SECRET', areaMm2: 1200,
         bboxMm: { minX: 0, minY: 0, maxX: 40, maxY: 30 },
-        truncated: false,
+        estimated: true,
       },
     })];
     const copper: PinToPinMetrics = {
@@ -1377,8 +1374,11 @@ describe('via ring return path (antipad centre, split, power-rail)', () => {
     expect(json).toContain('"planeHop"');
     expect(json).toContain(REF_NET);
     expect(json).toContain('STEP_SECRET');
-    // Polygon coordinates are never serialized.
+    // Plane-hop summary carries no polygon coordinates.
     expect(json).not.toContain('"outer"');
+    expect(json).not.toContain('"cutouts"');
+    expect(json).not.toContain('"pourPolygon"');
+    expect(json).toContain('"estimated": true');
     const csv = serializeSignalReportCsvExtended(result, { pinPath: query });
     const summary = serializePinPathSummary(query, 10);
     for (const [text, format] of [

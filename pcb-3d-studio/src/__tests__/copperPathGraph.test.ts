@@ -499,12 +499,15 @@ describe('copperPathGraph sample-board performance sanity', () => {
     );
     expect(buildMs).toBeLessThan(5000);
     expect(queryMs).toBeLessThan(5000);
-    // Plane-fill payloads stay vertex-bounded on real fixtures.
+    // Plane-hop metadata stays lightweight on real fixtures: no
+    // coordinate payload rides the worker message.
     for (const hop of result.hops) {
-      if (!hop.pourPolygon) continue;
-      const vertices = hop.pourPolygon.outer.length
-        + hop.pourPolygon.cutouts.reduce((s, r) => s + r.length, 0);
-      expect(vertices).toBeLessThanOrEqual(4096);
+      expect(hop).not.toHaveProperty('pourPolygon');
+      if (!hop.planeHop) continue;
+      expect(Object.keys(hop.planeHop).sort()).toEqual(
+        expect.arrayContaining(['areaMm2', 'bboxMm', 'estimated', 'layerName', 'netName']),
+      );
+      expect(JSON.stringify(hop.planeHop).length).toBeLessThan(300);
     }
   }
 
@@ -590,7 +593,7 @@ describe('copperPathGraph sample-board performance sanity', () => {
   }, 120_000);
 });
 
-describe('copperPathGraph plane-hop fill plumbing', () => {
+describe('copperPathGraph plane-hop metadata plumbing', () => {
   const rectPoly = (
     layerName: string, net: string,
     x1: number, y1: number, x2: number, y2: number,
@@ -603,13 +606,13 @@ describe('copperPathGraph plane-hop fill plumbing', () => {
     ...extra,
   });
 
-  it('plane pour hop carries bounded connected polygon + scoped cutouts', () => {
+  it('plane pour hop carries lightweight metadata, no coordinates', () => {
     const geometry = geom({
       conductorLayers: ['TOP', 'PWR19', 'BOTTOM'],
       layerSides: { TOP: 'TOP', PWR19: 'INTERNAL', BOTTOM: 'BOTTOM' },
       polygons: [
         rectPoly('PWR19', '1.8V', 0, 0, 40, 30, { stepInstance: 'S1' }),
-        // Interior antipad cutout, same instance: scoped hole.
+        // Interior antipad cutout, same instance: scoped, area netted.
         rectPoly('PWR19', '', 18, 13, 22, 17,
           { isHole: true, stepInstance: 'S1' }),
         // Other instance's cutout must not cut this instance's pour.
@@ -625,27 +628,31 @@ describe('copperPathGraph plane-hop fill plumbing', () => {
     expect(result.found).toBe(true);
     const pourHops = result.hops.filter((h) => h.viaPour);
     expect(pourHops.length).toBeGreaterThan(0);
-    const poly = pourHops[0].pourPolygon!;
-    expect(poly).toBeDefined();
-    expect(poly.layerName).toBe('PWR19');
-    expect(poly.netName).toBe('1.8V');
-    expect(poly.stepInstance).toBe('S1');
-    expect(poly.bboxMm).toEqual({ minX: 0, minY: 0, maxX: 40, maxY: 30 });
-    expect(poly.areaMm2).toBeCloseTo(40 * 30 - 16, 6);
-    // Only the same-instance interior cutout is a hole.
-    expect(poly.cutouts).toHaveLength(1);
-    expect(poly.cutouts[0]).toContainEqual({ x: 18, y: 13 });
-    const vertices = poly.outer.length
-      + poly.cutouts.reduce((s, r) => s + r.length, 0);
-    expect(vertices).toBeLessThanOrEqual(4096);
+    const meta = pourHops[0].planeHop!;
+    expect(meta).toBeDefined();
+    expect(meta.layerName).toBe('PWR19');
+    expect(meta.netName).toBe('1.8V');
+    expect(meta.stepInstance).toBe('S1');
+    expect(meta.bboxMm).toEqual({ minX: 0, minY: 0, maxX: 40, maxY: 30 });
+    // Whole-ring area net of the same-instance cutout only.
+    expect(meta.areaMm2).toBeCloseTo(40 * 30 - 16, 6);
+    // Intersecting scoped cutout: whole-pour figures are estimated.
+    expect(meta.estimated).toBe(true);
+    // No coordinate payload anywhere on the hop.
+    for (const hop of pourHops) {
+      expect(hop).not.toHaveProperty('pourPolygon');
+      expect(hop.planeHop).not.toHaveProperty('outer');
+      expect(hop.planeHop).not.toHaveProperty('cutouts');
+    }
+    expect(JSON.stringify(meta).length).toBeLessThan(300);
     // Shared by reference across hops in the same pour.
-    for (const hop of pourHops) expect(hop.pourPolygon).toBe(poly);
-    // Electrical width untouched by the visual payload.
+    for (const hop of pourHops) expect(hop.planeHop).toBe(meta);
+    // Electrical width untouched by the visual metadata.
     expect(pourHops[0].widthMm).toBeGreaterThan(0);
     expect(result.resistanceOhm).toBeGreaterThan(0);
   });
 
-  it('split pour: fill is the connected island only, never the whole layer', () => {
+  it('disjoint pours: metadata is per-pour, exact without cutouts', () => {
     const geometry = geom({
       polygons: [
         rectPoly('TOP', '1.8V', 0, 0, 40, 30),
@@ -660,12 +667,14 @@ describe('copperPathGraph plane-hop fill plumbing', () => {
     });
     const result = findPinToPinPath(geometry, '1.8V', 'Q8.1', 'L1.1');
     expect(result.found).toBe(true);
-    const poly = result.hops.find((h) => h.viaPour)?.pourPolygon!;
-    expect(poly.bboxMm.maxX).toBe(40);
-    expect(poly.outer.every((pt) => pt.x <= 40)).toBe(true);
+    const meta = result.hops.find((h) => h.viaPour)?.planeHop!;
+    // This pour only — never the whole net/layer extent.
+    expect(meta.bboxMm).toEqual({ minX: 0, minY: 0, maxX: 40, maxY: 30 });
+    expect(meta.areaMm2).toBeCloseTo(1200, 6);
+    expect(meta.estimated).toBe(false);
   });
 
-  it('ring split by boundary-crossing slot fills connected component only', () => {
+  it('ring split by slot: whole-pour metadata flagged estimated', () => {
     const geometry = geom({
       polygons: [
         rectPoly('TOP', '1.8V', 0, 0, 60, 30),
@@ -681,23 +690,22 @@ describe('copperPathGraph plane-hop fill plumbing', () => {
     });
     const left = findPinToPinPath(geometry, '1.8V', 'Q8.1', 'L1.1');
     expect(left.found).toBe(true);
-    const leftPoly = left.hops.find((h) => h.viaPour)?.pourPolygon!;
-    expect(leftPoly).toBeDefined();
-    expect(leftPoly.componentApproximated).toBe(true);
-    // Left island only: nothing fills across the slot (one raster
-    // cell of boundary slack allowed).
-    expect(leftPoly.bboxMm.maxX).toBeLessThanOrEqual(28.5);
-    expect(left.diagnostics.join(' ')).toMatch(/split pour/);
+    const leftMeta = left.hops.find((h) => h.viaPour)?.planeHop!;
+    expect(leftMeta).toBeDefined();
+    // Documented approximation: whole-pour bbox/area (component is
+    // the left island only), honestly flagged estimated. No fill is
+    // drawn from this, so nothing paints across the slot.
+    expect(leftMeta.bboxMm).toEqual({ minX: 0, minY: 0, maxX: 60, maxY: 30 });
+    expect(leftMeta.estimated).toBe(true);
     const right = findPinToPinPath(geometry, '1.8V', 'U9.1', 'U10.1');
     expect(right.found).toBe(true);
-    const rightPoly = right.hops.find((h) => h.viaPour)?.pourPolygon!;
-    expect(rightPoly.bboxMm.minX).toBeGreaterThanOrEqual(31.5);
+    expect(right.hops.find((h) => h.viaPour)?.planeHop?.estimated).toBe(true);
     // Across the slot is genuinely disconnected.
     expect(findPinToPinPath(geometry, '1.8V', 'Q8.1', 'U9.1').found)
       .toBe(false);
   });
 
-  it('narrow long pour carries no polygon (dashed ribbon downstream)', () => {
+  it('narrow long pour carries no metadata (dashed ribbon downstream)', () => {
     const geometry = geom({
       polygons: [rectPoly('TOP', '1.8V', 0, -1, 100, 1)],
       pads: [
@@ -707,7 +715,10 @@ describe('copperPathGraph plane-hop fill plumbing', () => {
     });
     const result = findPinToPinPath(geometry, '1.8V', 'Q8.1', 'L1.1');
     expect(result.found).toBe(true);
-    for (const hop of result.hops) expect(hop.pourPolygon).toBeUndefined();
+    for (const hop of result.hops) {
+      expect(hop.planeHop).toBeUndefined();
+      expect(hop).not.toHaveProperty('pourPolygon');
+    }
   });
 
   it('via hop carries parsed pad/drill diameters for ring radius', () => {

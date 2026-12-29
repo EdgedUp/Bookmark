@@ -646,8 +646,13 @@ describe('legend strip capping', () => {
     expect(wide.moreText).toBe('+12 more — full list in MD/PDF');
     expect(wide.legendItems.map((i) => i.key))
       .toEqual(['copper', 'pour', 'plane', 'fallback', 'component', 'warning']);
-    expect(wide.legendItems.find((i) => i.key === 'plane')?.label)
-      .toBe('plane hop — distributed copper, no single path');
+    const planeItem = wide.legendItems.find((i) => i.key === 'plane');
+    expect(planeItem?.label)
+      .toBe('plane hop — distributed copper, no single path (rings only)');
+    // Ring swatch, never a filled bar (no plane fill is drawn).
+    expect(planeItem?.swatch).toBe('ring');
+    expect(wide.legendItems.filter((i) => i.key !== 'plane')
+      .every((i) => i.swatch === 'bar')).toBe(true);
     const narrow = planRouteSnapshotLegend(model(legs), 800);
     expect(narrow.fontPx).toBeLessThan(wide.fontPx);
     // Long plane-hop legend label wraps the strip to two rows.
@@ -714,6 +719,12 @@ describe('routeSnapshotCanvas capture behavior', () => {
       save: vi.fn(),
       restore: vi.fn(),
       fillRect: vi.fn(),
+      // Ring legend swatch (plane hop) strokes two circles.
+      strokeStyle: '',
+      lineWidth: 1,
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      stroke: vi.fn(),
       drawImage: vi.fn(),
       measureText: (t: string) => ({ width: t.length * 6 }),
       fillText: vi.fn((text: string) => {
@@ -853,7 +864,7 @@ describe('power-rail via info consistency', () => {
     expect(md).toContain('1 info note(s)');
     expect(md).toContain('power-rail via');
     expect(md).toContain(
-      'plane hop — distributed copper, no single path',
+      'plane hop — distributed copper, no single path (rings only)',
     );
     const deckJson = JSON.stringify(buildRouteSnapshotPdfDeck(m, null));
     expect(deckJson).toContain('[info] return-path-gap');
