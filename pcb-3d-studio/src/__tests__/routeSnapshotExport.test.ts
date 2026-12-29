@@ -7,7 +7,8 @@ import {
 import type { RouteOverlayOutcome } from '../plugins/connectivity/routeOverlayOrchestration';
 import {
   buildRouteSnapshotBundle, buildRouteSnapshotModel,
-  buildRouteSnapshotPdfDeck, exportRouteSnapshot,
+  buildRouteSnapshotPdfDeck, chunkRouteSnapshotPdfSteps,
+  deriveRouteSnapshotTitle, exportRouteSnapshot,
   planRouteSnapshotLegend, serializeRouteSnapshotMarkdown,
   type RouteSnapshotIdentity, type RouteSnapshotModel,
 } from '../plugins/connectivity/routeSnapshotExport';
@@ -205,7 +206,7 @@ function setActive(redacted: boolean, classification: string, tokens: string[] =
   }));
 }
 const identity: RouteSnapshotIdentity = {
-  sourceSha256: SHA, selectionKey: 'logical:0', legIds: ['a'],
+  sourceSha256: SHA, selectionKey: 'logical:0', legIds: ['a'], routeSessionId: 7,
 };
 function simpleModel() {
   return model([leg({
@@ -413,6 +414,7 @@ describe('stale-state abort and atomicity', () => {
     ['sourceSha256', { ...identity, sourceSha256: 'b'.repeat(64) }],
     ['selectionKey', { ...identity, selectionKey: 'power-tree' }],
     ['legIds', { ...identity, legIds: ['other'] }],
+    ['routeSessionId', { ...identity, routeSessionId: 8 }],
   ])('mid-export %s change cancels with zero downloads', async (_name, changed) => {
     setActive(false, 'PUBLIC');
     let live = identity;
@@ -441,6 +443,126 @@ describe('stale-state abort and atomicity', () => {
       expect(h.downloads).toEqual([]);
       expect(h.toasts.length).toBe(1);
     }
+  });
+});
+
+describe('feedback fixes: chord length, titles, policy flip, PDF diagnostics', () => {
+  const seg = (kind: string, lengthMm: number, i = 0) => ({
+    kind, segmentIndex: i, stepIndex: 0, netName: 'RAIL',
+    fromPin: null, toPin: 'U2.2', refDes: null, from: null, to: null,
+    points: [], layerName: 'F.Cu', toLayerName: null, estimated: true,
+    dashed: false, warnings: [], tintOverride: null, zOffsetMm: 0,
+    sourceHopKind: null, lengthMm, widthMm: null, viaPour: false,
+  }) as RouteOverlayLeg['segments'][number];
+
+  it('open-ended multi-hop copper leg length n/a; single component chord kept', () => {
+    const m = model([
+      leg({
+        legId: 'open', netName: 'RAIL', fromPin: null, toPin: 'U2.2', estimated: true,
+        segments: [seg('copper', 3, 0), seg('copper', 4, 1), seg('via', 0, 2)],
+      }),
+      leg({
+        legId: 'comp', kind: 'component-hop', netName: null, refDes: 'F1',
+        fromPin: 'F1.1', toPin: 'F1.2', estimated: true,
+        segments: [seg('component-hop', 2.5)],
+      }),
+    ]);
+    expect(m.steps[0].lengthMm).toBeNull();
+    expect(m.steps[1].lengthMm).toBe(2.5);
+    expect(serializeRouteSnapshotMarkdown(m, { includeImages: false }))
+      .toContain('| n/a est. |');
+  });
+
+  it('titles: logical endpoints, power-edge chain, power-tree root rail', () => {
+    const chain = outcome([
+      leg({ legId: 'a', netName: 'VBUS' }),
+      leg({ legId: 'b', kind: 'component-hop', netName: null, refDes: 'F1' }),
+      leg({ legId: 'c', kind: 'component-hop', netName: null, refDes: 'D2' }),
+      leg({ legId: 'd', netName: 'VCC' }),
+    ]);
+    expect(deriveRouteSnapshotTitle('logical', chain)).toBe('VBUS → VCC');
+    expect(deriveRouteSnapshotTitle('power-edge', chain)).toBe('VBUS → F1 → D2 → VCC');
+    expect(deriveRouteSnapshotTitle('power-tree', chain)).toBe('Power tree — VBUS');
+  });
+
+  it('redacted export scrubs identifiable title tokens, no leak', async () => {
+    setActive(false, 'PUBLIC', ['SECRET_BOARD', 'SECRET_NET', 'F99', SHA]);
+    const m = buildRouteSnapshotModel({
+      outcome: outcome([leg({
+        legId: 'a', netName: 'SECRET_NET', fromPin: 'F99.1', toPin: 'U98.1',
+        metrics: metrics(10, 60, 0.01),
+      })]),
+      selectionKind: 'power-edge', title: 'SECRET_NET → F99 → VCC',
+      boardName: 'SECRET_BOARD', depthMode: 'xray', exportedAtIso: ISO,
+    });
+    const downloads: string[] = [];
+    const result = await exportRouteSnapshot({
+      model: m, identity, getLiveIdentity: () => identity,
+      localRedact: true, boardName: 'SECRET_BOARD',
+      captureView: async () => null,
+      downloadText: (content) => downloads.push(content),
+      downloadBundle: () => { throw new Error('must not download bundle'); },
+      toast: () => {},
+    });
+    expect(result.ok).toBe(true);
+    const prepared = prepareTextExport({
+      format: 'md', label: 'route-snapshot',
+      policy: {
+        redacted: true, classification: 'PUBLIC',
+        forbiddenTokens: ['SECRET_BOARD', 'SECRET_NET', 'F99', SHA],
+      },
+      boardIdentity: { boardName: 'SECRET_BOARD', sourceSha256: SHA },
+    }, downloads[0]);
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) {
+      expect(prepared.content).not.toContain('SECRET_NET');
+      expect(prepared.content).not.toContain('F99');
+    }
+  });
+
+  it('redaction flipping on during capture aborts, zero downloads', async () => {
+    setActive(false, 'PUBLIC');
+    const downloads: string[] = [];
+    const toasts: string[] = [];
+    const result = await exportRouteSnapshot({
+      model: simpleModel(), identity, getLiveIdentity: () => identity,
+      localRedact: false, boardName: 'SECRET_BOARD',
+      captureView: async () => {
+        setActive(true, 'PUBLIC'); // policy flips mid-export
+        return { pngBytes: new Uint8Array([1]), jpegDataUrl: 'data:image/jpeg;base64,/9j/2Q==' };
+      },
+      downloadText: () => downloads.push('text'),
+      downloadBundle: () => downloads.push('bundle'),
+      toast: (m) => toasts.push(m),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.redacted).toBe(true);
+    expect(downloads).toEqual([]);
+    expect(toasts[0]).toContain('redaction policy');
+  });
+
+  it('PDF diagnostics parity and long wrapped rows chunk without drops', () => {
+    const longLayers = ['F.Cu', 'In1.Cu', 'In2.Cu', 'In3.Cu', 'In4.Cu', 'B.Cu'];
+    const legs = Array.from({ length: 12 }, (_, i) => leg({
+      legId: `l${i}`, netName: `VERY_LONG_NET_NAME_${i}`,
+      fromPin: `U${100 + i}.A12`, toPin: `U${200 + i}.B34`,
+      metrics: { ...metrics(1, 6, 0.001), layers: longLayers, diagnostics: [`diag ${i}`] },
+    }));
+    const m = model(legs);
+    const chunks = chunkRouteSnapshotPdfSteps(m.steps);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.flat()).toHaveLength(12);
+    for (const c of chunks) expect(c.length).toBeLessThanOrEqual(8);
+    const deck = buildRouteSnapshotPdfDeck(m, null);
+    const bulletItems = deck.slides.flatMap((s) => s.elements)
+      .filter((e) => e.kind === 'bullets')
+      .flatMap((e) => (e.kind === 'bullets' ? e.items : []));
+    expect(bulletItems).toContain('Step 1: diag 0');
+    expect(bulletItems).toContain('Step 12: diag 11');
+    const rows = deck.slides.flatMap((s) => s.elements)
+      .filter((e) => e.kind === 'table')
+      .reduce((a, e) => a + (e.kind === 'table' ? e.rows.length : 0), 0);
+    expect(rows).toBe(12);
   });
 });
 

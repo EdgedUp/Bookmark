@@ -32,7 +32,7 @@ import {
 } from '../../utils/exportPipeline';
 import { getActiveExportContext } from '../../utils/exportGateway';
 import {
-  buildRouteSnapshotModel, exportRouteSnapshot,
+  buildRouteSnapshotModel, deriveRouteSnapshotTitle, exportRouteSnapshot,
   type RouteSnapshotCaptureResult, type RouteSnapshotModel,
   type RouteSnapshotSelectionKind,
 } from './routeSnapshotExport';
@@ -429,6 +429,8 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const boardKeyRef = useRef<string | undefined>(boardKey);
   boardKeyRef.current = boardKey;
   const routeSessionId = useViewerStore((st) => st.session.id);
+  const routeSessionIdRef = useRef<string | number | null>(routeSessionId);
+  routeSessionIdRef.current = routeSessionId;
   const routeContentHash = useViewerStore((st) => st.session.contentHash);
   const routeStamp = useMemo(
     () => sharedSignalsWorkerClient().stampFor(routeSessionId, routeContentHash, ipcGeometry),
@@ -599,17 +601,14 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       sourceSha256: boardKey || getActiveExportContext().boardIdentity.sourceSha256 || null,
       selectionKey: routeSelectionKey,
       legIds: outcome.result.legs.map((leg) => leg.legId),
+      routeSessionId,
     };
     const selectionKind: RouteSnapshotSelectionKind = routeSelectionKey.startsWith('power-tree')
       ? 'power-tree'
       : routeSelectionKey.startsWith('power-edge')
         ? 'power-edge'
         : 'logical';
-    const title = selectionKind === 'logical'
-      ? 'Logical route'
-      : selectionKind === 'power-tree'
-        ? 'Power tree'
-        : `Power edge ${routeSelection?.kind === 'power-edge' ? routeSelection.edge.refDes : ''}`.trim();
+    const title = deriveRouteSnapshotTitle(selectionKind, outcome);
     const exportedAtIso = new Date().toISOString();
     routeSnapshotExportingRef.current = true;
     setRouteSnapshotExporting(true);
@@ -631,6 +630,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             || null,
           selectionKey: routeSelectionKeyRef.current,
           legIds: routeOutcomeRef.current?.result.legs.map((leg) => leg.legId) ?? [],
+          routeSessionId: routeSessionIdRef.current,
         }),
         localRedact: redact,
         boardName,
@@ -659,8 +659,8 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       setRouteSnapshotExporting(false);
     }
   }, [
-    boardKey, boardName, onToast, props, redact,
-    routeDepthMode, routeOutcome, routeSelection, routeSelectionKey,
+    boardKey, boardName, onToast, props, redact, routeSessionId,
+    routeDepthMode, routeOutcome, routeSelectionKey,
   ]);
 
   // Esc exits the route unless typing or a modal owns the key.

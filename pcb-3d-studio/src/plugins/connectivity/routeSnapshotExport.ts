@@ -155,7 +155,13 @@ export function buildRouteSnapshotModel(
       && (!metrics || metrics.estimated || leg.estimated)) {
       partial = true;
     }
-    const chordLength = leg.segments[0]?.lengthMm ?? null;
+    // Geometric chord length only for a single fallback/component
+    // segment. Open-ended multi-hop copper legs have metrics: null by
+    // design; reporting hop 0's length as the leg length would mislead.
+    const onlySegment = leg.segments.length === 1 ? leg.segments[0] : null;
+    const chordLength = onlySegment
+      && (onlySegment.kind === 'fallback-chord' || onlySegment.kind === 'component-hop')
+      ? onlySegment.lengthMm : null;
     const layers = metrics?.layers
       ?? [...new Set(leg.segments.flatMap(
         (s) => [s.layerName, s.toLayerName].filter((l): l is string => Boolean(l)),
@@ -227,6 +233,30 @@ export function buildRouteSnapshotModel(
       branchLegCount: steps.filter((s) => s.branch).length,
     },
   };
+}
+
+/** Identifiable snapshot title from traversal labels (endpoints / chain / root rail).
+ *  Net/refDes tokens in the title are scrubbed by prepareTextExport in
+ *  redacted mode like every other snapshot field. */
+export function deriveRouteSnapshotTitle(
+  selectionKind: RouteSnapshotSelectionKind,
+  outcome: RouteOverlayOutcome,
+): string {
+  const labels = outcome.steps.map((s) => s.label).filter(Boolean);
+  if (labels.length === 0) {
+    return selectionKind === 'power-tree' ? 'Power tree'
+      : selectionKind === 'power-edge' ? 'Power edge' : 'Logical route';
+  }
+  if (selectionKind === 'power-tree') {
+    const root = outcome.result.legs[0]?.netName ?? labels[0];
+    return `Power tree — ${root}`;
+  }
+  if (selectionKind === 'power-edge') {
+    const chain = labels.filter((l, i) => i === 0 || l !== labels[i - 1]);
+    return chain.join(' → ');
+  }
+  const first = labels[0]; const last = labels[labels.length - 1];
+  return first === last ? first : `${first} → ${last}`;
 }
 
 /* ------------------------------------------------------------- formatting */
@@ -337,10 +367,49 @@ export function serializeRouteSnapshotMarkdown(
 
 /* ------------------------------------------------------------------- PDF */
 
-/** Step rows per PDF slide: 960x540 page, ~360pt content height,
- *  table row ~22-36pt at 11.5pt font — 12 rows never clip. */
+/** Max step rows per PDF slide (960x540 page). Long wrapped pin/layer
+ *  cells make rows up to ~51pt, so chunking is height-budgeted below:
+ *  12 short rows fit, wrapped rows chunk fewer per slide instead of
+ *  being truncated by the table renderer. */
 export const ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE = 12;
 export const ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE = 14;
+export const ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE = 10;
+
+/** Conservative wrapped-row height estimate (pt) for PDF chunking. */
+function pdfStepRowHeight(step: RouteSnapshotStepEntry): number {
+  const cells: Array<[string, number]> = [
+    [String(step.index), 4], [step.label, 18],
+    [step.fromPin && step.toPin ? `${step.fromPin} -> ${step.toPin}` : step.fromPin ?? step.toPin ?? 'n/a', 18],
+    [step.layers.join(', ') || 'n/a', 22],
+    [step.viaCount === null ? 'n/a' : String(step.viaCount), 5],
+    [formatMm(step.lengthMm), 12], [formatPs(step.delayPs), 10],
+    [formatOhm(step.resistanceOhm), 10], [stepFlags(step), 18],
+  ];
+  const lines = Math.max(1, ...cells.map(
+    ([text, cap]) => Math.min(3, Math.ceil(text.length / cap)),
+  ));
+  return lines * 14.4 + 8;
+}
+
+/** Height-budgeted step chunks: no slide's rows overflow layoutSlide. */
+export function chunkRouteSnapshotPdfSteps(
+  steps: RouteSnapshotStepEntry[],
+): RouteSnapshotStepEntry[][] {
+  const ROW_BUDGET_PT = 320; // avail ~346pt minus table header
+  const chunks: RouteSnapshotStepEntry[][] = [];
+  let chunk: RouteSnapshotStepEntry[] = [];
+  let used = 0;
+  for (const step of steps) {
+    const h = pdfStepRowHeight(step);
+    if (chunk.length > 0
+      && (chunk.length >= ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE || used + h > ROW_BUDGET_PT)) {
+      chunks.push(chunk); chunk = []; used = 0;
+    }
+    chunk.push(step); used += h;
+  }
+  if (chunk.length > 0) chunks.push(chunk);
+  return chunks;
+}
 
 export function buildRouteSnapshotPdfDeck(
   model: RouteSnapshotModel,
@@ -387,10 +456,14 @@ export function buildRouteSnapshotPdfDeck(
     notes: totalsSummary(model),
   });
 
-  for (let start = 0; start < model.steps.length; start += ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE) {
-    const chunk = model.steps.slice(start, start + ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE);
-    const page = Math.floor(start / ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE) + 1;
-    const pages = Math.ceil(model.steps.length / ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE);
+  const stepChunks = chunkRouteSnapshotPdfSteps(model.steps);
+  let chunkStart = 0;
+  for (let ci = 0; ci < stepChunks.length; ci++) {
+    const chunk = stepChunks[ci];
+    const start = chunkStart;
+    chunkStart += chunk.length;
+    const page = ci + 1;
+    const pages = stepChunks.length;
     slides.push({
       id: `route-steps-${page}`,
       section: 'route',
@@ -428,6 +501,21 @@ export function buildRouteSnapshotPdfDeck(
         kind: 'bullets',
         items: chunk.map((w) => `${w.kind}${w.subject ? ` (${w.subject})` : ''}: ${w.message}`),
       }],
+      notes: '',
+    });
+  }
+
+  const diagnostics = model.steps.flatMap(
+    (s) => s.diagnostics.map((d) => `Step ${s.index}: ${d}`),
+  );
+  for (let start = 0; start < diagnostics.length; start += ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE) {
+    const chunk = diagnostics.slice(start, start + ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE);
+    slides.push({
+      id: `route-diagnostics-${start}`,
+      section: 'route',
+      kicker: 'Diagnostics',
+      title: 'Diagnostic details',
+      elements: [{ kind: 'bullets', items: chunk }],
       notes: '',
     });
   }
@@ -529,6 +617,9 @@ export interface RouteSnapshotIdentity {
   sourceSha256: string | null;
   selectionKey: string | null;
   legIds: string[];
+  /** Board session token: distinguishes synthetic/no-SHA boards that
+   *  share selectionKey/legIds. Panel always supplies it. */
+  routeSessionId?: string | number | null;
 }
 
 export interface RouteSnapshotCaptureResult {
@@ -555,6 +646,7 @@ const STALE_MESSAGE = 'Route snapshot canceled — board or active route changed
 
 function identityMatches(a: RouteSnapshotIdentity, b: RouteSnapshotIdentity): boolean {
   return a.sourceSha256 === b.sourceSha256
+    && (a.routeSessionId ?? null) === (b.routeSessionId ?? null)
     && a.selectionKey === b.selectionKey
     && a.legIds.length === b.legIds.length
     && a.legIds.every((id, i) => id === b.legIds[i]);
@@ -585,7 +677,23 @@ export async function exportRouteSnapshot(
       sourceSha256: identity.sourceSha256,
     });
     redacted = merged.policy.redacted;
-    const policy: ExportPolicy = merged.policy;
+    let policy: ExportPolicy = merged.policy;
+    // Re-read live policy after async boundaries: if redaction flipped
+    // on mid-export, abort fail-closed with zero downloads (injected
+    // downloaders bypass downloadBlobFile's own mergePolicy re-check).
+    const recheckPolicy = () => {
+      const fresh = mergePolicy({
+        policy: { redacted: args.localRedact, classification: '' },
+        boardName: args.boardName,
+        sourceSha256: identity.sourceSha256,
+      });
+      if (fresh.policy.redacted && !redacted) {
+        redacted = true;
+        throw new Error('Route snapshot canceled — redaction policy '
+          + 'enabled during export; binary artifacts withheld.');
+      }
+      policy = fresh.policy;
+    };
     const boardIdentity = {
       boardName: args.boardName,
       sourceSha256: identity.sourceSha256,
@@ -614,6 +722,7 @@ export async function exportRouteSnapshot(
     if (!identityMatches(identity, args.getLiveIdentity())) {
       throw new CrossBoardExportError(STALE_MESSAGE);
     }
+    recheckPolicy();
 
     const md = serializeRouteSnapshotMarkdown(model, { includeImages: true });
     const preparedMd = prepareTextExport(
@@ -648,6 +757,7 @@ export async function exportRouteSnapshot(
     if (!identityMatches(identity, args.getLiveIdentity())) {
       throw new CrossBoardExportError(STALE_MESSAGE);
     }
+    recheckPolicy();
     args.downloadBundle(zipBytes, zipGate.fileName, {
       ...downloadOpts, format: 'zip', rawBytes: zipBytes,
     });
