@@ -93,3 +93,17 @@ export function dismissToast(
 ): ToastItem[] {
   return queue.filter((t) => t.id !== id);
 }
+
+/**
+ * Which toast surface renders. When the queue prop is provided
+ * (even empty) it is authoritative — the legacy single-message
+ * field must never resurface a dismissed toast. Legacy renders
+ * only when the queue prop is omitted entirely.
+ */
+export function resolveToastDisplay(
+  toasts: readonly ToastItem[] | undefined,
+  legacyMessage: string | null,
+): 'queue' | 'legacy' | 'none' {
+  if (toasts !== undefined) return toasts.length > 0 ? 'queue' : 'none';
+  return legacyMessage ? 'legacy' : 'none';
+}

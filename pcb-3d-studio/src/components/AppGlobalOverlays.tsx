@@ -3,7 +3,7 @@ import type { ConversionDiagnosticBundle } from '../core/conversionDiagnostics';
 import { exportVaultBundle, type VaultSnapshot } from '../plugins/models/modelVault';
 import { downloadTextFile } from '../utils/exportPipeline';
 import type { CommandPaletteProps } from '../plugins/search/CommandPalette';
-import type { ToastItem } from '../utils/toastQueue';
+import { resolveToastDisplay, type ToastItem } from '../utils/toastQueue';
 
 const WarningsDebugPanel = lazy(() =>
   import('./WarningsDebugPanel').then((m) => ({ default: m.WarningsDebugPanel })),
@@ -176,7 +176,7 @@ export function AppGlobalOverlays({
         </div>
       )}
 
-      {toasts && toasts.length > 0 ? (
+      {resolveToastDisplay(toasts, toastMessage) === 'queue' && toasts ? (
         <div
           id="pcbToast" data-testid="pcb-toast-queue"
           className="fixed bottom-4 right-4 z-50 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-1.5"
@@ -220,7 +220,7 @@ export function AppGlobalOverlays({
             </div>
           ))}
         </div>
-      ) : toastMessage ? (
+      ) : resolveToastDisplay(toasts, toastMessage) === 'legacy' ? (
         <div
           id="pcbToast"
           role="status"

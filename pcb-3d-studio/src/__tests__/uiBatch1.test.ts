@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { ALL_WORKSPACE_TOOLS, WORKSPACES } from '../config/workspaces';
 import { buildWhatIfCommandEntries } from '../hooks/whatIfCommandEntries';
@@ -6,6 +7,7 @@ import {
   dismissToast,
   enqueueToast,
   makeToast,
+  resolveToastDisplay,
   toastDurationMs,
   TOAST_ERROR_MS,
   TOAST_INFO_MS,
@@ -284,5 +286,45 @@ describe('targeted contrast pairs (Batch 1B)', () => {
     expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 5);
     expect(contrastRatio('#92400e', '#fef3c7'))
       .toBeCloseTo(contrastRatio('#fef3c7', '#92400e'), 10);
+  });
+});
+
+describe('toast legacy fallback (P1 regression)', () => {
+  it('dismissed queue never resurfaces the legacy banner', () => {
+    // Queue provided but empty (all dismissed) + stale legacy msg.
+    expect(resolveToastDisplay([], 'last dismissed')).toBe('none');
+    expect(resolveToastDisplay([makeToast(1, 'x')], 'x')).toBe('queue');
+    // Legacy only when queue prop omitted entirely.
+    expect(resolveToastDisplay(undefined, 'legacy')).toBe('legacy');
+    expect(resolveToastDisplay(undefined, null)).toBe('none');
+  });
+});
+
+describe('light-theme selector coverage', () => {
+  it('every used bg-amber/rose-950 opacity has a light override', () => {
+    const srcRoot = new URL('../', import.meta.url);
+    const used = new Set<string>();
+    const walk = (dir: URL) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const child = new URL(`${entry.name}${entry.isDirectory() ? '/' : ''}`, dir);
+        if (entry.isDirectory()) walk(child);
+        else if (entry.name.endsWith('.tsx')) {
+          const text = readFileSync(child, 'utf8');
+          for (const m of text.matchAll(/(?<![\w:-])bg-(amber|rose)-950(?:\/(\d+))?/g)) {
+            used.add(m[2] ? `bg-${m[1]}-950/${m[2]}` : `bg-${m[1]}-950`);
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(used.size).toBeGreaterThan(10);
+    expect(used.has('bg-amber-950/95')).toBe(true);
+    expect(used.has('bg-rose-950/95')).toBe(true);
+    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+    const missing = [...used].filter((cls) => {
+      const selector = `.${cls.replace('/', '\\/')}`;
+      return !css.includes(`[data-theme='light'] ${selector}`);
+    });
+    expect(missing).toEqual([]);
   });
 });

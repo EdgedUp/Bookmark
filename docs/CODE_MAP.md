@@ -391,7 +391,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4123 lines)
+### pcb-3d-studio/src/App.tsx (4126 lines)
 - L280:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -905,9 +905,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13:safeStorageSet
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
 - L1:THEME_STORAGE_KEY, L5:resolvePcbThemeMode, L12:getSystemPrefersDark, L17:readStoredThemePref, L28:applyPcbTheme, L39:togglePcbTheme, L55:subscribeToThemeSync
-### pcb-3d-studio/src/utils/toastQueue.ts (96 lines)
+### pcb-3d-studio/src/utils/toastQueue.ts (110 lines)
 - L33:TOAST_QUEUE_CAP, L34:TOAST_INFO_MS, L35:TOAST_WARN_MS, L36:TOAST_ERROR_MS, L38:toastDurationMs, L47:makeToast, L69:enqueueToast
-- L90:dismissToast
+- L90:dismissToast, L103:resolveToastDisplay
 ### pcb-3d-studio/src/utils/toolNavigation.ts (241 lines)
 - L19:TOOL_HISTORY_CAP, L35:isEditableTarget, L49:rememberLastTab, L59:resolveWorkspaceTab, L70:workspaceForDigit, L81:pushToolHistory, L92:popToolHistory
 - L107:shouldHandleToolBack, L129:redactionPillLabel, L175:buildModeChips, L228:MODE_CHIP_VISIBLE_CAP, L231:capModeChips
@@ -935,8 +935,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1:"Shared cross-site navigation shell, skip link, and st…", L181:"Standalone Ctrl+K quick switcher", L338:@media print
 ### ecad-studio/src/index.css (147 lines)
 - L32:"Light-mode Aerospace Slate theme override synced with…"
-### pcb-3d-studio/src/index.css (294 lines)
-- L45:"Light-mode Aerospace Slate theme override synced with…", L271:"Essential control borders >= 3:1 on white (was #94a3b…", L284:"Anchored 3D widget styles"
+### pcb-3d-studio/src/index.css (303 lines)
+- L45:"Light-mode Aerospace Slate theme override synced with…", L280:"Essential control borders >= 3:1 on white (was #94a3b…", L293:"Anchored 3D widget styles"
 
 ## Test Suites Map
 
@@ -2403,26 +2403,30 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L29: column precedence (P1-16)
 - L30: Part Number beats Item No; Find No is not RefDes
 - L38: description/manufacturer headers do not hijack official PN or RefDes
-### pcb-3d-studio/src/__tests__/uiBatch1.test.ts (289 lines, 19 cases)
-- L27: shortcut guards
-- L28: flags form fields and contenteditable, incl. nested
-- L44: digits map 1-6 incl. Info; out of range is null
-- L54: last-tab memory + tool history
-- L55: rail/digit resolution restores the remembered tool
-- L70: history dedupes consecutive, caps at 20, pops in order
-- L90: Alt+Left back guard: stack, drawer focus, not typing
-- L111: redaction pill + mode chips
-- L112: pill shows when redacted OR classification is not Internal
-- L120: chips: What-If not dismissible, sync chips dismissible, capped
-- L145: Ctrl+K What-If entries
-- L164: all nine entries exist on a fresh board; load always works
-- L191: active state executes the real actions
-- L210: toast queue
-- L211: durations: error ~7s, info 3.6s, override wins
-- L219: caps at 4 dropping oldest, order preserved
-- L232: dedupes same msg+kind, refreshing to newest; action/dismiss
-- L254: targeted contrast pairs (Batch 1B)
-- L283: ratio is symmetric and black/white is 21
+### pcb-3d-studio/src/__tests__/uiBatch1.test.ts (331 lines, 23 cases)
+- L29: shortcut guards
+- L30: flags form fields and contenteditable, incl. nested
+- L46: digits map 1-6 incl. Info; out of range is null
+- L56: last-tab memory + tool history
+- L57: rail/digit resolution restores the remembered tool
+- L72: history dedupes consecutive, caps at 20, pops in order
+- L92: Alt+Left back guard: stack, drawer focus, not typing
+- L113: redaction pill + mode chips
+- L114: pill shows when redacted OR classification is not Internal
+- L122: chips: What-If not dismissible, sync chips dismissible, capped
+- L147: Ctrl+K What-If entries
+- L166: all nine entries exist on a fresh board; load always works
+- L193: active state executes the real actions
+- L212: toast queue
+- L213: durations: error ~7s, info 3.6s, override wins
+- L221: caps at 4 dropping oldest, order preserved
+- L234: dedupes same msg+kind, refreshing to newest; action/dismiss
+- L256: targeted contrast pairs (Batch 1B)
+- L285: ratio is symmetric and black/white is 21
+- L292: toast legacy fallback (P1 regression)
+- L293: dismissed queue never resurfaces the legacy banner
+- L303: light-theme selector coverage
+- L304: every used bg-amber/rose-950 opacity has a light override
 ### pcb-3d-studio/src/__tests__/urlState.test.ts (155 lines, 7 cases)
 - L9: urlState
 - L10: round-trips full shareable view state through URL hash

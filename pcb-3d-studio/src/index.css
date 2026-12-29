@@ -211,15 +211,24 @@ board-viewer {
    chips. Dark pairs already pass; these map the pale-on-dark text
    and translucent dark fills those surfaces use to light pairs
    verified >= 4.5:1 (text) / >= 3:1 (UI borders). */
+:root[data-theme='light'] .bg-amber-950\/15,
+:root[data-theme='light'] .bg-amber-950\/20,
+:root[data-theme='light'] .bg-amber-950\/25,
+:root[data-theme='light'] .bg-amber-950\/30,
 :root[data-theme='light'] .bg-amber-950\/40,
 :root[data-theme='light'] .bg-amber-950\/50,
 :root[data-theme='light'] .bg-amber-950\/70,
-:root[data-theme='light'] .bg-amber-950\/80 {
+:root[data-theme='light'] .bg-amber-950\/80,
+:root[data-theme='light'] .bg-amber-950\/95 {
   background-color: #fef3c7 !important;
 }
 
+:root[data-theme='light'] .bg-rose-950\/20,
+:root[data-theme='light'] .bg-rose-950\/30,
+:root[data-theme='light'] .bg-rose-950\/35,
 :root[data-theme='light'] .bg-rose-950\/40,
 :root[data-theme='light'] .bg-rose-950\/50,
+:root[data-theme='light'] .bg-rose-950\/60,
 :root[data-theme='light'] .bg-rose-950\/70,
 :root[data-theme='light'] .bg-rose-950\/75,
 :root[data-theme='light'] .bg-rose-950\/80 {

@@ -310,6 +310,7 @@ export default function App() {
   const toastTimersRef = useRef(new Map<number, number>());
   const toastSeqRef = useRef(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastsRef = useRef<ToastItem[]>([]);
   const scenarioFileInputRef = useRef<HTMLInputElement>(null);
   const handledMeasureSelectRef = useRef(false);
   const clickPointRef = useRef<{ x: number; y: number } | null>(null);
@@ -467,24 +468,26 @@ export default function App() {
       window.clearTimeout(timer);
       toastTimersRef.current.delete(id);
     }
-    setToasts((q) => dismissToast(q, id));
+    const next = dismissToast(toastsRef.current, id);
+    toastsRef.current = next;
+    setToasts(next);
+    if (next.length === 0) useViewerStore.getState().setToast(null);
   }, []);
   // Backwards compatible: showToast(msg) everywhere; optional
   // {kind, action, durationMs} for warn/error + inline Undo.
   const showToast = useCallback<ShowToast>((msg, opts) => {
     toastSeqRef.current += 1;
     const item = makeToast(toastSeqRef.current, msg, opts);
-    setToasts((q) => {
-      const { queue, removedIds } = enqueueToast(q, item);
-      for (const id of removedIds) {
-        const timer = toastTimersRef.current.get(id);
-        if (timer !== undefined) {
-          window.clearTimeout(timer);
-          toastTimersRef.current.delete(id);
-        }
+    const { queue, removedIds } = enqueueToast(toastsRef.current, item);
+    toastsRef.current = queue;
+    setToasts(queue);
+    for (const id of removedIds) {
+      const timer = toastTimersRef.current.get(id);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        toastTimersRef.current.delete(id);
       }
-      return queue;
-    });
+    }
     const timer = window.setTimeout(
       () => dismissToastById(item.id),
       item.durationMs,
