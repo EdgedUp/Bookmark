@@ -1135,7 +1135,8 @@ export default function App() {
   // undo from every call site; restore-all also clears explicitly
   // so it clears even when the manual set was already empty).
   const [activeScenario, setActiveScenario] = useState<{
-    name: string; boardKey: string; manualKey: string;
+    name: string; note: string; boardKey: string; manualKey: string;
+    applyReworkDnp: boolean; applyReworkJumpers: boolean;
   } | null>(null);
   const manualKey = useMemo(
     () => [...depopRemovedIds].sort().join('\n'), [depopRemovedIds],
@@ -1143,13 +1144,21 @@ export default function App() {
   useEffect(() => {
     if (!activeScenario) return;
     if (activeScenario.boardKey !== state.boardSha256
-      || activeScenario.manualKey !== manualKey) {
+      || activeScenario.manualKey !== manualKey
+      || activeScenario.applyReworkDnp !== reworkDnpSyncOn
+      || activeScenario.applyReworkJumpers !== reworkJumperSyncOn) {
       setActiveScenario(null);
     }
-  }, [activeScenario, state.boardSha256, manualKey]);
-  const activeScenarioName = activeScenario
+  }, [activeScenario, state.boardSha256, manualKey,
+    reworkDnpSyncOn, reworkJumperSyncOn]);
+  const activeScenarioLive = activeScenario
     && activeScenario.boardKey === state.boardSha256
-    ? activeScenario.name : null;
+    && activeScenario.manualKey === manualKey
+    && activeScenario.applyReworkDnp === reworkDnpSyncOn
+    && activeScenario.applyReworkJumpers === reworkJumperSyncOn
+    ? activeScenario : null;
+  const activeScenarioName = activeScenarioLive?.name ?? null;
+  const activeScenarioNote = activeScenarioLive?.note ?? null;
 
   const handleSaveScenario = useCallback((name: string, note: string) => {
     // Redaction gate runs BEFORE building/downloading (fail-closed:
@@ -1235,8 +1244,11 @@ export default function App() {
       });
       setActiveScenario({
         name: scenario.name ?? '(unnamed scenario)',
+        note: scenario.note ?? '',
         boardKey: boardKeyAtStart,
         manualKey: [...resolution.matchedIds].sort().join('\n'),
+        applyReworkDnp: scenario.applyReworkDnp,
+        applyReworkJumpers: scenario.applyReworkJumpers,
       });
       let summary = scenarioLoadedSummary({ scenario, resolution });
       if (scenario.applyReworkDnp && reworkDnpIds.size === 0) {
@@ -1260,6 +1272,8 @@ export default function App() {
     reworkDnpSyncOn,
     onPromoteToRework: promoteDepopToRework,
     scenarioName: activeScenarioName,
+    scenarioNote: activeScenarioNote,
+    jumperCount: virtualJumpers.length,
     onSaveScenario: handleSaveScenario,
     onLoadScenarioFile: handleLoadScenarioFile,
     toggle: (id: string) => {
@@ -1280,8 +1294,8 @@ export default function App() {
     },
   }), [virtualDepop.controls, depopRemovedIds, captureDepopGhosts,
     effectiveRemovedIds, reworkDnpIds, reworkDnpSyncOn,
-    promoteDepopToRework, activeScenarioName, handleSaveScenario,
-    handleLoadScenarioFile]);
+    promoteDepopToRework, activeScenarioName, activeScenarioNote,
+    virtualJumpers.length, handleSaveScenario, handleLoadScenarioFile]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!shouldHandleVirtualDepopUndo(e, e.target as HTMLElement | null)) return;
@@ -2763,6 +2777,7 @@ export default function App() {
                 }}
                 onDepopPromoteToRework={promoteDepopToRework}
                 depopScenarioName={activeScenarioName}
+                depopScenarioNote={activeScenarioNote}
                 onDepopSaveScenario={handleSaveScenario}
                 onDepopLoadScenarioFile={handleLoadScenarioFile}
                 onDepopRestoreAll={() => {
@@ -3525,6 +3540,7 @@ export default function App() {
                     removedComponentIds={effectiveRemovedIds}
                     removedRefDes={depopRemovedRefDes}
                     virtualJumpers={virtualJumpers}
+                    scenarioName={activeScenarioName}
                     onShowPlanes={() => {
                       applyLayerPreset('planes');
                       showToast('Plane layers enabled for X-Ray inspection.');

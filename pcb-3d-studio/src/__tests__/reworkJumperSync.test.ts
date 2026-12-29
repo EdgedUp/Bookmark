@@ -632,9 +632,9 @@ describe('overlay + snapshot jumper rendering', () => {
       outcome, selectionKind: 'logical', title: '3.3V to 1.8V_VDDA',
       boardName: 'board', depthMode: 'xray',
       exportedAtIso: '2026-12-29T00:00:00.000Z',
-      removedRefDes: ['Q8'], jumperCount: 1,
+      removedRefDes: ['Q8'], jumperCount: 1, scenarioName: 'SECRETBOARD rail test',
     });
-    expect(model.whatIfBanner).toContain('WHAT-IF: 1 component(s) virtually removed (Q8)');
+    expect(model.whatIfBanner).toContain('WHAT-IF scenario "SECRETBOARD rail test": 1 component(s) virtually removed (Q8)');
     expect(model.whatIfBanner).toContain('1 white-wire jumper(s) assumed (estimated)');
     expect(model.totals.partial).toBe(true);
     const jumperStep = model.steps.find((s) => s.kind === 'virtual-jumper')!;
@@ -701,9 +701,9 @@ describe('what-if banner + redacted exports', () => {
       excludedComponentIds: new Set(['comp/Q8']),
       virtualJumpers: [jumper('W1', 'pin/Q8.3', 'pin/L1.1')],
     });
-    const opts = { removedRefDes: ['Q8'], jumperCount: 1 };
+    const opts = { removedRefDes: ['Q8'], jumperCount: 1, scenarioName: 'SECRETBOARD rail test' };
     const report = serializePowerTreeReport(g, tree, opts);
-    expect(report).toContain('WHAT-IF: 1 component(s) virtually removed (Q8)');
+    expect(report).toContain('WHAT-IF scenario "SECRETBOARD rail test": 1 component(s) virtually removed (Q8)');
     expect(report).toContain('1 white-wire jumper(s)');
     expect(report).toContain('W1 (white-wire what-if jumper, estimated)');
 
@@ -720,6 +720,8 @@ describe('what-if banner + redacted exports', () => {
       expect(out).not.toContain('L1');
       expect(out).not.toContain('1.8V');
       expect(out).not.toContain('3.3V');
+      expect(out).not.toContain('SECRETBOARD');
+      expect(out).not.toContain('rail test');
     }
     const json = JSON.parse(serializePowerTreeJson(g, tree, redacted));
     expect(json.whatIfBanner).toContain('1 white-wire jumper(s)');
@@ -760,8 +762,12 @@ describe('what-if banner + redacted exports', () => {
       boardName: 'SECRET_BOARD', depthMode: 'xray',
       exportedAtIso: '2026-12-29T00:00:00.000Z',
       removedRefDes: ['Q8'], jumperCount: 1,
+      scenarioName: 'SECRET_BOARD rail test',
     });
-    const md = serializeRouteSnapshotMarkdown(model, { includeImages: false });
+    expect(model.whatIfBanner).toContain('SECRET_BOARD rail test');
+    const md = redactRouteSnapshotJumperLabels(
+      model, serializeRouteSnapshotMarkdown(model, { includeImages: false }),
+    );
     const preparedMd = prepareTextExport(
       { format: 'md', label: 'route-snapshot', policy, boardIdentity: identity }, md,
     );
@@ -769,6 +775,8 @@ describe('what-if banner + redacted exports', () => {
     if (preparedMd.ok) {
       expect(preparedMd.content).toContain('1 white-wire jumper(s)');
       expect(preparedMd.content).not.toContain('Q8');
+      expect(preparedMd.content).not.toContain('SECRET_BOARD');
+      expect(preparedMd.content).not.toContain('rail test');
     }
     const gate = prepareBinaryExport(
       { format: 'pdf', label: 'route-snapshot', policy, boardIdentity: identity },

@@ -52,6 +52,7 @@ export interface ViewportDockProps {
    *  Badge/popover also show with zero removals while a scenario
    *  is active, so its name stays visible and loadable. */
   depopScenarioName?: string | null;
+  depopScenarioNote?: string | null;
   onDepopSaveScenario?: (name: string, note: string) => void;
   onDepopLoadScenarioFile?: (file: File) => void;
 }
@@ -100,6 +101,7 @@ export function ViewportDock({
   onDepopUndo,
   onDepopPromoteToRework,
   depopScenarioName = null,
+  depopScenarioNote = null,
   onDepopSaveScenario,
   onDepopLoadScenarioFile,
 }: ViewportDockProps) {
@@ -414,6 +416,7 @@ export function ViewportDock({
           <div className="mt-2">
             <WhatIfScenarioControls
               activeName={depopScenarioName}
+              activeNote={depopScenarioNote}
               onSave={onDepopSaveScenario}
               onLoadFile={onDepopLoadScenarioFile}
             />

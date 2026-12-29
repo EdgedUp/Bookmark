@@ -349,3 +349,26 @@ describe('guardrails in new scenario code', () => {
     }
   });
 });
+
+describe('stage 4 P2 wiring', () => {
+  const src = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  it('BOM panel export threads jumperCount, never hardcoded 0', () => {
+    const panel = src('../plugins/bom/BomCrossProbePanel.tsx');
+    expect(panel).toContain('depop?.jumperCount ?? 0, depop?.scenarioName');
+    expect(panel).not.toContain('removedIds, 0, depop?.scenarioName');
+    expect(src('../App.tsx')).toContain('jumperCount: virtualJumpers.length');
+  });
+
+  it('active scenario clears when either sync toggle flips', () => {
+    const app = src('../App.tsx');
+    expect(app).toContain('activeScenario.applyReworkDnp !== reworkDnpSyncOn');
+    expect(app).toContain('activeScenario.applyReworkJumpers !== reworkJumperSyncOn');
+  });
+
+  it('scenario controls sync note (incl. empty) on load', () => {
+    const controls = src('../plugins/bom/WhatIfScenarioControls.tsx');
+    expect(controls).toContain("setNote((activeNote ?? '')");
+    expect(controls).toContain('[activeName, activeNote]');
+  });
+});

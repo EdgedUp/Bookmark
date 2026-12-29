@@ -38,6 +38,7 @@ export interface PowerTreeModalProps {
   removedRefDes?: readonly string[];
   /** Resolved white-wire what-if jumpers assumed (toggle ON). */
   jumperCount?: number;
+  scenarioName?: string | null;
 }
 
 function nodeColors(node: PowerTreeNode): { fill: string; stroke: string; badge: string } {
@@ -73,6 +74,7 @@ export function PowerTreeModal({
   snapshotExporting = false,
   removedRefDes = [],
   jumperCount = 0,
+  scenarioName = null,
 }: PowerTreeModalProps) {
   const [zoom, setZoom] = useState(1);
   const [search, setSearch] = useState('');
@@ -235,7 +237,7 @@ export function PowerTreeModal({
 
   const handleExportCsv = () => {
     downloadTextFile(
-      serializePowerTreeCsv(graph, tree, { redact: effectiveRedact, removedRefDes, jumperCount }),
+      serializePowerTreeCsv(graph, tree, { redact: effectiveRedact, removedRefDes, jumperCount, scenarioName }),
       `${exportStem}-rails.csv`,
       'text/csv;charset=utf-8',
       exportPolicy,
@@ -244,7 +246,7 @@ export function PowerTreeModal({
 
   const handleExportJson = () => {
     downloadTextFile(
-      serializePowerTreeJson(graph, tree, { redact: effectiveRedact, removedRefDes, jumperCount }),
+      serializePowerTreeJson(graph, tree, { redact: effectiveRedact, removedRefDes, jumperCount, scenarioName }),
       `${exportStem}-tree.json`,
       'application/json',
       exportPolicy,
@@ -301,7 +303,7 @@ export function PowerTreeModal({
             </button>
             <button
               type="button"
-              onClick={() => onCopy(serializePowerTreeReport(graph, tree, { redact: effectiveRedact, removedRefDes, jumperCount }))}
+              onClick={() => onCopy(serializePowerTreeReport(graph, tree, { redact: effectiveRedact, removedRefDes, jumperCount, scenarioName }))}
               className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
             >
               <Copy className="h-3 w-3" /> Copy

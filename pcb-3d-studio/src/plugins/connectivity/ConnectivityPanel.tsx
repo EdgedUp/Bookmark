@@ -115,6 +115,8 @@ export interface ConnectivityPanelProps {
    *  empty/absent = as-built queries. Identity change re-derives
    *  the active path/tree on the main thread like depop does. */
   virtualJumpers?: readonly VirtualJumper[];
+  /** Active what-if scenario name for snapshot/serializer banners. */
+  scenarioName?: string | null;
 }
 
 type TabId = 'nets' | 'graph' | 'path' | 'checks' | 'saved';
@@ -664,6 +666,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         exportedAtIso,
         removedRefDes: props.removedRefDes ?? [],
         jumperCount: props.virtualJumpers?.length ?? 0,
+        scenarioName: props.scenarioName,
       });
       await exportRouteSnapshot({
         model,
@@ -1371,6 +1374,9 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               }
             }}
             powerTree={powerTree} redact={redact} onRunTree={runPowerTree}
+            removedRefDes={props.removedRefDes ?? []}
+            jumperCount={props.virtualJumpers?.length ?? 0}
+            scenarioName={props.scenarioName}
             onAutoInput={runAutoInputRail}
             onRunAllTrees={runAllPowerTrees}
             onExpandModal={() => setPowerTreeModalOpen(true)}
@@ -1433,6 +1439,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             snapshotExporting={routeSnapshotExporting}
             removedRefDes={props.removedRefDes ?? []}
             jumperCount={props.virtualJumpers?.length ?? 0}
+            scenarioName={props.scenarioName}
           />
         )}
         {tab === 'checks' && (

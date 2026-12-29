@@ -391,7 +391,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3861 lines)
+### pcb-3d-studio/src/App.tsx (3877 lines)
 - L270:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -421,8 +421,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (468 lines)
 - L65:TopToolbar
-### pcb-3d-studio/src/components/ViewportDock.tsx (479 lines)
-- L78:ViewportDock
+### pcb-3d-studio/src/components/ViewportDock.tsx (482 lines)
+- L79:ViewportDock
 ### pcb-3d-studio/src/components/ViewportOverlays.tsx (118 lines)
 - L47:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
@@ -529,8 +529,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L35:useSuperCommandDispatcher
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
-### pcb-3d-studio/src/hooks/useVirtualDepop.ts (148 lines)
-- L50:useVirtualDepop
+### pcb-3d-studio/src/hooks/useVirtualDepop.ts (151 lines)
+- L53:useVirtualDepop
 ### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
@@ -543,7 +543,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:AssemblyGuidePanel
 ### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (136 lines)
 - L30:buildAssemblyGroups, L95:loadAssemblyState, L108:saveAssemblyState, L117:serializeAssemblyChecklistCsv
-### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (551 lines)
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (552 lines)
 - L35:BomCrossProbePanel
 ### pcb-3d-studio/src/plugins/bom/bomExport.ts (139 lines)
 - L26:serializeBomCsv, L49:exportBomCsv, L56:buildExcelSpreadsheetXml, L99:exportBomExcel, L105:serializeMeasurementsCsv
@@ -563,7 +563,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:WHATIF_SCENARIO_KIND, L16:WHATIF_SCENARIO_SCHEMA_VERSION, L17:WHATIF_SCENARIO_MAX_BYTES, L18:WHATIF_SCENARIO_MAX_REMOVED, L19:WHATIF_SCENARIO_NAME_MAX, L20:WHATIF_SCENARIO_NOTE_MAX, L23:SCENARIO_EXPORT_REDACTED_MESSAGE
 - L26:SCENARIO_IMPORT_REDACTED_MESSAGE, L51:sanitizeScenarioText, L68:buildWhatIfScenario, L95:serializeWhatIfScenario, L113:parseWhatIfScenario, L223:resolveScenarioComponents, L252:formatScenarioRefDesList
 - L262:classifyScenarioBoard, L275:attemptScenarioExport, L293:resolveScenarioImportGate, L320:scenarioLoadedSummary
-### pcb-3d-studio/src/plugins/bom/WhatIfScenarioControls.tsx (122 lines)
+### pcb-3d-studio/src/plugins/bom/WhatIfScenarioControls.tsx (129 lines)
 - L13:WhatIfScenarioControls
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
@@ -579,19 +579,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
 - L518:RADIUS_TIER_CAPS_MM, L519:radiusTier, L526:pointExcludedByHole, L559:pointInOrNearPolygon, L639:segIntersectT, L656:polygonsOverlapOutsideCutouts, L720:resolveLayerIndexForCompat
 - L777:layersCompatible, L803:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1561 lines)
-- L139:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1568 lines)
+- L141:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (536 lines)
 - L74:resolveEndpoint, L93:POWER_SHORTCUT_PENALTY, L94:GROUND_SHORTCUT_PENALTY, L95:CAPACITOR_HOP_PENALTY, L101:MULTI_PIN_IC_HOP_PENALTY, L104:MULTI_PIN_IC_REGULATOR_MAX_PINS, L110:VIRTUAL_JUMPER_HOP_PENALTY
 - L131:hasRegulatorKeyword, L146:isMultiPinIcHop, L158:multiPinIcHopPenalty, L259:toNode, L262:findPath, L456:findAlternatePaths, L477:formatPathReport
 - L502:findPowerRailPaths
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (852 lines)
-- L261:PathTab
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (855 lines)
+- L264:PathTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivityQueries.ts (165 lines)
 - L25:filterNets, L48:neighborhood, L91:commonNets, L103:netsOnLayer, L107:allLayers, L114:layoutNeighborhood
-### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (428 lines)
-- L60:serializeConnectivityJson, L116:serializeGraphJson, L137:serializeNetlistCsv, L150:serializePinNetCsv, L166:serializeConnectivityMarkdown, L294:serializePowerTreeReport, L309:serializePowerTreeCsv
-- L360:serializePowerTreeJson
+### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (430 lines)
+- L62:serializeConnectivityJson, L118:serializeGraphJson, L139:serializeNetlistCsv, L152:serializePinNetCsv, L168:serializeConnectivityMarkdown, L296:serializePowerTreeReport, L311:serializePowerTreeCsv
+- L362:serializePowerTreeJson
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivitySubTabs.tsx (612 lines)
 - L15:CLASS_COLORS, L20:CLASS_BADGE, L86:NetsTab, L477:GraphTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivityXml.ts (362 lines)
@@ -605,8 +605,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L238:isVoltageSupplyRailName, L250:listVoltageSupplyRails, L267:findPrimaryPowerInputRail, L284:formatPowerTreeReport
 ### pcb-3d-studio/src/plugins/connectivity/PowerTreeChain.tsx (102 lines)
 - L15:PowerTreeChainButtons, L86:powerTreePillSegments
-### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (745 lines)
-- L62:PowerTreeModal
+### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (747 lines)
+- L63:PowerTreeModal
 ### pcb-3d-studio/src/plugins/connectivity/powerTreeRailActions.ts (121 lines)
 - L16:railRouteSelectionKey, L40:planRailSnapshotExport, L80:waitForRailRouteReady
 ### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (1135 lines)
@@ -617,10 +617,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L323:shouldHandleRouteEscape
 ### pcb-3d-studio/src/plugins/connectivity/routeSnapshotCanvas.ts (317 lines)
 - L136:captureRouteSnapshotView
-### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (879 lines)
-- L139:buildRouteSnapshotModel, L267:deriveRouteSnapshotTitle, L293:formatMm, L296:formatPs, L299:formatOhm, L325:ROUTE_SNAPSHOT_JUMPER_LEGEND, L340:routeSnapshotLegendItems
-- L351:formatReturnPath, L376:serializeRouteSnapshotMarkdown, L447:redactRouteSnapshotJumperLabels, L474:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L475:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L476:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L496:chunkRouteSnapshotPdfSteps
-- L515:buildRouteSnapshotPdfDeck, L642:buildRouteSnapshotBundle, L671:planRouteSnapshotLegend, L766:exportRouteSnapshot
+### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (887 lines)
+- L141:buildRouteSnapshotModel, L271:deriveRouteSnapshotTitle, L297:formatMm, L300:formatPs, L303:formatOhm, L329:ROUTE_SNAPSHOT_JUMPER_LEGEND, L344:routeSnapshotLegendItems
+- L355:formatReturnPath, L380:serializeRouteSnapshotMarkdown, L453:redactRouteSnapshotJumperLabels, L482:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L483:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L484:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L504:chunkRouteSnapshotPdfSteps
+- L523:buildRouteSnapshotPdfDeck, L650:buildRouteSnapshotBundle, L679:planRouteSnapshotLegend, L774:exportRouteSnapshot
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -2195,7 +2195,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L240: pathfinding banned only while sync ON
 - L251: power tree terminator + WHAT-IF note only while sync ON
 - L268: BOM + route snapshot banners carry the synced removal, redacted
-### pcb-3d-studio/src/__tests__/reworkJumperSync.test.ts (780 lines, 36 cases)
+### pcb-3d-studio/src/__tests__/reworkJumperSync.test.ts (788 lines, 36 cases)
 - L93: jumper resolver
 - L97: exact pin ids resolve estimated pin-to-pin
 - L107: feat/ pad target resolves via exact unambiguous RefDes.Pin label
@@ -2434,7 +2434,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L311: redacted policy WHAT-IF exports
 - L317: BOM CSV banner/status scrub refDes but keep WHAT-IF marking
 - L342: route snapshot MD banner scrubs; PDF withheld fail-closed
-### pcb-3d-studio/src/__tests__/whatIfScenario.test.ts (352 lines, 29 cases)
+### pcb-3d-studio/src/__tests__/whatIfScenario.test.ts (375 lines, 33 cases)
 - L44: what-if scenario build/serialize/parse round-trip
 - L45: round-trips manual-only removals; rework-sync-only parts never embedded
 - L66: dedupes removedRefDes case-insensitively, preserving order
@@ -2464,6 +2464,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L321: names scenario, counts, missing/ambiguous, toggles, undo scope
 - L338: guardrails in new scenario code
 - L339: no localStorage/fetch/innerHTML/eval in scenario module or controls
+- L353: stage 4 P2 wiring
+- L356: BOM panel export threads jumperCount, never hardcoded 0
+- L363: active scenario clears when either sync toggle flips
+- L369: scenario controls sync note (incl. empty) on load
 ### pcb-3d-studio/src/__tests__/workspaces.test.ts (56 lines, 3 cases)
 - L31: workspace navigation taxonomy
 - L32: groups all 18 PluginTabId tools exactly once across 6 workspaces

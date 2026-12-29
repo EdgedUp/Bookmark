@@ -11,6 +11,8 @@ export interface ExportOptions {
   removedRefDes?: readonly string[];
   /** Resolved white-wire what-if jumpers assumed (toggle ON). */
   jumperCount?: number;
+  /** Active what-if scenario name; dropped wholesale when redacted. */
+  scenarioName?: string | null;
 }
 
 /**
@@ -33,7 +35,7 @@ function powerTreeBanner(opts: ExportOptions): string | null {
       ? `WHAT-IF: ${parts.join(', ')} — not the as-built board`
       : null;
   }
-  return whatIfBanner(removed, jumpers);
+  return whatIfBanner(removed, jumpers, opts.scenarioName);
 }
 
 function naturalCompare(a: string, b: string): number {

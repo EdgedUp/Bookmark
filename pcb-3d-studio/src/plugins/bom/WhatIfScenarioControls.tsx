@@ -12,10 +12,12 @@ import {
  */
 export function WhatIfScenarioControls({
   activeName,
+  activeNote,
   onSave,
   onLoadFile,
 }: {
   activeName?: string | null;
+  activeNote?: string | null;
   onSave?: (name: string, note: string) => void;
   onLoadFile?: (file: File) => void;
 }) {
@@ -23,9 +25,14 @@ export function WhatIfScenarioControls({
   const [note, setNote] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // Sync both fields on load: a newly loaded scenario replaces any
+  // previously typed name/note (note included, even when empty).
   useEffect(() => {
-    if (activeName) setName(activeName.slice(0, WHATIF_SCENARIO_NAME_MAX));
-  }, [activeName]);
+    if (activeName) {
+      setName(activeName.slice(0, WHATIF_SCENARIO_NAME_MAX));
+      setNote((activeNote ?? '').slice(0, WHATIF_SCENARIO_NOTE_MAX));
+    }
+  }, [activeName, activeNote]);
 
   if (!onSave && !onLoadFile) return null;
   const inputCls = 'min-w-0 flex-1 rounded border border-slate-700 bg-slate-950/70 '

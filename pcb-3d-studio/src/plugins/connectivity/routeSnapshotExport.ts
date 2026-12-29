@@ -115,6 +115,8 @@ export interface BuildRouteSnapshotModelArgs {
   removedRefDes?: readonly string[];
   /** Resolved white-wire what-if jumpers assumed (toggle ON). */
   jumperCount?: number;
+  /** Active what-if scenario name; scrubbed under redaction. */
+  scenarioName?: string | null;
 }
 
 function canonicalLegKey(leg: RouteOverlayLeg): string | null {
@@ -246,7 +248,9 @@ export function buildRouteSnapshotModel(
       (l) => l.tintOverride === 'warning'
         && legWarnings(l).some(isCountedRouteWarning),
     ).length,
-    whatIfBanner: whatIfBanner(args.removedRefDes ?? [], args.jumperCount ?? 0),
+    whatIfBanner: whatIfBanner(
+      args.removedRefDes ?? [], args.jumperCount ?? 0, args.scenarioName,
+    ),
     counts: {
       steps: steps.length,
       renderedHops: outcome.result.renderedHops,
@@ -438,11 +442,13 @@ export function serializeRouteSnapshotMarkdown(
 }
 
 /**
- * Redacted snapshot Markdown: jumper labels are mod identities the
- * export gateway's board-token list does not know, so scrub them
- * here (fail closed, counts/banner preserved) before the gateway
- * scrubs refDes/net tokens. Endpoint pin refs ride the refDes
- * tokens; the generic 'what-if jumper (estimated)' legend stays.
+ * Redacted snapshot Markdown: jumper labels and the scenario name
+ * are user/mod identities the export gateway's board-token list
+ * does not know, so scrub them here (fail closed, counts/banner
+ * preserved) before the gateway scrubs refDes/net tokens. The
+ * scenario name is dropped wholesale — token scrubbing alone would
+ * leave the rest of a free-text name behind. Endpoint pin refs
+ * ride the refDes tokens; the generic legend stays.
  */
 export function redactRouteSnapshotJumperLabels(
   model: RouteSnapshotModel,
@@ -452,7 +458,9 @@ export function redactRouteSnapshotJumperLabels(
     .map((s) => s.virtualJumperLabel)
     .filter((l): l is string => Boolean(l)))]
     .sort((a, b) => b.length - a.length);
-  let out = markdown;
+  let out = markdown.replace(
+    /WHAT-IF scenario "(?:[^"\\]|\\.)*":/g, 'WHAT-IF:',
+  );
   for (const label of labels) {
     // Word-boundary match only: a short label like "W1" must not
     // mangle unrelated tokens ("SW1", "PWM1", "W10").

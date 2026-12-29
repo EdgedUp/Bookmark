@@ -53,6 +53,9 @@ export interface PathTabProps {
   voltageRailsOnly: boolean; setVoltageRailsOnly: (v: boolean) => void;
   powerTree: PowerTreeResult | null;
   redact?: boolean;
+  removedRefDes?: readonly string[];
+  jumperCount?: number;
+  scenarioName?: string | null;
   onRunTree: (rootOverride?: string) => void;
   onAutoInput: () => void;
   onRunAllTrees: () => void;
@@ -478,7 +481,7 @@ export function PathTab(p: PathTabProps) {
                 <button
                   type="button"
                   className={btnCls}
-                  onClick={() => p.onCopy(serializePowerTreeReport(p.graph, p.powerTree!, { redact: p.redact }))}
+                  onClick={() => p.onCopy(serializePowerTreeReport(p.graph, p.powerTree!, { redact: p.redact, removedRefDes: p.removedRefDes, jumperCount: p.jumperCount, scenarioName: p.scenarioName }))}
                 >
                   <Copy className="h-3 w-3" /> Copy
                 </button>
@@ -488,7 +491,7 @@ export function PathTab(p: PathTabProps) {
                   onClick={() => {
                     const stem = p.redact ? 'power-tree' : safeFileStem(p.powerTree!.rootLabel || 'power-tree');
                     downloadTextFile(
-                      serializePowerTreeCsv(p.graph, p.powerTree!, { redact: p.redact }),
+                      serializePowerTreeCsv(p.graph, p.powerTree!, { redact: p.redact, removedRefDes: p.removedRefDes, jumperCount: p.jumperCount, scenarioName: p.scenarioName }),
                       `${stem}-rails.csv`,
                       'text/csv;charset=utf-8',
                       { policy: { redacted: Boolean(p.redact), classification: 'Internal' } },
@@ -503,7 +506,7 @@ export function PathTab(p: PathTabProps) {
                   onClick={() => {
                     const stem = p.redact ? 'power-tree' : safeFileStem(p.powerTree!.rootLabel || 'power-tree');
                     downloadTextFile(
-                      serializePowerTreeJson(p.graph, p.powerTree!, { redact: p.redact }),
+                      serializePowerTreeJson(p.graph, p.powerTree!, { redact: p.redact, removedRefDes: p.removedRefDes, jumperCount: p.jumperCount, scenarioName: p.scenarioName }),
                       `${stem}-tree.json`,
                       'application/json',
                       { policy: { redacted: Boolean(p.redact), classification: 'Internal' } },

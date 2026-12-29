@@ -33,6 +33,9 @@ export interface VirtualDepopControls {
   /** Stage 4: active scenario name (session-only; clears on board
    *  swap, restore-all, or any manual removal change). */
   scenarioName?: string | null;
+  scenarioNote?: string | null;
+  /** Resolved white-wire what-if jumpers (Stage 3B toggle ON). */
+  jumperCount?: number;
   /** Save current manual set + Rework sync toggles as scenario JSON. */
   onSaveScenario?: (name: string, note: string) => void;
   /** Load a scenario JSON file (allowed with zero removals). */
