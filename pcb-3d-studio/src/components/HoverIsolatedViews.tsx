@@ -88,6 +88,10 @@ export function HoverSelectionCard({
   onPromoteSelectedToRework,
   crossProbeLabel = null,
   onOpenCrossProbe,
+  tracePowerLabel = null,
+  onTracePower,
+  hasRouteSnapshot = false,
+  onRouteSnapshot,
 }: {
   hasBoard: boolean;
   onClose: () => void;
@@ -102,6 +106,10 @@ export function HoverSelectionCard({
   onPromoteSelectedToRework?: () => void;
   crossProbeLabel?: string | null;
   onOpenCrossProbe?: () => void;
+  tracePowerLabel?: string | null;
+  onTracePower?: () => void;
+  hasRouteSnapshot?: boolean;
+  onRouteSnapshot?: () => void;
 }) {
   const selection = useViewerStore((s) => s.selection);
   const hovered = useViewerStore((s) => s.hovered);
@@ -148,6 +156,9 @@ export function HoverSelectionCard({
         onPromoteToRework={selection ? onPromoteSelectedToRework : undefined}
         crossProbeLabel={selection ? crossProbeLabel : null}
         onOpenCrossProbe={selection ? onOpenCrossProbe : undefined}
+        tracePowerLabel={selection ? tracePowerLabel : null}
+        onTracePower={selection ? onTracePower : undefined}
+        onRouteSnapshot={selection && hasRouteSnapshot ? onRouteSnapshot : undefined}
       />
     </div>
   );

@@ -107,3 +107,78 @@ export function resolveToastDisplay(
   if (toasts !== undefined) return toasts.length > 0 ? 'queue' : 'none';
   return legacyMessage ? 'legacy' : 'none';
 }
+
+/* ------------------------------------------------------ toast history */
+
+/**
+ * Session-only notification history (UI Batch 3A). Only warn/error
+ * and actionable toasts are retained — plain info confirmations are
+ * noise once dismissed. Never persisted.
+ */
+export interface ToastHistoryEntry {
+  id: number;
+  msg: string;
+  kind: ToastKind;
+  /** Epoch ms when the toast was shown (refreshed on dedupe). */
+  timestamp: number;
+  actionable: boolean;
+  read: boolean;
+}
+
+export const TOAST_HISTORY_CAP = 50;
+
+export function shouldRecordToastHistory(item: ToastItem): boolean {
+  return item.kind === 'warn' || item.kind === 'error' || Boolean(item.action);
+}
+
+/**
+ * Append to history (newest first), deduping an identical
+ * (msg, kind) entry by refreshing it to the top as unread, then
+ * cap the ring buffer. Returns the input unchanged when the toast
+ * is not history-worthy.
+ */
+export function appendToastHistory(
+  history: readonly ToastHistoryEntry[],
+  item: ToastItem,
+  timestamp: number,
+  cap: number = TOAST_HISTORY_CAP,
+): ToastHistoryEntry[] {
+  if (!shouldRecordToastHistory(item)) return [...history];
+  const entry: ToastHistoryEntry = {
+    id: item.id,
+    msg: item.msg,
+    kind: item.kind,
+    timestamp,
+    actionable: Boolean(item.action),
+    read: false,
+  };
+  const kept = history.filter(
+    (e) => !(e.msg === entry.msg && e.kind === entry.kind),
+  );
+  return [entry, ...kept].slice(0, Math.max(1, cap));
+}
+
+export function unreadToastHistoryCount(
+  history: readonly ToastHistoryEntry[],
+): number {
+  return history.filter(
+    (e) => !e.read && (e.kind === 'warn' || e.kind === 'error'),
+  ).length;
+}
+
+export function markToastHistoryRead(
+  history: readonly ToastHistoryEntry[],
+): ToastHistoryEntry[] {
+  if (history.every((e) => e.read)) return [...history];
+  return history.map((e) => (e.read ? e : { ...e, read: true }));
+}
+
+export type ToastHistoryFilter = 'all' | 'warn-error';
+
+export function filterToastHistory(
+  history: readonly ToastHistoryEntry[],
+  filter: ToastHistoryFilter,
+): ToastHistoryEntry[] {
+  if (filter === 'all') return [...history];
+  return history.filter((e) => e.kind === 'warn' || e.kind === 'error');
+}

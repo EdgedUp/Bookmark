@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Compass,
   Eye,
   EyeOff,
@@ -126,19 +127,38 @@ export function ViewportDock({
 }: ViewportDockProps) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [depopOpen, setDepopOpen] = useState(false);
+  // Mobile (<=640px) grouped menus; desktop pill bar unchanged.
+  const [mobileMenu, setMobileMenu] = useState<'view' | 'display' | 'tools' | null>(null);
   const helpRef = useRef<HTMLDivElement>(null);
   const helpBtnRef = useRef<HTMLButtonElement>(null);
   const depopRef = useRef<HTMLDivElement>(null);
   const depopBtnRef = useRef<HTMLButtonElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const mobileMenuBtnRefs = useRef<Partial<Record<'view' | 'display' | 'tools', HTMLButtonElement | null>>>({});
 
   // Help and What-If popovers are mutually exclusive; both trap
   // focus, close on click-outside, and own Escape in capture phase
   // (stopPropagation) so Esc closes the popover, not the selection.
   useFocusTrap(helpRef, helpOpen);
   useFocusTrap(depopRef, depopOpen);
+  useFocusTrap(mobileMenuRef, mobileMenu !== null);
+
+  const closeHelp = (returnFocus = true) => {
+    setHelpOpen(false);
+    if (returnFocus) helpBtnRef.current?.focus();
+  };
+  const closeDepop = (returnFocus = true) => {
+    setDepopOpen(false);
+    if (returnFocus) depopBtnRef.current?.focus();
+  };
+  const closeMobileMenu = (returnFocus = true) => {
+    const open = mobileMenu;
+    setMobileMenu(null);
+    if (returnFocus && open) mobileMenuBtnRefs.current[open]?.focus();
+  };
 
   useEffect(() => {
-    if (!helpOpen && !depopOpen) return;
+    if (!helpOpen && !depopOpen && !mobileMenu) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -157,13 +177,24 @@ export function ViewportDock({
       ) {
         setDepopOpen(false);
       }
+      if (
+        mobileMenu &&
+        mobileMenuRef.current &&
+        !mobileMenuRef.current.contains(target) &&
+        !Object.values(mobileMenuBtnRefs.current).some(
+          (btn) => btn && btn.contains(target),
+        )
+      ) {
+        setMobileMenu(null);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        setHelpOpen(false);
-        setDepopOpen(false);
+        if (helpOpen) closeHelp();
+        if (depopOpen) closeDepop();
+        if (mobileMenu) closeMobileMenu();
       }
     };
     window.addEventListener('mousedown', onDown);
@@ -172,19 +203,31 @@ export function ViewportDock({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [helpOpen, depopOpen]);
+  }, [helpOpen, depopOpen, mobileMenu]);
 
   const toggleHelp = () => {
     setDepopOpen(false);
+    setMobileMenu(null);
     setHelpOpen((v) => !v);
   };
   const toggleDepop = () => {
     setHelpOpen(false);
+    setMobileMenu(null);
     setDepopOpen((v) => !v);
   };
   const openDepop = () => {
     setHelpOpen(false);
+    setMobileMenu(null);
     setDepopOpen(true);
+  };
+  const toggleMobileMenu = (menu: 'view' | 'display' | 'tools') => {
+    setHelpOpen(false);
+    setDepopOpen(false);
+    setMobileMenu((v) => (v === menu ? null : menu));
+  };
+  const runMobileAction = (fn: () => void) => {
+    setMobileMenu(null);
+    fn();
   };
   const { visible: visibleChips, overflow: overflowChips } =
     capModeChips(modeChips);
@@ -192,6 +235,11 @@ export function ViewportDock({
   const baseBtn =
     'inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-full px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:px-2';
   const inactiveBtn = 'text-slate-200 hover:bg-slate-800 hover:text-white';
+  // Desktop grouped controls collapse into mobile menus <=640px;
+  // Clear + What-If stay visible on the bar at every width.
+  const desktopBtn = `${baseBtn} hidden sm:inline-flex`;
+  const menuItemBtn =
+    'flex min-h-[28px] w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium text-slate-200 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400';
 
   return (
     <div className="flex flex-col items-center gap-1">
@@ -251,6 +299,7 @@ export function ViewportDock({
           )}
         </div>
       )}
+    <div className="relative flex max-w-[96vw] justify-center">
     <div
       id="viewportDock"
       role="toolbar"
@@ -258,12 +307,30 @@ export function ViewportDock({
       data-camera-nav-ignore
       className="dock-scroll pointer-events-auto relative flex max-w-[96vw] flex-nowrap items-center justify-start gap-0.5 overflow-x-auto rounded-full border border-slate-700/80 bg-slate-900/90 px-1.5 py-1 text-[11px] text-slate-200 shadow-2xl backdrop-blur sm:justify-center sm:px-2"
     >
-      {/* Group 1: Camera */}
+
+      {/* Mobile grouped menus (<=640px); Clear + What-If stay visible */}
+      {(['view', 'display', 'tools'] as const).map((menu) => (
+        <button
+          key={menu}
+          ref={(el) => { mobileMenuBtnRefs.current[menu] = el; }}
+          type="button"
+          data-testid={`dock-mobile-${menu}-btn`}
+          aria-haspopup="menu"
+          aria-expanded={mobileMenu === menu}
+          onClick={() => toggleMobileMenu(menu)}
+          className={`${baseBtn} ${inactiveBtn} capitalize sm:hidden ${mobileMenu === menu ? 'bg-slate-800 text-cyan-300' : ''}`}
+        >
+          {menu === 'view' ? 'View' : menu === 'display' ? 'Display' : 'Tools'}
+          <ChevronDown className="h-3 w-3 opacity-70" />
+        </button>
+      ))}
+
+      {/* Group 1: Camera (desktop) */}
       <button
         id="viewTopBtn"
         type="button"
         onClick={() => onSetView('top')}
-        className={`${baseBtn} ${inactiveBtn}`}
+        className={`${desktopBtn} ${inactiveBtn}`}
         title="Top view (T)"
       >
         Top
@@ -272,7 +339,7 @@ export function ViewportDock({
         id="viewBottomBtn"
         type="button"
         onClick={() => onSetView('bottom')}
-        className={`${baseBtn} ${inactiveBtn}`}
+        className={`${desktopBtn} ${inactiveBtn}`}
         title="Bottom view (B)"
       >
         Bot
@@ -281,7 +348,7 @@ export function ViewportDock({
         id="viewIsoBtn"
         type="button"
         onClick={() => onSetView('iso')}
-        className={`${baseBtn} ${inactiveBtn}`}
+        className={`${desktopBtn} ${inactiveBtn}`}
         title="Isometric view (I)"
       >
         Iso
@@ -290,7 +357,7 @@ export function ViewportDock({
         id="cameraResetBtn"
         type="button"
         onClick={onResetView}
-        className={`${baseBtn} ${inactiveBtn}`}
+        className={`${desktopBtn} ${inactiveBtn}`}
         title="Fit board or focus selection (F)"
         aria-label="Reset camera view"
       >
@@ -298,7 +365,7 @@ export function ViewportDock({
         <span className="hidden sm:inline">Fit</span>
       </button>
 
-      <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
+      <span aria-hidden="true" className="mx-0.5 hidden h-4 w-px bg-slate-700/80 sm:block" />
 
       {/* Group 2: Display / Inspection */}
       <button
@@ -306,7 +373,7 @@ export function ViewportDock({
         type="button"
         aria-pressed={xray}
         onClick={onToggleXray}
-        className={`${baseBtn} ${
+        className={`${desktopBtn} ${
           xray ? 'bg-cyan-950/70 text-cyan-300 ring-1 ring-inset ring-cyan-500/60' : inactiveBtn
         }`}
         title="Toggle X-Ray translucency mode (X)"
@@ -319,7 +386,7 @@ export function ViewportDock({
         type="button"
         aria-pressed={bareBoard}
         onClick={onToggleBareBoard}
-        className={`${baseBtn} ${
+        className={`${desktopBtn} ${
           bareBoard ? 'bg-amber-950/70 text-amber-200 ring-1 ring-inset ring-amber-500/60' : inactiveBtn
         }`}
         title="Hide all components to inspect the bare PCB (Shift+B)"
@@ -332,7 +399,7 @@ export function ViewportDock({
         type="button"
         aria-pressed={appearanceOpen}
         onClick={onToggleAppearance}
-        className={`${baseBtn} ${
+        className={`${desktopBtn} ${
           appearanceOpen ? 'bg-cyan-950/70 text-cyan-300 ring-1 ring-inset ring-cyan-500/60' : inactiveBtn
         }`}
         title="Solder mask, pad finish, lighting & inspection presets"
@@ -345,7 +412,7 @@ export function ViewportDock({
         type="button"
         aria-pressed={sectionOpen}
         onClick={onToggleSection}
-        className={`${baseBtn} ${
+        className={`${desktopBtn} ${
           sectionOpen ? 'bg-cyan-950/70 text-cyan-300 ring-1 ring-inset ring-cyan-500/60' : inactiveBtn
         }`}
         title="Layer explode & cross-section clipping plane"
@@ -354,7 +421,7 @@ export function ViewportDock({
         <span className="hidden md:inline">Section</span>
       </button>
 
-      <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
+      <span aria-hidden="true" className="mx-0.5 hidden h-4 w-px bg-slate-700/80 sm:block" />
 
       {/* Group 3: Canvas Interaction Tools + Help */}
       <button
@@ -362,7 +429,7 @@ export function ViewportDock({
         type="button"
         aria-pressed={measureMode}
         onClick={onToggleMeasureMode}
-        className={`${baseBtn} ${
+        className={`${desktopBtn} ${
           measureMode ? 'bg-amber-950/70 text-amber-200 ring-1 ring-inset ring-amber-500/60' : inactiveBtn
         }`}
         title="Toggle point-to-point 3D measurement mode (M)"
@@ -375,7 +442,7 @@ export function ViewportDock({
         type="button"
         aria-pressed={pinMode}
         onClick={onTogglePinMode}
-        className={`${baseBtn} ${
+        className={`${desktopBtn} ${
           pinMode ? 'bg-emerald-950/70 text-emerald-200 ring-1 ring-inset ring-emerald-500/60' : inactiveBtn
         }`}
         title="Click-to-pin 3D callout note on any part, pin, or net"
@@ -385,7 +452,7 @@ export function ViewportDock({
       </button>
       {(depopItems.length > 0 || depopScenarioName) && (
         <>
-          <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
+          <span aria-hidden="true" className="mx-0.5 hidden h-4 w-px bg-slate-700/80 sm:block" />
           <button
             ref={depopBtnRef}
             id="virtualDepopBadgeBtn"
@@ -396,15 +463,20 @@ export function ViewportDock({
             className={`${baseBtn} bg-rose-950/75 font-semibold text-rose-200 ring-1 ring-inset ring-rose-500/70 hover:bg-rose-900/80`}
             title="What-if: virtually removed parts (Clear does not restore these)"
           >
-            {depopItems.length > 0
-              ? `What-If: ${depopItems.length} removed`
-              : `What-If: ${depopScenarioName}`}
+            <span className="sm:hidden">
+              {depopItems.length > 0 ? `What-If ${depopItems.length}` : 'What-If'}
+            </span>
+            <span className="hidden sm:inline">
+              {depopItems.length > 0
+                ? `What-If: ${depopItems.length} removed`
+                : `What-If: ${depopScenarioName}`}
+            </span>
           </button>
         </>
       )}
       {onClearVisuals && (
         <>
-          <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
+          <span aria-hidden="true" className="mx-0.5 hidden h-4 w-px bg-slate-700/80 sm:block" />
           <button
             id="clearVisualsBtn"
             type="button"
@@ -445,7 +517,7 @@ export function ViewportDock({
         aria-haspopup="dialog"
         aria-label="Controls and shortcuts"
         onClick={toggleHelp}
-        className={`${baseBtn} ml-auto ${
+        className={`${desktopBtn} ml-auto ${
           helpOpen ? 'bg-slate-800 text-cyan-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
         }`}
         title="Mouse controls & keyboard shortcuts"
@@ -453,6 +525,7 @@ export function ViewportDock({
         <HelpCircle className="h-3.5 w-3.5" />
       </button>
 
+    </div>
       {depopOpen && (depopItems.length > 0 || depopScenarioName) && (
         <div
           ref={depopRef}
@@ -467,7 +540,7 @@ export function ViewportDock({
             </span>
             <button type="button" aria-label="Close what-if popover"
               className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-              onClick={() => setDepopOpen(false)}>
+              onClick={() => closeDepop()}>
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -547,7 +620,7 @@ export function ViewportDock({
             </span>
             <button
               type="button"
-              onClick={() => setHelpOpen(false)}
+              onClick={() => closeHelp()}
               className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               aria-label="Close controls help"
             >
@@ -584,6 +657,58 @@ export function ViewportDock({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {mobileMenu && (
+        <div
+          ref={mobileMenuRef}
+          role="menu"
+          aria-label={`Viewport ${mobileMenu} menu`}
+          data-testid={`dock-mobile-${mobileMenu}-menu`}
+          className={`absolute bottom-full z-30 mb-2 w-52 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 text-left shadow-2xl backdrop-blur sm:hidden ${
+            mobileMenu === 'view' ? 'left-0' : mobileMenu === 'display' ? 'left-1/2 -translate-x-1/2' : 'right-0'
+          }`}
+        >
+          {mobileMenu === 'view' && (
+            <>
+              <button type="button" role="menuitem" className={menuItemBtn} onClick={() => runMobileAction(() => onSetView('top'))}>Top view</button>
+              <button type="button" role="menuitem" className={menuItemBtn} onClick={() => runMobileAction(() => onSetView('bottom'))}>Bottom view</button>
+              <button type="button" role="menuitem" className={menuItemBtn} onClick={() => runMobileAction(() => onSetView('iso'))}>Isometric view</button>
+              <button type="button" role="menuitem" className={menuItemBtn} onClick={() => runMobileAction(onResetView)}>
+                <Maximize2 className="h-3.5 w-3.5" /> Fit / focus
+              </button>
+            </>
+          )}
+          {mobileMenu === 'display' && (
+            <>
+              <button type="button" role="menuitem" aria-pressed={xray} className={menuItemBtn} onClick={() => runMobileAction(onToggleXray)}>
+                <Eye className="h-3.5 w-3.5" /> X-Ray {xray ? '· on' : ''}
+              </button>
+              <button type="button" role="menuitem" aria-pressed={bareBoard} className={menuItemBtn} onClick={() => runMobileAction(onToggleBareBoard)}>
+                <EyeOff className="h-3.5 w-3.5" /> Bare Board {bareBoard ? '· on' : ''}
+              </button>
+              <button type="button" role="menuitem" aria-pressed={appearanceOpen} className={menuItemBtn} onClick={() => runMobileAction(onToggleAppearance)}>
+                <Palette className="h-3.5 w-3.5" /> Finish
+              </button>
+              <button type="button" role="menuitem" aria-pressed={sectionOpen} className={menuItemBtn} onClick={() => runMobileAction(onToggleSection)}>
+                <Scissors className="h-3.5 w-3.5" /> Section
+              </button>
+            </>
+          )}
+          {mobileMenu === 'tools' && (
+            <>
+              <button type="button" role="menuitem" aria-pressed={measureMode} className={menuItemBtn} onClick={() => runMobileAction(onToggleMeasureMode)}>
+                <Compass className="h-3.5 w-3.5" /> Measure {measureMode ? '· on' : ''}
+              </button>
+              <button type="button" role="menuitem" aria-pressed={pinMode} className={menuItemBtn} onClick={() => runMobileAction(onTogglePinMode)}>
+                <MapPin className="h-3.5 w-3.5" /> Pin Note {pinMode ? '· on' : ''}
+              </button>
+              <button type="button" role="menuitem" className={menuItemBtn} onClick={() => { setMobileMenu(null); toggleHelp(); }}>
+                <HelpCircle className="h-3.5 w-3.5" /> Controls &amp; Shortcuts
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

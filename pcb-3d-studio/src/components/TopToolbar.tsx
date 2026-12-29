@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   Box,
+  Copy,
   ChevronDown,
   Download,
   Film,
@@ -19,6 +21,13 @@ import type { ExportKind } from '../plugins/search/commandParser';
 import { formatCompactCount } from '../core/conversionDiagnostics';
 import type { PcbThemeMode } from '../utils/themeSync';
 import { redactionPillLabel } from '../utils/toolNavigation';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import {
+  filterToastHistory,
+  unreadToastHistoryCount,
+  type ToastHistoryEntry,
+  type ToastHistoryFilter,
+} from '../utils/toastQueue';
 
 export interface TopToolbarProps {
   boardName: string;
@@ -52,6 +61,11 @@ export interface TopToolbarProps {
   /** Load a What-If scenario via App's shared file input;
    *  reachable on a fresh board with zero removals. */
   onLoadWhatIfScenario?: () => void;
+  /** Session notification history (warn/error/actionable only). */
+  toastHistory?: readonly ToastHistoryEntry[];
+  onToastHistoryOpen?: () => void;
+  onClearToastHistory?: () => void;
+  onCopyToastHistory?: (msg: string) => void;
 }
 
 const EXPORT_ITEMS: Array<{ kind: ExportKind; label: string; group: string }> = [
@@ -94,21 +108,43 @@ export function TopToolbar({
   crossProbeLabel = null,
   onOpenCrossProbe,
   onLoadWhatIfScenario,
+  toastHistory = [],
+  onToastHistoryOpen,
+  onClearToastHistory,
+  onCopyToastHistory,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
   const overflowRef = useRef<HTMLDivElement>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [overflowOpen, setOverflowOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<ToastHistoryFilter>('all');
+  const historyRef = useRef<HTMLDivElement>(null);
+  const historyBtnRef = useRef<HTMLButtonElement>(null);
+  const unreadHistory = unreadToastHistoryCount(toastHistory);
+  const visibleHistory = filterToastHistory(toastHistory, historyFilter);
+  useFocusTrap(historyRef, historyOpen);
+  const closeHistory = (returnFocus = true) => {
+    setHistoryOpen(false);
+    if (returnFocus) historyBtnRef.current?.focus();
+  };
 
   useEffect(() => {
-    if (!exportOpen && !overflowOpen) return;
+    if (!exportOpen && !overflowOpen && !historyOpen) return;
     const onDown = (e: MouseEvent) => {
       if (exportOpen && exportRef.current && !exportRef.current.contains(e.target as Node)) {
         setExportOpen(false);
       }
       if (overflowOpen && overflowRef.current && !overflowRef.current.contains(e.target as Node)) {
         setOverflowOpen(false);
+      }
+      if (
+        historyOpen && historyRef.current
+        && !historyRef.current.contains(e.target as Node)
+        && (!historyBtnRef.current || !historyBtnRef.current.contains(e.target as Node))
+      ) {
+        setHistoryOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
@@ -117,6 +153,7 @@ export function TopToolbar({
         e.stopPropagation();
         setExportOpen(false);
         setOverflowOpen(false);
+        if (historyOpen) closeHistory();
       }
     };
     window.addEventListener('mousedown', onDown);
@@ -125,7 +162,7 @@ export function TopToolbar({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [exportOpen, overflowOpen]);
+  }, [exportOpen, overflowOpen, historyOpen]);
 
   return (
     <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-2 text-[12px] text-slate-200 sm:gap-3 sm:px-3">
@@ -286,6 +323,7 @@ export function TopToolbar({
             data-testid="redaction-pill"
             onClick={() => {
               setOverflowOpen(false);
+              setHistoryOpen(false);
               setExportOpen(true);
               // Focus the stable-id redaction toggle once rendered.
               window.setTimeout(() => {
@@ -311,6 +349,126 @@ export function TopToolbar({
           <span className="hidden lg:inline">Share</span>
         </button>
 
+
+        {/* Notification history (warn/error/actionable, session-only) */}
+        <div className="relative">
+          <button
+            ref={historyBtnRef}
+            id="toastHistoryBtn"
+            type="button"
+            data-testid="toast-history-btn"
+            aria-haspopup="dialog"
+            aria-expanded={historyOpen}
+            aria-label={unreadHistory > 0
+              ? `Notification history, ${unreadHistory} unread warning${unreadHistory === 1 ? '' : 's'}`
+              : 'Notification history'}
+            title="Notification history (warnings, errors & actionable notices)"
+            onClick={() => {
+              setExportOpen(false);
+              setOverflowOpen(false);
+              setHistoryOpen((v) => {
+                if (!v) onToastHistoryOpen?.();
+                return !v;
+              });
+            }}
+            className={`relative inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-md border p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+              historyOpen
+                ? 'border-cyan-500 bg-cyan-950/60 text-cyan-200'
+                : 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+            }`}
+          >
+            <Bell className="h-3.5 w-3.5" />
+            {unreadHistory > 0 && (
+              <span
+                data-testid="toast-history-unread"
+                className="absolute -right-1 -top-1 min-w-[16px] rounded-full bg-rose-600 px-1 text-center font-mono text-[11px] font-bold leading-4 text-white"
+              >
+                {unreadHistory > 99 ? '99+' : unreadHistory}
+              </span>
+            )}
+          </button>
+          {historyOpen && (
+            <div
+              ref={historyRef}
+              role="dialog"
+              aria-label="Notification history"
+              data-testid="toast-history-popover"
+              className="absolute right-0 top-full z-40 mt-1.5 w-80 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-700 bg-slate-900 p-2.5 text-[12px] shadow-2xl"
+            >
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                  Notifications
+                </span>
+                <span className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-pressed={historyFilter === 'all'}
+                    onClick={() => setHistoryFilter('all')}
+                    className={`min-h-[28px] rounded border px-1.5 py-0.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${historyFilter === 'all' ? 'border-cyan-500 bg-cyan-950/60 text-cyan-200' : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={historyFilter === 'warn-error'}
+                    onClick={() => setHistoryFilter('warn-error')}
+                    className={`min-h-[28px] rounded border px-1.5 py-0.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${historyFilter === 'warn-error' ? 'border-cyan-500 bg-cyan-950/60 text-cyan-200' : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+                  >
+                    Warn+Error
+                  </button>
+                  <button
+                    type="button"
+                    disabled={toastHistory.length === 0}
+                    onClick={() => onClearToastHistory?.()}
+                    className="min-h-[28px] rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  >
+                    Clear
+                  </button>
+                </span>
+              </div>
+              {visibleHistory.length === 0 ? (
+                <p className="px-1 py-2 text-[11px] text-slate-400">
+                  No {historyFilter === 'all' ? '' : 'warning/error '}notifications this session.
+                </p>
+              ) : (
+                <div className="max-h-72 space-y-1 overflow-y-auto">
+                  {visibleHistory.map((entry) => (
+                    <div
+                      key={`${entry.id}-${entry.timestamp}`}
+                      data-history-kind={entry.kind}
+                      className={`flex items-start gap-2 rounded-lg border px-2 py-1.5 ${
+                        entry.kind === 'error'
+                          ? 'border-rose-700/60 bg-rose-950/50'
+                          : entry.kind === 'warn'
+                            ? 'border-amber-700/60 bg-amber-950/50'
+                            : 'border-slate-700 bg-slate-800/60'
+                      }`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[11px] leading-snug text-slate-100">{entry.msg}</span>
+                        <span className="mt-0.5 block text-[11px] text-slate-400">
+                          {entry.kind}{entry.actionable ? ' · actionable' : ''} · {new Date(entry.timestamp).toLocaleTimeString()}
+                        </span>
+                      </span>
+                      {onCopyToastHistory && (
+                        <button
+                          type="button"
+                          aria-label="Copy notification message"
+                          title="Copy message (redaction policy applies)"
+                          onClick={() => onCopyToastHistory(entry.msg)}
+                          className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-700 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Export dropdown */}
         <div ref={exportRef} className="relative">
           <button
@@ -321,6 +479,7 @@ export function TopToolbar({
             aria-expanded={exportOpen}
             onClick={() => {
               setOverflowOpen(false);
+              setHistoryOpen(false);
               setExportOpen((v) => !v);
             }}
             className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
@@ -428,6 +587,7 @@ export function TopToolbar({
             aria-label="More actions"
             onClick={() => {
               setExportOpen(false);
+              setHistoryOpen(false);
               setOverflowOpen((v) => !v);
             }}
             className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-md border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"

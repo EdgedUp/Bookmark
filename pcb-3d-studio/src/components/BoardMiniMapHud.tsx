@@ -112,6 +112,10 @@ export interface BoardMiniMapHudProps {
   onPanToWorldXZ: (x: number, z: number) => void;
   activeMarkerMm?: { xMm: number; yMm: number; label: string; color?: string } | null;
   selectedMarkerMm?: { xMm: number; yMm: number; label: string } | null;
+  /** Existing silkscreen RefDes label state (Appearance); the HUD
+   *  link toggles the same state, never a duplicate. */
+  silkscreenLabelsVisible?: boolean;
+  onToggleSilkscreenLabels?: (on: boolean) => void;
 }
 
 const SVG_W = 138;
@@ -131,6 +135,8 @@ export function BoardMiniMapHud({
   onPanToWorldXZ,
   activeMarkerMm,
   selectedMarkerMm,
+  silkscreenLabelsVisible = false,
+  onToggleSilkscreenLabels,
 }: BoardMiniMapHudProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [pose, setPose] = useState<MiniMapCameraPose | null>(null);
@@ -266,6 +272,22 @@ export function BoardMiniMapHud({
         <span className="font-mono text-[11px] font-normal text-slate-400">
           {Math.round(spanX * 1000)}×{Math.round(spanZ * 1000)} mm
         </span>
+        {onToggleSilkscreenLabels && (
+          <button
+            type="button"
+            data-testid="minimap-labels-toggle"
+            aria-pressed={silkscreenLabelsVisible}
+            title="Toggle 3D silkscreen RefDes labels (same setting as Appearance)"
+            onClick={() => onToggleSilkscreenLabels(!silkscreenLabelsVisible)}
+            className={`inline-flex min-h-[28px] items-center rounded px-1.5 text-[11px] font-medium normal-case focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+              silkscreenLabelsVisible
+                ? 'bg-cyan-950/70 text-cyan-300'
+                : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+            }`}
+          >
+            Labels
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setCollapsed(true)}

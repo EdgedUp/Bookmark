@@ -17,6 +17,9 @@ import {
   ArrowLeft,
   PanelRightClose,
   PanelRightOpen,
+  Pin,
+  PinOff,
+  Search,
   ChevronsLeftRight,
   ChevronsRightLeft,
   Presentation,
@@ -40,6 +43,14 @@ import {
   resolveWorkspaceTab,
   shouldHandleToolBack,
 } from '../utils/toolNavigation';
+import {
+  filterWorkspaceTools,
+  loadToolPrefs,
+  recordRecentTool,
+  saveToolPrefs,
+  togglePinnedTool,
+  type ToolPrefs,
+} from '../utils/toolPrefs';
 import {
   DRAWER_COMPACT_WIDTH,
   DRAWER_MAX_WIDTH,
@@ -119,6 +130,25 @@ export function WorkspaceInspector({
   children,
 }: WorkspaceInspectorProps) {
   const [allToolsOpen, setAllToolsOpen] = useState(false);
+  const [toolFilter, setToolFilter] = useState('');
+  const [toolPrefs, setToolPrefs] = useState<ToolPrefs>(loadToolPrefs);
+  const toolFilterRef = useRef<HTMLInputElement>(null);
+  // Recent tools: record every active-tab change (rail, digits,
+  // Ctrl+K, All Tools) and persist best-effort.
+  useEffect(() => {
+    setToolPrefs((prev) => {
+      const next = recordRecentTool(prev, activeTab);
+      if (next !== prev) saveToolPrefs(next);
+      return next;
+    });
+  }, [activeTab]);
+  const togglePin = (tab: PluginTabId) => {
+    setToolPrefs((prev) => {
+      const next = togglePinnedTool(prev, tab);
+      saveToolPrefs(next);
+      return next;
+    });
+  };
   // Mobile (<=640px): inspector is a dismissible bottom sheet.
   const [isMobile, setIsMobile] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth <= 640,
@@ -202,7 +232,14 @@ export function WorkspaceInspector({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        // Esc clears a non-empty filter first, then closes.
+        if (toolFilter) {
+          setToolFilter('');
+          toolFilterRef.current?.focus();
+          return;
+        }
         setAllToolsOpen(false);
+        allToolsBtnRef.current?.focus();
       }
     };
     window.addEventListener('mousedown', onDown);
@@ -211,7 +248,7 @@ export function WorkspaceInspector({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [allToolsOpen]);
+  }, [allToolsOpen, toolFilter]);
 
   const handleWorkspaceClick = (wsId: WorkspaceId) => {
     if (sidebarOpen && activeWorkspace.id === wsId) {
@@ -221,6 +258,76 @@ export function WorkspaceInspector({
     const ws = WORKSPACES.find((w) => w.id === wsId) ?? activeWorkspace;
     onSelectTab(resolveWorkspaceTab(lastTabByWorkspace, ws));
   };
+
+
+  const renderToolRow = (tool: (typeof ALL_WORKSPACE_TOOLS)[number]) => {
+    const Icon = TOOL_ICONS[tool.id];
+    const isActive = activeTab === tool.id;
+    const isPinned = toolPrefs.pinned.includes(tool.id);
+    return (
+      <div
+        key={tool.id}
+        className={`flex min-h-[28px] w-full items-start gap-1 rounded-lg px-1 py-1 transition-colors ${
+          isActive ? 'bg-cyan-950/60 text-cyan-200' : 'text-slate-200 hover:bg-slate-800'
+        }`}
+      >
+        <button
+          type="button"
+          role="menuitem"
+          data-all-tools-item={tool.id}
+          onClick={() => {
+            setAllToolsOpen(false);
+            onSelectTab(tool.id);
+          }}
+          className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        >
+          <Icon className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${isActive ? 'text-cyan-300' : 'text-slate-400'}`} />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5 text-[11px] font-medium leading-tight">
+              <span>{tool.label}</span>
+              {(badges?.toolDots?.[tool.id] ?? []).map((dot) => (
+                <span
+                  key={dot}
+                  data-tool-dot={dot}
+                  title={`Active: ${dot}`}
+                  aria-label={`Active: ${dot}`}
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    dot === 'removals' ? 'bg-rose-400' : dot === 'rework' ? 'bg-amber-400' : 'bg-cyan-400'
+                  }`}
+                />
+              ))}
+            </span>
+            <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">
+              {tool.description}
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          data-testid={`all-tools-pin-${tool.id}`}
+          aria-pressed={isPinned}
+          aria-label={isPinned ? `Unpin ${tool.label}` : `Pin ${tool.label}`}
+          title={isPinned ? `Unpin ${tool.label}` : `Pin ${tool.label} to All Tools`}
+          onClick={() => togglePin(tool.id)}
+          className={`inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+            isPinned ? 'text-cyan-300' : 'text-slate-500 hover:bg-slate-700 hover:text-slate-200'
+          }`}
+        >
+          {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+    );
+  };
+
+  const filteredTools = filterWorkspaceTools(ALL_WORKSPACE_TOOLS, toolFilter);
+  const filteredIds = new Set(filteredTools.map((t) => t.id));
+  const pinnedTools = toolPrefs.pinned
+    .map((id) => getToolMeta(id))
+    .filter((t) => filteredIds.has(t.id));
+  const recentTools = toolPrefs.recent
+    .filter((id) => id !== activeTab)
+    .map((id) => getToolMeta(id))
+    .filter((t) => filteredIds.has(t.id));
 
   const renderBadge = (wsId: WorkspaceId) => {
     if (!badges) return null;
@@ -472,8 +579,45 @@ export function WorkspaceInspector({
                 </span>
                 <span className="text-[11px] text-slate-400">Keys 1–{WORKSPACES.length} switch workspaces</span>
               </div>
+              <div className="relative mb-2">
+                <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <input
+                  ref={toolFilterRef}
+                  type="text"
+                  value={toolFilter}
+                  onChange={(e) => setToolFilter(e.target.value)}
+                  placeholder="Filter tools…"
+                  aria-label="Filter tools"
+                  data-testid="all-tools-filter"
+                  className="min-h-[28px] w-full rounded-lg border border-slate-700 bg-slate-950/70 py-1 pl-7 pr-2 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                />
+              </div>
+              {pinnedTools.length > 0 && (
+                <div className="mb-2.5" data-testid="all-tools-pinned">
+                  <div className="mb-1 px-1.5 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                    Pinned
+                  </div>
+                  <div className="space-y-0.5">{pinnedTools.map(renderToolRow)}</div>
+                </div>
+              )}
+              {recentTools.length > 0 && (
+                <div className="mb-2.5" data-testid="all-tools-recent">
+                  <div className="mb-1 px-1.5 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                    Recent
+                  </div>
+                  <div className="space-y-0.5">{recentTools.map(renderToolRow)}</div>
+                </div>
+              )}
+              {filteredTools.length === 0 ? (
+                <p className="px-1.5 py-2 text-[11px] text-slate-400">
+                  No tools match “{toolFilter}”. Esc clears the filter.
+                </p>
+              ) : (
               <div className="space-y-2.5">
-                {WORKSPACES.map((ws) => (
+                {WORKSPACES.map((ws) => {
+                  const wsTools = ws.tools.filter((t) => filteredIds.has(t.id));
+                  if (wsTools.length === 0) return null;
+                  return (
                   <div key={ws.id}>
                     <div className="mb-1 flex items-center justify-between px-1.5">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
@@ -482,56 +626,13 @@ export function WorkspaceInspector({
                       <span className="text-[11px] text-slate-400">{ws.subtitle}</span>
                     </div>
                     <div className="space-y-0.5">
-                      {ws.tools.map((tool) => {
-                        const Icon = TOOL_ICONS[tool.id];
-                        const isActive = activeTab === tool.id;
-                        return (
-                          <button
-                            key={tool.id}
-                            type="button"
-                            role="menuitem"
-                            data-all-tools-item={tool.id}
-                            onClick={() => {
-                              setAllToolsOpen(false);
-                              onSelectTab(tool.id);
-                            }}
-                            className={`flex min-h-[28px] w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                              isActive
-                                ? 'bg-cyan-950/60 text-cyan-200'
-                                : 'text-slate-200 hover:bg-slate-800'
-                            }`}
-                          >
-                            <Icon className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${isActive ? 'text-cyan-300' : 'text-slate-400'}`} />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 text-[11px] font-medium leading-tight">
-                                <span>{tool.label}</span>
-                                {(badges?.toolDots?.[tool.id] ?? []).map((dot) => (
-                                  <span
-                                    key={dot}
-                                    data-tool-dot={dot}
-                                    title={`Active: ${dot}`}
-                                    aria-label={`Active: ${dot}`}
-                                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                      dot === 'removals'
-                                        ? 'bg-rose-400'
-                                        : dot === 'rework'
-                                          ? 'bg-amber-400'
-                                          : 'bg-cyan-400'
-                                    }`}
-                                  />
-                                ))}
-                              </div>
-                              <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                                {tool.description}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
+                      {wsTools.map(renderToolRow)}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
+              )}
             </div>
           )}
 

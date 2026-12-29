@@ -100,9 +100,11 @@ import {
 import type { ReworkObstacle, ReworkTravelerSnapshot } from './plugins/rework/reworkRouting';
 import { WorkspaceInspector } from './components/WorkspaceInspector';
 import {
-  dismissToast, enqueueToast, makeToast,
-  type ShowToast, type ToastItem,
+  appendToastHistory, dismissToast, enqueueToast, makeToast,
+  markToastHistoryRead,
+  type ShowToast, type ToastHistoryEntry, type ToastItem,
 } from './utils/toastQueue';
+import { pickTracePowerTarget } from './utils/tracePowerTarget';
 import {
   buildModeChips, resolveWorkspaceTab, workspaceForDigit,
   type ModeChipId,
@@ -312,6 +314,8 @@ export default function App() {
   const toastSeqRef = useRef(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastsRef = useRef<ToastItem[]>([]);
+  // Session-only warn/error/actionable history (Batch 3A).
+  const [toastHistory, setToastHistory] = useState<ToastHistoryEntry[]>([]);
   const scenarioFileInputRef = useRef<HTMLInputElement>(null);
   const handledMeasureSelectRef = useRef(false);
   const clickPointRef = useRef<{ x: number; y: number } | null>(null);
@@ -349,7 +353,7 @@ export default function App() {
     setModelDiagnosticsVersion((v) => v + 1);
   }, []);
   const [pendingFindingDraft, setPendingFindingDraft] = useState<PendingFindingDraft | null>(null);
-  const [connectivityFocus, setConnectivityFocus] = useState<{ netName: string; token: number } | null>(null);
+  const [connectivityFocus, setConnectivityFocus] = useState<{ netName: string; token: number; mode?: 'net' | 'power' } | null>(null);
   const {
     overlaySlot,
     copperIslandOverlay,
@@ -496,6 +500,7 @@ export default function App() {
     const { queue, removedIds } = enqueueToast(toastsRef.current, item);
     toastsRef.current = queue;
     setToasts(queue);
+    setToastHistory((prev) => appendToastHistory(prev, item, Date.now()));
     for (const id of removedIds) {
       const timer = toastTimersRef.current.get(id);
       if (timer !== undefined) {
@@ -1401,9 +1406,11 @@ export default function App() {
     });
   }, [depopControls, showToast]);
   const routeSnapshotExporterRef = useRef<(() => void) | null>(null);
+  const [hasRouteSnapshotExporter, setHasRouteSnapshotExporter] = useState(false);
   const registerRouteSnapshotExporter = useCallback(
     (fn: (() => void) | null) => {
       routeSnapshotExporterRef.current = fn;
+      setHasRouteSnapshotExporter(Boolean(fn));
     },
     [],
   );
@@ -2052,6 +2059,16 @@ export default function App() {
     };
   }, [state.drcActiveViolation]);
 
+  const selectedTracePower = (() => {
+    if (!state.selectedComponentId) return null;
+    const row = state.bomRows.find((r) => r.id === state.selectedComponentId);
+    if (!row) return null;
+    const pins = state.pins.filter(
+      (pin) => pin.componentId === row.id || pin.refDes === row.refDes,
+    );
+    return pickTracePowerTarget(row.refDes, pins);
+  })();
+
   return (
     <div
       className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100"
@@ -2104,6 +2121,14 @@ export default function App() {
           : null}
         onOpenCrossProbe={crossProbeOutbound ? handleOpenInEcadCrossProbe : undefined}
         onLoadWhatIfScenario={requestLoadScenario}
+        toastHistory={toastHistory}
+        onToastHistoryOpen={() => setToastHistory((prev) => markToastHistoryRead(prev))}
+        onClearToastHistory={() => setToastHistory([])}
+        onCopyToastHistory={(msg) => {
+          void copyToClipboard(msg).then((res) => {
+            showToast(copyResultToast(res, 'Notification copied.'));
+          });
+        }}
       />
       {/* Single shared What-If scenario file input (Ctrl+K, toolbar
           overflow, BOM bar, dock popover). Value reset after load
@@ -2814,6 +2839,23 @@ export default function App() {
               ? (state.redactionEnabled ? '' : crossProbeOutbound.label)
               : null}
             onOpenCrossProbe={crossProbeOutbound ? handleOpenInEcadCrossProbe : undefined}
+            tracePowerLabel={selectedTracePower?.target ?? null}
+            onTracePower={selectedTracePower ? () => {
+              setConnectivityFocus({
+                netName: selectedTracePower.target,
+                token: Date.now(),
+                mode: 'power',
+              });
+              state.setActiveTab('connectivity');
+            } : undefined}
+            hasRouteSnapshot={hasRouteSnapshotExporter}
+            onRouteSnapshot={() => {
+              if (routeSnapshotExporterRef.current) {
+                routeSnapshotExporterRef.current();
+              } else {
+                showToast('No active route to snapshot — open Connectivity and run a route first.');
+              }
+            }}
           />
 
           {/* Live Split-Curtain Compare (Bare vs. Assembled) */}
@@ -3321,6 +3363,8 @@ export default function App() {
                   }
                 : null
             }
+            silkscreenLabelsVisible={state.silkscreenLabelsVisible}
+            onToggleSilkscreenLabels={handleToggleSilkscreenLabels}
           />
 
           {/* Drag-and-drop overlay */}
@@ -3845,6 +3889,7 @@ export default function App() {
                     selectionId={state.selection?.id ?? null}
                     focusNetName={connectivityFocus?.netName ?? null}
                     focusRequestToken={connectivityFocus?.token}
+                    focusMode={connectivityFocus?.mode ?? 'net'}
                     xrayActive={state.xray}
                     planePeek={planePeek.controls}
                     removedComponentIds={effectiveRemovedIds}

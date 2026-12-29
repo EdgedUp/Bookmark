@@ -1,7 +1,7 @@
 import type { ElementInfo } from '@boardui/viewer';
 import {
-  Copy, Crosshair, ExternalLink, EyeOff, Highlighter, MapPin,
-  RotateCcw, Ruler, Wrench, X,
+  Camera, Copy, Crosshair, ExternalLink, EyeOff, Highlighter, MapPin,
+  Network, RotateCcw, Ruler, Wrench, X,
 } from 'lucide-react';
 import type { FormattedElementCoords } from '../utils/exportPipeline';
 
@@ -24,6 +24,12 @@ export interface ElementDetailsCardProps {
   onPromoteToRework?: () => void;
   crossProbeLabel?: string | null;
   onOpenCrossProbe?: () => void;
+  /** Batch 3A next actions (selected only): Trace Power label
+   *  carries the chosen net/refDes; Route Snapshot only with a
+   *  live route exporter. */
+  tracePowerLabel?: string | null;
+  onTracePower?: () => void;
+  onRouteSnapshot?: () => void;
 }
 
 export function ElementDetailsCard({
@@ -43,6 +49,9 @@ export function ElementDetailsCard({
   onPromoteToRework,
   crossProbeLabel = null,
   onOpenCrossProbe,
+  tracePowerLabel = null,
+  onTracePower,
+  onRouteSnapshot,
 }: ElementDetailsCardProps) {
   const { attributes, ...props } = info.properties as Record<string, unknown> & {
     attributes?: Record<string, string>;
@@ -155,6 +164,29 @@ export function ElementDetailsCard({
               className="inline-flex min-h-[28px] items-center gap-1 rounded border border-cyan-600/50 bg-cyan-950/50 px-1.5 py-0.5 text-[11px] text-cyan-300 hover:bg-cyan-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
               <ExternalLink className="h-3 w-3" /> Cross-Probe
+            </button>
+          )}
+          {tracePowerLabel && onTracePower && (
+            <button
+              type="button"
+              data-testid="element-action-trace-power"
+              title={`Open Power & Graph rooted at ${tracePowerLabel}`}
+              aria-label={`Trace power from ${tracePowerLabel}`}
+              onClick={onTracePower}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded border border-amber-600/50 bg-amber-950/50 px-1.5 py-0.5 text-[11px] text-amber-200 hover:bg-amber-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <Network className="h-3 w-3" /> Trace Power · {tracePowerLabel}
+            </button>
+          )}
+          {onRouteSnapshot && (
+            <button
+              type="button"
+              data-testid="element-action-route-snapshot"
+              title="Export the active route snapshot (MD/PDF/PNG)"
+              onClick={onRouteSnapshot}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded border border-cyan-600/50 bg-cyan-950/50 px-1.5 py-0.5 text-[11px] text-cyan-300 hover:bg-cyan-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <Camera className="h-3 w-3" /> Route Snapshot
             </button>
           )}
           {coords && (

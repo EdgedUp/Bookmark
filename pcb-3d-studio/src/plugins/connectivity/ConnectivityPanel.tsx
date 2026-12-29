@@ -106,6 +106,9 @@ export interface ConnectivityPanelProps {
   onToast?: (msg: string) => void;
   focusNetName?: string | null;
   focusRequestToken?: number;
+  /** 'power' = Trace Power: open Path tab in power mode rooted at
+   *  focusNetName (net or refDes) and run the tree once graph is ready. */
+  focusMode?: 'net' | 'power';
   /** Opt-in plane Peek controls (App-owned), forwarded to PathTab. */
   planePeek?: PlanePeekControls | null;
   /** Virtually removed (what-if) component ids; banned on query. */
@@ -161,7 +164,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     boardName, boardKey, nets, pins, bomRows, ipcGeometry, ipcStackup = null, rawXml,
     highlightedNets = [], selectionId, onHighlightNet, onRemoveHighlight,
     onClearHighlights, onFocusElement, onSelectElement, onCreateFinding, onToast,
-    focusNetName, focusRequestToken,
+    focusNetName, focusRequestToken, focusMode = 'net',
   } = props;
 
   const effectiveBoardKey = boardKey ?? '';
@@ -1188,8 +1191,24 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     else if (e.altKey && e.key === 'ArrowRight') goHistory(1);
   };
 
+  const consumedFocusTokenRef = useRef<number | null>(null);
   useEffect(() => {
     if (!focusNetName || !focusRequestToken || graph.nets.length === 0) return;
+    if (focusMode === 'power') {
+      // Trace Power: run once per token, but only after the graph
+      // is built (an early empty-graph pass must not consume it).
+      if (consumedFocusTokenRef.current === focusRequestToken) return;
+      consumedFocusTokenRef.current = focusRequestToken;
+      setTab('path');
+      setPathMode('power');
+      setPathFrom(focusNetName);
+      setPowerTree(buildPowerTreeFromRail(graph, focusNetName, treeDepth, {
+        voltageRailsOnly,
+        excludedComponentIds: props.removedComponentIds,
+        virtualJumpers: props.virtualJumpers,
+      }));
+      return;
+    }
     const norm = focusNetName.trim().toLowerCase();
     const match = graph.nets.find((n) => n.name.toLowerCase() === norm || n.id.toLowerCase() === norm);
     setTab('nets');
@@ -1201,7 +1220,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     } else {
       setQuery(focusNetName);
     }
-  }, [focusNetName, focusRequestToken, graph.nets, selectNet]);
+  }, [focusNetName, focusRequestToken, focusMode, graph, selectNet, treeDepth, voltageRailsOnly, props.removedComponentIds, props.virtualJumpers]);
 
   if (isBuilding) {
     return (
