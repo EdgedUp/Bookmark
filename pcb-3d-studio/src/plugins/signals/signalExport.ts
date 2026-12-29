@@ -98,6 +98,11 @@ export function serializeSignalReportCsvExtended(
     'Pin Path Resistance (ohm)', 'Pin Path Delay (ps)', 'Pin Path Vias',
     'Pin Path Layers', 'Pin Path Hops', 'Pin Path Length Confidence',
     'Pin Path Electrical Estimated', 'Pin Path Diagnostics',
+    'Return Path Min Coverage (%)', 'Return Path Worst Gap (mm)',
+    'Return Path Uncovered (mm)', 'Return Path Warnings',
+    'Return Path Severe', 'Return Path Split Crossings',
+    'Return Path Ref Transitions', 'Return Path Estimated',
+    'Return Path Diagnostics',
     // Diff pair (only on member nets of an analyzed pair)
     'Diff Pair', 'Diff Pair Role', 'Diff Skew Source', 'Diff Ambiguous',
     'Diff Endpoints', 'Diff Leg Pin Length (mm)', 'Diff Leg Stub (mm)',
@@ -139,6 +144,15 @@ export function serializeSignalReportCsvExtended(
       p ? pathViaCount(p) : '', p ? pathLayers(p).join(' > ') : '',
       p ? p.hops.length : '', p?.confidence ?? '',
       p ? yesNo(p.estimated) : '', p ? p.diagnostics.join('; ') : '',
+      fmt(p?.returnPath?.summary.minCoveragePct, 1),
+      p?.returnPath ? fmt(p.returnPath.summary.worstGapMm, 3) : '',
+      p?.returnPath ? fmt(p.returnPath.summary.totalUncoveredMm, 3) : '',
+      p?.returnPath?.summary.warningCount ?? '',
+      p?.returnPath?.summary.severeCount ?? '',
+      p?.returnPath?.summary.crossesSplitCount ?? '',
+      p?.returnPath?.summary.referenceTransitionCount ?? '',
+      p?.returnPath ? yesNo(p.returnPath.summary.estimated) : '',
+      p?.returnPath ? p.returnPath.diagnostics.join('; ') : '',
       d?.path.pairKey ?? '', d?.role ?? '', d?.path.skewSource ?? '',
       d ? yesNo(d.path.ambiguous) : '', endpoints,
       leg ? fmt(leg.lengthMm, 4) : '', fmt(legStub, 4),
@@ -175,7 +189,35 @@ function serializePath(path: PinToPinMetrics | null): unknown {
       copperOz: h.copperOz, er: h.er, isInternal: h.isInternal,
       resistanceOhm: h.resistanceOhm, delayPs: h.delayPs,
       viaPour: h.viaPour, estimated: h.estimated,
+      ...(h.isArc ? { isArc: true } : {}),
     })),
+    // Every serialized return-path field (referenceNet/referenceLayer,
+    // transition nets, diagnostics, estimated reasons) is plain text
+    // routed through the export gateway scrub + leak scan by callers.
+    returnPath: path.returnPath
+      ? {
+        summary: path.returnPath.summary,
+        diagnostics: path.returnPath.diagnostics,
+        estimated: path.returnPath.estimated,
+        hops: path.returnPath.hops.map((h) => ({
+          hopIndex: h.hopIndex, kind: h.kind,
+          layerName: h.layerName,
+          ...(h.toLayerName ? { toLayerName: h.toLayerName } : {}),
+          status: h.status, severity: h.severity,
+          coveragePct: h.coveragePct, uncoveredMm: h.uncoveredMm,
+          worstGap: h.worstGap, crossesSplit: h.crossesSplit,
+          referenceLayer: h.referenceLayer,
+          referenceNet: h.referenceNet,
+          referenceClass: h.referenceClass,
+          estimated: h.estimated, estimatedReasons: h.estimatedReasons,
+          diagnostics: h.diagnostics,
+          sampleStepMm: h.sampleStepMm, sampleCount: h.sampleCount,
+          ...(h.referenceTransition !== undefined
+            ? { referenceTransition: h.referenceTransition } : {}),
+          ...(h.viaSides ? { viaSides: h.viaSides } : {}),
+        })),
+      }
+      : null,
   };
 }
 
@@ -284,6 +326,31 @@ export function serializePinPathSummary(
       + `build ${query.timing.buildMs.toFixed(2)} ms, query ${query.timing.queryMs.toFixed(2)} ms`
       + `${query.timing.cacheHit ? ' (topology cache hit)' : ''}`,
   ];
+  if (p.returnPath) {
+    const rp = p.returnPath.summary;
+    lines.push(
+      `Return path: worst ${rp.worstSeverity}`
+      + (rp.minCoveragePct !== null
+        ? `, min reference coverage ${rp.minCoveragePct.toFixed(1)}%` : '')
+      + `, worst gap ${rp.worstGapMm.toFixed(2)} mm`
+      + `, uncovered ${rp.totalUncoveredMm.toFixed(2)} mm`
+      + (rp.crossesSplitCount ? `, split crossings ${rp.crossesSplitCount}` : '')
+      + (rp.referenceTransitionCount
+        ? `, reference transitions ${rp.referenceTransitionCount}` : '')
+      + (rp.estimated ? ' (estimated)' : ''),
+    );
+    const worst = p.returnPath.hops.find((h) => h.hopIndex === rp.worstHopIndex);
+    if (worst?.referenceNet) {
+      lines.push(
+        `Worst hop reference: ${worst.referenceNet}`
+        + (worst.referenceLayer ? ` on ${worst.referenceLayer}` : '')
+        + (worst.referenceClass ? ` (${worst.referenceClass})` : ''),
+      );
+    }
+    if (p.returnPath.diagnostics.length) {
+      lines.push(`Return-path diagnostics: ${p.returnPath.diagnostics.join('; ')}`);
+    }
+  }
   if (p.diagnostics.length) lines.push(`Diagnostics: ${p.diagnostics.join('; ')}`);
   return lines.join('\n');
 }

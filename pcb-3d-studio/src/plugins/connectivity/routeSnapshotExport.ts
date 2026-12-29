@@ -28,7 +28,7 @@ import {
   CrossBoardExportError, mergePolicy, type DownloadTextOptions,
 } from '../../utils/exportPipeline';
 import type {
-  RouteOverlayLeg, RouteOverlayWarning,
+  RouteOverlayLeg, RouteOverlayReturnPathSummary, RouteOverlayWarning,
 } from './routeOverlayBuilder';
 import type { RouteOverlayOutcome } from './routeOverlayOrchestration';
 
@@ -58,6 +58,8 @@ export interface RouteSnapshotStepEntry {
   countedInTotals: boolean;
   warnings: RouteOverlayWarning[];
   diagnostics: string[];
+  /** Return-path summary for resolved legs; null when unresolved. */
+  returnPath: RouteOverlayReturnPathSummary | null;
 }
 
 export interface RouteSnapshotTotals {
@@ -186,7 +188,10 @@ export function buildRouteSnapshotModel(
       branch,
       countedInTotals,
       warnings: legWarnings(leg),
-      diagnostics: metrics ? [...metrics.diagnostics] : [],
+      diagnostics: metrics
+        ? [...metrics.diagnostics, ...(metrics.returnPath?.diagnostics ?? [])]
+        : [],
+      returnPath: metrics?.returnPath ?? null,
     };
   });
 
@@ -299,6 +304,19 @@ function mdCell(v: string): string {
   return v.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
 }
 
+export function formatReturnPath(step: RouteSnapshotStepEntry): string {
+  const rp = step.returnPath;
+  if (!rp || rp.minCoveragePct === null) return 'n/a';
+  const parts = [`${rp.minCoveragePct.toFixed(1)}% cov`];
+  if (rp.worstGapMm > 0) parts.push(`gap ${rp.worstGapMm.toFixed(2)} mm`);
+  if (rp.crossesSplitCount > 0) parts.push(`split x${rp.crossesSplitCount}`);
+  if (rp.referenceTransitionCount > 0) {
+    parts.push(`ref-transition x${rp.referenceTransitionCount}`);
+  }
+  if (rp.estimated) parts.push('est.');
+  return parts.join(', ');
+}
+
 function stepFlags(step: RouteSnapshotStepEntry): string {
   const flags: string[] = [];
   if (step.branch) flags.push('branch');
@@ -340,8 +358,8 @@ export function serializeRouteSnapshotMarkdown(
     lines.push('## 3D view', '', '![Route snapshot 3D view](route-snapshot.png)', '');
   }
   lines.push('## Steps', '');
-  lines.push('| # | Step | Pins | Side | Layers | Via | Length | Delay | Resistance | Flags |');
-  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+  lines.push('| # | Step | Pins | Side | Layers | Via | Length | Delay | Resistance | Return path | Flags |');
+  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const step of model.steps) {
     const pins = step.fromPin && step.toPin
       ? `${step.fromPin} → ${step.toPin}` : step.fromPin ?? step.toPin ?? 'n/a';
@@ -349,6 +367,7 @@ export function serializeRouteSnapshotMarkdown(
       + `| ${mdCell(step.layers.join(', ') || 'n/a')} | ${step.viaCount ?? 'n/a'} `
       + `| ${formatMm(step.lengthMm)}${step.estimated && step.delayPs === null ? ' est.' : ''} `
       + `| ${formatPs(step.delayPs)} | ${formatOhm(step.resistanceOhm)} `
+      + `| ${mdCell(formatReturnPath(step))} `
       + `| ${mdCell(stepFlags(step))} |`);
   }
   lines.push('');
@@ -386,7 +405,8 @@ function pdfStepRowHeight(step: RouteSnapshotStepEntry): number {
     [step.layers.join(', ') || 'n/a', 22],
     [step.viaCount === null ? 'n/a' : String(step.viaCount), 5],
     [formatMm(step.lengthMm), 12], [formatPs(step.delayPs), 10],
-    [formatOhm(step.resistanceOhm), 10], [stepFlags(step), 18],
+    [formatOhm(step.resistanceOhm), 10], [formatReturnPath(step), 18],
+    [stepFlags(step), 18],
   ];
   const lines = Math.max(1, ...cells.map(
     ([text, cap]) => Math.min(3, Math.ceil(text.length / cap)),
@@ -475,7 +495,7 @@ export function buildRouteSnapshotPdfDeck(
       subtitle: pages > 1 ? `Page ${page} of ${pages}` : undefined,
       elements: [{
         kind: 'table',
-        columns: ['#', 'Step', 'Pins', 'Layers', 'Via', 'Length', 'Delay', 'R', 'Flags'],
+        columns: ['#', 'Step', 'Pins', 'Layers', 'Via', 'Length', 'Delay', 'R', 'Return', 'Flags'],
         numericCols: [0, 4, 5, 6, 7],
         rows: chunk.map((step) => [
           String(step.index),
@@ -486,6 +506,7 @@ export function buildRouteSnapshotPdfDeck(
           formatMm(step.lengthMm),
           formatPs(step.delayPs),
           formatOhm(step.resistanceOhm),
+          formatReturnPath(step),
           stepFlags(step),
         ]),
       }],

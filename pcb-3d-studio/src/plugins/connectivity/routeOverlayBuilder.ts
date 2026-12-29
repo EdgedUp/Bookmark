@@ -46,7 +46,9 @@ export type RouteOverlayWarningKind =
   /** No resolved copper was supplied for this net segment. */
   | 'missing-copper'
   /** Power-tree series chain was truncated at the chain cap upstream. */
-  | 'chain-truncated';
+  | 'chain-truncated'
+  /** Return-path discontinuity: reference coverage/gap/transition breach. */
+  | 'return-path-gap';
 
 export interface RouteOverlayWarning {
   kind: RouteOverlayWarningKind;
@@ -94,6 +96,23 @@ export interface RouteOverlaySegment {
  *  when copper resolved (`found`) between two known pins; fallback
  *  chords, component hops, and open-ended (rail bridge / collapsed)
  *  legs carry `null` — no electrical delay is invented for them. */
+/** Return-path summary carried into route snapshots (per-hop detail
+ *  stays on PinToPinMetrics.returnPath). Reference net/layer names in
+ *  diagnostics/warnings are scrubbed by the export gateway like every
+ *  other serialized field. */
+export interface RouteOverlayReturnPathSummary {
+  worstSeverity: string;
+  minCoveragePct: number | null;
+  totalUncoveredMm: number;
+  worstGapMm: number;
+  warningCount: number;
+  severeCount: number;
+  crossesSplitCount: number;
+  referenceTransitionCount: number;
+  estimated: boolean;
+  diagnostics: string[];
+}
+
 export interface RouteOverlayLegMetrics {
   found: true;
   lengthMm: number;
@@ -104,6 +123,7 @@ export interface RouteOverlayLegMetrics {
   confidence: PinToPinMetrics['confidence'];
   estimated: boolean;
   diagnostics: string[];
+  returnPath?: RouteOverlayReturnPathSummary | null;
 }
 
 export interface RouteOverlayLeg {
@@ -292,6 +312,67 @@ interface NetSegmentSpec {
   extraWarnings: RouteOverlayWarning[];
 }
 
+/** Return-path warnings for one resolved leg, worst hops first (capped).
+ *  Exhaustive over severity: only warning/severe hops (coverage, gap, or
+ *  reference-transition breaches) become route warnings; info/ok/na
+ *  never do. Messages carry reference net/layer for the unredacted
+ *  reader and are scrubbed downstream in redacted exports. */
+function returnPathHopWarnings(
+  copper: PinToPinMetrics,
+): Array<{ hopIndex: number; warning: RouteOverlayWarning }> {
+  const rp = copper.returnPath;
+  if (!rp) return [];
+  const rank = (sev: string): number => {
+    switch (sev) {
+      case 'severe': return 4;
+      case 'warning': return 3;
+      case 'info': return 2;
+      case 'ok': return 1;
+      case 'na': return 0;
+      default: return 0;
+    }
+  };
+  return rp.hops
+    .filter((h) => h.severity === 'warning' || h.severity === 'severe')
+    .sort((a, b) => rank(b.severity) - rank(a.severity)
+      || (a.coveragePct ?? Infinity) - (b.coveragePct ?? Infinity))
+    .slice(0, 3)
+    .map((h) => {
+      const parts: string[] = [
+        `Return-path ${h.severity} on ${copper.netName} hop ${h.hopIndex + 1} (${h.kind} ${h.layerName})`,
+      ];
+      if (h.coveragePct !== null) {
+        parts.push(`reference coverage ${h.coveragePct.toFixed(1)}%`);
+      }
+      if (h.worstGap && h.worstGap.lengthMm > 0) {
+        parts.push(`worst gap ${h.worstGap.lengthMm.toFixed(2)} mm`);
+      }
+      if (h.crossesSplit) parts.push('crosses reference split/void');
+      if (h.referenceTransition?.changed) {
+        parts.push(
+          `reference transition ${h.referenceTransition.fromNet} -> ${h.referenceTransition.toNet}`,
+        );
+      } else if (h.referenceNet) {
+        parts.push(
+          `reference ${h.referenceNet}${h.referenceLayer ? ` on ${h.referenceLayer}` : ''}`,
+        );
+      }
+      if (h.estimated) parts.push('estimated');
+      return {
+        hopIndex: h.hopIndex,
+        warning: {
+          kind: 'return-path-gap' as const,
+          subject: copper.netName,
+          message: `${parts.join('; ')}.`,
+        },
+      };
+    });
+}
+
+export function returnPathWarnings(copper: PinToPinMetrics): RouteOverlayWarning[] {
+  return returnPathHopWarnings(copper).map((e) => e.warning);
+}
+
 function buildNetLeg(
   spec: NetSegmentSpec,
   resolved: ResolvedCopperHops,
@@ -307,6 +388,8 @@ function buildNetLeg(
   const segments: RouteOverlaySegment[] = [];
 
   if (copper && copper.found && copper.hops.length > 0) {
+    const rpHopWarnings = returnPathHopWarnings(copper);
+    warnings.push(...rpHopWarnings.map((e) => e.warning));
     copper.hops.forEach((hop, i) => {
       const kind: RouteOverlaySegmentKind = hop.kind === 'via' ? 'via'
         : hop.kind === 'pour' || hop.viaPour ? 'pour' : 'trace';
@@ -324,7 +407,9 @@ function buildNetLeg(
         toLayerName: hop.toLayerName ?? null,
         estimated: hop.estimated || copper.estimated,
         dashed: false,
-        warnings: [],
+        warnings: rpHopWarnings
+          .filter((e) => e.hopIndex === i)
+          .map((e) => e.warning),
         tintOverride: null,
         zOffsetMm,
         sourceHopKind: hop.kind,
@@ -379,10 +464,16 @@ function buildNetLeg(
   }
 
   const tintOverride = warnings.some(
-    (w) => w.kind === 'shortcut-net' || w.kind === 'capacitor-component',
+    (w) => w.kind === 'shortcut-net' || w.kind === 'capacitor-component'
+      || w.kind === 'return-path-gap',
   ) ? 'warning' as const : null;
   if (tintOverride) {
-    for (const seg of segments) seg.tintOverride = tintOverride;
+    for (const seg of segments) {
+      if (seg.warnings.length > 0
+        || warnings.some((w) => w.kind !== 'return-path-gap')) {
+        seg.tintOverride = tintOverride;
+      }
+    }
   }
   // Preserve pin-to-pin metrics only when they describe this exact leg:
   // resolved copper between two known pins. Open-ended bridge/collapsed
@@ -402,6 +493,21 @@ function buildNetLeg(
         confidence: copper.confidence,
         estimated: copper.estimated,
         diagnostics: [...copper.diagnostics],
+        returnPath: copper.returnPath
+          ? {
+            worstSeverity: copper.returnPath.summary.worstSeverity,
+            minCoveragePct: copper.returnPath.summary.minCoveragePct,
+            totalUncoveredMm: copper.returnPath.summary.totalUncoveredMm,
+            worstGapMm: copper.returnPath.summary.worstGapMm,
+            warningCount: copper.returnPath.summary.warningCount,
+            severeCount: copper.returnPath.summary.severeCount,
+            crossesSplitCount: copper.returnPath.summary.crossesSplitCount,
+            referenceTransitionCount:
+              copper.returnPath.summary.referenceTransitionCount,
+            estimated: copper.returnPath.summary.estimated,
+            diagnostics: [...copper.returnPath.diagnostics],
+          }
+          : null,
       }
       : null;
   return {

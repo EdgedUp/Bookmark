@@ -3,7 +3,9 @@ import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import type { NetSummary, PinSummary } from '../../core/pluginTypes';
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
-import { pointInPolygon } from '../drc/drcEngine';
+import {
+  buildReferencePourIndex, isCoveredByReferencePlane, resolveReferenceOptions,
+} from './returnPath';
 import { DIFF_PAIR_PATTERNS } from '../search/commandIndex';
 
 export interface SignalAnalysisOptions {
@@ -314,57 +316,14 @@ export function detectDiffPairs(metrics: readonly SignalNetMetrics[]): DiffPairS
   return pairs.sort((a, b) => Math.abs(b.deltaLengthMm) - Math.abs(a.deltaLengthMm));
 }
 
-interface PolyBox {
-  points: ReadonlyArray<{ x: number; y: number }>;
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-  area: number;
-}
-
-function computePolyBox(points: ReadonlyArray<{ x: number; y: number }>): PolyBox {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let shoelace = 0;
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i];
-    const b = points[(i + 1) % points.length];
-    if (a.x < minX) minX = a.x;
-    if (a.y < minY) minY = a.y;
-    if (a.x > maxX) maxX = a.x;
-    if (a.y > maxY) maxY = a.y;
-    shoelace += a.x * b.y - b.x * a.y;
-  }
-  return { points, minX, minY, maxX, maxY, area: Math.abs(shoelace) / 2 };
-}
-
-function isCoveredByPlane(
-  x: number,
-  y: number,
-  solids: readonly PolyBox[],
-  holes: readonly PolyBox[],
-): { covered: boolean; inHole: boolean } {
-  let inSolid = false;
-  for (const s of solids) {
-    if (x < s.minX || x > s.maxX || y < s.minY || y > s.maxY) continue;
-    if (pointInPolygon(x, y, s.points)) {
-      inSolid = true;
-      break;
-    }
-  }
-  if (!inSolid) return { covered: false, inHole: false };
-  for (const h of holes) {
-    if (x < h.minX || x > h.maxX || y < h.minY || y > h.maxY) continue;
-    if (pointInPolygon(x, y, h.points)) {
-      return { covered: false, inHole: true };
-    }
-  }
-  return { covered: true, inHole: false };
-}
-
+/**
+ * Board-level reference-plane split/void crossings. Shares the pour
+ * index, net-scoped cutouts, self-net exclusion and coverage predicate
+ * with per-hop return-path analysis (returnPath.ts), so a crossing
+ * flagged here is a crossesSplit gap there and vice versa: endpoints
+ * covered by the adjacent reference pour with an uncovered interior
+ * sample. Adjacent signal layers are not references and never flag.
+ */
 export function detectPlaneSplitCrossings(
   geometry: IpcBoardGeometry | null,
   stackup: IpcStackupData | null,
@@ -372,57 +331,9 @@ export function detectPlaneSplitCrossings(
 ): PlaneSplitCrossing[] {
   if (!geometry?.polygons?.length || !geometry.traces.length) return [];
 
-  const boardW = geometry.boardBoundsMm
-    ? Math.max(1, geometry.boardBoundsMm.maxX - geometry.boardBoundsMm.minX)
-    : 100;
-  const boardH = geometry.boardBoundsMm
-    ? Math.max(1, geometry.boardBoundsMm.maxY - geometry.boardBoundsMm.minY)
-    : 100;
-  const boardArea = boardW * boardH;
+  const index = buildReferencePourIndex(geometry, stackup);
+  if (index.orderedCopperLayers.length < 2) return [];
 
-  const conductorSet = new Set(geometry.conductorLayers);
-  const orderedCopper: string[] = [];
-  if (stackup?.orderedLayers?.length) {
-    const sorted = [...stackup.orderedLayers].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
-    for (const l of sorted) {
-      const isCu =
-        conductorSet.has(l.layerName) ||
-        (l.copperWeightOz !== null && l.copperWeightOz > 0) ||
-        /copper|conductor|plane/i.test(l.materialType ?? '');
-      if (isCu && !orderedCopper.includes(l.layerName)) orderedCopper.push(l.layerName);
-    }
-  }
-  if (orderedCopper.length < 2) {
-    for (const name of geometry.conductorLayers) {
-      if (!orderedCopper.includes(name)) orderedCopper.push(name);
-    }
-  }
-  if (orderedCopper.length < 2) return [];
-
-  const solidsByLayer = new Map<string, PolyBox[]>();
-  const holesByLayer = new Map<string, PolyBox[]>();
-  for (const p of geometry.polygons) {
-    if (p.points.length < 3) continue;
-    const box = computePolyBox(p.points);
-    const map = p.isHole ? holesByLayer : solidsByLayer;
-    const arr = map.get(p.layerName) ?? [];
-    arr.push(box);
-    map.set(p.layerName, arr);
-  }
-
-  const refPlaneSet = new Set<string>();
-  const planeNameRe = /(gnd|ground|pwr|power|vcc|vdd|plane)/i;
-  for (const layerName of orderedCopper) {
-    const solids = solidsByLayer.get(layerName);
-    if (!solids?.length) continue;
-    const hasLargePour = solids.some((s) => s.area >= boardArea * 0.15);
-    if (hasLargePour || planeNameRe.test(layerName)) {
-      refPlaneSet.add(layerName);
-    }
-  }
-  if (refPlaneSet.size === 0) return [];
-
-  const layerIndex = new Map(orderedCopper.map((name, idx) => [name, idx]));
   const tracesByLayer = new Map<string, typeof geometry.traces>();
   for (const t of geometry.traces) {
     if (!t.net || t.lengthMm < 0.4) continue;
@@ -436,15 +347,6 @@ export function detectPlaneSplitCrossings(
   const MAX_CROSSINGS = 80;
 
   for (const [sigLayer, rawTraces] of tracesByLayer.entries()) {
-    const idx = layerIndex.get(sigLayer);
-    if (idx === undefined) continue;
-    const adjPlanes: string[] = [];
-    if (idx > 0 && refPlaneSet.has(orderedCopper[idx - 1])) adjPlanes.push(orderedCopper[idx - 1]);
-    if (idx + 1 < orderedCopper.length && refPlaneSet.has(orderedCopper[idx + 1])) {
-      adjPlanes.push(orderedCopper[idx + 1]);
-    }
-    if (adjPlanes.length === 0) continue;
-
     // Prioritize diff-pair nets before general traces
     const traces = [...rawTraces].sort((a, b) => {
       const da = diffPairNetIds.has(`net/${a.net}`) ? 1 : 0;
@@ -456,19 +358,20 @@ export function detectPlaneSplitCrossings(
       if (crossings.length >= MAX_CROSSINGS * 2) break;
       const netId = `net/${seg.net}`;
       const isDiffPair = diffPairNetIds.has(netId);
-      for (const refPlaneLayer of adjPlanes) {
-        const solids = solidsByLayer.get(refPlaneLayer) ?? [];
-        const holes = holesByLayer.get(refPlaneLayer) ?? [];
-        const startCov = isCoveredByPlane(seg.x1, seg.y1, solids, holes);
-        const endCov = isCoveredByPlane(seg.x2, seg.y2, solids, holes);
+      const resolution = resolveReferenceOptions(index, sigLayer, seg.net);
+      if (resolution.status !== 'reference') continue;
+      for (const ref of resolution.options) {
+        const { solids, cutouts } = ref.candidate;
+        const startCov = isCoveredByReferencePlane(seg.x1, seg.y1, solids, cutouts);
+        const endCov = isCoveredByReferencePlane(seg.x2, seg.y2, solids, cutouts);
         if (!startCov.covered || !endCov.covered) continue;
 
         for (const t of [0.25, 0.5, 0.75]) {
           const sx = seg.x1 + (seg.x2 - seg.x1) * t;
           const sy = seg.y1 + (seg.y2 - seg.y1) * t;
-          const midCov = isCoveredByPlane(sx, sy, solids, holes);
+          const midCov = isCoveredByReferencePlane(sx, sy, solids, cutouts);
           if (!midCov.covered) {
-            const key = `${netId}|${sigLayer}|${refPlaneLayer}`;
+            const key = `${netId}|${sigLayer}|${ref.referenceLayer}`;
             const pts = seenBuckets.get(key) ?? [];
             if (pts.some(([px, py]) => Math.hypot(sx - px, sy - py) < 2.0)) break;
             pts.push([sx, sy]);
@@ -477,7 +380,7 @@ export function detectPlaneSplitCrossings(
               netId,
               netName: seg.net,
               signalLayer: sigLayer,
-              refPlaneLayer,
+              refPlaneLayer: ref.referenceLayer,
               xMm: sx,
               yMm: sy,
               isDiffPair,

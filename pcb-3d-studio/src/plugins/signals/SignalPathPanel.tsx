@@ -198,6 +198,38 @@ function ConfidenceBadge({ path }: { path: PinToPinMetrics }) {
   );
 }
 
+function ReturnPathBadge({ path }: { path: PinToPinMetrics }) {
+  const rp = path.returnPath;
+  if (!rp) return null;
+  const sev = rp.summary.worstSeverity;
+  const cls = sev === 'severe'
+    ? 'border-red-500/50 bg-red-950/50 text-red-200'
+    : sev === 'warning'
+      ? 'border-amber-500/50 bg-amber-950/50 text-amber-200'
+      : sev === 'info'
+        ? 'border-slate-600 bg-slate-900 text-slate-300'
+        : 'border-emerald-500/50 bg-emerald-950/50 text-emerald-200';
+  const cov = rp.summary.minCoveragePct;
+  const label = cov !== null
+    ? `Return: ${cov.toFixed(0)}% ref coverage`
+      + (rp.summary.worstGapMm > 0
+        ? ` · gap ${rp.summary.worstGapMm.toFixed(2)} mm` : '')
+      + (rp.summary.referenceTransitionCount > 0
+        ? ` · ${rp.summary.referenceTransitionCount} ref transition(s)` : '')
+    : `Return: ${sev === 'na' ? 'n/a' : 'no adjacent reference'}`;
+  return (
+    <span
+      data-testid="signal-pin-return-path"
+      data-severity={sev}
+      className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${cls}`}
+      title={rp.diagnostics.join('; ')
+        || 'Reference-plane coverage sampled along each hop centreline.'}
+    >
+      {label}{rp.summary.estimated ? ' (est.)' : ''}
+    </span>
+  );
+}
+
 function ElectricalBadge({ estimated }: { estimated: boolean }) {
   return (
     <span
@@ -844,6 +876,7 @@ export function SignalPathPanel({
         </span>
         <ConfidenceBadge path={leg} />
         <ElectricalBadge estimated={leg.estimated} />
+        <ReturnPathBadge path={leg} />
       </div>
     );
     const pickerSelect = (
@@ -1355,6 +1388,7 @@ export function SignalPathPanel({
                     </span>
                     <ConfidenceBadge path={pinPath} />
                     <ElectricalBadge estimated={pinPath.estimated} />
+                    <ReturnPathBadge path={pinPath} />
                   </div>
                   <div className="grid grid-cols-3 gap-1 text-center font-mono text-[10px]">
                     <div className="rounded bg-slate-900/80 px-1 py-1">
@@ -1447,6 +1481,42 @@ export function SignalPathPanel({
                             {hop.widthMm > 0 && <span>w {hop.widthMm.toFixed(3)} mm</span>}
                             {hop.viaPour && <span className="text-amber-300">pour</span>}
                             {hop.estimated && <span className="text-amber-300">est.</span>}
+                            {(() => {
+                              const rh = pinPath.returnPath?.hops[i];
+                              if (!rh || rh.severity === 'na') return null;
+                              const cls = rh.severity === 'severe'
+                                ? 'text-red-300'
+                                : rh.severity === 'warning'
+                                  ? 'text-amber-300'
+                                  : rh.severity === 'info'
+                                    ? 'text-slate-400' : 'text-emerald-300';
+                              const text = rh.coveragePct !== null
+                                ? `ref ${rh.coveragePct.toFixed(0)}%`
+                                  + (rh.worstGap && rh.worstGap.lengthMm > 0
+                                    ? ` gap ${rh.worstGap.lengthMm.toFixed(2)}mm` : '')
+                                  + (rh.crossesSplit ? ' split!' : '')
+                                  + (rh.referenceTransition?.changed
+                                    ? ` ${rh.referenceTransition.fromNet}→${rh.referenceTransition.toNet}`
+                                    : '')
+                                : rh.status === 'no-reference'
+                                  ? 'no ref plane' : 'ref n/a';
+                              return (
+                                <span
+                                  data-testid="signal-pin-hop-return"
+                                  data-severity={rh.severity}
+                                  className={cls}
+                                  title={[
+                                    rh.referenceNet
+                                      ? `reference ${rh.referenceNet} on ${rh.referenceLayer ?? ''} (${rh.referenceClass ?? 'unknown class'})`
+                                      : '',
+                                    ...rh.diagnostics,
+                                    ...rh.estimatedReasons,
+                                  ].filter(Boolean).join('; ')}
+                                >
+                                  {text}
+                                </span>
+                              );
+                            })()}
                           </div>
                         ))}
                         {pinPath.hops.length > MAX_HOPS_SHOWN && (

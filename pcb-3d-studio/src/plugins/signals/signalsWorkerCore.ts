@@ -24,6 +24,9 @@ import {
   analyzeSignals,
   type DiffPairSkew, type SignalAnalysisOptions, type SignalAnalysisResult,
 } from './signalAnalyzer';
+import {
+  analyzeReturnPath, buildReferencePourIndex, type ReferencePourIndex,
+} from './returnPath';
 
 /* ------------------------------------------------------------------ types */
 
@@ -201,6 +204,9 @@ interface BoardContext {
   ipcGeometry: IpcBoardGeometry | null;
   ipcStackup: IpcStackupData | null;
   options: SignalAnalysisOptions | null;
+  /** Reference-pour index cache, owned by this board context and
+   *  cleared whenever the board (stamp/geometry/stackup) swaps. */
+  referenceIndex: ReferencePourIndex | null;
 }
 
 const DEFAULT_OPTIONS: SignalAnalysisOptions = { defaultCopperOz: 1, defaultEr: 4.2, temperatureC: 25 };
@@ -257,7 +263,13 @@ export class SignalsWorkerCore {
       this.topology.clear();
       this.topologyEdges = 0;
     }
-    this.context = { stamp, ipcGeometry, ipcStackup, options };
+    const keepIndex = this.context
+      && stampsEqual(this.context.stamp, stamp)
+      && this.context.ipcGeometry === ipcGeometry
+      && this.context.ipcStackup === ipcStackup
+      ? this.context.referenceIndex
+      : null;
+    this.context = { stamp, ipcGeometry, ipcStackup, options, referenceIndex: keepIndex };
   }
 
   /** Resolve geometry/stackup for a query, enforcing the board stamp. */
@@ -270,8 +282,8 @@ export class SignalsWorkerCore {
       this.setContext(stamp, ipcGeometry, ipcStackup ?? null, this.context?.options ?? null);
     } else if (!this.context || !stampsEqual(this.context.stamp, stamp)) {
       throw new Error('stale board stamp: no retained geometry for this session/contentHash/geometryVersion');
-    } else if (ipcStackup !== undefined) {
-      this.context = { ...this.context, ipcStackup };
+    } else if (ipcStackup !== undefined && ipcStackup !== this.context.ipcStackup) {
+      this.context = { ...this.context, ipcStackup, referenceIndex: null };
     }
     if (!this.context?.ipcGeometry) throw new Error('no IPC geometry available for copper path query');
     return this.context;
@@ -326,6 +338,15 @@ export class SignalsWorkerCore {
     };
   }
 
+  private referenceIndexFor(context: BoardContext): ReferencePourIndex {
+    if (!context.referenceIndex) {
+      context.referenceIndex = buildReferencePourIndex(
+        context.ipcGeometry, context.ipcStackup,
+      );
+    }
+    return context.referenceIndex;
+  }
+
   private runQuery(
     context: BoardContext,
     netName: string,
@@ -336,6 +357,13 @@ export class SignalsWorkerCore {
     const { graph, cacheHit, buildMs } = this.graphFor(context.ipcGeometry!, netName);
     const t0 = performance.now();
     const path = queryPinToPin(graph, fromPin, toPin, options);
+    if (path.found && path.hops.length > 0) {
+      // Return-path results ride on PinToPinMetrics; they are computed
+      // per query and never persisted, so no IDB schema change.
+      path.returnPath = analyzeReturnPath(
+        path.hops, path.netName, this.referenceIndexFor(context),
+      );
+    }
     const queryMs = performance.now() - t0;
     const segmentCount = graph.stats.traceSegments;
     return {

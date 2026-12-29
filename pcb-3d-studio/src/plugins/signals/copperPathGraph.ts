@@ -38,6 +38,7 @@ import {
 import {
   copperResistanceOhm, isInternalLayer, propagationDelayPs, resolveLayerElectrical,
 } from './signalAnalyzer';
+import type { ReturnPathAnalysis } from './returnPath';
 
 /* ------------------------------------------------------------------ types */
 
@@ -66,6 +67,8 @@ export interface CopperPathHop {
   delayPs: number;
   viaPour: boolean;
   estimated: boolean;
+  /** Trace hop derived from an arc segment (chord sub-segments). */
+  isArc?: boolean;
 }
 
 export interface PinToPinMetrics {
@@ -84,6 +87,9 @@ export interface PinToPinMetrics {
    * span / unknown drill), independent of topology confidence. */
   estimated: boolean;
   diagnostics: string[];
+  /** Return-path discontinuity analysis, attached by the signals worker
+   *  queryPinPath path (not persisted; absent on bare graph queries). */
+  returnPath?: ReturnPathAnalysis;
 }
 
 export interface CopperPathQueryOptions {
@@ -118,6 +124,8 @@ export interface CopperGraphEdge {
   drillDiameterMm?: number;
   /** Topology-level estimation (assumed span, unknown drill, ...). */
   estimated?: boolean;
+  /** Edge split from an arc trace segment. */
+  isArc?: boolean;
 }
 
 export interface CopperPathGraph {
@@ -184,6 +192,7 @@ interface SubSeg {
   widthMm: number;
   halfW: number;
   len: number;
+  isArc: boolean;
   splits: Split[];
 }
 
@@ -418,6 +427,9 @@ export function buildCopperPathGraph(
         widthMm: Math.max(0, part.widthMm ?? 0),
         halfW: Math.max(0, (part.widthMm ?? 0) / 2),
         len: Math.hypot(part.x2 - part.x1, part.y2 - part.y1),
+        // Arc expansion emits straight chords; remember the provenance so
+        // return-path sampling can flag chord sampling as estimated.
+        isArc: trace.isArc,
         splits: [],
       };
       addSplit(seg, 0);
@@ -793,6 +805,7 @@ export function buildCopperPathGraph(
       addEdge({
         a: a.nodeId, b: b.nodeId, kind: 'trace', layerName: seg.layerName,
         lengthMm: Math.hypot(b.x - a.x, b.y - a.y), widthMm: seg.widthMm,
+        ...(seg.isArc ? { isArc: true } : {}),
       });
     }
     if (kept.length === 1) {
@@ -1558,6 +1571,7 @@ export function queryPinToPin(
       delayPs: w.delayPs,
       viaPour: edge.kind === 'pour',
       estimated: w.estimated,
+      ...(edge.isArc ? { isArc: true } : {}),
     });
   }
 

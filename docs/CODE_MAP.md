@@ -592,16 +592,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:PowerTreeModal
 ### pcb-3d-studio/src/plugins/connectivity/powerTreeRailActions.ts (121 lines)
 - L16:railRouteSelectionKey, L40:planRailSnapshotExport, L80:waitForRailRouteReady
-### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (801 lines)
-- L175:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L176:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L184:routeOverlayNetEdgeKey, L546:buildLogicalRouteOverlay, L696:buildPowerTreeRouteOverlay, L736:buildPowerEdgeRouteOverlay, L758:buildPowerChainRouteOverlay
+### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (907 lines)
+- L195:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L196:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L204:routeOverlayNetEdgeKey, L372:returnPathWarnings, L652:buildLogicalRouteOverlay, L802:buildPowerTreeRouteOverlay, L842:buildPowerEdgeRouteOverlay
+- L864:buildPowerChainRouteOverlay
 ### pcb-3d-studio/src/plugins/connectivity/routeOverlayOrchestration.ts (326 lines)
 - L45:ROUTE_OVERLAY_DENSE_SEGMENT_THRESHOLD, L47:ROUTE_OVERLAY_MAX_QUERIES, L51:ROUTE_OVERLAY_MAX_POWER_EDGES, L106:buildRouteOverlayAsync, L236:deriveRouteSteps, L289:routeStepIndexForPathStep, L301:nextRouteStepIndex
 - L315:shouldHandleRouteEscape
 ### pcb-3d-studio/src/plugins/connectivity/routeSnapshotCanvas.ts (294 lines)
 - L136:captureRouteSnapshotView
-### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (775 lines)
-- L124:buildRouteSnapshotModel, L241:deriveRouteSnapshotTitle, L267:formatMm, L270:formatPs, L273:formatOhm, L311:serializeRouteSnapshotMarkdown, L377:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE
-- L378:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L379:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L398:chunkRouteSnapshotPdfSteps, L417:buildRouteSnapshotPdfDeck, L542:buildRouteSnapshotBundle, L571:planRouteSnapshotLegend, L664:exportRouteSnapshot
+### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (796 lines)
+- L126:buildRouteSnapshotModel, L246:deriveRouteSnapshotTitle, L272:formatMm, L275:formatPs, L278:formatOhm, L307:formatReturnPath, L329:serializeRouteSnapshotMarkdown
+- L396:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L397:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L398:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L418:chunkRouteSnapshotPdfSteps, L437:buildRouteSnapshotPdfDeck, L563:buildRouteSnapshotBundle, L592:planRouteSnapshotLegend
+- L685:exportRouteSnapshot
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -800,30 +802,33 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L84:SUPER_QUERY_TEMPLATES, L112:parseSuperCommand, L220:fuzzyScore, L248:buildSuperCommandPreview
 ### pcb-3d-studio/src/plugins/search/MultiNetPanel.tsx (230 lines)
 - L16:MultiNetPanel
-### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1588 lines)
-- L166:normalizePinRef, L330:buildCopperPathGraph, L1374:queryPinToPin, L1579:findPinToPinPath
+### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1602 lines)
+- L174:normalizePinRef, L339:buildCopperPathGraph, L1387:queryPinToPin, L1593:findPinToPinPath
 ### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1754 lines)
 - L56:COPPER_PATH_OVERLAY_HOP_CAP, L62:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L105:COPPER_PATH_PICK_FALLBACK_CSS_PX, L122:ROUTE_OVERLAY_WARNING_COLOR, L124:ROUTE_OVERLAY_FALLBACK_COLOR, L130:EMPTY_LEGS, L132:EMPTY_ROUTE_LEGS
 - L141:copperPathOverlayGeometryLegs, L153:buildRouteOverlayPlaceholderData, L175:buildRouteOverlayData, L203:buildCopperPathOverlayData, L250:copperPathLayerColor, L303:COPPER_PATH_OVERLAY_ID, L307:isCopperPathPickDisabled
 - L322:resolveStableViewerHost, L343:detachCopperPathOverlayMesh, L361:CopperPathOverlay, L655:disposeCopperPathOverlayMesh, L712:copperPathOverlayColorRanges, L719:copperPathOverlayPickSegments, L727:copperPathOverlayPickTargets
 - L756:lookupCopperPathRangeForFace, L785:COPPER_PATH_PICK_MAX_FALLBACK_CANDIDATES, L823:perspectiveCorrectPickSegmentT, L841:pickCopperPathOverlay, L1071:createLegacyOcclusionPredicate, L1087:createCopperPathOverlayPickAttempt, L1161:applyCopperPathOverlayHover
 - L1193:applyCopperPathOverlayDepthMode, L1210:buildCopperPathBoardOccluder, L1235:buildCopperPathOverlayMesh
-### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (747 lines)
-- L89:copperResistanceOhm, L102:propagationDelayPs, L112:isInternalLayer, L122:resolveLayerCopperOz, L152:resolveLayerDielectricEr, L191:resolveLayerElectrical, L225:estimateImpedanceOhm
-- L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
+### pcb-3d-studio/src/plugins/signals/returnPath.ts (979 lines)
+- L44:RETURN_PATH_SAMPLE_STEP_MM, L46:RETURN_PATH_MAX_SAMPLES_PER_HOP, L48:RETURN_PATH_WARN_COVERAGE_PCT, L50:RETURN_PATH_SEVERE_COVERAGE_PCT, L52:RETURN_PATH_WARN_GAP_MM, L54:RETURN_PATH_MAX_REFERENCE_CANDIDATES, L79:computeReferencePolyBox
+- L109:isCoveredByReferencePlane, L136:normalizeReturnPathNet, L146:classifyReferenceNet, L241:buildReferencePourIndex, L436:resolveReferenceOptions, L574:returnPathSeverityFor, L914:analyzeReturnPath
+### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (650 lines)
+- L91:copperResistanceOhm, L104:propagationDelayPs, L114:isInternalLayer, L124:resolveLayerCopperOz, L154:resolveLayerDielectricEr, L193:resolveLayerElectrical, L227:estimateImpedanceOhm
+- L275:compareNetPair, L293:detectDiffPairs, L327:detectPlaneSplitCrossings, L400:analyzeSignals, L584:formatResistance, L590:serializeSignalReportCsv, L630:serializePlaneCrossingsCsv
 ### pcb-3d-studio/src/plugins/signals/SignalCrossingWidgets.tsx (70 lines)
 - L12:crossingWidgetKey, L20:SignalCrossingWidgets
-### pcb-3d-studio/src/plugins/signals/signalExport.ts (321 lines)
-- L30:pinRefLabel, L34:pathViaCount, L39:pathLayers, L49:confidenceLabel, L57:electricalLabel, L83:serializeSignalReportCsvExtended, L201:serializeSignalReportJson
-- L267:serializePinPathSummary, L292:serializeDiffPairSummary
-### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1709 lines)
-- L272:SignalPathPanel
+### pcb-3d-studio/src/plugins/signals/signalExport.ts (388 lines)
+- L30:pinRefLabel, L34:pathViaCount, L39:pathLayers, L49:confidenceLabel, L57:electricalLabel, L83:serializeSignalReportCsvExtended, L243:serializeSignalReportJson
+- L309:serializePinPathSummary, L359:serializeDiffPairSummary
+### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1779 lines)
+- L304:SignalPathPanel
 ### pcb-3d-studio/src/plugins/signals/signals.worker.ts (35 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/signals/signalsWorkerClient.ts (207 lines)
 - L79:createSignalsWorkerClient, L203:sharedSignalsWorkerClient
-### pcb-3d-studio/src/plugins/signals/signalsWorkerCore.ts (486 lines)
-- L36:stampsEqual, L165:perfTierForSegmentCount, L178:SignalsRequestTracker, L196:TOPOLOGY_CACHE_MAX_NETS, L197:TOPOLOGY_CACHE_MAX_EDGES, L208:SignalsWorkerCore, L450:autoPairEndpoints
+### pcb-3d-studio/src/plugins/signals/signalsWorkerCore.ts (514 lines)
+- L39:stampsEqual, L168:perfTierForSegmentCount, L181:SignalsRequestTracker, L199:TOPOLOGY_CACHE_MAX_NETS, L200:TOPOLOGY_CACHE_MAX_EDGES, L214:SignalsWorkerCore, L478:autoPairEndpoints
 ### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (432 lines)
 - L21:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (176 lines)
@@ -1952,6 +1957,37 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L528: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
 - L566: (e) KiCad blind/buried vias sample exact snapshot
 - L587: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
+### pcb-3d-studio/src/__tests__/returnPath.test.ts (761 lines, 30 cases)
+- L113: returnPath engine
+- L114: full coverage over a declared ground plane: 100%, ok, not estimated
+- L131: split crossing exact math: 2 mm void in a 10 mm hop
+- L152: endpoint clearance counts uncovered but never crossesSplit; 90%/1.0mm boundar…
+- L162: threshold boundaries 90 / 50 / 1.0
+- L171: scoped isHole cutout subtracts; unrelated-net cutout does not
+- L205: adjacent signal layer is info only, never a discontinuity warning
+- L227: unknown geometry is n/a estimated (plane layer without pours; unknown layer)
+- L240: via reference transition GND -> +3V3 warns even at 100% coverage
+- L262: via GND1 -> GND2 transition warns; same net does not
+- L295: via with reference on one side only is info, not a gap warning
+- L316: self-net exclusion is normalized; empty pour net is not a reference
+- L331: ground vs power reference class
+- L347: inferred plane function (no layerFunction) is estimated
+- L359: pour / contact / pad hops are n/a and never sampled
+- L376: capped sampling records actual stepMm and flags estimated
+- L391: arc hops are estimated (chord sampling)
+- L398: antipad caveat: holes present => estimated with reason
+- L409: panelized stepInstance pours are not mixed
+- L423: reconciles with detectPlaneSplitCrossings (shared scoping)
+- L454: worker production path: queryPinPath returns returnPath
+- L493: returnPath wiring (route warning, snapshot, exports, redaction)
+- L534: exhaustive warning-kind switch compiles incl. return-path-gap
+- L553: route overlay leg carries return-path-gap warning, tint and metrics
+- L587: snapshot MD/PDF carry warning + diagnostics; redacted scrub removes every ref…
+- L649: signalExport JSON/CSV/summary serialize returnPath and scrub clean
+- L690: returnPath fixture smoke (bounded sample boards)
+- L757: kicad-miao/miao.xml
+- L758: altium-ldo-pcb/LDO-PCB.cvg
+- L759: testcase10-RevC-Full.xml
 ### pcb-3d-studio/src/__tests__/review.test.ts (582 lines, 40 cases)
 - L82: review session & checklist templates
 - L83: creates a session with metadata, default gate roles and instantiated checklist
