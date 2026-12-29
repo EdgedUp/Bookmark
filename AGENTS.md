@@ -6,6 +6,7 @@
 - Rely on fast checks during incremental edits (e.g., `npm run sw:check`, `npm run index:check`, `npm run test:quiet`, `npm run test:unit:quiet`, `npm run test:ecad`, or targeted runs like `node --test --test-reporter=dot <file>`).
 - Run targeted or full E2E tests **only** after completing a logical feature/fix milestone or when explicitly requested.
 - Prefer quiet reporters (`test:quiet`, `test:unit:quiet`, `test:e2e:quiet`) to avoid multi-KB TAP passing logs.
+- Before committing/pushing, after the **final** edit (including tests), run `npm run index:gen && npm run sw:check && npm run assets:check && npm run index:check` (stage rebuilt viewer assets with `git add -A pcb-3d-viewer`).
 
 ## Token-Efficiency Rules
 
@@ -19,6 +20,7 @@
 - Keep `DLA MilSpec Finder.html` `<head>` `script[src]` count **`<= 15`** (asserted by `tests/e2e.test.js`; keep `site-shell.js` at end of `<body>`).
 - Never mutate git-tracked `data/` files during tests; keep `window.LESSONS_SITE_API` HTTP-only (stripped when `sw.js` caches `lessons_catalog.js`).
 - After editing `ecad-studio/src/`, run `npm run build:ecad` and `npm run sw:sync`.
+- When changing `ExportGateway` / redacted exports, audit every serialized field at every call site (including derived/orphan/unmapped fields) and fail closed on opaque/binary payloads.
 
 ## Feature → File → Targeted Test Map
 
