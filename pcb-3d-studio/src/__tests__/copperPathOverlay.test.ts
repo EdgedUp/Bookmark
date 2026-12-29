@@ -26,7 +26,15 @@ import {
   EMPTY_LEGS,
   EMPTY_ROUTE_LEGS,
   ROUTE_OVERLAY_FALLBACK_COLOR,
+  ROUTE_OVERLAY_OPEN_RAIL_COLOR,
   ROUTE_OVERLAY_WARNING_COLOR,
+  chevronSizeMm,
+  ghostedRouteColor,
+  pourDashPatternMm,
+  visualHalfWidthMm,
+  CHEVRON_MAX_SIZE_MM,
+  POUR_DASH_GAP_MAX_MM,
+  POUR_DASH_MAX_MM,
 } from '../plugins/signals/CopperPathOverlay';
 import type { CopperPathHop, PinToPinMetrics } from '../plugins/signals/copperPathGraph';
 import type {
@@ -1086,5 +1094,219 @@ describe('explode guard, host identity, and host-swap cleanup', () => {
     // Camera not ready yet: adopt fresh wrapper rather than pinning stale.
     const notReady = fakeHost(null).host;
     expect(resolveStableViewerHost(wrapper1, notReady)).toBe(notReady);
+  });
+});
+
+
+describe('slender pour visuals / open-rail marker / hidden-layer ghost', () => {
+  it('visualHalfWidthMm caps pour at 0.4 half, floors 0.08, bounds trace', () => {
+    expect(visualHalfWidthMm(20, 'pour')).toBeLessThanOrEqual(0.4);
+    expect(visualHalfWidthMm(20, 'pour')).toBeCloseTo(0.4);
+    expect(visualHalfWidthMm(20, 'viaPour')).toBeCloseTo(0.4);
+    expect(visualHalfWidthMm(0, 'pour')).toBeCloseTo(0.08);
+    expect(visualHalfWidthMm(null, 'pour')).toBeCloseTo(0.08);
+    expect(visualHalfWidthMm(0.25, 'trace')).toBeCloseTo(0.2125);
+    expect(visualHalfWidthMm(5, 'trace')).toBeLessThanOrEqual(0.6);
+    expect(visualHalfWidthMm(5, 'pad')).toBeLessThanOrEqual(0.6);
+    expect(visualHalfWidthMm(0, 'via')).toBeCloseTo(0.08);
+    expect(visualHalfWidthMm(0, 'contact')).toBeCloseTo(0.08);
+    const pattern = pourDashPatternMm(visualHalfWidthMm(20, 'pour'));
+    expect(pattern.dashMm).toBeLessThanOrEqual(POUR_DASH_MAX_MM);
+    expect(pattern.gapMm).toBeLessThanOrEqual(POUR_DASH_GAP_MAX_MM);
+    expect(chevronSizeMm(visualHalfWidthMm(20, 'pour')))
+      .toBeLessThanOrEqual(CHEVRON_MAX_SIZE_MM);
+    expect(chevronSizeMm(10)).toBeLessThanOrEqual(CHEVRON_MAX_SIZE_MM);
+  });
+
+  it('widthMm=20 pour draws slender (signal + route); electricals untouched', () => {
+    const pourHop = hop({
+      kind: 'pour', viaPour: true, widthMm: 20, resistanceOhm: 0.00123,
+      from: { x: 0, y: 0 }, to: { x: 30, y: 0 }, lengthMm: 30,
+    });
+    const signalPath = path('1.8V', [pourHop]);
+    signalPath.resistanceOhm = 0.00123;
+    const mesh = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: '1.8V', colorMode: 'layer', color: '#22d3ee',
+      path: signalPath,
+    }])!, opts)!;
+    const pos = mesh.geometry.getAttribute('position');
+    let maxAbsZMm = 0;
+    for (let i = 0; i < pos.count; i++) {
+      // Centreline is y=0 board => world z=0; ribbon+chevron extent
+      // must stay slender, not 20mm*1.7 wide. Endpoint rings (0.42)
+      // are the widest allowed feature.
+      maxAbsZMm = Math.max(maxAbsZMm, Math.abs(pos.getZ(i) * 1000));
+    }
+    expect(maxAbsZMm).toBeLessThanOrEqual(0.43);
+    expect(pourHop.widthMm).toBe(20);
+    expect(pourHop.resistanceOhm).toBe(0.00123);
+    expect(signalPath.resistanceOhm).toBe(0.00123);
+    mesh.geometry.dispose();
+
+    const routeSeg = seg({
+      kind: 'pour', viaPour: true, widthMm: 20,
+      from: { x: 0, y: 0 }, to: { x: 30, y: 0 }, lengthMm: 30,
+    });
+    const routeLeg = leg({ segments: [routeSeg] });
+    routeLeg.metrics = {
+      found: true, lengthMm: 30, delayPs: 1, resistanceOhm: 0.00123,
+      viaCount: 0, layers: ['F.Cu'], confidence: 'exact',
+      estimated: false, diagnostics: [], returnPath: null,
+    };
+    const routeMesh = buildCopperPathOverlayMesh(
+      buildRouteOverlayData(result([routeLeg]))!, opts,
+    )!;
+    const rpos = routeMesh.geometry.getAttribute('position');
+    let rMax = 0;
+    for (let i = 0; i < rpos.count; i++) {
+      rMax = Math.max(rMax, Math.abs(rpos.getZ(i) * 1000));
+    }
+    expect(rMax).toBeLessThanOrEqual(0.43);
+    expect(routeSeg.widthMm).toBe(20);
+    expect(routeLeg.metrics.resistanceOhm).toBe(0.00123);
+    routeMesh.geometry.dispose();
+  });
+
+  it('open-rail single-endpoint fallback: neutral marker, -1 pick, step hover', () => {
+    const openSeg = seg({
+      kind: 'fallback-chord', estimated: true, dashed: true,
+      from: { x: 5, y: 5 }, to: null, toPin: null,
+      points: [{ x: 5, y: 5 }], widthMm: null, lengthMm: null,
+      tintOverride: 'warning',
+      warnings: [{
+        kind: 'open-rail', subject: '1.8V', severity: 'info',
+        message: 'Open-ended rail leg',
+      }],
+    });
+    const mesh = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({ legId: 'open', tintOverride: 'warning', segments: [openSeg] }),
+    ]))!, opts)!;
+    expect(mesh).not.toBeNull();
+    const ranges = copperPathOverlayColorRanges(mesh);
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0].hopIndex).toBe(-1);
+    // Neutral slate, not amber warning, despite tintOverride.
+    const slate = new ThreeColor(ROUTE_OVERLAY_OPEN_RAIL_COLOR);
+    const warn = new ThreeColor(ROUTE_OVERLAY_WARNING_COLOR);
+    expect(ranges[0].baseColor[0]).toBeCloseTo(slate.r, 5);
+    expect(ranges[0].baseColor[1]).toBeCloseTo(slate.g, 5);
+    expect(Math.abs(ranges[0].baseColor[1] - warn.g)).toBeGreaterThan(0.1);
+    const picks = copperPathOverlayPickSegments(mesh);
+    expect(picks).toHaveLength(1);
+    expect(picks[0].hopIndex).toBe(-1);
+    expect(picks[0].from[0]).toBeCloseTo(0.005);
+    expect(picks[0].from).toEqual(picks[0].to);
+    // Whole-leg (step) hover brightens the marker from its base.
+    const colBefore = Array.from(
+      mesh.geometry.getAttribute('color').array as Float32Array,
+    );
+    expect(applyCopperPathOverlayHover(mesh, { legId: 'open', hopIndex: null }))
+      .toBe(true);
+    const colAfter = Array.from(
+      mesh.geometry.getAttribute('color').array as Float32Array,
+    );
+    expect(Math.max(...colAfter)).toBeGreaterThan(Math.max(...colBefore));
+    // Marker geometry is at the known pin.
+    const pos = mesh.geometry.getAttribute('position');
+    let near = 0;
+    for (let i = 0; i < pos.count; i++) {
+      if (Math.hypot(pos.getX(i) * 1000 - 5, -pos.getZ(i) * 1000 - 5) < 0.5) near++;
+    }
+    expect(near).toBe(pos.count);
+    mesh.geometry.dispose();
+
+    // Mirrored: only `to` known.
+    const mesh2 = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({
+        legId: 'open2',
+        segments: [seg({
+          kind: 'fallback-chord', estimated: true, dashed: true,
+          from: null, fromPin: null, to: { x: 9, y: 1 },
+          points: [{ x: 9, y: 1 }], widthMm: null,
+        })],
+      }),
+    ]))!, opts)!;
+    expect(copperPathOverlayPickSegments(mesh2)[0].from[0]).toBeCloseTo(0.009);
+    mesh2.geometry.dispose();
+  });
+
+  it('hidden inner route segment ghosts at actual Z, pickable, hover keeps muted base; depth modes', () => {
+    const hiddenOpts = {
+      ...opts,
+      viewerLayers: [
+        { id: 'f.cu', name: 'F.Cu', visible: true },
+        { id: 'in1.cu', name: 'In1.Cu', visible: false },
+        { id: 'b.cu', name: 'B.Cu', visible: true },
+      ],
+    };
+    const mk = (depthMode: 'xray' | 'occluded') => buildCopperPathOverlayMesh(
+      buildRouteOverlayData(result([
+        leg({
+          legId: 'inner',
+          segments: [seg({ layerName: 'In1.Cu' })],
+        }),
+        leg({
+          legId: 'arch', legIndex: 1, kind: 'component-hop', refDes: 'Q8',
+          side: 'TOP', bodyHeightMm: 1,
+          segments: [seg({
+            kind: 'component-hop', refDes: 'Q8', layerName: 'In1.Cu',
+            from: { x: 10, y: 0 }, to: { x: 20, y: 0 },
+          })],
+        }),
+      ]), null, depthMode)!,
+      hiddenOpts,
+    )!;
+    const mesh = mk('xray');
+    expect(mesh).not.toBeNull();
+    expect((mesh.material as import('three').MeshBasicMaterial).depthTest)
+      .toBe(false);
+    const ranges = copperPathOverlayColorRanges(mesh);
+    const inner = ranges.find((r) => r.legId === 'inner' && r.hopIndex === 0)!;
+    expect(inner).toBeDefined();
+    expect(inner.count).toBeGreaterThan(0);
+    // Muted base: equals ghosted progress color, dimmer than cyan.
+    const ghost = ghostedRouteColor(new ThreeColor('#22d3ee'));
+    expect(inner.baseColor[0]).toBeCloseTo(ghost.r, 5);
+    expect(inner.baseColor[1]).toBeCloseTo(ghost.g, 5);
+    expect(inner.baseColor[1]).toBeLessThan(new ThreeColor('#22d3ee').g * 0.8);
+    // Geometry at actual inner-layer Z (mid-plane + lift), not top.
+    const pos = mesh.geometry.getAttribute('position');
+    let maxInnerY = -Infinity;
+    for (let i = inner.start; i < inner.start + inner.count; i++) {
+      maxInnerY = Math.max(maxInnerY, Math.abs(pos.getY(i) * 1000));
+    }
+    expect(maxInnerY).toBeLessThan(0.2);
+    // Pickable: pick segment recorded for the ghosted segment.
+    expect(copperPathOverlayPickSegments(mesh)
+      .some((s) => s.legId === 'inner' && s.hopIndex === 0)).toBe(true);
+    // Component arch stays visible (not ghosted) despite hidden layer.
+    const arch = ranges.find((r) => r.legId === 'arch' && r.hopIndex === 0)!;
+    const archGhost = ghostedRouteColor(
+      new ThreeColor('#22d3ee').lerp(new ThreeColor('#fb923c'), 1),
+    );
+    expect(Math.abs(arch.baseColor[0] - archGhost.r)).toBeGreaterThan(0.05);
+    // Hover recolor derives from muted base; clearing restores it.
+    const base = Array.from(
+      mesh.geometry.getAttribute('color').array as Float32Array,
+    );
+    applyCopperPathOverlayHover(mesh, { legId: 'arch', hopIndex: null });
+    const col = mesh.geometry.getAttribute('color');
+    expect(col.getX(inner.start)).toBeCloseTo(inner.baseColor[0] * 0.32, 5);
+    applyCopperPathOverlayHover(mesh, null);
+    expect(Array.from(col.array as Float32Array)).toEqual(base);
+    mesh.geometry.dispose();
+    // Occluded: same ghost geometry, material depth-tests.
+    const occ = mk('occluded');
+    expect((occ.material as import('three').MeshBasicMaterial).depthTest)
+      .toBe(true);
+    expect(copperPathOverlayColorRanges(occ)
+      .some((r) => r.legId === 'inner' && r.count > 0)).toBe(true);
+    occ.geometry.dispose();
+    // Single-net signal hop on hidden layer still skips entirely.
+    const signal = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({ layerName: 'In1.Cu' })]),
+    }])!, hiddenOpts);
+    expect(signal).toBeNull();
   });
 });

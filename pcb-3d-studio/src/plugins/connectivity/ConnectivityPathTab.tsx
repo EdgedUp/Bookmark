@@ -93,6 +93,7 @@ function RouteOverlayControls(p: PathTabProps) {
     ['fallback', 'bg-[repeating-linear-gradient(90deg,#94a3b8_0_5px,transparent_5px_11px)]', 'estimated chord'],
     ['arch', 'bg-violet-400', 'component hop (assumed)'],
     ['warning', 'bg-yellow-400', 'shortcut / capacitor warning'],
+    ['ghost', 'bg-slate-500/60', 'ghosted = hidden layer'],
   ];
   return (
     <div
@@ -721,6 +722,13 @@ export function PathTab(p: PathTabProps) {
                       className="rounded border border-amber-600/70 bg-amber-950/70 px-1.5 py-0.5 font-medium text-amber-200"
                       title="Intermediate power/ground net crossed (endpoint rails excluded)">
                       ⚠ Uses {n} shortcut
+                    </span>
+                  ))}
+                  {(result.multiPinIcComponents ?? []).map((c) => (
+                    <span key={c} data-testid="path-multipin-ic-badge"
+                      className="rounded border border-amber-600/70 bg-amber-950/70 px-1.5 py-0.5 font-medium text-amber-200"
+                      title="Path crosses this multi-pin IC internally between rails; that internal connection is assumed, not proven copper">
+                      ⚠ Dual-rail IC hop: {c} — verify internally connected
                     </span>
                   ))}
                   {result.capacitorComponents.map((c) => (

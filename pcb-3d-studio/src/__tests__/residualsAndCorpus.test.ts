@@ -436,8 +436,13 @@ describe('Item 2 — Multi-vendor IPC-2581 corpus gate (compat → sanitize → 
     for (const alternate of alternates) {
       expect(alternate.steps.map((s) => s.label)).not.toContain('No Net');
     }
+    // U1 is a 5-pin IC whose part/package string carries no regulator
+    // keyword (SOT23-5 package ref only), so the strict multi-pin IC
+    // penalty applies to the primary path and is flagged, narrowing
+    // the old GND-alternate cost gap (ground 200 vs power 50 + 120).
+    expect(path.multiPinIcComponents).toEqual(['U1']);
     const gndAlt = alternates.find((a) => a.shortcutNets.includes('GND'));
-    if (gndAlt) expect(gndAlt.cost).toBeGreaterThan(path.cost + 100);
+    if (gndAlt) expect(gndAlt.cost).toBeGreaterThan(path.cost);
   });
 
   it('(c) Xpedition-style mixed units (INCH geometry + mil copper), Pad-only drills, 32 NPTH, featureless dielectrics, 28 Cu layers', () => {

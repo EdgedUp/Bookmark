@@ -20,6 +20,11 @@ export interface PathResult {
   shortcutNets: string[];
   /** Capacitor refDes crossed internally — not a DC connection. */
   capacitorComponents: string[];
+  /** Generic multi-pin IC refDes crossed internally (dual-rail hop:
+   *  internal connection between the two rails is unproven).
+   *  Optional for backwards compatibility with older PathResult
+   *  literals/serialized results; findPath always sets it. */
+  multiPinIcComponents?: string[];
   hops: number;
   cost: number;
   physical: {
@@ -39,6 +44,11 @@ export interface PathOptions {
   /** Extra cost per mm of routed copper on traversed nets. */
   lengthWeight?: number;
   bannedNodeIds?: ReadonlySet<string>;
+  /** Explicit bridge/via components (component id or refDes) exempt
+   *  from the multi-pin IC hop penalty — the caller asserts these
+   *  are intended pass-throughs. Start/goal components are always
+   *  exempt. Does not exempt the capacitor penalty. */
+  exemptComponentIds?: ReadonlySet<string>;
 }
 
 /** Resolve "U1", "U1.3", a net name, or a raw id to a graph node id. */
@@ -64,10 +74,71 @@ export type NodeId = string; // pin:<id> | comp:<id> | net:<id>
 export const POWER_SHORTCUT_PENALTY = 50;
 export const GROUND_SHORTCUT_PENALTY = 200;
 export const CAPACITOR_HOP_PENALTY = 400;
+/** Crossing a generic multi-pin IC internally (e.g. entering on
+ *  3.3V, leaving on 1.8V_VDDA) assumes an unproven internal
+ *  connection between rails. Priced above a power-rail shortcut
+ *  (50) so a real series path (MOSFET -> rail -> inductor) wins,
+ *  below the capacitor penalty (400, not DC at all). */
+export const MULTI_PIN_IC_HOP_PENALTY = 120;
+/** Regulator-keyword exemption only applies at or below this pin
+ *  count, so a large SoC/PMIC-class part is never exempt by name. */
+export const MULTI_PIN_IC_REGULATOR_MAX_PINS = 64;
+
+/** The only regulator keywords that exempt a multi-pin hop, matched
+ *  word-ish (delimited by non-alphanumerics) against part number +
+ *  package. Deliberately NO loose vendor prefixes (LM/LT/TPS/ADP):
+ *  an LM358 op-amp or a bare TPS7A20 part number proves nothing;
+ *  "TPS7A20 LDO" / "TPS7A-LDO" does. */
+const REGULATOR_KEYWORD_RE = new RegExp(
+  '(?:^|[^A-Z0-9])(?:LDO|BUCK|BOOST|PMIC|DC[-_/ ]?DC|VREG|REGULATOR'
+  + '|LOAD[-_ ]?SW|EFUSE)(?:$|[^A-Z0-9])',
+);
+
+export interface MultiPinHopComponent {
+  refDes: string;
+  partNumber: string;
+  packageName: string;
+  kind: string;
+  pinIds: readonly string[];
+}
+
+/** True when part/package carries an exempting regulator keyword. */
+export function hasRegulatorKeyword(
+  comp: Pick<MultiPinHopComponent, 'partNumber' | 'packageName'>,
+): boolean {
+  return REGULATOR_KEYWORD_RE.test(
+    `${comp.partNumber} ${comp.packageName}`.toUpperCase(),
+  );
+}
+
+/**
+ * Generic multi-pin component-internal hop: pinCount >= 8 (any
+ * kind), or an IC with pinCount > 4. Small series elements
+ * (2/3/4-pin Q/L/R/F/FB/D) keep only the base component penalty.
+ * Regulator-keyword parts at <= 64 pins are exempt (a regulator is
+ * an intended rail-to-rail bridge).
+ */
+export function isMultiPinIcHop(comp: MultiPinHopComponent): boolean {
+  const pinCount = comp.pinIds.length;
+  const generic = pinCount >= 8 || (comp.kind === 'ic' && pinCount > 4);
+  if (!generic) return false;
+  if (pinCount <= MULTI_PIN_IC_REGULATOR_MAX_PINS
+    && hasRegulatorKeyword(comp)) return false;
+  return true;
+}
+
+/** Penalty for crossing this component internally (0 when exempt
+ *  by shape/keyword; start/goal/explicit-bridge exemption is the
+ *  caller's, in findPath). */
+export function multiPinIcHopPenalty(comp: MultiPinHopComponent): number {
+  return isMultiPinIcHop(comp) ? MULTI_PIN_IC_HOP_PENALTY : 0;
+}
 
 function neighbours(
-  graph: ConnectivityGraph, node: NodeId, opts: Required<Omit<PathOptions, 'bannedNodeIds'>>,
+  graph: ConnectivityGraph, node: NodeId,
+  opts: Required<Omit<PathOptions, 'bannedNodeIds' | 'exemptComponentIds'>>,
   endpointNetIds: ReadonlySet<string>, goal: NodeId,
+  exemptCompNodeIds: ReadonlySet<string>,
 ): Array<{ node: NodeId; cost: number; via: PathStep['via']; confidence: Confidence }> {
   const out: Array<{ node: NodeId; cost: number; via: PathStep['via']; confidence: Confidence }> = [];
   if (node.startsWith('pin:')) {
@@ -91,7 +162,10 @@ function neighbours(
     const capPenalty = comp && `comp:${comp.id}` !== goal
       && isCapacitorComponent(comp.refDes, comp.partNumber, comp.packageName)
       ? CAPACITOR_HOP_PENALTY : 0;
-    out.push({ node: `comp:${pin.componentId}`, cost: opts.componentPenalty + capPenalty, via: 'component-internal', confidence: 'heuristic' });
+    const multiPinPenalty = comp
+      && !exemptCompNodeIds.has(`comp:${comp.id}`)
+      ? multiPinIcHopPenalty(comp) : 0;
+    out.push({ node: `comp:${pin.componentId}`, cost: opts.componentPenalty + capPenalty + multiPinPenalty, via: 'component-internal', confidence: 'heuristic' });
   } else if (node.startsWith('net:')) {
     const net = graph.netById.get(node.slice(4));
     if (!net || net.netClass === 'no-connect') return out;
@@ -155,7 +229,7 @@ export function findPath(
   graph: ConnectivityGraph, fromSpec: string, toSpec: string, options: PathOptions = {},
 ): PathResult {
   const empty: PathResult = {
-    found: false, steps: [], netIds: [], componentIds: [], shortcutNets: [], capacitorComponents: [], hops: 0, cost: 0,
+    found: false, steps: [], netIds: [], componentIds: [], shortcutNets: [], capacitorComponents: [], multiPinIcComponents: [], hops: 0, cost: 0,
     physical: { layers: [], viaCount: 0, copperLengthMm: 0, layerTransitions: 0, manhattanMm: null, estimated: true },
     note: '',
   };
@@ -180,6 +254,21 @@ export function findPath(
       if (nid) endpointNetIds.add(nid);
     }
   }
+  // Start/goal components and explicit bridge/via components are
+  // exempt from the multi-pin IC penalty (entering the component
+  // you asked for, or one the caller asserted as a pass-through,
+  // is not an assumed dual-rail hop). Pin endpoints do NOT exempt
+  // their component: crossing it from that pin is exactly the hop
+  // being priced.
+  const exemptCompNodeIds = new Set<string>();
+  for (const ep of [from, to]) {
+    if (ep.kind === 'component') exemptCompNodeIds.add(`comp:${ep.id}`);
+  }
+  for (const spec of options.exemptComponentIds ?? []) {
+    const comp = graph.componentById.get(spec)
+      ?? graph.components.find((c) => c.refDes === spec);
+    if (comp) exemptCompNodeIds.add(`comp:${comp.id}`);
+  }
   const dist = new Map<NodeId, number>([[start, 0]]);
   const prev = new Map<NodeId, { from: NodeId; via: PathStep['via']; confidence: Confidence }>();
   const heap = new MinHeap();
@@ -190,7 +279,7 @@ export function findPath(
     if (settled.has(node)) continue;
     settled.add(node);
     if (node === goal) break;
-    for (const edge of neighbours(graph, node, opts, endpointNetIds, goal)) {
+    for (const edge of neighbours(graph, node, opts, endpointNetIds, goal, exemptCompNodeIds)) {
       if (banned.has(edge.node) && edge.node !== goal) continue;
       const nd = d + edge.cost;
       if (nd < (dist.get(edge.node) ?? Infinity)) {
@@ -252,8 +341,15 @@ export function findPath(
     .map((s) => graph.componentById.get(s.id))
     .filter((c) => c && isCapacitorComponent(c.refDes, c.partNumber, c.packageName))
     .map((c) => c!.refDes))];
+  const multiPinIcComponents = [...new Set(steps
+    .filter((s) => s.kind === 'component'
+      && !exemptCompNodeIds.has(`comp:${s.id}`))
+    .map((s) => graph.componentById.get(s.id))
+    .filter((c) => c && isMultiPinIcHop(c))
+    .map((c) => c!.refDes))];
   return {
     found: true, steps, netIds, componentIds, shortcutNets, capacitorComponents,
+    multiPinIcComponents,
     hops: Math.max(0, steps.length - 1), cost: dist.get(goal) ?? 0,
     physical: {
       layers: [...layers], viaCount, copperLengthMm: copper,
@@ -263,6 +359,9 @@ export function findPath(
     note: [
       capacitorComponents.length
         ? `Crosses capacitor ${capacitorComponents.join(', ')} — not a DC connection.`
+        : '',
+      multiPinIcComponents.length
+        ? `Dual-rail IC hop through ${multiPinIcComponents.join(', ')} — verify internally connected.`
         : '',
       shortcutNets.length ? `Uses power/ground shortcut net(s): ${shortcutNets.join(', ')}.` : '',
       throughComponent
@@ -302,6 +401,9 @@ export function formatPathReport(path: PathResult, fromLabel: string, toLabel: s
     `Nets: ${path.netIds.length}, layers: ${path.physical.layers.join(', ') || 'unknown'}, vias: ${path.physical.viaCount}, copper: ${path.physical.copperLengthMm.toFixed(2)} mm${path.physical.estimated ? ' (no routed length; estimate unavailable)' : ''}`,
     ...(path.shortcutNets.length ? [`Shortcut nets: ${path.shortcutNets.join(', ')}`] : []),
     ...(path.capacitorComponents.length ? [`Capacitor hop (not DC): ${path.capacitorComponents.join(', ')}`] : []),
+    ...((path.multiPinIcComponents ?? []).length
+      ? [`Dual-rail IC hop: ${(path.multiPinIcComponents ?? []).join(', ')} — verify internally connected`]
+      : []),
     path.note,
   ];
   return lines.join('\n');

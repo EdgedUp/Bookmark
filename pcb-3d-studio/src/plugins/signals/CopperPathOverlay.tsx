@@ -122,6 +122,67 @@ export interface CopperPathOverlayData {
 export const ROUTE_OVERLAY_WARNING_COLOR = '#facc15';
 /** Estimated fallback chord tint: muted slate, sparse long-gap dashes. */
 export const ROUTE_OVERLAY_FALLBACK_COLOR = '#94a3b8';
+/** Open-rail marker tint: neutral slate (never the amber warning /
+ *  progress-end tint) — an open-ended rail is expected, not a defect. */
+export const ROUTE_OVERLAY_OPEN_RAIL_COLOR = ROUTE_OVERLAY_FALLBACK_COLOR;
+
+/** Pour hops carry an electrical equivalent width (often tens of mm);
+ *  the drawn ribbon is capped slender regardless — visual only, the
+ *  hop's electrical widthMm/resistance are never touched. */
+export const POUR_VISUAL_MAX_HALF_WIDTH_MM = 0.4; // 0.8mm full width
+export const POUR_VISUAL_MIN_HALF_WIDTH_MM = 0.08;
+export const TRACE_VISUAL_MAX_HALF_WIDTH_MM = 0.6;
+export const POUR_DASH_MAX_MM = 1.2;
+export const POUR_DASH_GAP_MAX_MM = 0.85;
+export const CHEVRON_MAX_SIZE_MM = 0.55;
+
+export type CopperPathVisualKind =
+  | 'trace' | 'via' | 'pour' | 'viaPour' | 'pad' | 'contact'
+  | 'component-hop' | 'fallback-chord';
+
+/**
+ * Shared visual half-width for signal hops and route segments.
+ * Pour/via-pour: full width capped at 0.8mm (half <= 0.4), floor
+ * 0.08 half. Trace/via/pad/contact keep the existing 1.7x emphasis
+ * with the same 0.08 floor, bounded above so a wide power trace
+ * cannot swamp the route. Purely visual: callers must not write
+ * this back into any electrical width/resistance field.
+ */
+export function visualHalfWidthMm(
+  widthMm: number | null | undefined,
+  kind: CopperPathVisualKind,
+): number {
+  const emphasized = Math.max((widthMm || 0) * 1.7, 0.16) / 2;
+  if (kind === 'pour' || kind === 'viaPour') {
+    return Math.min(
+      POUR_VISUAL_MAX_HALF_WIDTH_MM,
+      Math.max(POUR_VISUAL_MIN_HALF_WIDTH_MM, emphasized),
+    );
+  }
+  return Math.min(TRACE_VISUAL_MAX_HALF_WIDTH_MM, Math.max(0.08, emphasized));
+}
+
+/** Pour dash/gap before the MAX_DASHES period scaling for very long
+ *  hops: dash <= 1.2mm, gap <= 0.85mm however wide the pour is. */
+export function pourDashPatternMm(
+  halfWidthMm: number,
+): { dashMm: number; gapMm: number } {
+  const dashMm = Math.min(POUR_DASH_MAX_MM, Math.max(0.4, halfWidthMm * 3));
+  const gapMm = Math.min(POUR_DASH_GAP_MAX_MM, dashMm * 0.7);
+  return { dashMm, gapMm };
+}
+
+/** Direction chevron size: slender cap however wide the ribbon is. */
+export function chevronSizeMm(halfWidthMm: number): number {
+  return Math.min(CHEVRON_MAX_SIZE_MM, Math.max(0.32, halfWidthMm * 2.2));
+}
+
+/** Ghost tint for route segments on hidden layers: the segment color
+ *  muted toward slate. Stored as the range baseColor so hover
+ *  recoloring (brighten/dim from base) preserves the muting. */
+export function ghostedRouteColor(base: Color): Color {
+  return base.clone().lerp(new Color('#64748b'), 0.65).multiplyScalar(0.6);
+}
 
 /** Shared empty legs for route data: a fresh [] literal per publish
  *  would change the geometry effect's dependency identity on every
@@ -695,8 +756,10 @@ const PICK_SEGMENTS_KEY = 'copperPathPickSegments';
 
 /**
  * One hop centreline segment in world metres, recorded by the mesh
- * builder alongside the geometry it emitted (hidden layers emit
- * neither). The screen-space pick fallback measures click distance
+ * builder alongside the geometry it emitted (single-net hops on
+ * hidden layers emit neither; route segments on hidden layers emit
+ * ghosted geometry plus a pick segment). The screen-space pick
+ * fallback measures click distance
  * to these projected segments; endpoint rings are point segments
  * with hopIndex -1. Derived from the same legs/routeLegs the mesh
  * was built from — no second copy of the path data is retained
@@ -1282,8 +1345,9 @@ export function buildCopperPathOverlayMesh(
   };
   /** Centreline for the screen-space pick fallback, in the same
    *  board-mm -> world-metre mapping as `vertex`. Callers record a
-   *  segment exactly when they emit the hop's geometry, so hidden
-   *  layers are neither drawn nor pickable. */
+   *  segment exactly when they emit the hop's geometry: single-net
+   *  hops on hidden layers are neither drawn nor pickable, while
+   *  ghosted route segments on hidden layers are both. */
   const recordPickSegment = (
     legId: string, hopIndex: number,
     axMm: number, ayMm: number, aHeightMm: number,
@@ -1360,8 +1424,9 @@ export function buildCopperPathOverlayMesh(
   ) => {
     const len = Math.hypot(bx - ax, by - ay);
     if (len < 1e-9) { disc(ax, ay, halfWidthMm, heightMm, c, 10); return; }
-    let dashMm = pattern === 'pour' ? Math.max(0.4, halfWidthMm * 3) : 0.9;
-    let gapMm = pattern === 'pour' ? dashMm * 0.7 : 1.15;
+    const pourPattern = pourDashPatternMm(halfWidthMm);
+    let dashMm = pattern === 'pour' ? pourPattern.dashMm : 0.9;
+    let gapMm = pattern === 'pour' ? pourPattern.gapMm : 1.15;
     // Bound triangles at 240 dashes without truncating the hop: a
     // long narrow pour/fallback hop scales dash+gap period up so the
     // same 240 dashes span the full length (dash:gap ratio kept).
@@ -1410,7 +1475,7 @@ export function buildCopperPathOverlayMesh(
     if (len < 2.5) return;
     const ux = dx / len; const uy = dy / len;
     const count = Math.max(1, Math.floor(len / 9));
-    const size = Math.max(0.32, halfWidthMm * 2.2);
+    const size = chevronSizeMm(halfWidthMm);
     for (let i = 0; i < count; i++) {
       const t = (i + 0.5) / count;
       chevron(ax + dx * t, ay + dy * t, ux, uy, size, heightMm, c);
@@ -1535,7 +1600,10 @@ export function buildCopperPathOverlayMesh(
         color.multiplyScalar(shade);
       }
       // Fixed width regardless of hover: hover is color-only.
-      const halfWidth = Math.max((hop.widthMm || 0) * 1.7, 0.16) / 2;
+      // Visual only: hop.widthMm (electrical) is never mutated.
+      const halfWidth = visualHalfWidthMm(
+        hop.widthMm, hop.viaPour ? 'viaPour' : hop.kind,
+      );
       const lift = 0.06 + legIdx * 0.012;
       const heightMm = layerYMm(hop.layerName)
         + (layerYMm(hop.layerName) >= 0 ? lift : -lift);
@@ -1615,33 +1683,68 @@ export function buildCopperPathOverlayMesh(
     : seg.kind === 'fallback-chord'
       ? new Color(ROUTE_OVERLAY_FALLBACK_COLOR)
       : progressColor(legIdx));
+  /** Open-rail fallback chord with exactly one known pin endpoint
+   *  (seg.from xor seg.to): no chord can be drawn, so a marker ring
+   *  at the known pin stands in for the step. */
+  const isOpenRailSingle = (
+    seg: RouteOverlayLeg['segments'][number],
+  ): boolean => seg.kind === 'fallback-chord'
+    && Boolean(seg.from) !== Boolean(seg.to);
   routeLegs.forEach((leg, legIdx) => {
     leg.segments.forEach((seg) => {
       const rangeStart = positions.length / 3;
-      const color = routeSegmentColor(leg, seg, legIdx);
+      const openRailSingle = isOpenRailSingle(seg);
+      // Hidden-layer route segments render ghosted at their actual Z
+      // (muted color stored as the range baseColor, so hover
+      // brighten/dim preserves the muting) and stay pickable, so a
+      // route through a hidden inner layer never silently breaks.
+      // Component-hop arches are exempt: always visible (X-ray).
+      // Single-net signal hops on hidden layers still skip (above).
+      const hiddenLayer = seg.kind === 'component-hop' ? false
+        : seg.kind === 'via'
+          ? !layerVisible(seg.layerName ?? undefined)
+            && !layerVisible(seg.toLayerName ?? seg.layerName ?? undefined)
+          : !layerVisible(seg.layerName ?? undefined);
+      const baseColor = openRailSingle
+        ? new Color(ROUTE_OVERLAY_OPEN_RAIL_COLOR)
+        : routeSegmentColor(leg, seg, legIdx);
+      const color = hiddenLayer ? ghostedRouteColor(baseColor) : baseColor;
       const from = seg.from ?? seg.points[0] ?? null;
       const to = seg.to ?? seg.points[seg.points.length - 1] ?? null;
+      // Visual only: seg.widthMm (electrical) is never mutated.
+      const halfWidth = visualHalfWidthMm(
+        seg.widthMm, seg.viaPour ? 'viaPour' : seg.kind,
+      );
+      const baseH = layerYMm(seg.layerName ?? undefined);
+      const sign = baseH >= 0 ? 1 : -1;
+      // Z-only parallel separation + small lift off the copper.
+      const heightMm = baseH + sign * (0.06 + Math.abs(seg.zOffsetMm));
+      if (openRailSingle) {
+        const known = (seg.from ?? seg.to)!;
+        ring(known.x, known.y, 0.42, heightMm, color);
+        disc(known.x, known.y, 0.18, heightMm, color);
+        // Endpoint-ring convention: pick segment + color range use
+        // hopIndex -1, so picking selects the whole leg/step and
+        // whole-leg (step) hover brightens the marker.
+        recordPickSegment(
+          leg.legId, -1, known.x, known.y, heightMm, known.x, known.y, heightMm,
+        );
+        recordRange(leg.legId, -1, rangeStart, color);
+        return;
+      }
       if (from && to) {
-        const halfWidth = Math.max((seg.widthMm || 0) * 1.7, 0.16) / 2;
-        const baseH = layerYMm(seg.layerName ?? undefined);
-        const sign = baseH >= 0 ? 1 : -1;
-        // Z-only parallel separation + small lift off the copper.
-        const heightMm = baseH + sign * (0.06 + Math.abs(seg.zOffsetMm));
         if (seg.kind === 'via') {
-          if (layerVisible(seg.layerName ?? undefined)
-            || layerVisible(seg.toLayerName ?? undefined)) {
-            const yA = layerYMm(seg.layerName ?? undefined);
-            const yB = layerYMm(seg.toLayerName ?? seg.layerName ?? undefined);
-            barrel(from.x, from.y,
-              Math.max(yA, yB) + 0.06 + Math.abs(seg.zOffsetMm),
-              Math.min(yA, yB) - 0.06 - Math.abs(seg.zOffsetMm),
-              Math.max(halfWidth, 0.14), color);
-            recordPickSegment(
-              leg.legId, seg.segmentIndex,
-              from.x, from.y, Math.max(yA, yB) + 0.06 + Math.abs(seg.zOffsetMm),
-              from.x, from.y, Math.min(yA, yB) - 0.06 - Math.abs(seg.zOffsetMm),
-            );
-          }
+          const yA = layerYMm(seg.layerName ?? undefined);
+          const yB = layerYMm(seg.toLayerName ?? seg.layerName ?? undefined);
+          barrel(from.x, from.y,
+            Math.max(yA, yB) + 0.06 + Math.abs(seg.zOffsetMm),
+            Math.min(yA, yB) - 0.06 - Math.abs(seg.zOffsetMm),
+            Math.max(halfWidth, 0.14), color);
+          recordPickSegment(
+            leg.legId, seg.segmentIndex,
+            from.x, from.y, Math.max(yA, yB) + 0.06 + Math.abs(seg.zOffsetMm),
+            from.x, from.y, Math.min(yA, yB) - 0.06 - Math.abs(seg.zOffsetMm),
+          );
         } else if (seg.kind === 'component-hop') {
           const side = (leg.side ?? '').toUpperCase();
           const sideSign: 1 | -1 = side === 'BOTTOM' || side === 'BOT' ? -1 : 1;
@@ -1664,8 +1767,6 @@ export function buildCopperPathOverlayMesh(
             const b = archPt((i + 1) / ARCH_PICK_STEPS);
             recordPickSegment(leg.legId, seg.segmentIndex, a.x, a.y, a.h, b.x, b.y, b.h);
           }
-        } else if (!layerVisible(seg.layerName ?? undefined)) {
-          // Hidden layer: no geometry (and no pick segment).
         } else if (seg.kind === 'pour') {
           dashedRibbon(from.x, from.y, to.x, to.y, halfWidth, heightMm, color, 'pour');
           segmentChevrons(from.x, from.y, to.x, to.y, halfWidth, heightMm, color);
@@ -1685,24 +1786,31 @@ export function buildCopperPathOverlayMesh(
     });
   });
   // Route endpoint rings (first segment start, last segment end).
+  // Open-rail single-endpoint segments already carry their marker
+  // ring, so no duplicate endpoint ring is emitted for them.
   if (routeLegs.length > 0) {
     const firstLeg = routeLegs[0];
     const lastLeg = routeLegs[routeLegs.length - 1];
     const firstSeg = firstLeg.segments[0];
     const lastSeg = lastLeg.segments[lastLeg.segments.length - 1];
-    if (firstSeg?.from) {
+    if (firstSeg?.from && !isOpenRailSingle(firstSeg)) {
       const rangeStart = positions.length / 3;
-      const c = routeSegmentColor(firstLeg, firstSeg, 0);
+      const base = routeSegmentColor(firstLeg, firstSeg, 0);
+      const c = layerVisible(firstSeg.layerName ?? undefined)
+        || firstSeg.kind === 'component-hop' ? base : ghostedRouteColor(base);
       const h = layerYMm(firstSeg.layerName ?? undefined);
       const ringH = h + (h >= 0 ? 1 : -1) * (0.09 + Math.abs(firstSeg.zOffsetMm));
       ring(firstSeg.from.x, firstSeg.from.y, 0.42, ringH, c);
       recordPickSegment(firstLeg.legId, -1, firstSeg.from.x, firstSeg.from.y, ringH, firstSeg.from.x, firstSeg.from.y, ringH);
       recordRange(firstLeg.legId, -1, rangeStart, c);
     }
-    if (lastSeg?.to) {
+    if (lastSeg?.to && !isOpenRailSingle(lastSeg)) {
       const rangeStart = positions.length / 3;
-      const c = routeSegmentColor(lastLeg, lastSeg, routeLegs.length - 1);
-      const h = layerYMm(lastSeg.toLayerName ?? lastSeg.layerName ?? undefined);
+      const base = routeSegmentColor(lastLeg, lastSeg, routeLegs.length - 1);
+      const endLayer = lastSeg.toLayerName ?? lastSeg.layerName ?? undefined;
+      const c = layerVisible(endLayer)
+        || lastSeg.kind === 'component-hop' ? base : ghostedRouteColor(base);
+      const h = layerYMm(endLayer);
       const ringH = h + (h >= 0 ? 1 : -1) * (0.09 + Math.abs(lastSeg.zOffsetMm));
       ring(lastSeg.to.x, lastSeg.to.y, 0.42, ringH, c);
       recordPickSegment(lastLeg.legId, -1, lastSeg.to.x, lastSeg.to.y, ringH, lastSeg.to.x, lastSeg.to.y, ringH);
