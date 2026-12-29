@@ -418,11 +418,17 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
         if (!el || el.getAttribute('data-render-mode') !== 'scene') return false;
         if (document.querySelector('[data-testid="copper-path-canvas"]')) return false;
         const v = document.querySelector('board-viewer');
-        if (!v || !v.loaded || typeof v.capturePng !== 'function') return false;
-        const withOv = v.capturePng({ includeOverlays: true });
-        const withoutOv = v.capturePng({ includeOverlays: false });
-        return Boolean(withOv && withoutOv && withOv !== withoutOv);
+        return Boolean(v && v.loaded && typeof v.capturePng === 'function');
       })()`, 10000);
+      const overlayDiff = await evalJs(`new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const v = document.querySelector('board-viewer');
+          const withOv = v.capturePng({ includeOverlays: true });
+          const withoutOv = v.capturePng({ includeOverlays: false });
+          resolve(Boolean(withOv && withoutOv && withOv !== withoutOv));
+        }));
+      })`);
+      assert.equal(overlayDiff, true, 'expected scene overlay to alter capturePng({ includeOverlays: true }) vs false');
       // Hop hover -> overlay data-hovered pin:0, leave clears.
       await evalJs(`(() => {
         const details = document.querySelector('[data-testid="signal-pin-hops"]')?.closest('details');
@@ -720,6 +726,17 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`JSON.stringify(document.querySelector('board-viewer').getCameraState()) !== ${JSON.stringify(poseBefore)}`, 5000);
     await evalJs(`document.querySelector('[data-testid="route-step-prev"]').click()`);
     await waitFor(`document.querySelector('[data-testid="route-step-label"]')?.textContent.includes('Step 1/')`, 5000);
+    // Explode guard: step 12 left explode at 50%; overlay picking must be paused with notice.
+    assert.equal(
+      await evalJs(`document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-explode-disabled')`),
+      'true', 'expected picking disabled while explode > 0',
+    );
+    assert.ok(
+      await evalJs(`Boolean(document.querySelector('[data-testid="copper-path-explode-note"]'))`),
+      'expected explode notice badge while explode > 0',
+    );
+    await runSuperQuery('>explode 0%');
+    await waitFor(`!document.querySelector('[data-testid="copper-path-overlay"]')?.hasAttribute('data-explode-disabled')`, 5000);
     // Reverse 3D picking: click the projected centre of leg 3's
     // longest segment -> active step jumps to 3, chip aria-current,
     // and the following stationary click still works (no dangled

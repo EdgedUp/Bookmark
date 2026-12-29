@@ -287,6 +287,9 @@ export interface CopperPathOverlayProps {
   onPick?: (pick: CopperPathOverlayPick) => void;
   /** Suppress picking (measure / pin modes own the click instead). */
   pickDisabled?: boolean;
+  /** True when board explode > 0: disables picking (overlay stays in unexploded
+   *  board coords) and shows a small status badge. */
+  explodeActive?: boolean;
   /** Registers the stationary-click pick attempt with App's viewport
    *  navigation, which owns pointer capture + drag/orbit state: a hit
    *  suppresses the viewer's own pick, a miss lets it proceed, and an
@@ -322,12 +325,14 @@ export function CopperPathOverlay({
   getViewerHost,
   onPick,
   pickDisabled,
+  explodeActive = false,
   onRegisterPickAttempt,
 }: CopperPathOverlayProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rootRef = useRef<Group | null>(null);
   const meshRef = useRef<Mesh | null>(null);
+  const mountedHostRef = useRef<CopperPathViewerHost | null>(null);
   const occluderRef = useRef<Mesh | null>(null);
   const geometryVersionRef = useRef(0);
   const dataRef = useRef(data);
@@ -338,8 +343,8 @@ export function CopperPathOverlay({
   getViewerHostRef.current = getViewerHost;
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
-  const pickDisabledRef = useRef(Boolean(pickDisabled));
-  pickDisabledRef.current = Boolean(pickDisabled);
+  const pickDisabledRef = useRef(Boolean(pickDisabled || explodeActive));
+  pickDisabledRef.current = Boolean(pickDisabled || explodeActive);
   const boardBoundsRef = useRef(boardBounds);
   boardBoundsRef.current = boardBounds;
   const boardThicknessRef = useRef(boardThicknessMm ?? null);
@@ -365,10 +370,8 @@ export function CopperPathOverlay({
   depthModeRef.current = depthMode;
 
   // Reverse picking: register one attempt closure for the overlay's
-  // lifetime. Every input is read through a ref at click time (mesh,
-  // viewer host / occluder, depth mode, measure/pin guard, onPick),
-  // so hover, depth and callback changes never rebuild geometry or
-  // re-register.
+  // lifetime. Every input is read from the mounted mesh/host refs (paired
+  // in the geometry effect so a viewer swap never mixes old mesh + new host).
   useEffect(() => {
     if (!show) return;
     const attempt = createCopperPathOverlayPickAttempt({
@@ -377,12 +380,12 @@ export function CopperPathOverlay({
       getDepthMode: () => depthModeRef.current,
       isPickDisabled: () => pickDisabledRef.current || !onPickRef.current,
       getCameraPose: () => getCameraPoseRef.current(),
-      getOverlayCamera: () => getViewerHostRef.current?.()?.getOverlayCamera() ?? null,
+      getOverlayCamera: () => mountedHostRef.current?.getOverlayCamera() ?? null,
       getOcclusionDistanceAtPoint: (x, y, z, maxDistance) =>
-        getViewerHostRef.current?.()?.getOcclusionDistanceAtPoint(x, y, z, maxDistance) ?? null,
+        mountedHostRef.current?.getOcclusionDistanceAtPoint(x, y, z, maxDistance) ?? null,
       getOcclusionDistance: (clientX, clientY, maxDistance) =>
-        getViewerHostRef.current?.()?.getOcclusionDistance(clientX, clientY, maxDistance) ?? null,
-      hasSceneOcclusion: () => Boolean(getViewerHostRef.current?.()),
+        mountedHostRef.current?.getOcclusionDistance(clientX, clientY, maxDistance) ?? null,
+      hasSceneOcclusion: () => Boolean(mountedHostRef.current),
       getContainerRect: () => containerRef.current?.getBoundingClientRect() ?? null,
       getBoardBounds: () => boardBoundsRef.current,
       getBoardThicknessMm: () => boardThicknessRef.current,
@@ -456,6 +459,7 @@ export function CopperPathOverlay({
       renderer.dispose();
       rootRef.current = null;
       meshRef.current = null;
+      mountedHostRef.current = null;
       occluderRef.current = null;
     };
   }, [show, hasHost]);
@@ -475,6 +479,7 @@ export function CopperPathOverlay({
       viewerLayers: viewerLayers ?? [],
     });
     meshRef.current = mesh;
+    mountedHostRef.current = mountedHost;
     if (mountedHost) {
       mountedHost.setOverlay(COPPER_PATH_OVERLAY_ID, mesh);
     } else if (root && mesh) {
@@ -501,7 +506,10 @@ export function CopperPathOverlay({
         }
         disposeMesh(mesh);
       }
-      if (meshRef.current === mesh) meshRef.current = null;
+      if (meshRef.current === mesh) {
+        meshRef.current = null;
+        mountedHostRef.current = null;
+      }
       geometryVersionRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -511,7 +519,7 @@ export function CopperPathOverlay({
   useEffect(() => {
     if (!show || !meshRef.current) return;
     if (applyCopperPathOverlayHover(meshRef.current, hovered)) {
-      getViewerHostRef.current?.()?.requestRender();
+      mountedHostRef.current?.requestRender();
       geometryVersionRef.current += 1;
     }
   }, [show, legs, routeLegs, hovered]);
@@ -522,7 +530,7 @@ export function CopperPathOverlay({
     if (meshRef.current) {
       applyCopperPathOverlayDepthMode(meshRef.current, depthMode);
     }
-    const host = getViewerHostRef.current?.() ?? null;
+    const host = mountedHostRef.current ?? getViewerHostRef.current?.() ?? null;
     if (host) {
       host.requestRender();
       geometryVersionRef.current += 1;
@@ -565,11 +573,20 @@ export function CopperPathOverlay({
         : ''}
       data-depth-mode={depthMode}
       data-render-mode={hasHost ? 'scene' : 'canvas'}
+      data-explode-disabled={explodeActive ? 'true' : undefined}
       data-route-legs={(data.routeLegs ?? []).length}
       data-overlay-kind={data.route ? 'route' : 'copper-path'}
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
       aria-hidden="true"
     >
+      {explodeActive && (
+        <div
+          data-testid="copper-path-explode-note"
+          className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-amber-500/50 bg-slate-950/90 px-3 py-1 text-[11px] font-medium text-amber-200 shadow-lg"
+        >
+          Overlay picking paused while layers are exploded (unexploded board coordinates).
+        </div>
+      )}
       {!hasHost && (
         <canvas ref={canvasRef} data-testid="copper-path-canvas" className="block h-full w-full" />
       )}
@@ -712,12 +729,16 @@ export function lookupCopperPathRangeForFace(
   };
 }
 
+export const COPPER_PATH_PICK_MAX_FALLBACK_CANDIDATES = 8;
+
 export interface CopperPathPickOptions {
   /** Viewport size in CSS pixels; enables the screen-space fallback. */
   cssWidth?: number;
   cssHeight?: number;
   /** Fallback radius in CSS pixels. Default 6. */
   fallbackCssPx?: number;
+  /** Maximum sorted fallback candidates tested for occlusion. Default 8. */
+  maxFallbackCandidates?: number;
   /** Closest opaque board/component hit distance from the main viewer scene
    *  (legacy fixed-ray option; prefer `isPointOccluded` for candidate-ray accuracy). */
   occlusionDistance?: number | null;
@@ -849,7 +870,12 @@ export function pickCopperPathOverlay(
     });
   }
   candidates.sort((a, b) => a.distPx - b.distPx || a.depth - b.depth);
-  for (const candidate of candidates) {
+  const maxCandidates = Math.max(
+    1, options.maxFallbackCandidates ?? COPPER_PATH_PICK_MAX_FALLBACK_CANDIDATES,
+  );
+  const limit = Math.min(candidates.length, maxCandidates);
+  for (let i = 0; i < limit; i++) {
+    const candidate = candidates[i];
     if (options.isPointOccluded) {
       if (options.isPointOccluded(candidate.point, candidate.depth)) continue;
     } else if (options.occlusionDistance !== undefined && options.occlusionDistance !== null) {
@@ -1024,11 +1050,15 @@ export function createCopperPathOverlayPickAttempt(
         return queryAt(point[0], point[1], point[2], limit) !== null;
       };
     } else if (useSceneOcclusion && deps.getOcclusionDistance) {
-      let cached: number | null | undefined;
+      let cachedDist: number | null = null;
+      let cachedLimit = -1;
       const query = deps.getOcclusionDistance;
       isPointOccluded = (_point, depth) => {
-        if (cached === undefined) cached = query(clientX, clientY, depth);
-        return cached !== null && cached < depth - OCCLUSION_LIFT_BIAS_M;
+        if (cachedDist === null && depth > cachedLimit) {
+          cachedLimit = depth;
+          cachedDist = query(clientX, clientY, depth);
+        }
+        return cachedDist !== null && cachedDist < depth - OCCLUSION_LIFT_BIAS_M;
       };
     } else if (isOccluded) {
       occluder = deps.getOccluder();

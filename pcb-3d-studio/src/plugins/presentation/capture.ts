@@ -198,7 +198,7 @@ export interface CaptureViewer {
   setExplode(factor: number, animate?: boolean): void;
   setLayerVisible?(id: string, visible: boolean): void;
   getBoardBounds?(): CaptureBounds | null;
-  capturePng?(options?: { transparent?: boolean; scale?: number }): string | null;
+  capturePng?(options?: { transparent?: boolean; scale?: number; includeOverlays?: boolean }): string | null;
 }
 
 export interface CaptureOptions {
@@ -453,7 +453,7 @@ async function captureOneView(
   // Fallback: the viewer's synchronous render-and-capture, re-encoded JPEG.
   if (signal?.aborted) return null;
   try {
-    const png = viewer.capturePng?.({ transparent: false, scale: 1 });
+    const png = viewer.capturePng?.({ transparent: false, scale: 1, includeOverlays: false });
     if (png) {
       const img = await loadImage(png);
       if (signal?.aborted) return null;

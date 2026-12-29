@@ -2372,7 +2372,7 @@ export default function App() {
                     onClick={() => {
                       const viewer = viewerRef.current;
                       if (!viewer?.loaded) return;
-                      const bareShot = viewer.capturePng({ scale: 1 });
+                      const bareShot = viewer.capturePng({ scale: 1, includeOverlays: false });
                       disableBareBoard();
                       setSplitCompareUrl(bareShot);
                     }}
@@ -2712,6 +2712,7 @@ export default function App() {
                 getViewerHost={() => (viewerRef.current?.loaded ? viewerRef.current : null)}
                 onPick={handleOverlayPick}
                 pickDisabled={state.measureMode || state.pinMode}
+                explodeActive={state.explodeFactor > 0}
                 onRegisterPickAttempt={registerOverlayPickAttempt}
               />
             </Suspense>
@@ -3375,7 +3376,7 @@ export default function App() {
                     onCapture3DView={async () => {
                       const viewer = viewerRef.current;
                       if (!viewer?.loaded) return null;
-                      const boardDataUrl = await viewer.capturePng();
+                      const boardDataUrl = await viewer.capturePng({ includeOverlays: false });
                       if (!boardDataUrl) return null;
                       try {
                         const img = new Image();
@@ -3441,7 +3442,7 @@ export default function App() {
                             );
                             await waitFrames();
                             reworkRenderNowRef.current?.();
-                            const boardDataUrl = await viewer.capturePng();
+                            const boardDataUrl = await viewer.capturePng({ includeOverlays: false });
                             if (!boardDataUrl) continue;
                             try {
                               const img = new Image();

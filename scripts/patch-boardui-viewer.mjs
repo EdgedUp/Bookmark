@@ -9,9 +9,9 @@ if (!fs.existsSync(viewerSrc)) {
   throw new Error(`Viewer source directory not found: ${viewerSrc}`);
 }
 
-function replaceExact(filePath, target, replacement, label) {
+function replaceExact(filePath, target, replacement, label, alreadyMarker) {
   const raw = fs.readFileSync(filePath, 'utf8');
-  if (raw.includes(replacement)) {
+  if (alreadyMarker ? raw.includes(alreadyMarker) : raw.includes(replacement)) {
     console.log(`Already patched (${label}) in ${path.basename(filePath)}`);
     return;
   }
@@ -53,6 +53,8 @@ export interface CapturePngOptions {
   transparent?: boolean;
   scale?: number;
   background?: string;
+  /** Include caller-mounted scene overlays (default false for clean captures). */
+  includeOverlays?: boolean;
 }
 
 /** Rendering statistics of the last frame. */
@@ -2394,13 +2396,24 @@ replaceExact(
 );
 
 // 11. renderer.ts + element.ts — caller-owned #overlays group in main scene,
-// capturePng({ includeOverlays }), candidate-ray opaque occlusion query
-// (per-face material-array check + bounding-sphere pre-check), and element pass-throughs.
+// capturePng({ includeOverlays }), clipping-aware candidate-ray opaque occlusion
+// query (per-face material-array + opacity>0 + bounding-sphere pre-check + child
+// descent), and element pass-throughs with inline import('three') types.
 replaceExact(
   rendererPath,
-  `import { Color, DirectionalLight, HemisphereLight, NeutralToneMapping, PerspectiveCamera, Raycaster, Scene, Sphere, Vector2, Vector3, } from 'three';`,
-  `import { Color, DirectionalLight, Group, HemisphereLight, NeutralToneMapping, PerspectiveCamera, Raycaster, Scene, Sphere, Vector2, Vector3, } from 'three';`,
+  `import {
+  type Box3,
+  Color,
+  DirectionalLight,
+  NeutralToneMapping,`,
+  `import {
+  type Box3,
+  Color,
+  DirectionalLight,
+  Group,
+  NeutralToneMapping,`,
   'renderer Group import for overlays',
+  '\n  Group,\n',
 );
 replaceExact(
   rendererPath,
@@ -2409,19 +2422,29 @@ replaceExact(
   /** Caller-owned overlay objects (never cleared by setContent or disposed by renderer). */
   #overlays = new Group();
   #overlayMap = new Map<string, Object3D>();
-  #occlusionRaycaster = new Raycaster();`,
-  'renderer #overlays fields',
+  #occlusionRaycaster = new Raycaster();
+  #clipNormal = new Vector3(0, 1, 0);
+  #clipConstant = 0;
+  #clipEnabled = false;`,
+  'renderer #overlays and clipping fields',
+  '#overlays = new Group();',
 );
 replaceExact(
   rendererPath,
   `    this.scene.add(this.#keyLight, this.#underLight, this.#ambientLight);`,
   `    this.scene.add(this.#keyLight, this.#underLight, this.#ambientLight, this.#overlays);`,
   'renderer add #overlays to scene',
+  'this.#ambientLight, this.#overlays',
 );
 replaceExact(
   rendererPath,
   `  /** Replaces what is shown (lights and environment stay). */`,
-  `  setOverlay(id: string, object: Object3D | null): void {
+  `  /**
+   * Mounts or replaces a caller-owned overlay object inside the main scene.
+   * Ownership stays with the caller: replacing or clearing only detaches
+   * the previous object (never calls .dispose()).
+   */
+  setOverlay(id: string, object: Object3D | null): void {
     const prev = this.#overlayMap.get(id);
     if (prev) {
       this.#overlays.remove(prev);
@@ -2434,17 +2457,21 @@ replaceExact(
     this.requestRender();
   }
 
+  /** Detaches one overlay object without disposing it; when expectedObject
+   *  is provided, only detaches if it is still the mounted object for id. */
   clearOverlay(id: string, expectedObject?: Object3D): void {
     if (expectedObject !== undefined && this.#overlayMap.get(id) !== expectedObject) return;
     this.setOverlay(id, null);
   }
 
+  /** Detaches all overlay objects without disposing them. */
   clearOverlays(): void {
     this.#overlays.clear();
     this.#overlayMap.clear();
     this.requestRender();
   }
 
+  /** Shows or hides the overlay group without mutating children. */
   setOverlaysVisible(visible: boolean): void {
     const next = Boolean(visible);
     if (this.#overlays.visible !== next) {
@@ -2453,10 +2480,31 @@ replaceExact(
     }
   }
 
+  /** Returns the live PerspectiveCamera for CPU-side overlay picking. */
   getOverlayCamera(): PerspectiveCamera {
     return this.camera;
   }
 
+  /** Mirrors the active section clipping plane so clipped-away bodies stop occluding overlay picks. */
+  setOcclusionClippingPlane(normal: Vector3 | null, constant: number, enabled: boolean): void {
+    if (enabled && normal) {
+      this.#clipNormal.copy(normal);
+      this.#clipConstant = constant;
+      this.#clipEnabled = true;
+    } else {
+      this.#clipNormal.set(0, 1, 0);
+      this.#clipConstant = 0;
+      this.#clipEnabled = false;
+    }
+  }
+
+  /**
+   * Checks whether any opaque depth-writing board/component mesh blocks the
+   * line of sight from the camera to world point (x, y, z) within maxDistance.
+   * Pre-filters by bounding sphere (including InstancedMesh boundingSphere),
+   * checks per-face material opacity on material arrays, skips clipped-away
+   * hits, and descends mesh children.
+   */
   getOcclusionDistanceAtPoint(x: number, y: number, z: number, maxDistance = Infinity): number | null {
     if (this.#content.length === 0) return null;
     this.camera.updateMatrixWorld(true);
@@ -2485,44 +2533,50 @@ replaceExact(
     const hits: import('three').Intersection[] = [];
     const tmpSphere = new Sphere();
     const isMatOpaque = (m: import('three').Material | undefined) =>
-      Boolean(m && m.visible !== false && !m.transparent && m.depthWrite !== false);
+      Boolean(m && m.visible !== false && !m.transparent && m.depthWrite !== false && m.opacity > 0);
     const testObj = (obj: Object3D) => {
       if (!obj.visible) return;
       const mesh = obj as import('three').Mesh & import('three').InstancedMesh;
       if (mesh.isMesh || mesh.isInstancedMesh) {
         const mat = mesh.material;
         const isArray = Array.isArray(mat);
-        if (isArray) {
-          if (!mat.some(isMatOpaque)) return;
-        } else if (!isMatOpaque(mat)) {
-          return;
-        }
-        if (mesh.isInstancedMesh) {
-          if (mesh.boundingSphere && !ray.intersectsSphere(
-            tmpSphere.copy(mesh.boundingSphere).applyMatrix4(mesh.matrixWorld),
-          )) return;
-        } else if (mesh.geometry) {
-          if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-          if (mesh.geometry.boundingSphere && !ray.intersectsSphere(
-            tmpSphere.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld),
-          )) return;
-        }
-        hits.length = 0;
-        mesh.raycast(this.#occlusionRaycaster, hits);
-        for (let i = 0; i < hits.length; i++) {
-          const hit = hits[i];
-          if (isArray) {
-            const fm = mat[hit.face?.materialIndex ?? 0];
-            if (!isMatOpaque(fm)) continue;
+        const canOcclude = isArray ? mat.some(isMatOpaque) : isMatOpaque(mat);
+        if (canOcclude) {
+          let cull = false;
+          if (mesh.isInstancedMesh) {
+            if (!mesh.boundingSphere && typeof mesh.computeBoundingSphere === 'function') {
+              mesh.computeBoundingSphere();
+            }
+            if (mesh.boundingSphere && !ray.intersectsSphere(
+              tmpSphere.copy(mesh.boundingSphere).applyMatrix4(mesh.matrixWorld),
+            )) cull = true;
+          } else if (mesh.geometry) {
+            if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+            if (mesh.geometry.boundingSphere && !ray.intersectsSphere(
+              tmpSphere.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld),
+            )) cull = true;
           }
-          const d = hit.distance;
-          if (d < closest) {
-            closest = d;
-            hitAny = true;
-            this.#occlusionRaycaster.far = d;
+          if (!cull) {
+            hits.length = 0;
+            mesh.raycast(this.#occlusionRaycaster, hits);
+            for (let i = 0; i < hits.length; i++) {
+              const hit = hits[i];
+              if (isArray) {
+                const fm = mat[hit.face?.materialIndex ?? 0];
+                if (!isMatOpaque(fm)) continue;
+              }
+              if (this.#clipEnabled && hit.point && (hit.point.dot(this.#clipNormal) + this.#clipConstant < 0)) {
+                continue;
+              }
+              const d = hit.distance;
+              if (d < closest) {
+                closest = d;
+                hitAny = true;
+                this.#occlusionRaycaster.far = d;
+              }
+            }
           }
         }
-        return;
       }
       const children = obj.children;
       for (let i = 0; i < children.length; i++) testObj(children[i]);
@@ -2533,6 +2587,7 @@ replaceExact(
 
   /** Replaces what is shown (lights and environment stay). */`,
   'renderer overlay API methods',
+  'getOcclusionDistanceAtPoint(',
 );
 replaceExact(
   rendererPath,
@@ -2540,6 +2595,7 @@ replaceExact(
   `    const prevBackground = this.scene.background;
     const prevOverlaysVisible = this.#overlays.visible;`,
   'renderer capturePng save overlays visible',
+  'const prevOverlaysVisible = this.#overlays.visible;',
 );
 replaceExact(
   rendererPath,
@@ -2547,6 +2603,7 @@ replaceExact(
   `      this.#overlays.visible = Boolean(options.includeOverlays);
       this.scene.background = options.transparent`,
   'renderer capturePng set overlays visible',
+  'this.#overlays.visible = Boolean(options.includeOverlays);',
 );
 replaceExact(
   rendererPath,
@@ -2554,6 +2611,7 @@ replaceExact(
   `      this.scene.background = prevBackground;
       this.#overlays.visible = prevOverlaysVisible;`,
   'renderer capturePng restore overlays visible',
+  'this.#overlays.visible = prevOverlaysVisible;',
 );
 replaceExact(
   rendererPath,
@@ -2562,6 +2620,7 @@ replaceExact(
     this.#overlayMap.clear();
     this.controls.dispose();`,
   'renderer dispose detach overlays without disposing',
+  'this.#overlays.clear();',
 );
 replaceExact(
   elementPath,
@@ -2572,27 +2631,33 @@ replaceExact(
     return this.#renderer?.capturePng(options) ?? null;
   }
 
-  setOverlay(id: string, object: Object3D | null): void {
+  /** Mounts or replaces a caller-owned overlay in the main scene (never disposed by viewer). */
+  setOverlay(id: string, object: import('three').Object3D | null): void {
     this.#renderer?.setOverlay(id, object);
   }
 
-  clearOverlay(id: string, expectedObject?: Object3D): void {
+  /** Detaches one caller-owned overlay without disposing it. */
+  clearOverlay(id: string, expectedObject?: import('three').Object3D): void {
     this.#renderer?.clearOverlay(id, expectedObject);
   }
 
+  /** Detaches all caller-owned overlays without disposing them. */
   clearOverlays(): void {
     this.#renderer?.clearOverlays();
   }
 
+  /** Shows or hides caller-owned overlays. */
   setOverlaysVisible(visible: boolean): void {
     this.#renderer?.setOverlaysVisible(visible);
   }
 
+  /** Schedules a render of the main scene. */
   requestRender(): void {
     this.#renderer?.requestRender();
   }
 
-  getOverlayCamera(): PerspectiveCamera | null {
+  /** Live PerspectiveCamera for CPU-side overlay picking, or null if not ready. */
+  getOverlayCamera(): import('three').PerspectiveCamera | null {
     return this.#renderer?.getOverlayCamera() ?? null;
   }
 
@@ -2604,6 +2669,42 @@ replaceExact(
     return this.#renderer?.getOcclusionDistance(clientX, clientY, maxDistance) ?? null;
   }`,
   'element overlay pass-through methods',
+  'getOcclusionDistanceAtPoint(',
+);
+replaceExact(
+  elementPath,
+  `  #applyClipping(loaded: Loaded): void {
+    if (!this.#clipping) {
+      loaded.materials.setClippingPlane(new Vector3(0, 1, 0), 0, false);
+      return;
+    }
+    const sign = this.#clipping.flip ? 1 : -1;
+    const normal = new Vector3(
+      this.#clipping.axis === 'x' ? sign : 0,
+      this.#clipping.axis === 'y' ? sign : 0,
+      this.#clipping.axis === 'z' ? sign : 0,
+    );
+    const constant = -sign * this.#clipping.position;
+    loaded.materials.setClippingPlane(normal, constant, true);
+  }`,
+  `  #applyClipping(loaded: Loaded): void {
+    if (!this.#clipping) {
+      loaded.materials.setClippingPlane(new Vector3(0, 1, 0), 0, false);
+      this.#renderer?.setOcclusionClippingPlane(null, 0, false);
+      return;
+    }
+    const sign = this.#clipping.flip ? 1 : -1;
+    const normal = new Vector3(
+      this.#clipping.axis === 'x' ? sign : 0,
+      this.#clipping.axis === 'y' ? sign : 0,
+      this.#clipping.axis === 'z' ? sign : 0,
+    );
+    const constant = -sign * this.#clipping.position;
+    loaded.materials.setClippingPlane(normal, constant, true);
+    this.#renderer?.setOcclusionClippingPlane(normal, constant, true);
+  }`,
+  'element #applyClipping forward to renderer occlusion filter',
+  'this.#renderer?.setOcclusionClippingPlane(',
 );
 
 console.log('Successfully patched @boardui/viewer source.');

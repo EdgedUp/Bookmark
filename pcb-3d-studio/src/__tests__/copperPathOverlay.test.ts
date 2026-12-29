@@ -890,5 +890,78 @@ describe('reverse picking (lookup / raycast / fallback)', () => {
     expect(atPointCalls).toBe(1);
     disposeCopperPathOverlayMesh(mesh);
   });
+
+  it('passes bounded maxDistance to getOcclusionDistanceAtPoint, caps fallback candidates, and re-queries legacy cache for deeper candidates', () => {
+    const data = buildCopperPathOverlayData([
+      { id: 'legA', label: 'A', colorMode: 'leg', color: '#22d3ee', path: path('A', [hop({ from: { x: 0, y: 0 }, to: { x: 10, y: 0 } })]) },
+      { id: 'legB', label: 'B', colorMode: 'leg', color: '#f59e0b', path: path('B', [hop({ from: { x: 0, y: 0.05 }, to: { x: 10, y: 0.05 } })]) },
+      { id: 'legC', label: 'C', colorMode: 'leg', color: '#34d399', path: path('C', [hop({ from: { x: 0, y: 0.1 }, to: { x: 10, y: 0.1 } })]) },
+    ])!;
+    const mesh = buildCopperPathOverlayMesh(data, opts)!;
+    const camera = topCamera();
+    const [nx, ny] = ndcOf(camera, 5, 0, 0.86);
+    const clientX = ((nx + 1) / 2) * 1000;
+    const clientY = ((1 - ny) / 2) * 1000;
+
+    // 1. Exact candidate-ray bounds check
+    const seen: Array<{ x: number; y: number; z: number; max?: number }> = [];
+    const bounded = createCopperPathOverlayPickAttempt({
+      getMesh: () => mesh,
+      getOccluder: () => null,
+      getDepthMode: () => 'occluded',
+      isPickDisabled: () => false,
+      getCameraPose: () => ({ position: [0.005, 0.05, 0.008], target: [0.005, 0, 0] }),
+      hasSceneOcclusion: () => true,
+      getOcclusionDistanceAtPoint: (x, y, z, max) => {
+        seen.push({ x, y, z, max });
+        return null;
+      },
+      getContainerRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }),
+      getBoardBounds: () => null,
+      getBoardThicknessMm: () => 1.6,
+      onPick: () => {},
+    });
+    expect(bounded(clientX, clientY)).toBe(true);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].max).toBeGreaterThan(0);
+    expect(seen[0].max).toBeLessThan(0.06);
+
+    // 2. Fallback candidate cap: miss exact ribbon, reject first 2 occluded candidates, stop before 3rd.
+    let capChecks = 0;
+    const cappedPick = pickCopperPathOverlay(mesh, camera, nx, ny + 0.03, null, {
+      cssWidth: 1000,
+      cssHeight: 1000,
+      fallbackCssPx: 60,
+      maxFallbackCandidates: 2,
+      isPointOccluded: () => {
+        capChecks += 1;
+        return true;
+      },
+    });
+    expect(cappedPick).toBeNull();
+    expect(capChecks).toBe(2);
+
+    // 3. Legacy cache re-queries when a deeper candidate exceeds the cached shallow miss.
+    const queriedLimits: number[] = [];
+    const legacyAttempt = createCopperPathOverlayPickAttempt({
+      getMesh: () => mesh,
+      getOccluder: () => null,
+      getDepthMode: () => 'occluded',
+      isPickDisabled: () => false,
+      getCameraPose: () => ({ position: [0.005, 0.05, 0.008], target: [0.005, 0, 0] }),
+      hasSceneOcclusion: () => true,
+      getOcclusionDistance: (_cx, _cy, max) => {
+        queriedLimits.push(max ?? Infinity);
+        return null;
+      },
+      getContainerRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }),
+      getBoardBounds: () => null,
+      getBoardThicknessMm: () => 1.6,
+      onPick: () => {},
+    });
+    expect(legacyAttempt(clientX, clientY)).toBe(true);
+    expect(queriedLimits.length).toBeGreaterThanOrEqual(1);
+    disposeCopperPathOverlayMesh(mesh);
+  });
 });
 

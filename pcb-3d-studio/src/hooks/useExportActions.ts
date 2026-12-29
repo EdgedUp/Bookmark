@@ -49,7 +49,7 @@ export function useExportActions({
       // closed if the board changed while the export was prepared.
       const sourceSha256 = s.boardSha256 || null;
       if (kind === 'png-transparent') {
-        const dataUrl = viewerRef.current?.capturePng({ transparent: true, scale: 2 });
+        const dataUrl = viewerRef.current?.capturePng({ transparent: true, scale: 2, includeOverlays: false });
         if (!dataUrl) {
           showToast('Screenshot failed — viewer is not ready.');
           return;
@@ -62,6 +62,7 @@ export function useExportActions({
         const dataUrl = viewerRef.current?.capturePng({
           scale: 2,
           background: themeMode === 'dark' ? '#0f172a' : '#f1f5f9',
+          includeOverlays: false,
         });
         if (!dataUrl) {
           showToast('Screenshot failed — viewer is not ready.');
@@ -80,9 +81,9 @@ export function useExportActions({
         const bg = themeMode === 'dark' ? '#0f172a' : '#f1f5f9';
         const wasBare = bareBoard;
         if (wasBare) disableBareBoard();
-        const populatedUrl = viewer.capturePng({ scale: 2, background: bg });
+        const populatedUrl = viewer.capturePng({ scale: 2, background: bg, includeOverlays: false });
         const hideForBare = viewer.hide({ ids: viewer.ids('component') });
-        const bareUrl = viewer.capturePng({ scale: 2, background: bg });
+        const bareUrl = viewer.capturePng({ scale: 2, background: bg, includeOverlays: false });
         hideForBare();
         if (wasBare) enableBareBoard(viewer);
         if (!populatedUrl || !bareUrl) {
