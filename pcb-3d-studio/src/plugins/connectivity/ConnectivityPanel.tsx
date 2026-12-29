@@ -428,6 +428,29 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   useEffect(() => {
     onSubTabChange?.(activeSubKey);
   }, [activeSubKey, onSubTabChange]);
+  // Adopt external sub-tab resets (board swap clears App state to
+  // null) while mounted. The prop otherwise only echoes our own
+  // report back, so a change that differs from the active key is
+  // external; local clicks do not retrigger this effect.
+  const prevInitialSubTabRef = useRef(props.initialSubTab);
+  useEffect(() => {
+    if (prevInitialSubTabRef.current === props.initialSubTab) return;
+    prevInitialSubTabRef.current = props.initialSubTab;
+    const next = sanitizeSubTab('connectivity', props.initialSubTab);
+    if (next === null) {
+      setTab('nets');
+      setPathMode('logical');
+    } else if (next !== activeSubKey) {
+      if (next === 'power') {
+        setTab('path');
+        setPathMode('power');
+      } else {
+        setTab(next as TabId);
+        if (next === 'path') setPathMode('logical');
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.initialSubTab]);
   const [avoidRails, setAvoidRails] = useState(true);
   const [pathResults, setPathResults] = useState<PathResult[]>([]);
   const [treeDepth, setTreeDepth] = useState(4);

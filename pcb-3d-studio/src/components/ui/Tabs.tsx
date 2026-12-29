@@ -4,7 +4,7 @@
  * using semantic .pcb-* design tokens.
  */
 import { useRef, type ReactNode } from 'react';
-import { nextRovingIndex } from './navKeys';
+import { nextRovingIndex, rovingTabIndex } from './navKeys';
 
 export interface TabItem<T extends string = string> {
   id: T;
@@ -34,7 +34,7 @@ export function Tabs<T extends string = string>({
   className = '',
 }: TabsProps<T>) {
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const activeIndex = Math.max(0, items.findIndex((t) => t.id === activeId));
+  const tabbableIndex = rovingTabIndex(items, activeId);
 
   const onKeyDown = (index: number) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
     const next = nextRovingIndex(
@@ -67,7 +67,7 @@ export function Tabs<T extends string = string>({
             disabled={item.disabled}
             aria-selected={selected}
             aria-controls={item.controlsId ?? panelId}
-            tabIndex={selected || (activeIndex === 0 && i === 0 && !items.some((t) => t.id === activeId)) ? 0 : -1}
+            tabIndex={i === tabbableIndex ? 0 : -1}
             title={item.title}
             onClick={() => onSelect(item.id)}
             onKeyDown={onKeyDown(i)}

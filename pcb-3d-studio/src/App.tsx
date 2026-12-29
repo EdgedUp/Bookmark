@@ -339,6 +339,11 @@ export default function App() {
       ? (pendingShareStateRef.current?.activeSubTab ?? null)
       : null),
   );
+  const [reworkSubTab, setReworkSubTab] = useState<string | null>(
+    () => (pendingShareStateRef.current?.activeTab === 'rework'
+      ? (pendingShareStateRef.current?.activeSubTab ?? null)
+      : null),
+  );
   const [themeMode, setThemeMode] = useState<PcbThemeMode>(() => applyPcbTheme());
   const [dragActive, setDragActive] = useState(false);
   // Batch 2B first-run hint (dismissible, persisted).
@@ -439,7 +444,27 @@ export default function App() {
     setReworkMods(loaded);
     setActiveReworkModId(loaded[0]?.id ?? null);
   }, [reworkBoardKey]);
-  const activeSubTab = state.activeTab === 'connectivity' ? connectivitySubTab : null;
+  const activeSubTab = state.activeTab === 'connectivity'
+    ? connectivitySubTab
+    : state.activeTab === 'rework'
+      ? reworkSubTab
+      : null;
+  // Sub-tabs are per-board navigation: reset on board swap (but not on
+  // the first board load, which may restore a shared #sub= deep link).
+  const prevBoardShaRef = useRef<string | null>(null);
+  useEffect(() => {
+    const sha = state.boardSha256 || null;
+    if (!sha) return;
+    if (prevBoardShaRef.current === null) {
+      prevBoardShaRef.current = sha;
+      return;
+    }
+    if (prevBoardShaRef.current !== sha) {
+      prevBoardShaRef.current = sha;
+      setConnectivitySubTab(null);
+      setReworkSubTab(null);
+    }
+  }, [state.boardSha256]);
   // Persist tool & sub-tab in URL hash without disturbing unrelated share params.
   useEffect(() => {
     if (typeof window === 'undefined' || !state.boardSha256) return;
@@ -4077,6 +4102,8 @@ export default function App() {
                     whatIfActive={effectiveRemovedIds.size > 0
                       || virtualJumpers.length > 0
                       || liftedLeads.length > 0}
+                    initialSubTab={reworkSubTab}
+                    onSubTabChange={setReworkSubTab}
                     onOpenChanges={() => {
                       setConnectivityFocus((prev) => ({
                         netName: '',

@@ -391,7 +391,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4315 lines)
+### pcb-3d-studio/src/App.tsx (4342 lines)
 - L287:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -421,14 +421,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (700 lines)
 - L83:TopToolbar
-### pcb-3d-studio/src/components/ui/Menu.tsx (83 lines)
+### pcb-3d-studio/src/components/ui/Menu.tsx (94 lines)
 - L20:Menu
-### pcb-3d-studio/src/components/ui/navKeys.ts (86 lines)
-- L14:nextRovingIndex, L55:SUBTAB_ALLOWLIST, L74:sanitizeSubTab, L81:formatSubTabLabel
+### pcb-3d-studio/src/components/ui/navKeys.ts (107 lines)
+- L14:nextRovingIndex, L55:SUBTAB_ALLOWLIST, L78:sanitizeSubTab, L93:rovingTabIndex, L102:formatSubTabLabel
 ### pcb-3d-studio/src/components/ui/Tabs.tsx (109 lines)
 - L28:Tabs, L97:TabPanel
-### pcb-3d-studio/src/components/ViewportDock.tsx (718 lines)
-- L96:ViewportDock
+### pcb-3d-studio/src/components/ViewportDock.tsx (714 lines)
+- L97:ViewportDock
 ### pcb-3d-studio/src/components/ViewportOverlays.tsx (118 lines)
 - L47:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
@@ -587,7 +587,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
 - L518:RADIUS_TIER_CAPS_MM, L519:radiusTier, L526:pointExcludedByHole, L559:pointInOrNearPolygon, L639:segIntersectT, L656:polygonsOverlapOutsideCutouts, L720:resolveLayerIndexForCompat
 - L777:layersCompatible, L803:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1812 lines)
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1835 lines)
 - L182:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (628 lines)
 - L82:resolveEndpoint, L101:POWER_SHORTCUT_PENALTY, L102:GROUND_SHORTCUT_PENALTY, L103:CAPACITOR_HOP_PENALTY, L109:MULTI_PIN_IC_HOP_PENALTY, L112:MULTI_PIN_IC_REGULATOR_MAX_PINS, L118:VIRTUAL_JUMPER_HOP_PENALTY
@@ -814,8 +814,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L113:isEligibleJumperMod, L216:resolveVirtualJumpers, L407:emptyReworkJumperSync, L412:reworkJumperSyncForBoard, L419:isReworkJumperSyncOn
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1832 lines)
-- L126:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1857 lines)
+- L131:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
@@ -1847,18 +1847,25 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L122: matches component, part, package, manual, family scopes and honors boardSha256
 - L158: findComponentsAffectedByMappingChange
 - L159: detects added/removed mappings, modelId changes, and all transform field chan…
-### pcb-3d-studio/src/__tests__/navigationA11y.test.ts (113 lines, 11 cases)
-- L14: shared roving-focus navigation (Stage 3 / #8)
-- L15: moves horizontally with wrap-around and ignores vertical keys
-- L24: moves vertically and skips disabled items
-- L34: validates allow-listed sub-tabs and formats breadcrumb labels
-- L46: URL hash deep-links for tools & sub-tabs (Stage 3 / #8)
-- L47: supports rework tab and allow-listed sub= round-trip
-- L68: rejects arbitrary sub= values and keeps redacted shares free of identifiers
-- L84: replaceNavHash updates tab/sub without wiping share camera/nets
-- L92: WorkspaceInspector & ConnectivityPanel adopt shared a11y primitives
-- L93: uses nav breadcrumb, Tabs, and TabPanel in WorkspaceInspector
-- L104: uses shared Tabs in ConnectivityPanel
+### pcb-3d-studio/src/__tests__/navigationA11y.test.ts (172 lines, 18 cases)
+- L15: shared roving-focus navigation (Stage 3 / #8)
+- L16: moves horizontally with wrap-around and ignores vertical keys
+- L25: moves vertically and skips disabled items
+- L35: validates allow-listed sub-tabs and formats breadcrumb labels
+- L52: roving tabindex target (disabled-tab edge)
+- L58: selected enabled tab is tabbable
+- L61: disabled active tab falls back to first enabled
+- L64: unknown active id falls back to first enabled
+- L67: all disabled yields no tabbable tab
+- L73: URL hash deep-links for tools & sub-tabs (Stage 3 / #8)
+- L74: supports rework tab and allow-listed sub= round-trip
+- L101: rejects arbitrary sub= values and keeps redacted shares free of identifiers
+- L117: replaceNavHash updates tab/sub without wiping share camera/nets
+- L125: WorkspaceInspector & ConnectivityPanel adopt shared a11y primitives
+- L126: uses nav breadcrumb, Tabs, and TabPanel in WorkspaceInspector
+- L137: wires Menu primitive into the mobile dock menu
+- L147: persists Rework sub-tab through App breadcrumb/hash with board-swap reset
+- L163: uses shared Tabs in ConnectivityPanel
 ### pcb-3d-studio/src/__tests__/packageSpec.test.ts (569 lines, 31 cases)
 - L24: packageSpec resolver
 - L25: decodes IPC/Library Expert chip dimensions instead of using a generic box

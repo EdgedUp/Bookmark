@@ -63,19 +63,40 @@ export const SUBTAB_ALLOWLIST: Partial<Record<PluginTabId, Readonly<Record<strin
     saved: 'Saved',
   },
   rework: {
-    mods: 'Mods',
-    route: 'Router',
-    compliance: 'Compliance',
+    editor: 'Mods & Router',
     reference: 'Reference',
     export: 'Traveler',
   },
+};
+
+const SUBTAB_ALIASES: Partial<Record<PluginTabId, Readonly<Record<string, string>>>> = {
+  // Links minted before Rework persistence used section names that do
+  // not match the panel's actual sub-tab ids; canonicalize them.
+  rework: { mods: 'editor', route: 'editor', compliance: 'reference' },
 };
 
 export function sanitizeSubTab(tab: PluginTabId | undefined | null, raw: string | null | undefined): string | null {
   if (!tab || !raw) return null;
   const clean = raw.trim().toLowerCase();
   const allowed = SUBTAB_ALLOWLIST[tab];
-  return allowed && Object.prototype.hasOwnProperty.call(allowed, clean) ? clean : null;
+  if (allowed && Object.prototype.hasOwnProperty.call(allowed, clean)) return clean;
+  const alias = SUBTAB_ALIASES[tab]?.[clean];
+  return alias && allowed && Object.prototype.hasOwnProperty.call(allowed, alias) ? alias : null;
+}
+
+/**
+ * Roving tabindex target: the selected tab when enabled, otherwise the
+ * first enabled tab, otherwise -1 (all disabled). Guarantees exactly
+ * one keyboard-tabbable tab whenever any tab is enabled, even when the
+ * active/first tab is disabled.
+ */
+export function rovingTabIndex(
+  items: ReadonlyArray<{ id: string; disabled?: boolean }>,
+  activeId: string,
+): number {
+  const active = items.findIndex((t) => t.id === activeId && !t.disabled);
+  if (active >= 0) return active;
+  return items.findIndex((t) => !t.disabled);
 }
 
 export function formatSubTabLabel(tab: PluginTabId | undefined | null, sub: string | null | undefined): string | null {

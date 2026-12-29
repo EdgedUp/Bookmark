@@ -67,6 +67,7 @@ import {
 } from './reworkHistory';
 import { undoRedoActionForKey } from './reworkRouterClarity';
 import type { JumperDiagnostic } from './reworkJumperSync';
+import { sanitizeSubTab } from '../../components/ui/navKeys';
 import { ReworkComplianceCard } from './ReworkComplianceCard';
 import { ReworkExportTab } from './ReworkExportTab';
 import { ReworkModList } from './ReworkModList';
@@ -111,6 +112,10 @@ export interface ReworkPanelProps {
    *  what-if state is active (sync on / removals / jumpers). */
   onOpenChanges?: () => void;
   whatIfActive?: boolean;
+  /** Initial inner sub-tab restored from URL hash (#tab=rework&sub=...). */
+  initialSubTab?: string | null;
+  /** Notifies App when inner sub-tab changes (breadcrumb + URL hash). */
+  onSubTabChange?: (sub: string) => void;
   onCapture3DView?: () => Promise<string | null>;
   onAutoCaptureAllMods?: () => Promise<ReworkTravelerSnapshot[]>;
   onFocusElement?: (id: string) => void;
@@ -150,13 +155,33 @@ export function ReworkPanel({
   jumperResolvedCount = 0,
   onOpenChanges,
   whatIfActive = false,
+  initialSubTab,
+  onSubTabChange,
   onCapture3DView,
   onAutoCaptureAllMods,
   onFocusElement,
   onPushToReview,
   onToast,
 }: ReworkPanelProps) {
-  const [subTab, setSubTab] = useState<SubTab>('editor');
+  const [subTab, setSubTab] = useState<SubTab>(() => {
+    const initial = sanitizeSubTab('rework', initialSubTab);
+    return initial === 'reference' || initial === 'export' ? initial : 'editor';
+  });
+  // Report sub-tab for breadcrumb/hash; adopt external resets (board
+  // swap clears App state to null) without fighting local clicks: the
+  // prop only changes externally or echoes our own report back.
+  const prevInitialSubTabRef = useRef(initialSubTab);
+  useEffect(() => {
+    onSubTabChange?.(subTab);
+  }, [subTab, onSubTabChange]);
+  useEffect(() => {
+    if (prevInitialSubTabRef.current === initialSubTab) return;
+    prevInitialSubTabRef.current = initialSubTab;
+    const next = sanitizeSubTab('rework', initialSubTab);
+    if (next === null) setSubTab('editor');
+    else if (next !== subTab) setSubTab(next as SubTab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSubTab]);
   const [statusFilter, setStatusFilter] = useState<ReworkStatus | 'all'>('all');
   const [sideFilter, setSideFilter] = useState<'all' | 'TOP' | 'BOT'>('all');
   const [undoBanner, setUndoBanner] = useState<string | null>(null);

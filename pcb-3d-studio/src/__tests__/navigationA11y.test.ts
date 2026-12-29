@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatSubTabLabel,
   nextRovingIndex,
+  rovingTabIndex,
   sanitizeSubTab,
 } from '../components/ui/navKeys';
 import {
@@ -39,7 +40,33 @@ describe('shared roving-focus navigation (Stage 3 / #8)', () => {
     expect(formatSubTabLabel('connectivity', 'power')).toBe('Power Tree');
     expect(formatSubTabLabel('connectivity', 'changes')).toBe('Changes');
     expect(formatSubTabLabel('rework', 'export')).toBe('Traveler');
+    expect(formatSubTabLabel('rework', 'editor')).toBe('Mods & Router');
+    // Legacy section names canonicalize to actual panel sub-tab ids.
+    expect(sanitizeSubTab('rework', 'mods')).toBe('editor');
+    expect(sanitizeSubTab('rework', 'route')).toBe('editor');
+    expect(sanitizeSubTab('rework', 'compliance')).toBe('reference');
     expect(formatSubTabLabel('bom', 'changes')).toBeNull();
+  });
+});
+
+describe('roving tabindex target (disabled-tab edge)', () => {
+  const items = [
+    { id: 'a', disabled: true },
+    { id: 'b' },
+    { id: 'c' },
+  ];
+  it('selected enabled tab is tabbable', () => {
+    expect(rovingTabIndex(items, 'c')).toBe(2);
+  });
+  it('disabled active tab falls back to first enabled', () => {
+    expect(rovingTabIndex(items, 'a')).toBe(1);
+  });
+  it('unknown active id falls back to first enabled', () => {
+    expect(rovingTabIndex(items, 'zzz')).toBe(1);
+  });
+  it('all disabled yields no tabbable tab', () => {
+    expect(rovingTabIndex([{ id: 'a', disabled: true }], 'a')).toBe(-1);
+    expect(rovingTabIndex([], 'a')).toBe(-1);
   });
 });
 
@@ -62,6 +89,12 @@ describe('URL hash deep-links for tools & sub-tabs (Stage 3 / #8)', () => {
     expect(decodeViewStateHash(reworkHash)).toEqual({
       activeTab: 'rework',
       activeSubTab: 'export',
+    });
+    expect(encodeViewStateHash({ activeTab: 'rework', activeSubTab: 'editor' }))
+      .toBe('#tab=rework&sub=editor');
+    expect(decodeViewStateHash('#tab=rework&sub=mods')).toEqual({
+      activeTab: 'rework',
+      activeSubTab: 'editor',
     });
   });
 
@@ -99,6 +132,32 @@ describe('WorkspaceInspector & ConnectivityPanel adopt shared a11y primitives', 
     expect(inspector).toContain('<Tabs');
     expect(inspector).toContain('<TabPanel');
     expect(inspector).toContain('id="pcbInspectorTabPanel"');
+  });
+
+  it('wires Menu primitive into the mobile dock menu', () => {
+    const dock = readFileSync(
+      new URL('../components/ViewportDock.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(dock).toContain("from './ui/Menu'");
+    expect(dock).toContain('<Menu');
+    expect(dock).toContain('dock-mobile-${mobileMenu}-menu');
+  });
+
+  it('persists Rework sub-tab through App breadcrumb/hash with board-swap reset', () => {
+    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+    expect(app).toContain('reworkSubTab');
+    expect(app).toContain('initialSubTab={reworkSubTab}');
+    expect(app).toContain('onSubTabChange={setReworkSubTab}');
+    expect(app).toContain('prevBoardShaRef');
+    expect(app).toContain('setConnectivitySubTab(null)');
+    expect(app).toContain('setReworkSubTab(null)');
+    const rework = readFileSync(
+      new URL('../plugins/rework/ReworkPanel.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(rework).toContain('onSubTabChange?.(subTab)');
+    expect(rework).toContain("sanitizeSubTab('rework', initialSubTab)");
   });
 
   it('uses shared Tabs in ConnectivityPanel', () => {

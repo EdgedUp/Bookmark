@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   Compass,
@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { Menu } from './ui/Menu';
 import { WhatIfScenarioControls } from '../plugins/bom/WhatIfScenarioControls';
 import {
   capModeChips,
@@ -133,7 +134,6 @@ export function ViewportDock({
   const helpBtnRef = useRef<HTMLButtonElement>(null);
   const depopRef = useRef<HTMLDivElement>(null);
   const depopBtnRef = useRef<HTMLButtonElement>(null);
-  const mobileMenuRef = useRef<HTMLDivElement>(null);
   const mobileMenuBtnRefs = useRef<Partial<Record<'view' | 'display' | 'tools', HTMLButtonElement | null>>>({});
 
   // Help and What-If popovers are mutually exclusive; both trap
@@ -141,7 +141,6 @@ export function ViewportDock({
   // (stopPropagation) so Esc closes the popover, not the selection.
   useFocusTrap(helpRef, helpOpen);
   useFocusTrap(depopRef, depopOpen);
-  useFocusTrap(mobileMenuRef, mobileMenu !== null);
 
   const closeHelp = (returnFocus = true) => {
     setHelpOpen(false);
@@ -157,8 +156,15 @@ export function ViewportDock({
     if (returnFocus && open) mobileMenuBtnRefs.current[open]?.focus();
   };
 
+  const mobileMenuAnchorRef = useMemo(
+    () => ({
+      current: mobileMenu ? (mobileMenuBtnRefs.current[mobileMenu] ?? null) : null,
+    }),
+    [mobileMenu],
+  );
+
   useEffect(() => {
-    if (!helpOpen && !depopOpen && !mobileMenu) return;
+    if (!helpOpen && !depopOpen) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -177,16 +183,6 @@ export function ViewportDock({
       ) {
         setDepopOpen(false);
       }
-      if (
-        mobileMenu &&
-        mobileMenuRef.current &&
-        !mobileMenuRef.current.contains(target) &&
-        !Object.values(mobileMenuBtnRefs.current).some(
-          (btn) => btn && btn.contains(target),
-        )
-      ) {
-        setMobileMenu(null);
-      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -194,7 +190,6 @@ export function ViewportDock({
         e.stopPropagation();
         if (helpOpen) closeHelp();
         if (depopOpen) closeDepop();
-        if (mobileMenu) closeMobileMenu();
       }
     };
     window.addEventListener('mousedown', onDown);
@@ -203,7 +198,7 @@ export function ViewportDock({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [helpOpen, depopOpen, mobileMenu]);
+  }, [helpOpen, depopOpen]);
 
   const toggleHelp = () => {
     setDepopOpen(false);
@@ -661,12 +656,13 @@ export function ViewportDock({
       )}
 
       {mobileMenu && (
-        <div
-          ref={mobileMenuRef}
-          role="menu"
-          aria-label={`Viewport ${mobileMenu} menu`}
-          data-testid={`dock-mobile-${mobileMenu}-menu`}
-          className={`pointer-events-auto absolute bottom-full z-30 mb-2 w-52 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 text-left shadow-2xl backdrop-blur sm:hidden ${
+        <Menu
+          open
+          onClose={(returnFocus) => closeMobileMenu(returnFocus)}
+          anchorRef={mobileMenuAnchorRef}
+          ariaLabel={`Viewport ${mobileMenu} menu`}
+          testId={`dock-mobile-${mobileMenu}-menu`}
+          className={`pointer-events-auto absolute bottom-full z-30 mb-2 w-52 max-w-[calc(100vw-1rem)] text-left backdrop-blur sm:hidden ${
             mobileMenu === 'view' ? 'left-0' : mobileMenu === 'display' ? 'left-1/2 -translate-x-1/2' : 'right-0'
           }`}
         >
@@ -709,7 +705,7 @@ export function ViewportDock({
               </button>
             </>
           )}
-        </div>
+        </Menu>
       )}
     </div>
     </div>

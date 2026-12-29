@@ -31,6 +31,17 @@ export function Menu({
 
   useEffect(() => {
     if (!open) return;
+    // Menu pattern: move focus to the first enabled item on open so
+    // Arrow/Home/End navigation starts inside the menu. Keyed on
+    // `open` only so re-renders never steal focus back.
+    menuRef.current
+      ?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')
+      ?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
