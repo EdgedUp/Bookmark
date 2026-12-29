@@ -69,6 +69,36 @@ test('Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reop
       8000,
     );
 
+    // Regression: clicking off the accessory (unrelated App render) must
+    // not tear down the overlay scene — canvas keeps drawn pixels without
+    // a hide/unhide cycle. (Inline getCameraPose identity used to be an
+    // effect dep, disposing instances + proto cache on every render.)
+    const accessoryPixelCount = `(() => {
+      const src = document.querySelector('[data-testid="user-accessories-canvas"]');
+      if (!src || !src.width || !src.height) return -1;
+      const c = document.createElement('canvas');
+      c.width = src.width; c.height = src.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(src, 0, 0);
+      const data = ctx.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 3; i < data.length; i += 16) if (data[i] > 10) n += 1;
+      return n;
+    })()`;
+    await waitFor(`(${accessoryPixelCount}) > 0`, 15000);
+    await evalJs(`(() => {
+      const el = document.elementFromPoint(360, 300) || document.body;
+      for (const type of ['pointerdown', 'pointerup', 'click']) {
+        el.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, button: 0, clientX: 360, clientY: 300,
+        }));
+      }
+    })()`);
+    await new Promise((r) => setTimeout(r, 900));
+    const pixelsAfterClickOff = await evalJs(accessoryPixelCount);
+    assert.ok(pixelsAfterClickOff > 0,
+      `accessory canvas blank after click-off (${pixelsAfterClickOff} px) — overlay scene was torn down`);
+
     // BOM tab shows the non-PCB accessory row
     await openTab('bom', 'explore');
     await waitFor(

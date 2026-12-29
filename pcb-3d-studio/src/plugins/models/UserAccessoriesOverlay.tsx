@@ -116,6 +116,81 @@ async function parseModelToGroup(
   throw new Error(`Unsupported accessory model format: ${meta.format}`);
 }
 
+/** A proto parse finished after its renderer generation was torn down. */
+export class StaleAccessoryProtoError extends Error {
+  constructor(modelId: string) {
+    super(`Accessory proto load for ${modelId} finished after overlay teardown`);
+    this.name = 'StaleAccessoryProtoError';
+  }
+}
+
+/**
+ * Shared, effect-independent proto load.
+ *
+ * A sync-effect rerun (selection/accessories/isolate change) must NOT abort
+ * or reject a parse another effect run is awaiting: the promise lives in
+ * `loading` until it settles and populates `cache` for whoever asks next.
+ * Only a renderer teardown (generation bump) invalidates it — then the
+ * parsed group is disposed and callers may retry in the new generation
+ * (see loadSharedAccessoryProtoWithRetry) instead of staying blank.
+ */
+export function loadSharedAccessoryProto(args: {
+  modelId: string;
+  cache: Map<string, Group>;
+  loading: Map<string, Promise<Group>>;
+  generation: { current: number };
+  parse: () => Promise<Group>;
+  dispose: (group: Group) => void;
+}): Promise<Group> {
+  const cached = args.cache.get(args.modelId);
+  if (cached) return Promise.resolve(cached);
+  const pending = args.loading.get(args.modelId);
+  if (pending) return pending;
+  const startGeneration = args.generation.current;
+  const p: Promise<Group> = args.parse()
+    .then((group) => {
+      if (args.generation.current !== startGeneration) {
+        args.dispose(group);
+        throw new StaleAccessoryProtoError(args.modelId);
+      }
+      args.cache.set(args.modelId, group);
+      return group;
+    })
+    .catch((err: unknown) => {
+      // A parse that fails because teardown disposed its loader is stale,
+      // not a user-facing load error.
+      if (args.generation.current !== startGeneration && !(err instanceof StaleAccessoryProtoError)) {
+        throw new StaleAccessoryProtoError(args.modelId);
+      }
+      throw err;
+    })
+    .finally(() => {
+      // Only clear our own entry: a newer generation may already have
+      // started a replacement parse for the same model.
+      if (args.loading.get(args.modelId) === p) args.loading.delete(args.modelId);
+    });
+  args.loading.set(args.modelId, p);
+  return p;
+}
+
+/** Retry a stale (teardown-invalidated) proto load in the live generation. */
+export async function loadSharedAccessoryProtoWithRetry(
+  load: () => Promise<Group>,
+  shouldRetry: () => boolean,
+  maxAttempts = 3,
+): Promise<Group> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      return await load();
+    } catch (err) {
+      lastErr = err;
+      if (!(err instanceof StaleAccessoryProtoError) || !shouldRetry()) throw err;
+    }
+  }
+  throw lastErr;
+}
+
 function disposeGroup(group: Group): void {
   const seenGeo = new Set<BufferGeometry>();
   const seenMat = new Set<Material>();
@@ -278,6 +353,9 @@ export function UserAccessoriesOverlay({
   const instancesRef = useRef<Map<string, { modelId: string; group: Group }>>(new Map());
   const protoCacheRef = useRef<Map<string, Group>>(new Map());
   const loadingRef = useRef<Map<string, Promise<Group>>>(new Map());
+  // Bumped on renderer teardown so in-flight proto parses from the dead
+  // scene are disposed/retried instead of resurrecting into the new one.
+  const protoGenerationRef = useRef(0);
   const stepLoaderRef = useRef<ReturnType<typeof createFastStepLoader> | null>(null);
   const accessoriesRef = useRef(accessories);
   accessoriesRef.current = accessories;
@@ -308,6 +386,13 @@ export function UserAccessoriesOverlay({
   const onDragEndRef = useRef(onDragEnd);
   onDragEndRef.current = onDragEnd;
   const cameraRef = useRef<PerspectiveCamera | null>(null);
+  // App passes an inline getCameraPose closure (new identity every render).
+  // It must live in a ref, never in effect deps: depending on it tore down
+  // the whole scene/proto cache on every App render (e.g. clicking off a
+  // part), and the instance-sync effect did not re-run to repopulate it —
+  // the accessory vanished until hide/unhide forced a resync.
+  const getCameraPoseRef = useRef(getCameraPose);
+  getCameraPoseRef.current = getCameraPose;
 
   // Sync WebGL renderer + animation loop
   useEffect(() => {
@@ -351,7 +436,7 @@ export function UserAccessoriesOverlay({
     };
 
     const renderOnce = () => {
-      const pose = getCameraPose();
+      const pose = getCameraPoseRef.current();
       if (!pose) {
         renderer.clear();
         return false;
@@ -451,7 +536,7 @@ export function UserAccessoriesOverlay({
         const inst = sel ? instancesRef.current.get(sel.id) : undefined;
         let hitsSelected = false;
         if (insideCanvas && inst) {
-          const pose = getCameraPose();
+          const pose = getCameraPoseRef.current();
           if (pose) {
             camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
             camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
@@ -574,6 +659,7 @@ export function UserAccessoriesOverlay({
     window.addEventListener('keydown', onKeyDown, true);
 
     return () => {
+      protoGenerationRef.current += 1;
       cancelAnimationFrame(rafId);
       window.removeEventListener('pcb3d:accessories-capture', onCaptureRequest);
       window.removeEventListener('pointerdown', onPointerDown, true);
@@ -599,7 +685,7 @@ export function UserAccessoriesOverlay({
       sceneRef.current = null;
       cameraRef.current = null;
     };
-  }, [visible, getCameraPose]);
+  }, [visible]);
 
   // Synchronize accessory instances & O(1) transforms
   useEffect(() => {
@@ -617,7 +703,6 @@ export function UserAccessoriesOverlay({
       }
     }
 
-    const abortCtrl = new AbortController();
     const ensureStepLoader = () => {
       if (!stepLoaderRef.current) {
         stepLoaderRef.current = createFastStepLoader({ preset: 'balanced' });
@@ -625,28 +710,24 @@ export function UserAccessoriesOverlay({
       return stepLoaderRef.current;
     };
 
-    const loadProto = (modelId: string): Promise<Group> => {
-      const cached = protoCacheRef.current.get(modelId);
-      if (cached) return Promise.resolve(cached);
-      const pending = loadingRef.current.get(modelId);
-      if (pending) return pending;
-      const p = parseModelToGroup(modelId, ensureStepLoader(), abortCtrl.signal)
-        .then((group) => {
-          loadingRef.current.delete(modelId);
-          if (cancelled) {
-            disposeGroup(group);
-            throw new Error('cancelled');
-          }
-          protoCacheRef.current.set(modelId, group);
-          return group;
-        })
-        .catch((err) => {
-          loadingRef.current.delete(modelId);
-          throw err;
-        });
-      loadingRef.current.set(modelId, p);
-      return p;
-    };
+    // Shared across sync-effect runs: rerunning this effect (click off,
+    // isolate, nudge) must not abort/reject a parse the next run awaits.
+    // The never-aborted signal keeps STEP tessellation alive; only a
+    // renderer teardown (generation bump) invalidates it, and then the
+    // retry below re-parses in the live generation instead of leaving
+    // the accessory blank until hide/unhide.
+    const loadProto = (modelId: string): Promise<Group> =>
+      loadSharedAccessoryProtoWithRetry(
+        () => loadSharedAccessoryProto({
+          modelId,
+          cache: protoCacheRef.current,
+          loading: loadingRef.current,
+          generation: protoGenerationRef,
+          parse: () => parseModelToGroup(modelId, ensureStepLoader(), new AbortController().signal),
+          dispose: disposeGroup,
+        }),
+        () => !cancelled && Boolean(sceneRef.current),
+      );
 
     for (const acc of accessories) {
       if (!isShown(acc)) continue;
@@ -700,14 +781,15 @@ export function UserAccessoriesOverlay({
           instancesRef.current.set(acc.id, { modelId: acc.modelId, group: instGroup });
         })
         .catch((err) => {
-          if (!cancelled && err instanceof Error && err.message !== 'cancelled') {
+          if (!cancelled && err instanceof Error && !(err instanceof StaleAccessoryProtoError)) {
             onErrorRef.current?.(`Accessory "${acc.label}": ${err.message}`);
           }
         });
     }
     return () => {
+      // Only this run's instance insertion is cancelled; the shared proto
+      // parse keeps going and caches for the next run.
       cancelled = true;
-      abortCtrl.abort();
     };
   }, [visible, accessories, selectedAccessoryId, xrayActive, isolatedAccessoryId, collidingAccessoryIds, lookup]);
 

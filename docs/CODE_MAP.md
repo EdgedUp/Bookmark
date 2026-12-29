@@ -750,8 +750,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L449:accessoryToBomRow, L479:mergeBomWithAccessories, L490:ACCESSORY_NUDGE_STEPS_MM, L493:resetAccessoryTransform, L501:nudgeAccessory, L524:arrayAccessory, L559:flipAccessoryZ
 - L578:createLinkedMirrorPair, L601:groupAccessories, L615:ungroupAccessory, L637:applyGroupVisibility, L646:applyGroupLock, L655:deleteAccessoryGroup, L673:createPendingAccessoryAnchor
 - L684:pendingAnchorForBoard, L697:rayIntersectsAabb, L723:moveAccessoryGroup, L736:syncLinkedMirror
-### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (725 lines)
-- L138:resolveAccessoryMaterialOverride, L153:accessoryMaterialState, L231:localBoundsMmFromGroup, L246:shouldShowAccessoryInstance, L258:UserAccessoriesOverlay
+### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (807 lines)
+- L120:StaleAccessoryProtoError, L137:loadSharedAccessoryProto, L177:loadSharedAccessoryProtoWithRetry, L213:resolveAccessoryMaterialOverride, L228:accessoryMaterialState, L306:localBoundsMmFromGroup, L321:shouldShowAccessoryInstance
+- L333:UserAccessoriesOverlay
 ### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1270 lines)
 - L122:buildAccessoriesFromModels, L163:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
@@ -1100,7 +1101,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-accessories-e2e.test.js (141 lines, 1 cases)
+### tests/pcb-3d-accessories-e2e.test.js (171 lines, 1 cases)
 - L18: Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reopen …
 ### tests/pcb-3d-e2e.test.js (1299 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
@@ -1233,6 +1234,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143: manages groups and linked mirror pairs cleanly
 - L183: normalizes and persists material presets + optional workspace state in v3 sna…
 - L233: verifies deferred hashes asynchronously via SHA-256 and formats BOM breakdown…
+### pcb-3d-studio/src/__tests__/accessoriesOverlayLifecycle.test.ts (135 lines, 6 cases)
+- L19: accessory overlay lifecycle (disappear-on-click-off regression)
+- L20: getCameraPose lives in a ref; renderer effect depends on visible only
+- L36: proto parse is shared across effect runs and caches for the next run
+- L67: teardown-invalidated parse is disposed and retried in the live generation
+- L97: stale cleanup never deletes a newer generation load entry
+- L123: retry only for stale errors while the caller is still live
 ### pcb-3d-studio/src/__tests__/accessoriesReviewFixes.test.ts (319 lines, 25 cases)
 - L67: workspace payload validation (malformed sections fail safe)
 - L68: drops non-array sections with warnings and keeps valid siblings
