@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3554 lines)
-- L248:App
+### pcb-3d-studio/src/App.tsx (3553 lines)
+- L249:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -553,10 +553,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5:expandRefDesList, L47:isPopulatedValue
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (125 lines)
 - L41:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/bom/virtualDepop.ts (160 lines)
+### pcb-3d-studio/src/plugins/bom/virtualDepop.ts (202 lines)
 - L10:VIRTUAL_DEPOP_UNDO_CAP, L12:GHOST_PICK_DRAG_THRESHOLD_PX, L22:emptyVirtualDepop, L39:virtualDepopToggle, L47:virtualDepopRemoveMany, L55:virtualDepopRestoreAll, L61:virtualDepopUndo
-- L74:virtualDepopForBoard, L85:whatIfBanner, L112:ghostHitTest, L129:isGhostPickDrag, L136:virtualDepopImpactSummary
-### pcb-3d-studio/src/plugins/bom/VirtualDepopGhostOverlay.tsx (210 lines)
+- L74:virtualDepopForBoard, L85:whatIfBanner, L110:GHOST_DEPTH_TOLERANCE_M, L119:ghostHitTest, L143:isGhostPickDrag, L154:hasActivePowerTree, L161:shouldHandleVirtualDepopUndo
+- L178:virtualDepopImpactSummary
+### pcb-3d-studio/src/plugins/bom/VirtualDepopGhostOverlay.tsx (228 lines)
 - L33:ghostRectCorners, L42:buildGhostLinePositions, L65:VirtualDepopGhostOverlay
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
@@ -2334,32 +2335,39 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L111: round-trips bareBoard and lighting preset while omitting defaults
 - L122: round-trips polarityOverrides and filters invalid keys
 - L135: redacted share omits sample/nets/layer names/selection/polarity and query
-### pcb-3d-studio/src/__tests__/virtualDepop.test.ts (273 lines, 25 cases)
-- L56: virtual depop state
-- L57: toggle/removeMany/restoreAll/undo with immutable snapshots
-- L73: undo stack capped at 50
-- L79: board swap clears state + undo; same board keeps
-- L87: what-if banner caps refDes list
-- L94: impact summary names broken path and stopped rails
-- L104: isPopulatedValue (shared DNP predicate)
-- L105: word-boundary anchored
-- L116: ghost outline + hit test
-- L120: smallest containing rect wins; miss returns null
-- L126: drag threshold matches camera slop (4px)
-- L130: TOP/BOTTOM face corners and line positions
-- L141: pathfinding with removed components
-- L142: banned comp breaks bridge; bare pad endpoint still queryable
-- L154: component endpoint on removed part returns explicit message (id or refDes)
-- L164: as-built path unchanged without removed set
-- L170: power tree with excluded components
-- L171: stops at removed series part with terminator; downstream unpowered
-- L184: decap/load counts decrement; copper metrics intact
-- L204: removed root component explicit; serializers redact terminators
-- L227: BOM export what-if banner
-- L229: CSV banner + status column only when removed
-- L238: Excel banner row + status column
-- L246: route snapshot what-if banner
-- L259: MD/PDF/PNG legend all carry banner; absent as-built
+### pcb-3d-studio/src/__tests__/virtualDepop.test.ts (373 lines, 32 cases)
+- L59: virtual depop state
+- L60: toggle/removeMany/restoreAll/undo with immutable snapshots
+- L76: undo stack capped at 50
+- L82: board swap clears state + undo; same board keeps
+- L90: what-if banner caps refDes list
+- L97: impact summary names broken path and stopped rails
+- L107: isPopulatedValue (shared DNP predicate)
+- L108: word-boundary anchored
+- L119: ghost outline + hit test
+- L123: smallest containing rect wins; miss returns null
+- L129: nearest depth beats smaller far-side rect; same-face nesting smallest wins
+- L136: drag threshold matches camera slop (4px)
+- L140: TOP/BOTTOM face corners and line positions
+- L151: depop re-derive + undo guards
+- L152: removed-root tree (found=false, rootLabel set) stays active for restore
+- L166: Ctrl+Z only: shift/redo and typing targets ignored
+- L178: pathfinding with removed components
+- L179: banned comp breaks bridge; bare pad endpoint still queryable
+- L191: component endpoint on removed part returns explicit message (id or refDes)
+- L201: as-built path unchanged without removed set
+- L207: power tree with excluded components
+- L208: stops at removed series part with terminator; downstream unpowered
+- L221: decap/load counts decrement; copper metrics intact
+- L241: removed root component explicit; serializers redact terminators
+- L264: BOM export what-if banner
+- L266: CSV banner + status column only when removed
+- L275: Excel banner row + status column
+- L283: route snapshot what-if banner
+- L296: MD/PDF/PNG legend all carry banner; absent as-built
+- L311: redacted policy WHAT-IF exports
+- L317: BOM CSV banner/status scrub refDes but keep WHAT-IF marking
+- L342: route snapshot MD banner scrubs; PDF withheld fail-closed
 ### pcb-3d-studio/src/__tests__/workspaces.test.ts (56 lines, 3 cases)
 - L31: workspace navigation taxonomy
 - L32: groups all 18 PluginTabId tools exactly once across 6 workspaces

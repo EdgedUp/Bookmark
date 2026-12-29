@@ -58,7 +58,7 @@ export function buildGhostLinePositions(
  * Rose dashed footprint outlines for virtually removed parts.
  * pointer-events-none canvas (camera-locked, CopperIsland pattern);
  * right-click restore is a window capture pointer pair with the
- * same 4px slop as cameraNavigation, smallest-rect-wins, and
+ * same 4px slop as cameraNavigation, nearest-depth-wins, and
  * stopPropagation on hit so the pad context menu never double-fires.
  * Left-clicks are untouched and pass through to bare pads.
  */
@@ -75,7 +75,9 @@ export function VirtualDepopGhostOverlay({
   const menuRef = useRef(onGhostContextMenu);
   menuRef.current = onGhostContextMenu;
   const show = visible && ghosts.length > 0;
-  const ghostKey = ghosts.map((g) => g.componentId).join('|');
+  const ghostKey = ghosts.map((g) => [
+    g.componentId, g.side, ...g.box.min, ...g.box.max,
+  ].join(':')).join('|');
 
   useEffect(() => {
     if (!show) return;
@@ -96,6 +98,19 @@ export function VirtualDepopGhostOverlay({
     scene.add(root);
     const camera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 1e-4, 10);
     camera.up.set(0, 1, 0);
+    // Geometry/material built ONCE per effect run (ghost set or
+    // xray change re-runs the effect). Camera orbit must never
+    // allocate/dispose GPU resources per frame.
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new Float32BufferAttribute(
+      buildGhostLinePositions(ghostsRef.current), 3,
+    ));
+    const material = new LineBasicMaterial({
+      color: 0xfb7185, transparent: true,
+      opacity: xrayActive ? 0.95 : 0.85, depthTest: !xrayActive,
+    });
+    root.add(new LineSegments(geo, material));
+    const proj = new Vector3();
     let lastKey = '';
     let rafId = 0;
     const tick = () => {
@@ -104,8 +119,7 @@ export function VirtualDepopGhostOverlay({
       const w = Math.max(1, Math.floor(rect.width));
       const h = Math.max(1, Math.floor(rect.height));
       if (pose && w > 1 && h > 1) {
-        const key = [ghostKey, w, h, xrayActive ? 1 : 0,
-          ...pose.position, ...pose.target].join('|');
+        const key = [w, h, ...pose.position, ...pose.target].join('|');
         if (key !== lastKey) {
           lastKey = key;
           const pr = Math.min(getDevicePixelRatio(), 2);
@@ -116,35 +130,43 @@ export function VirtualDepopGhostOverlay({
           camera.position.set(...pose.position);
           camera.lookAt(...pose.target);
           camera.updateMatrixWorld(true);
-          // Rebuild lines (ghost set is small; key-gated).
-          root.clear();
-          const geo = new BufferGeometry();
-          geo.setAttribute('position', new Float32BufferAttribute(
-            buildGhostLinePositions(ghostsRef.current), 3,
-          ));
-          const lines = new LineSegments(geo, new LineBasicMaterial({
-            color: 0xfb7185, transparent: true,
-            opacity: xrayActive ? 0.95 : 0.85, depthTest: !xrayActive,
-          }));
-          root.add(lines);
           renderer.render(scene, camera);
           // Project ghost rects for right-click hit-testing.
-          rectsRef.current = ghostsRef.current.map((g) => {
-            const pts = ghostRectCorners(g).map(([x, y, z]) => {
-              const v = new Vector3(x, y, z).project(camera);
-              return [
-                rect.left + ((v.x + 1) / 2) * rect.width,
-                rect.top + ((1 - v.y) / 2) * rect.height,
-              ] as const;
-            });
-            return {
+          // Skip behind-camera (clip z outside [-1,1]) and, outside
+          // X-ray, ghosts on the far board face; record depth so
+          // nearest wins over smallest-area.
+          const rects: GhostRect[] = [];
+          for (const g of ghostsRef.current) {
+            const c = g.box.center;
+            if (!xrayActive) {
+              const normalY = g.side === 'BOTTOM' ? -1 : 1;
+              if ((pose.position[1] - c[1]) * normalY <= 0) continue;
+            }
+            let left = Infinity; let right = -Infinity;
+            let top = Infinity; let bottom = -Infinity;
+            let clipped = false;
+            for (const [x, y, z] of ghostRectCorners(g)) {
+              proj.set(x, y, z).project(camera);
+              if (proj.z < -1 || proj.z > 1) { clipped = true; break; }
+              const sx = rect.left + ((proj.x + 1) / 2) * rect.width;
+              const sy = rect.top + ((1 - proj.y) / 2) * rect.height;
+              if (sx < left) left = sx;
+              if (sx > right) right = sx;
+              if (sy < top) top = sy;
+              if (sy > bottom) bottom = sy;
+            }
+            if (clipped) continue;
+            rects.push({
               componentId: g.componentId, refDes: g.refDes, side: g.side,
-              left: Math.min(...pts.map((p) => p[0])),
-              right: Math.max(...pts.map((p) => p[0])),
-              top: Math.min(...pts.map((p) => p[1])),
-              bottom: Math.max(...pts.map((p) => p[1])),
-            };
-          });
+              left, right, top, bottom,
+              depth: Math.hypot(
+                pose.position[0] - c[0],
+                pose.position[1] - c[1],
+                pose.position[2] - c[2],
+              ),
+            });
+          }
+          rectsRef.current = rects;
         }
       }
       rafId = window.requestAnimationFrame(tick);
@@ -152,12 +174,8 @@ export function VirtualDepopGhostOverlay({
     rafId = window.requestAnimationFrame(tick);
     return () => {
       window.cancelAnimationFrame(rafId);
-      root.traverse((obj) => {
-        if (obj instanceof LineSegments) {
-          obj.geometry.dispose();
-          (obj.material as LineBasicMaterial).dispose();
-        }
-      });
+      geo.dispose();
+      material.dispose();
       renderer.dispose();
       rectsRef.current = [];
     };

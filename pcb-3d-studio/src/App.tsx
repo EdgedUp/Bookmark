@@ -25,6 +25,7 @@ import { useModelVault } from './hooks/useModelVault';
 import { useOverlaySlot } from './hooks/useOverlaySlot';
 import { usePlanePeek } from './hooks/usePlanePeek';
 import { useVirtualDepop } from './hooks/useVirtualDepop';
+import { shouldHandleVirtualDepopUndo } from './plugins/bom/virtualDepop';
 import {
   VirtualDepopGhostOverlay, type DepopGhost,
 } from './plugins/bom/VirtualDepopGhostOverlay';
@@ -1009,9 +1010,7 @@ export default function App() {
   }), [virtualDepop.controls, depopRemovedIds, captureDepopGhosts]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest?.('input, select, textarea')) return;
+      if (!shouldHandleVirtualDepopUndo(e, e.target as HTMLElement | null)) return;
       if (!virtualDepop.controls.canUndo) return;
       e.preventDefault();
       virtualDepop.controls.undo();

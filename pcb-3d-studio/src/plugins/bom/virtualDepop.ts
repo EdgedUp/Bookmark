@@ -102,11 +102,18 @@ export interface GhostRect {
   top: number;
   right: number;
   bottom: number;
+  /** Camera distance to ghost centre (world metres); nearer wins. */
+  depth?: number;
 }
 
+/** Depth differences below this are same-face nesting, not far-side. */
+export const GHOST_DEPTH_TOLERANCE_M = 0.001;
+
 /**
- * Ghost right-click hit-test: smallest containing rect wins (nested
- * footprints), padded by a few px so thin parts stay clickable.
+ * Ghost right-click hit-test: nearest depth wins (a far-side ghost
+ * must never steal clicks from the facing side); within the depth
+ * tolerance the smallest containing rect wins (nested footprints).
+ * Padded by a few px so thin parts stay clickable.
  * Left-clicks never call this — they pass through to bare pads.
  */
 export function ghostHitTest(
@@ -115,13 +122,20 @@ export function ghostHitTest(
 ): GhostRect | null {
   let best: GhostRect | null = null;
   let bestArea = Infinity;
+  let bestDepth = Infinity;
   for (const r of rects) {
     if (
       clientX < r.left - padPx || clientX > r.right + padPx
       || clientY < r.top - padPx || clientY > r.bottom + padPx
     ) continue;
     const area = Math.max(1, r.right - r.left) * Math.max(1, r.bottom - r.top);
-    if (area < bestArea) { best = r; bestArea = area; }
+    const depth = r.depth ?? Infinity;
+    const nearer = depth < bestDepth - GHOST_DEPTH_TOLERANCE_M;
+    const sameFace = Math.abs(depth - bestDepth) <= GHOST_DEPTH_TOLERANCE_M
+      || !Number.isFinite(depth) || !Number.isFinite(bestDepth);
+    if (!best || nearer || (sameFace && area < bestArea)) {
+      best = r; bestArea = area; bestDepth = depth;
+    }
   }
   return best;
 }
@@ -130,6 +144,34 @@ export function isGhostPickDrag(
   downX: number, downY: number, upX: number, upY: number,
 ): boolean {
   return Math.hypot(upX - downX, upY - downY) > GHOST_PICK_DRAG_THRESHOLD_PX;
+}
+
+/**
+ * Active power tree for depop re-derive: a removed-root tree has
+ * found=false but a rootLabel, and must re-run when the root is
+ * restored/undone instead of staying stuck on the removed message.
+ */
+export function hasActivePowerTree(
+  tree: { found: boolean; rootLabel?: string } | null | undefined,
+): boolean {
+  return Boolean(tree && (tree.found || tree.rootLabel?.trim()));
+}
+
+/** Ctrl/Cmd+Z depop undo guard: not redo (Shift), not while typing. */
+export function shouldHandleVirtualDepopUndo(
+  e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; key: string },
+  target: {
+    closest?: (sel: string) => unknown;
+    isContentEditable?: boolean;
+  } | null | undefined,
+): boolean {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey) return false;
+  if (e.key.toLowerCase() !== 'z') return false;
+  if (target?.isContentEditable) return false;
+  if (target?.closest?.(
+    'input, select, textarea, [contenteditable="true"], [contenteditable=""]',
+  )) return false;
+  return true;
 }
 
 /** Bounded before/after impact summary for the removal toast. */

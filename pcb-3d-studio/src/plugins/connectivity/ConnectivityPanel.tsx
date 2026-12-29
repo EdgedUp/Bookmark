@@ -54,7 +54,7 @@ import type { PlanePeekControls } from '../signals/planePeek';
 import { planeHopKey } from '../signals/planeFill';
 import { GraphTab, NetsTab, type SortKey } from './ConnectivitySubTabs';
 import { PowerTreeModal } from './PowerTreeModal';
-import { virtualDepopImpactSummary } from '../bom/virtualDepop';
+import { hasActivePowerTree, virtualDepopImpactSummary } from '../bom/virtualDepop';
 import {
   planRailSnapshotExport, railRouteSelectionKey, waitForRailRouteReady,
 } from './powerTreeRailActions';
@@ -1065,7 +1065,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     const seq = ++depopSeqRef.current;
     const st = pathStateRef.current;
     const hasPath = st.pathResults.length > 0 && st.pathFrom.trim() && st.pathTo.trim();
-    const hasTree = Boolean(st.powerTree?.found);
+    const hasTree = hasActivePowerTree(st.powerTree);
     if (!hasPath && !hasTree) return;
     const added = [...(next ?? [])].filter((id) => !prev?.has(id));
     const addedRef = added

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import { isPopulatedValue } from '../plugins/bom/bomUtils';
 import {
-  emptyVirtualDepop, ghostHitTest, isGhostPickDrag, virtualDepopForBoard,
+  emptyVirtualDepop, ghostHitTest, hasActivePowerTree, isGhostPickDrag,
+  shouldHandleVirtualDepopUndo, virtualDepopForBoard,
   virtualDepopImpactSummary, virtualDepopRemoveMany, virtualDepopRestoreAll,
   virtualDepopToggle, virtualDepopUndo, whatIfBanner,
   VIRTUAL_DEPOP_UNDO_CAP, type GhostRect,
@@ -19,6 +20,8 @@ import {
   planRouteSnapshotLegend, serializeRouteSnapshotMarkdown,
 } from '../plugins/connectivity/routeSnapshotExport';
 import type { RouteOverlayOutcome } from '../plugins/connectivity/routeOverlayOrchestration';
+import { prepareBinaryExport, prepareTextExport } from '../utils/exportGateway';
+import { deckToPdf } from '../plugins/presentation/exporters';
 
 function bom(refDes: string, populate = 'YES'): BomRow {
   return {
@@ -123,6 +126,13 @@ describe('ghost outline + hit test', () => {
     expect(ghostHitTest(rects, 10, 10)?.componentId).toBe('big');
     expect(ghostHitTest(rects, 500, 500)).toBeNull();
   });
+  it('nearest depth beats smaller far-side rect; same-face nesting smallest wins', () => {
+    const nearBig = { ...rect('near', 0, 0, 200, 200), depth: 0.30 };
+    const farSmall = { ...rect('far', 90, 90, 110, 110), side: 'BOTTOM' as const, depth: 0.305 };
+    expect(ghostHitTest([farSmall, nearBig], 100, 100)?.componentId).toBe('near');
+    const nested = { ...rect('nested', 90, 90, 110, 110), depth: 0.3004 };
+    expect(ghostHitTest([nearBig, nested], 100, 100)?.componentId).toBe('nested');
+  });
   it('drag threshold matches camera slop (4px)', () => {
     expect(isGhostPickDrag(0, 0, 3, 0)).toBe(false);
     expect(isGhostPickDrag(0, 0, 5, 0)).toBe(true);
@@ -135,6 +145,33 @@ describe('ghost outline + hit test', () => {
     expect(bot[0][1]).toBe(-0.001);
     // 4 edges + 2 diagonals = 6 segments = 36 floats
     expect(buildGhostLinePositions([{ componentId: 'c', refDes: 'Q8', side: 'TOP', box }]).length).toBe(36);
+  });
+});
+
+describe('depop re-derive + undo guards', () => {
+  it('removed-root tree (found=false, rootLabel set) stays active for restore', () => {
+    const g = graph();
+    const removedRoot = buildPowerTreeFromRail(g, 'Q8', 4, {
+      excludedComponentIds: new Set(['Q8']),
+    });
+    expect(removedRoot.found).toBe(false);
+    expect(hasActivePowerTree(removedRoot)).toBe(true);
+    expect(hasActivePowerTree(null)).toBe(false);
+    expect(hasActivePowerTree({ found: false, rootLabel: '' })).toBe(false);
+    expect(hasActivePowerTree({ found: true, rootLabel: '' })).toBe(true);
+    // Restore re-derive from the same rootLabel succeeds.
+    const restored = buildPowerTreeFromRail(g, removedRoot.rootLabel, 4, {});
+    expect(restored.found).toBe(true);
+  });
+  it('Ctrl+Z only: shift/redo and typing targets ignored', () => {
+    const base = { ctrlKey: true, metaKey: false, shiftKey: false, key: 'z' };
+    expect(shouldHandleVirtualDepopUndo(base, null)).toBe(true);
+    expect(shouldHandleVirtualDepopUndo({ ...base, shiftKey: true, key: 'Z' }, null)).toBe(false);
+    expect(shouldHandleVirtualDepopUndo(base, { isContentEditable: true })).toBe(false);
+    expect(shouldHandleVirtualDepopUndo(base, {
+      closest: (sel: string) => (sel.includes('contenteditable') ? {} : null),
+    })).toBe(false);
+    expect(shouldHandleVirtualDepopUndo({ ...base, ctrlKey: false }, null)).toBe(false);
   });
 });
 
@@ -268,5 +305,68 @@ describe('route snapshot what-if banner', () => {
     expect(clean.whatIfBanner).toBeNull();
     expect(serializeRouteSnapshotMarkdown(clean, { includeImages: false }))
       .not.toContain('WHAT-IF');
+  });
+});
+
+describe('redacted policy WHAT-IF exports', () => {
+  const policy = {
+    redacted: true, classification: 'PUBLIC',
+    forbiddenTokens: ['Q8', 'L1', 'PN-Q8', 'PN-L1', 'SECRET_BOARD'],
+  };
+  const identity = { boardName: 'SECRET_BOARD', sourceSha256: null };
+  it('BOM CSV banner/status scrub refDes but keep WHAT-IF marking', () => {
+    const csv = serializeBomCsv([bom('Q8'), bom('L1')], [], new Set(['comp/Q8']));
+    expect(csv).toContain('# WHAT-IF: 1 component(s) virtually removed (Q8)');
+    const prepared = prepareTextExport(
+      { format: 'csv', label: 'bom', policy, boardIdentity: identity }, csv,
+    );
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) {
+      expect(prepared.content).toContain('WHAT-IF: 1 component(s) virtually removed');
+      expect(prepared.content).toContain('What-If Status');
+      expect(prepared.content).toContain('Virtually removed (what-if)');
+      expect(prepared.content).not.toContain('Q8');
+      expect(prepared.content).not.toContain('L1');
+      expect(prepared.content).not.toContain('PN-');
+    }
+    const xml = buildExcelSpreadsheetXml([bom('Q8')], [], new Set(['comp/Q8']));
+    const preparedXml = prepareTextExport(
+      { format: 'xml', label: 'bom', policy, boardIdentity: identity }, xml,
+    );
+    expect(preparedXml.ok).toBe(true);
+    if (preparedXml.ok) {
+      expect(preparedXml.content).toContain('WHAT-IF');
+      expect(preparedXml.content).not.toContain('Q8');
+    }
+  });
+  it('route snapshot MD banner scrubs; PDF withheld fail-closed', () => {
+    const outcome = {
+      result: { legs: [], renderedHops: 0, totalHops: 0, truncated: false },
+      steps: [], queriedCount: 0, resolvedCount: 0,
+      denseNetNames: [], queryTruncatedCount: 0, errors: [],
+    } as unknown as RouteOverlayOutcome;
+    const m = buildRouteSnapshotModel({
+      outcome, selectionKind: 'logical', title: 'route',
+      boardName: 'SECRET_BOARD', depthMode: 'xray',
+      exportedAtIso: '2026-12-29T00:00:00.000Z', removedRefDes: ['Q8', 'L1'],
+    });
+    const md = serializeRouteSnapshotMarkdown(m, { includeImages: false });
+    expect(md).toContain('WHAT-IF: 2 component(s) virtually removed (Q8, L1)');
+    const prepared = prepareTextExport(
+      { format: 'md', label: 'route-snapshot', policy, boardIdentity: identity }, md,
+    );
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) {
+      expect(prepared.content).toContain('WHAT-IF: 2 component(s) virtually removed');
+      expect(prepared.content).not.toContain('Q8');
+      expect(prepared.content).not.toContain('L1');
+    }
+    const deck = buildRouteSnapshotPdfDeck(m, null, { classification: 'PUBLIC' });
+    expect(JSON.stringify(deck.slides)).toContain('WHAT-IF: 2 component(s)');
+    const gate = prepareBinaryExport(
+      { format: 'pdf', label: 'route-snapshot', policy, boardIdentity: identity },
+      deckToPdf(deck),
+    );
+    expect(gate.ok).toBe(false);
   });
 });
