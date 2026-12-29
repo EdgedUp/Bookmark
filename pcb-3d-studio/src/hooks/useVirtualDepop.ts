@@ -9,6 +9,7 @@ import {
 } from '../plugins/bom/virtualDepop';
 
 export interface VirtualDepopControls {
+  /** Manual removals only — toggle/undo/restore act on these. */
   removedIds: ReadonlySet<string>;
   removedCount: number;
   canUndo: boolean;
@@ -16,6 +17,16 @@ export interface VirtualDepopControls {
   removeMany: (componentIds: readonly string[]) => void;
   restoreAll: () => void;
   undo: () => void;
+  /** Stage 3A: manual ∪ (sync ON ? active rework DNP : ∅). Display,
+   *  export, ghost and connectivity consumers read the effective set;
+   *  absent = manual only. */
+  effectiveRemovedIds?: ReadonlySet<string>;
+  effectiveRemovedCount?: number;
+  /** Component ids with an active remove-component rework mod. */
+  reworkDnpIds?: ReadonlySet<string>;
+  reworkDnpSyncOn?: boolean;
+  /** Promote a manually removed part to a remove-component mod. */
+  onPromoteToRework?: (componentId: string) => void;
 }
 
 /**
@@ -30,13 +41,15 @@ export function useVirtualDepop(
   viewerRef: RefObject<BoardViewerElement | null>,
   boardSha256: string,
   modelsShown: boolean,
+  /** Extra ids hidden alongside manual removals (Stage 3A rework DNP
+   *  sync while ON; empty set while OFF). Never enters the manual
+   *  state or its undo stack. */
+  extraRemovedIds?: ReadonlySet<string>,
 ) {
   const [state, setState] = useState<VirtualDepopState>(
     () => emptyVirtualDepop(boardSha256),
   );
   const restoreRef = useRef<(() => void) | null>(null);
-  const stateRef = useRef(state);
-  stateRef.current = state;
 
   // Board swap: clear everything, drop disposer (old ids are stale).
   const prevBoardRef = useRef(boardSha256);
@@ -59,10 +72,24 @@ export function useVirtualDepop(
     if (live.length > 0) restoreRef.current = viewer.hide({ ids: live });
   }, [viewerRef]);
 
+  // Effective set = manual ∪ extra (rework DNP while sync ON). The
+  // single hide disposer always applies the effective set, so sync
+  // OFF restores rework-only bodies and manual ones stay hidden.
+  const effectiveRemovedIds = useMemo<ReadonlySet<string>>(() => {
+    // Board-swap render before the clear effect lands: stale manual
+    // ids from the previous board must never hide new-board parts.
+    const manual = state.boardKey === boardSha256 ? state.removedIds : [];
+    const out = new Set(manual);
+    if (extraRemovedIds) for (const id of extraRemovedIds) out.add(id);
+    return out;
+  }, [state.removedIds, state.boardKey, boardSha256, extraRemovedIds]);
+  const effectiveRef = useRef(effectiveRemovedIds);
+  effectiveRef.current = effectiveRemovedIds;
+
   // Re-apply on removal change and on model-source toggles.
   useEffect(() => {
-    applyHide(state.removedIds);
-  }, [state.removedIds, modelsShown, applyHide]);
+    applyHide([...effectiveRemovedIds]);
+  }, [effectiveRemovedIds, modelsShown, applyHide]);
 
   // Unmount: restore bodies if viewer still alive.
   useEffect(() => () => {
@@ -99,7 +126,7 @@ export function useVirtualDepop(
     toggle, removeMany, restoreAll, undo]);
 
   const reapply = useCallback(() => {
-    applyHide(stateRef.current.removedIds);
+    applyHide([...effectiveRef.current]);
   }, [applyHide]);
-  return { controls, removedIds, state, reapply };
+  return { controls, removedIds, effectiveRemovedIds, state, reapply };
 }

@@ -75,7 +75,7 @@ export function BomCrossProbePanel({
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = bomRows.filter((row) => {
-      if (removedOnly && !depop?.removedIds.has(row.id)) return false;
+      if (removedOnly && !(depop?.effectiveRemovedIds ?? depop?.removedIds)?.has(row.id)) return false;
       if (sideFilter !== 'ALL' && row.side.toUpperCase() !== sideFilter) return false;
       if (!q) return true;
       const haystack = [
@@ -316,7 +316,7 @@ export function BomCrossProbePanel({
         <button
           id="bomExportCsvBtn"
           type="button"
-          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomCsv }) => exportBomCsv(filteredRows, externalColumns, boardName, sha, depop?.removedIds)); }}
+          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomCsv }) => exportBomCsv(filteredRows, externalColumns, boardName, sha, depop?.effectiveRemovedIds ?? depop?.removedIds)); }}
           className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
         >
           <Download className="h-3 w-3" /> CSV
@@ -324,7 +324,7 @@ export function BomCrossProbePanel({
         <button
           id="bomExportExcelBtn"
           type="button"
-          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomExcel }) => exportBomExcel(filteredRows, externalColumns, boardName, sha, depop?.removedIds)); }}
+          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomExcel }) => exportBomExcel(filteredRows, externalColumns, boardName, sha, depop?.effectiveRemovedIds ?? depop?.removedIds)); }}
           className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
         >
           <FileSpreadsheet className="h-3 w-3" /> Excel
@@ -351,10 +351,10 @@ export function BomCrossProbePanel({
             className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${removedOnly ? 'border-rose-500 bg-rose-950/70 text-rose-200' : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'}`}
             title="Show only virtually removed (what-if) parts"
           >
-            Removed ({depop.removedCount})
+            Removed ({depop.effectiveRemovedCount ?? depop.removedCount})
           </button>
           {(() => {
-            const dnp = bomRows.filter((r) => !isPopulatedValue(r.populate) && !depop.removedIds.has(r.id));
+            const dnp = bomRows.filter((r) => !isPopulatedValue(r.populate) && !(depop.effectiveRemovedIds ?? depop.removedIds).has(r.id));
             return dnp.length > 0 ? (
               <button
                 type="button"
@@ -381,13 +381,14 @@ export function BomCrossProbePanel({
             type="button"
             disabled={depop.removedCount === 0}
             className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700 disabled:opacity-40"
-            onClick={() => { depop.restoreAll(); onToast('Restored all virtually removed parts.'); }}
+            onClick={() => { depop.restoreAll(); onToast(depop.reworkDnpSyncOn ? 'Restored all manual removals — Rework DNP parts stay removed while sync is on.' : 'Restored all virtually removed parts.'); }}
           >
             Restore all
           </button>
-          {depop.removedCount > 0 && (
+          {(depop.effectiveRemovedCount ?? depop.removedCount) > 0 && (
             <span className="font-medium text-rose-300">
-              WHAT-IF: {depop.removedCount} removed
+              WHAT-IF: {depop.effectiveRemovedCount ?? depop.removedCount} removed
+              {depop.reworkDnpSyncOn ? ' (incl. Rework DNP sync)' : ''}
             </span>
           )}
         </div>
@@ -442,7 +443,13 @@ export function BomCrossProbePanel({
           <tbody className="divide-y divide-slate-800/70">
             {filteredRows.map((row) => {
               const active = selectedComponentId === row.id;
-              const removed = Boolean(depop?.removedIds.has(row.id));
+              // Effective (manual ∪ synced rework DNP) drives the
+              // strike-through; the toggle acts on manual only.
+              const removed = Boolean(
+                (depop?.effectiveRemovedIds ?? depop?.removedIds)?.has(row.id),
+              );
+              const manualRemoved = Boolean(depop?.removedIds.has(row.id));
+              const inRework = Boolean(depop?.reworkDnpIds?.has(row.id));
               return (
                 <tr
                   key={row.id}
@@ -474,24 +481,51 @@ export function BomCrossProbePanel({
                     {row.pinCount}
                   </td>
                   {depop && (
-                    <td className="whitespace-nowrap px-2 py-1">
-                      <button
-                        type="button"
-                        aria-pressed={removed}
-                        title={removed
-                          ? `Restore ${row.refDes} (what-if)`
-                          : `Virtually remove ${row.refDes} (what-if; pads/copper stay)`}
-                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium no-underline ${removed ? 'border-rose-500 bg-rose-950/70 text-rose-200' : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          depop.toggle(row.id);
-                          onToast(removed
-                            ? `${row.refDes} restored.`
-                            : `${row.refDes} virtually removed (what-if); bare pads remain visible.`);
-                        }}
-                      >
-                        {removed ? 'Restore' : 'Remove'}
-                      </button>
+                    <td className="whitespace-nowrap px-2 py-1 no-underline">
+                      <span className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-pressed={manualRemoved}
+                          title={manualRemoved
+                            ? `Restore ${row.refDes} (manual what-if${depop.reworkDnpSyncOn && inRework ? '; stays removed via Rework DNP sync' : ''})`
+                            : `Virtually remove ${row.refDes} (what-if; pads/copper stay)`}
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium no-underline ${manualRemoved ? 'border-rose-500 bg-rose-950/70 text-rose-200' : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            depop.toggle(row.id);
+                            onToast(manualRemoved
+                              ? (depop.reworkDnpSyncOn && inRework
+                                ? `${row.refDes} manual removal restored — still removed via Rework DNP sync.`
+                                : `${row.refDes} restored.`)
+                              : `${row.refDes} virtually removed (what-if); bare pads remain visible.`);
+                          }}
+                        >
+                          {manualRemoved ? 'Restore' : 'Remove'}
+                        </button>
+                        {manualRemoved && depop.onPromoteToRework && (
+                          <button
+                            type="button"
+                            data-testid="bom-promote-rework-btn"
+                            title={`Promote ${row.refDes} to a Rework DNP (remove-component) mod; manual removal is kept`}
+                            className="rounded border border-amber-700/60 bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 no-underline hover:bg-amber-900/60"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              depop.onPromoteToRework?.(row.id);
+                            }}
+                          >
+                            Rework DNP
+                          </button>
+                        )}
+                        {inRework && (
+                          <span
+                            data-testid="bom-in-rework-badge"
+                            className="rounded-full border border-amber-600/60 bg-amber-950/60 px-1 py-px text-[9px] font-medium text-amber-200 no-underline"
+                            title="An active remove-component mod in Rework covers this part"
+                          >
+                            also in Rework
+                          </span>
+                        )}
+                      </span>
                     </td>
                   )}
                   {externalColumns.slice(0, 8).map((col) => (

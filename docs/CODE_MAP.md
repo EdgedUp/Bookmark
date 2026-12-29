@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3553 lines)
-- L249:App
+### pcb-3d-studio/src/App.tsx (3664 lines)
+- L253:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -421,8 +421,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (468 lines)
 - L65:TopToolbar
-### pcb-3d-studio/src/components/ViewportDock.tsx (425 lines)
-- L62:ViewportDock
+### pcb-3d-studio/src/components/ViewportDock.tsx (460 lines)
+- L71:ViewportDock
 ### pcb-3d-studio/src/components/ViewportOverlays.tsx (118 lines)
 - L47:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
@@ -529,8 +529,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L35:useSuperCommandDispatcher
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
-### pcb-3d-studio/src/hooks/useVirtualDepop.ts (106 lines)
-- L29:useVirtualDepop
+### pcb-3d-studio/src/hooks/useVirtualDepop.ts (133 lines)
+- L40:useVirtualDepop
 ### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
@@ -543,7 +543,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:AssemblyGuidePanel
 ### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (136 lines)
 - L30:buildAssemblyGroups, L95:loadAssemblyState, L108:saveAssemblyState, L117:serializeAssemblyChecklistCsv
-### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (511 lines)
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (545 lines)
 - L34:BomCrossProbePanel
 ### pcb-3d-studio/src/plugins/bom/bomExport.ts (137 lines)
 - L26:serializeBomCsv, L47:exportBomCsv, L54:buildExcelSpreadsheetXml, L97:exportBomExcel, L103:serializeMeasurementsCsv
@@ -774,6 +774,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L416:isChipPassivePackage, L441:resolveWireSpec, L491:buildReworkRoute, L642:buildReworkFilletedCenterline, L714:computeEffectiveBendRadii, L726:autoFixModBendRadius, L756:checkNetBridgeWarning
 - L783:unresolvedReworkTargets, L797:visibleReworkMods, L801:reworkTravelerBlockers, L815:validateBusReworkPairs, L827:evaluateReworkCompliance, L1194:validateReworkModsArray, L1288:loadReworkMods
 - L1296:saveReworkMods, L1301:exportReworkMarkdown, L1365:exportReworkCsv, L1402:isModPlaced, L1414:isExactPadOrViaTarget, L1431:formatReworkTarget, L1444:createDefaultReworkMod
+### pcb-3d-studio/src/plugins/rework/reworkDnpSync.ts (198 lines)
+- L31:isActiveRemoveComponentMod, L36:removeComponentModRefDes, L57:resolveRemoveComponentModId, L75:reworkDnpComponentIds, L87:findActiveRemoveComponentMod, L131:promoteToReworkDnp, L163:effectiveRemovedIds
+- L180:emptyReworkDnpSync, L185:reworkDnpSyncForBoard, L192:isReworkDnpSyncOn
 ### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (419 lines)
 - L40:ReworkExportTab
 ### pcb-3d-studio/src/plugins/rework/reworkHistory.ts (88 lines)
@@ -781,8 +784,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L81:historyCanUndo, L85:historyCanRedo
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1726 lines)
-- L107:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1759 lines)
+- L113:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
@@ -2166,6 +2169,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L647: hidden unresolved mods do not block; visible unresolved do; mixed blocks only…
 - L658: traveler exports exclude hidden mods entirely
 - L681: all-hidden traveler is empty, not blocked
+### pcb-3d-studio/src/__tests__/reworkDnpSync.test.ts (293 lines, 15 cases)
+- L45: promote to Rework DNP
+- L46: creates a valid remove-component mod matching remove-part fields
+- L75: manual removal and undo stack are untouched by promotion
+- L92: dedupes active mods by component id and by refDes
+- L116: hidden or non-remove mods neither dedupe nor depopulate
+- L131: resolves ids via target, refDes label, and pin label; junk is null
+- L148: DNP sync toggle + effective set
+- L152: defaults OFF; OFF is manual-only, ON is the union
+- L161: OFF restores rework-only parts; manual stays
+- L169: overlap: both sources must clear, in both directions
+- L189: board swap resets toggle OFF with no stale ids
+- L202: effective set drives path/power/banners
+- L227: pathfinding banned only while sync ON
+- L238: power tree terminator + WHAT-IF note only while sync ON
+- L255: BOM + route snapshot banners carry the synced removal, redacted
 ### pcb-3d-studio/src/__tests__/reworkRouterCamera.test.ts (189 lines, 13 cases)
 - L22: reworkRouterCamera
 - L23: zoom-to-cursor keeps the anchor mm point invariant on screen (non-square view…

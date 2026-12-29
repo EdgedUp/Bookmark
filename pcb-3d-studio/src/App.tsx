@@ -79,6 +79,10 @@ import {
 } from './plugins/rework/reworkData';
 import { Rework3DOverlay } from './plugins/rework/Rework3DOverlay';
 import {
+  emptyReworkDnpSync, findActiveRemoveComponentMod, isReworkDnpSyncOn,
+  promoteToReworkDnp, reworkDnpComponentIds, reworkDnpSyncForBoard,
+} from './plugins/rework/reworkDnpSync';
+import {
   addBondPointSeededWithVerdict,
   bondPointFromProjection,
   reprojectBondPoints,
@@ -962,15 +966,42 @@ export default function App() {
     clearAllHighlights();
   }, [clearPlanePeek, clearAllHighlights]);
 
+  // Stage 3A Rework DNP sync: session-only toggle, default OFF,
+  // board-scoped (swap resets OFF; the boardKey guard also blocks
+  // stale ids in the render before the reset effect lands).
+  const [reworkDnpSync, setReworkDnpSync] = useState(
+    () => emptyReworkDnpSync(state.boardSha256),
+  );
+  useEffect(() => {
+    setReworkDnpSync((s) => reworkDnpSyncForBoard(s, state.boardSha256));
+  }, [state.boardSha256]);
+  const reworkDnpSyncOn = isReworkDnpSyncOn(reworkDnpSync, state.boardSha256);
+  const reworkDnpIds = useMemo(
+    () => reworkDnpComponentIds(reworkMods, state.bomRows),
+    [reworkMods, state.bomRows],
+  );
+  const reworkDnpExtraIds = useMemo(
+    () => (reworkDnpSyncOn ? reworkDnpIds : new Set<string>()),
+    [reworkDnpSyncOn, reworkDnpIds],
+  );
+
   // Virtual depopulate (what-if): session-only, Clear never restores.
+  // Manual state/undo stay manual-only; the hook hides the effective
+  // union (manual + rework DNP while sync is ON).
   const virtualDepop = useVirtualDepop(
-    viewerRef, state.boardSha256, state.modelsShown,
+    viewerRef, state.boardSha256, state.modelsShown, reworkDnpExtraIds,
   );
   const depopRemovedIds = virtualDepop.removedIds;
+  const effectiveRemovedIds = virtualDepop.effectiveRemovedIds;
   const depopItems = useMemo(() => state.bomRows
-    .filter((r) => depopRemovedIds.has(r.id))
-    .map((r) => ({ id: r.id, refDes: r.refDes })),
-  [state.bomRows, depopRemovedIds]);
+    .filter((r) => effectiveRemovedIds.has(r.id))
+    .map((r) => ({
+      id: r.id,
+      refDes: r.refDes,
+      manual: depopRemovedIds.has(r.id),
+      inRework: reworkDnpIds.has(r.id),
+    })),
+  [state.bomRows, effectiveRemovedIds, depopRemovedIds, reworkDnpIds]);
   const depopRemovedRefDes = useMemo(
     () => depopItems.map((i) => i.refDes), [depopItems],
   );
@@ -997,8 +1028,64 @@ export default function App() {
       return [...byId.values()];
     });
   }, [resolveLiveBox]);
+  // Promote a manually removed part to a remove-component rework mod.
+  // Manual removal + undo are untouched; duplicates focus the
+  // existing mod instead of creating a second one.
+  const promoteDepopToRework = useCallback((componentId: string) => {
+    const row = state.bomRows.find((r) => r.id === componentId);
+    if (!row) return;
+    const box = resolveLiveBox(row.id)
+      ?? state.geometryIndex?.getBox(row.id) ?? null;
+    const ptMm = box
+      ? {
+          xMm: Number((box.center[0] * 1000).toFixed(2)),
+          yMm: Number((-box.center[2] * 1000).toFixed(2)),
+        }
+      : { xMm: 0, yMm: 0 };
+    const result = promoteToReworkDnp(reworkMods, {
+      component: row,
+      side: row.side?.toUpperCase().includes('BOT') ? 'BOT' : 'TOP',
+      ptMm,
+      resolved: Boolean(box),
+      bomRows: state.bomRows,
+    });
+    setActiveReworkModId(result.mod.id);
+    setReworkPickTarget(null);
+    if (result.created) {
+      handleChangeReworkMods(result.mods);
+      showToast(
+        `Promoted ${row.refDes} to Rework DNP mod ${result.mod.label}; `
+        + 'manual what-if removal kept.',
+      );
+    } else {
+      state.setActiveTab('rework');
+      viewerRef.current?.focus(row.id);
+      showToast(
+        `${row.refDes} is already in Rework as ${result.mod.label} — focused it, no duplicate created.`,
+      );
+    }
+  }, [reworkMods, state, resolveLiveBox, handleChangeReworkMods, showToast]);
+  const handleToggleReworkDnpSync = useCallback((on: boolean) => {
+    if (on) captureDepopGhosts([...reworkDnpIds]);
+    setReworkDnpSync({ boardKey: state.boardSha256, on });
+    showToast(on
+      ? `WHAT-IF: applying ${reworkDnpIds.size} Rework DNP mod(s) visually & to connectivity.`
+      : 'Rework DNP sync off — rework-only parts restored; manual removals kept.');
+  }, [captureDepopGhosts, reworkDnpIds, state.boardSha256, showToast]);
+  // Mods added/edited while sync is ON depopulate immediately; make
+  // sure their ghosts exist (geometry-index box backs hidden bodies).
+  useEffect(() => {
+    if (effectiveRemovedIds.size > 0) {
+      captureDepopGhosts([...effectiveRemovedIds]);
+    }
+  }, [effectiveRemovedIds, captureDepopGhosts]);
   const depopControls = useMemo(() => ({
     ...virtualDepop.controls,
+    effectiveRemovedIds,
+    effectiveRemovedCount: effectiveRemovedIds.size,
+    reworkDnpIds,
+    reworkDnpSyncOn,
+    onPromoteToRework: promoteDepopToRework,
     toggle: (id: string) => {
       if (!depopRemovedIds.has(id)) captureDepopGhosts([id]);
       virtualDepop.controls.toggle(id);
@@ -1007,7 +1094,9 @@ export default function App() {
       captureDepopGhosts(ids);
       virtualDepop.controls.removeMany(ids);
     },
-  }), [virtualDepop.controls, depopRemovedIds, captureDepopGhosts]);
+  }), [virtualDepop.controls, depopRemovedIds, captureDepopGhosts,
+    effectiveRemovedIds, reworkDnpIds, reworkDnpSyncOn,
+    promoteDepopToRework]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!shouldHandleVirtualDepopUndo(e, e.target as HTMLElement | null)) return;
@@ -1020,8 +1109,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [virtualDepop.controls, showToast]);
   const visibleDepopGhosts = useMemo(
-    () => depopGhosts.filter((g) => depopRemovedIds.has(g.componentId)),
-    [depopGhosts, depopRemovedIds],
+    () => depopGhosts.filter((g) => effectiveRemovedIds.has(g.componentId)),
+    [depopGhosts, effectiveRemovedIds],
   );
 
   const applyShareStateIfPending = useShareStateRestore({
@@ -1371,6 +1460,7 @@ export default function App() {
     enableBareBoard,
     disableBareBoard,
     showToast,
+    removedComponentIds: effectiveRemovedIds,
   });
 
   const handleCopyCoords = useCallback(
@@ -1868,6 +1958,19 @@ export default function App() {
                     state.setActiveTab('rework');
                     showToast(`${active.label}: Set ${active.side}→${nextToSide} feedthrough via at (${ptMm.xMm}, ${ptMm.yMm} mm).`);
                   } else if (action === 'remove-part') {
+                    const existing = findActiveRemoveComponentMod(
+                      reworkMods, comp, state.bomRows,
+                    );
+                    if (existing) {
+                      setActiveReworkModId(existing.id);
+                      setReworkPickTarget(null);
+                      state.setActiveTab('rework');
+                      viewerRef.current?.focus(comp.id);
+                      showToast(
+                        `${comp.refDes} is already in Rework as ${existing.label} — focused it, no duplicate created.`,
+                      );
+                      return;
+                    }
                     const mod = createDefaultReworkMod(reworkMods.length + 1, 'remove-component');
                     mod.side = side;
                     mod.fromTarget = comp.id;
@@ -2465,11 +2568,16 @@ export default function App() {
                 onDepopRestore={(id) => {
                   depopControls.toggle(id);
                   const row = state.bomRows.find((r) => r.id === id);
-                  showToast(`${row?.refDes ?? id} restored.`);
+                  showToast(reworkDnpSyncOn && reworkDnpIds.has(id)
+                    ? `${row?.refDes ?? id} manual removal restored — still removed via Rework DNP sync.`
+                    : `${row?.refDes ?? id} restored.`);
                 }}
+                onDepopPromoteToRework={promoteDepopToRework}
                 onDepopRestoreAll={() => {
                   virtualDepop.controls.restoreAll();
-                  showToast('Restored all virtually removed parts.');
+                  showToast(reworkDnpSyncOn && reworkDnpIds.size > 0
+                    ? 'Restored all manual removals — Rework DNP parts stay removed while sync is on.'
+                    : 'Restored all virtually removed parts.');
                 }}
                 onDepopUndo={() => virtualDepop.controls.undo()}
                 onTogglePinMode={() => {
@@ -3222,7 +3330,7 @@ export default function App() {
                     focusRequestToken={connectivityFocus?.token}
                     xrayActive={state.xray}
                     planePeek={planePeek.controls}
-                    removedComponentIds={depopRemovedIds}
+                    removedComponentIds={effectiveRemovedIds}
                     removedRefDes={depopRemovedRefDes}
                     onShowPlanes={() => {
                       applyLayerPreset('planes');
@@ -3325,6 +3433,9 @@ export default function App() {
                     obstacles={reworkObstacles}
                     keepOverlayVisible={keepReworkOverlayVisible}
                     onToggleKeepOverlayVisible={setKeepReworkOverlayVisible}
+                    dnpSyncOn={reworkDnpSyncOn}
+                    onToggleDnpSync={handleToggleReworkDnpSync}
+                    dnpSyncCount={reworkDnpIds.size}
                     onCapture3DView={async () => {
                       const viewer = viewerRef.current;
                       if (!viewer?.loaded) return null;

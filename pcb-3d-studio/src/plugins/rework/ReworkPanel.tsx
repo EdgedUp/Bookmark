@@ -92,6 +92,12 @@ export interface ReworkPanelProps {
   onSetPickingTarget?: (which: 'from' | 'to' | null) => void;
   keepOverlayVisible?: boolean;
   onToggleKeepOverlayVisible?: (keep: boolean) => void;
+  /** Stage 3A: apply active remove-component mods to the what-if
+   *  depopulate set (session-only, default OFF, owned by App). */
+  dnpSyncOn?: boolean;
+  onToggleDnpSync?: (on: boolean) => void;
+  /** Active remove-component mods resolved to board components. */
+  dnpSyncCount?: number;
   onCapture3DView?: () => Promise<string | null>;
   onAutoCaptureAllMods?: () => Promise<ReworkTravelerSnapshot[]>;
   onFocusElement?: (id: string) => void;
@@ -122,6 +128,9 @@ export function ReworkPanel({
   onSetPickingTarget,
   keepOverlayVisible = false,
   onToggleKeepOverlayVisible,
+  dnpSyncOn = false,
+  onToggleDnpSync,
+  dnpSyncCount = 0,
   onCapture3DView,
   onAutoCaptureAllMods,
   onFocusElement,
@@ -765,6 +774,30 @@ export function ReworkPanel({
                   />
                   <Layers className="h-3 w-3 text-cyan-400" />
                   Keep 3D rework overlay visible on all tabs
+                </label>
+              )}
+
+              {onToggleDnpSync && (
+                <label
+                  className={`flex cursor-pointer items-start gap-1.5 rounded border px-2 py-1.5 text-[10px] ${dnpSyncOn ? 'border-rose-600/70 bg-rose-950/50 text-rose-200' : 'border-slate-800 bg-slate-950/60 text-slate-400'}`}
+                  title="Session-only what-if: hide bodies and ban component-through paths for active (visible) remove-component mods, unioned with manual virtual removals. Manual undo is untouched; turning this off restores rework-only parts."
+                >
+                  <input
+                    type="checkbox"
+                    data-testid="rework-dnp-sync-toggle"
+                    checked={dnpSyncOn}
+                    onChange={(e) => onToggleDnpSync(e.target.checked)}
+                    className="mt-px h-3 w-3 accent-rose-500"
+                  />
+                  <span>
+                    Apply DNP mods visually &amp; to connectivity (what-if)
+                    <span className="block text-[9px] opacity-80">
+                      {dnpSyncCount} active remove-component mod{dnpSyncCount === 1 ? '' : 's'} resolved
+                      {dnpSyncOn
+                        ? ' — WHAT-IF active; not the as-built board.'
+                        : ' — off by default; mods are markers only.'}
+                    </span>
+                  </span>
                 </label>
               )}
 

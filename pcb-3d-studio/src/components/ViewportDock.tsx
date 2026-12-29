@@ -32,12 +32,21 @@ export interface ViewportDockProps {
   onTogglePinMode: () => void;
   /** Virtual depopulate (what-if): badge/popover, separate from
    *  activeVisualCount — Clear never restores removed parts. */
-  depopItems?: ReadonlyArray<{ id: string; refDes: string }>;
+  depopItems?: ReadonlyArray<{
+    id: string;
+    refDes: string;
+    /** Manually removed (Restore/promote act on these). */
+    manual?: boolean;
+    /** Covered by an active remove-component rework mod. */
+    inRework?: boolean;
+  }>;
   depopCanUndo?: boolean;
   onDepopFocus?: (id: string) => void;
   onDepopRestore?: (id: string) => void;
   onDepopRestoreAll?: () => void;
   onDepopUndo?: () => void;
+  /** Promote a manually removed part to a Rework DNP mod. */
+  onDepopPromoteToRework?: (id: string) => void;
 }
 
 const MOUSE_CONTROLS: Array<[string, string]> = [
@@ -82,6 +91,7 @@ export function ViewportDock({
   onDepopRestore,
   onDepopRestoreAll,
   onDepopUndo,
+  onDepopPromoteToRework,
 }: ViewportDockProps) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [depopOpen, setDepopOpen] = useState(false);
@@ -344,12 +354,36 @@ export function ViewportDock({
           <div className="max-h-48 space-y-1 overflow-y-auto">
             {depopItems.map((item) => (
               <div key={item.id} className="flex items-center justify-between gap-2">
-                <span className="font-mono font-semibold line-through decoration-rose-400">{item.refDes}</span>
+                <span className="flex items-center gap-1">
+                  <span className="font-mono font-semibold line-through decoration-rose-400">{item.refDes}</span>
+                  {item.inRework && (
+                    <span
+                      data-testid="depop-in-rework-badge"
+                      className="rounded-full border border-amber-600/60 bg-amber-950/60 px-1 py-px text-[9px] font-medium text-amber-200 no-underline"
+                      title="An active remove-component mod in Rework covers this part"
+                    >
+                      also in Rework
+                    </span>
+                  )}
+                </span>
                 <span className="flex gap-1">
                   <button type="button" className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
                     onClick={() => onDepopFocus?.(item.id)}>Focus</button>
-                  <button type="button" className="rounded border border-emerald-700/60 bg-emerald-950/50 px-1.5 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-900/60"
-                    onClick={() => onDepopRestore?.(item.id)}>Restore</button>
+                  {item.manual !== false && onDepopPromoteToRework && (
+                    <button type="button" data-testid="depop-promote-rework-btn"
+                      className="rounded border border-amber-700/60 bg-amber-950/50 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-900/60"
+                      title={`Promote ${item.refDes} to a Rework DNP (remove-component) mod; manual removal is kept`}
+                      onClick={() => onDepopPromoteToRework(item.id)}>Rework DNP</button>
+                  )}
+                  {item.manual !== false ? (
+                    <button type="button" className="rounded border border-emerald-700/60 bg-emerald-950/50 px-1.5 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-900/60"
+                      onClick={() => onDepopRestore?.(item.id)}>Restore</button>
+                  ) : (
+                    <span className="px-1 py-0.5 text-[10px] text-slate-400"
+                      title="Removed by Rework DNP sync — turn sync off in the Rework panel to restore">
+                      via Rework sync
+                    </span>
+                  )}
                 </span>
               </div>
             ))}
@@ -360,7 +394,8 @@ export function ViewportDock({
               onClick={() => onDepopUndo?.()}>Undo</button>
             <button type="button"
               className="rounded border border-emerald-700/60 bg-emerald-950/50 px-2 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-900/60"
-              onClick={() => { onDepopRestoreAll?.(); setDepopOpen(false); }}>
+              title="Restore manual removals (Rework DNP sync removals stay until sync is turned off)"
+              onClick={() => onDepopRestoreAll?.()}>
               Restore all
             </button>
           </div>
