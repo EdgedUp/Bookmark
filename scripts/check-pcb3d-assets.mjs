@@ -31,7 +31,7 @@ export function findOrphanedPcb3dAssets(repoRoot = rootDir) {
   const assetsDir = path.join(viewerDir, 'assets');
 
   if (!fs.existsSync(indexPath) || !fs.existsSync(assetsDir)) {
-    return { total: 0, live: [], orphaned: [], missingDir: true };
+    return { total: 0, live: [], orphaned: [], missing: [], missingDir: true };
   }
 
   const all = fs
@@ -42,12 +42,15 @@ export function findOrphanedPcb3dAssets(repoRoot = rootDir) {
 
   const allSet = new Set(all);
   const liveSet = new Set();
+  const missingSet = new Set();
   const queue = [];
 
   const indexHtml = fs.readFileSync(indexPath, 'utf8');
   for (const match of indexHtml.matchAll(/assets\/([^"'?#\s>]+)/g)) {
     const name = decodeURIComponent(match[1]);
-    if (allSet.has(name) && !liveSet.has(name)) {
+    if (!allSet.has(name)) {
+      missingSet.add(name);
+    } else if (!liveSet.has(name)) {
       liveSet.add(name);
       queue.push(name);
     }
@@ -67,7 +70,33 @@ export function findOrphanedPcb3dAssets(repoRoot = rootDir) {
 
   const live = [...liveSet].sort((a, b) => a.localeCompare(b, 'en'));
   const orphaned = all.filter((name) => !liveSet.has(name));
-  return { total: all.length, live, orphaned, missingDir: false };
+  const missing = [...missingSet].sort((a, b) => a.localeCompare(b, 'en'));
+  return { total: all.length, live, orphaned, missing, missingDir: false };
+}
+
+/**
+ * Delete only orphaned assets (unreachable from index.html through live
+ * chunks). sw.js is deliberately NOT a reachability root: a stale sw.js
+ * lists orphaned chunks, so counting it would keep them alive forever.
+ * Callers must resync sw.js after pruning. Refuses (throws, deletes
+ * nothing) when index.html references a live asset missing on disk, so a
+ * broken/partial build can never trigger deletions.
+ */
+export function pruneOrphanedPcb3dAssets(repoRoot = rootDir) {
+  const result = findOrphanedPcb3dAssets(repoRoot);
+  if (result.missingDir || result.total === 0) {
+    throw new Error('pcb-3d-viewer/assets/ is missing or empty; refusing to prune.');
+  }
+  if (result.missing.length > 0) {
+    throw new Error(
+      `index.html references missing live asset(s): ${result.missing.join(', ')}; refusing to prune.`,
+    );
+  }
+  const assetsDir = path.join(repoRoot, 'pcb-3d-viewer', 'assets');
+  for (const name of result.orphaned) {
+    fs.unlinkSync(path.join(assetsDir, name));
+  }
+  return { pruned: result.orphaned, live: result.live, total: result.total };
 }
 
 export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASSET_BUDGETS) {
@@ -112,10 +141,29 @@ export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASS
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (isMain && process.argv.includes('--prune')) {
+  try {
+    const { pruned, live } = pruneOrphanedPcb3dAssets();
+    console.log(
+      pruned.length === 0
+        ? `No orphaned pcb-3d-viewer/assets/ chunks to prune (${live.length} live).`
+        : `Pruned ${pruned.length} orphaned pcb-3d-viewer/assets/ chunk(s); ${live.length} live remain:\n  ${pruned.join('\n  ')}`,
+    );
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
+} else if (isMain) {
   const result = findOrphanedPcb3dAssets();
   if (result.missingDir || result.total === 0) {
     console.error('pcb-3d-viewer/assets/ is missing or empty. Run: npm run build:pcb3d');
+    process.exit(1);
+  }
+  if (result.missing.length > 0) {
+    console.error(
+      `index.html references missing live asset(s) in pcb-3d-viewer/assets/:\n  ${result.missing.join('\n  ')}\n` +
+      'Run `npm run build:pcb3d` to rebuild the viewer bundle.',
+    );
     process.exit(1);
   }
   if (result.orphaned.length > 0) {

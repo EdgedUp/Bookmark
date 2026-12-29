@@ -7,6 +7,7 @@
 - Run targeted or full E2E tests **only** after completing a logical feature/fix milestone or when explicitly requested.
 - Prefer quiet reporters (`test:quiet`, `test:unit:quiet`, `test:e2e:quiet`) to avoid multi-KB TAP passing logs.
 - Before committing/pushing, after the **final** edit (including tests), run `npm run index:gen && npm run sw:check && npm run assets:check && npm run index:check` (stage rebuilt viewer assets with `git add -A pcb-3d-viewer`).
+- Snapshot/API pushes cannot delete files, so superseded hashed chunks orphan on `main` even when the local final gate passes. `.github/workflows/prune-pcb3d-assets.yml` auto-prunes them on push to `main` (touching `pcb-3d-viewer/**`/`sw.js`): `node scripts/check-pcb3d-assets.mjs --prune` deletes only chunks unreachable from `pcb-3d-viewer/index.html` through live bundles (never counting `sw.js` as a reachability root), refuses if a live asset is missing, then resyncs `sw.js` and commits deletions with `[skip prune]`. Expect a bot prune commit after snapshot pushes; pull it before the next push. Never use `git add pcb-3d-viewer/assets/*` (adds without deletions) — always `git add -A pcb-3d-viewer`.
 
 ## Token-Efficiency Rules
 
