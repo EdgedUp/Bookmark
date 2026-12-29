@@ -452,6 +452,77 @@ describe('power tree with virtual jumpers', () => {
     expect(formatPowerTreeReport(tree)).toContain('island unknown');
   });
 
+  it('collapsed chain with two jumpers keeps every jumper leg', () => {
+    const g = graphOf([
+      pin('TP1', '1', '3.3V'), pin('TP2', '1', 'MID_A'),
+      pin('TP3', '1', 'MID_A'), pin('TP4', '1', 'MID_B'),
+      pin('L1', '1', 'MID_B'), pin('L1', '2', '1.8V'),
+    ], ['TP1', 'TP2', 'TP3', 'TP4', 'L1']);
+    for (const n of g.nets) n.physicalIslands = 1;
+    const tree = buildPowerTreeFromRail(g, '3.3V', 4, {
+      voltageRailsOnly: true,
+      virtualJumpers: [
+        jumper('W1', 'pin/TP1.1', 'pin/TP2.1'),
+        jumper('W2', 'pin/TP3.1', 'pin/TP4.1'),
+      ],
+    });
+    const edge = tree.edges.find((e) => e.toNetId === 'net/1.8V')!;
+    expect(edge.viaJumperLabel).toBe('W1');
+    expect(edge.viaJumperLabels).toEqual(['W1', 'W2']);
+    expect(edge.viaJumpers).toEqual([
+      { label: 'W1', fromPinKey: 'TP1.1', toPinKey: 'TP2.1' },
+      { label: 'W2', fromPinKey: 'TP3.1', toPinKey: 'TP4.1' },
+    ]);
+    const report = formatPowerTreeReport(tree);
+    expect(report).toContain('W1 (white-wire what-if jumper, estimated)');
+    expect(report).toContain('W2 (white-wire what-if jumper, estimated)');
+    const overlay = buildPowerTreeRouteOverlay(g, tree, new Map());
+    expect(overlay.legs.filter((l) => l.kind === 'virtual-jumper')
+      .map((l) => l.jumperLabel)).toEqual(['W1', 'W2']);
+    const json = JSON.parse(serializePowerTreeJson(g, tree, { redact: true }));
+    const redactedEdge = json.edges.find(
+      (e: { viaJumperLabels: string[] }) => e.viaJumperLabels.length > 0,
+    );
+    expect(redactedEdge.viaJumperLabels).toEqual(['what-if jumper', 'what-if jumper']);
+    expect(redactedEdge.viaJumpers).toEqual([
+      { label: 'what-if jumper', fromPinKey: 'REDACTED', toPinKey: 'REDACTED' },
+      { label: 'what-if jumper', fromPinKey: 'REDACTED', toPinKey: 'REDACTED' },
+    ]);
+    expect(serializePowerTreeCsv(g, tree, {})).toContain('W1>W2');
+    expect(serializePowerTreeCsv(g, tree, { redact: true }))
+      .toContain('what-if jumper>what-if jumper');
+  });
+
+  it('proven arrival clears estimated jumper/island provenance', () => {
+    const g = graphOf([
+      pin('TP1', '1', '3.3V'), pin('TP2', '1', '1.8V'),
+      pin('L1', '1', '3.3V'), pin('L1', '2', 'MID_A'),
+      pin('R9', '1', 'MID_A'), pin('R9', '2', '1.8V'),
+    ], ['TP1', 'TP2', 'L1', 'R9']);
+    for (const n of g.nets) n.physicalIslands = 1;
+    // 1.8V split: proven exit pin R9.2 is island-known, jumper exit
+    // TP2.1 is not — jumper arrival is estimated + island-unknown,
+    // collapsed L1 -> MID_A -> R9 proven chain arrives later.
+    const railNet = g.nets.find((n) => n.name === '1.8V')!;
+    railNet.physicalIslands = 2;
+    railNet.copperIslands = [{
+      index: 1, featureCount: 1, layers: ['F.Cu'],
+      bboxMm: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
+      featureCounts: { trace: 0, pad: 1, hole: 0, polygon: 0 },
+      features: [{ type: 'pad', index: 0, layers: ['F.Cu'], x: 0, y: 0, refDes: 'R9', pin: '2' }],
+    }];
+    railNet.copperIslandsTotal = 2;
+    railNet.copperIslandsTruncated = 1;
+    const tree = buildPowerTreeFromRail(g, '3.3V', 4, {
+      voltageRailsOnly: true,
+      virtualJumpers: [jumper('W1', 'pin/TP1.1', 'pin/TP2.1')],
+    });
+    const rail = tree.nodes.find((n) => n.netName === '1.8V')!;
+    expect(rail.estimated).toBe(false);
+    expect(rail.viaJumperLabel).toBeNull();
+    expect(rail.islandUnknown).toBe(false);
+  });
+
   it('jumper cycle terminates; node metrics unchanged', () => {
     const g = splitGraph();
     const base = buildPowerTreeFromRail(g, 'VIN_5V', 4, { voltageRailsOnly: true });
@@ -584,6 +655,18 @@ describe('overlay + snapshot jumper rendering', () => {
     expect(redactedMd).not.toContain('W1');
     expect(redactedMd).toContain('1 white-wire jumper(s) assumed (estimated)');
     expect(redactedMd).toContain('what-if jumper (estimated)');
+  });
+
+  it('jumper label redaction is word-boundary: W1 does not mangle SW1/PWM1/W10', () => {
+    const model = {
+      steps: [{ virtualJumperLabel: 'W1' }],
+    } as unknown as Parameters<typeof redactRouteSnapshotJumperLabels>[0];
+    const out = redactRouteSnapshotJumperLabels(
+      model, 'W1 SW1 PWM1 W10 (W1) W1. W1_A _W1',
+    );
+    expect(out).toBe(
+      'what-if jumper SW1 PWM1 W10 (what-if jumper) what-if jumper. W1_A _W1',
+    );
   });
 });
 

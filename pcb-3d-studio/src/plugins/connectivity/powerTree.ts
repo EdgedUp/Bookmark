@@ -93,10 +93,20 @@ export interface PowerTreeEdge {
   collapsedNetNames: string[];
   /** True when the series chain exceeded POWER_TREE_CHAIN_CAP and was truncated. */
   chainTruncated: boolean;
-  /** White-wire jumper label in this hop's chain, when present.
+  /** First white-wire jumper label in this hop's chain (legacy scalar).
    *  A pure jumper hop has empty viaComponents and refDes = label. */
   viaJumperLabel?: string | null;
-  /** Jumper endpoint pin keys (`REFDES.number`) for overlay/snapshot. */
+  /** Every white-wire jumper label in this (possibly collapsed) chain,
+   *  in traversal order — a collapsed hop may contain several jumpers. */
+  viaJumperLabels?: string[];
+  /** Every jumper leg with endpoint pin keys (`REFDES.number`), in
+   *  traversal order, for overlay/snapshot rendering of each leg. */
+  viaJumpers?: Array<{
+    label: string;
+    fromPinKey: string | null;
+    toPinKey: string | null;
+  }>;
+  /** First jumper endpoint pin keys (legacy scalar, overlay/snapshot). */
   viaJumperFromPinKey?: string | null;
   viaJumperToPinKey?: string | null;
   /** Hop includes a jumper or unknown-island expansion. */
@@ -104,13 +114,24 @@ export interface PowerTreeEdge {
 }
 
 /** Ordered chain label, e.g. `F1 → D2`; optionally truncated for display pills. */
+/** All jumper labels on an edge (list field, legacy scalar fallback). */
+export function powerTreeJumperLabels(
+  edge: Pick<PowerTreeEdge, 'viaJumperLabel' | 'viaJumperLabels'>,
+): string[] {
+  if (edge.viaJumperLabels?.length) return [...edge.viaJumperLabels];
+  return edge.viaJumperLabel ? [edge.viaJumperLabel] : [];
+}
+
 export function powerTreeChainLabel(
   viaComponents: readonly Pick<PowerTreeViaComponent, 'refDes'>[],
   maxChars?: number,
-  viaJumperLabel?: string | null,
+  viaJumperLabel?: string | readonly string[] | null,
 ): string {
   const parts = viaComponents.map((c) => c.refDes);
-  if (viaJumperLabel) parts.push(`${viaJumperLabel} (jumper)`);
+  const labels = Array.isArray(viaJumperLabel)
+    ? viaJumperLabel
+    : viaJumperLabel ? [viaJumperLabel] : [];
+  for (const label of labels) parts.push(`${label} (jumper)`);
   const full = parts.join(' → ');
   if (maxChars === undefined || full.length <= maxChars) return full;
   if (parts.length > 2) {
@@ -271,8 +292,8 @@ export function formatPowerTreeReport(tree: PowerTreeResult): string {
   }
   const chainWithRoles = (e: PowerTreeEdge): string => [
     ...e.viaComponents.map((c) => `${c.refDes} (${c.role})`),
-    ...(e.viaJumperLabel
-      ? [`${e.viaJumperLabel} (white-wire what-if jumper, estimated)`] : []),
+    ...powerTreeJumperLabels(e)
+      .map((label) => `${label} (white-wire what-if jumper, estimated)`),
   ].join(' → ');
   const collapsedSuffix = (e: PowerTreeEdge): string =>
     e.collapsedNetNames.length ? ` (via ${e.collapsedNetNames.join(' → ')})` : '';
@@ -304,7 +325,7 @@ export function formatPowerTreeReport(tree: PowerTreeResult): string {
     const from = nameById.get(e.fromNetId) ?? e.fromNetId;
     const to = nameById.get(e.toNetId) ?? e.toNetId;
     const truncated = e.chainTruncated ? ' [chain truncated]' : '';
-    lines.push(`  ${from} -[${powerTreeChainLabel(e.viaComponents, undefined, e.viaJumperLabel)}]-> ${to}${collapsedSuffix(e)}${truncated}${e.estimated ? ' [estimated]' : ''}`);
+    lines.push(`  ${from} -[${powerTreeChainLabel(e.viaComponents, undefined, powerTreeJumperLabels(e))}]-> ${to}${collapsedSuffix(e)}${truncated}${e.estimated ? ' [estimated]' : ''}`);
   }
   lines.push(tree.note);
   return lines.join('\n');

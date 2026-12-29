@@ -560,7 +560,7 @@ export function PathTab(p: PathTabProps) {
                             />
                             {(() => {
                               const pill = powerTreePillSegments(e, 22);
-                              const truncated = pill.label !== [...e.viaComponents.map((c) => c.refDes), ...(e.viaJumperLabel ? [`${e.viaJumperLabel} (jumper)`] : [])].join(' → ');
+                              const truncated = pill.label !== [...e.viaComponents.map((c) => c.refDes), ...(e.viaJumperLabels?.length ? e.viaJumperLabels : e.viaJumperLabel ? [e.viaJumperLabel] : []).map((label) => `${label} (jumper)`)].join(' → ');
                               return (
                                 <text
                                   x={mx}
@@ -590,7 +590,7 @@ export function PathTab(p: PathTabProps) {
                                     </tspan>
                                   ))}
                                   {!truncated && e.viaJumperLabel && (
-                                    <tspan fill="#f0abfc">{e.viaComponents.length > 0 ? ' → ' : ''}{e.viaJumperLabel} (jumper)</tspan>
+                                    <tspan fill="#f0abfc">{e.viaComponents.length > 0 ? ' → ' : ''}{(e.viaJumperLabels?.length ? e.viaJumperLabels : [e.viaJumperLabel]).map((label) => `${label} (jumper)`).join(' → ')}</tspan>
                                   )}
                                   </text>
                               );

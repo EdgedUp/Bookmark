@@ -448,7 +448,7 @@ export function PowerTreeModal({
                   {(() => {
                     const pill = powerTreePillSegments(e, 26);
                     const pillW = Math.max(48, Math.min(150, pill.label.length * 5.8 + 12));
-                    const truncated = pill.label !== [...e.viaComponents.map((c) => c.refDes), ...(e.viaJumperLabel ? [`${e.viaJumperLabel} (jumper)`] : [])].join(' → ');
+                    const truncated = pill.label !== [...e.viaComponents.map((c) => c.refDes), ...(e.viaJumperLabels?.length ? e.viaJumperLabels : e.viaJumperLabel ? [e.viaJumperLabel] : []).map((label) => `${label} (jumper)`)].join(' → ');
                     return (
                       <g>
                         <title>{pill.title}</title>
@@ -490,7 +490,7 @@ export function PowerTreeModal({
                             </tspan>
                                   ))}
                           {!truncated && e.viaJumperLabel && (
-                            <tspan fill="#f0abfc">{e.viaComponents.length > 0 ? ' → ' : ''}{e.viaJumperLabel} (jumper)</tspan>
+                            <tspan fill="#f0abfc">{e.viaComponents.length > 0 ? ' → ' : ''}{(e.viaJumperLabels?.length ? e.viaJumperLabels : [e.viaJumperLabel]).map((label) => `${label} (jumper)`).join(' → ')}</tspan>
                           )}
                           </text>
                       </g>

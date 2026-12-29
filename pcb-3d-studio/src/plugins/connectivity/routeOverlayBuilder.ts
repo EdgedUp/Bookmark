@@ -943,8 +943,17 @@ function buildPowerEdgeLegs(
 
   const entryPins = chain.map((c) => pinInfoByRef(graph, c.refDes, c.fromPin));
   const exitPins = chain.map((c) => pinInfoByRef(graph, c.refDes, c.toPin));
-  const jumperFromPin = pinInfoByKey(graph, edge.viaJumperFromPinKey);
-  const jumperToPin = pinInfoByKey(graph, edge.viaJumperToPinKey);
+  const jumperLegs = (edge.viaJumpers?.length
+    ? edge.viaJumpers
+    : edge.viaJumperLabel
+      ? [{ label: edge.viaJumperLabel, fromPinKey: edge.viaJumperFromPinKey ?? null, toPinKey: edge.viaJumperToPinKey ?? null }]
+      : []).map((j) => ({
+        label: j.label,
+        from: pinInfoByKey(graph, j.fromPinKey),
+        to: pinInfoByKey(graph, j.toPinKey),
+      }));
+  const jumperFromPin = jumperLegs[0]?.from ?? null;
+  const jumperToPin = jumperLegs[jumperLegs.length - 1]?.to ?? null;
 
   // Bridge: fromNet -> first element's entry pin (open at the rail end).
   legs.push(buildNetLeg({
@@ -958,11 +967,11 @@ function buildPowerEdgeLegs(
   // Mixed collapsed chain: jumper position within the chain is not
   // retained on the edge, so it renders right after the bridge with
   // its exact endpoint pins (order approximate, endpoints exact).
-  if (edge.viaJumperLabel) {
+  for (const jumper of jumperLegs) {
     legs.push(buildJumperLeg({
-      label: edge.viaJumperLabel, from: jumperFromPin, to: jumperToPin,
+      label: jumper.label, from: jumper.from, to: jumper.to,
       stepIndex: 1, depth: ctx.depth, parallelIndex: ctx.parallelIndex,
-    }, nextId(`jumper:${edge.viaJumperLabel}`), ctx.startLegIndex + legs.length));
+    }, nextId(`jumper:${jumper.label}`), ctx.startLegIndex + legs.length));
   }
 
   chain.forEach((via, i) => {

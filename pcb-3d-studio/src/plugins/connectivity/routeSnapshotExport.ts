@@ -454,7 +454,13 @@ export function redactRouteSnapshotJumperLabels(
     .sort((a, b) => b.length - a.length);
   let out = markdown;
   for (const label of labels) {
-    out = out.split(label).join('what-if jumper');
+    // Word-boundary match only: a short label like "W1" must not
+    // mangle unrelated tokens ("SW1", "PWM1", "W10").
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(
+      new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`, 'g'),
+      'what-if jumper',
+    );
   }
   return out;
 }

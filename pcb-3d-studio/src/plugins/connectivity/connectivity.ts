@@ -2358,6 +2358,7 @@ export {
   listVoltageSupplyRails,
   powerTreeChainLabel,
   powerTreeCollapsedLabel,
+  powerTreeJumperLabels,
   POWER_TREE_CHAIN_CAP,
   type PowerComponentRole,
   type PowerTreeEdge,
@@ -2689,10 +2690,16 @@ export function buildPowerTreeFromRail(
             fromPin: e.fromPin,
             toPin: e.toPin,
           }));
-        const jumperEntry = keptChain.find((e) => e.jumperLabel !== null);
+        const jumperEntries = keptChain.filter((e) => e.jumperLabel !== null);
+        const jumperEntry = jumperEntries[0];
         const viaJumperLabel = jumperEntry?.jumperLabel ?? null;
         const pinKeyOf = (pinId: string | null): string | null =>
           (pinId ? graph.pinById.get(pinId)?.key ?? null : null);
+        const viaJumpers = jumperEntries.map((e) => ({
+          label: e.jumperLabel!,
+          fromPinKey: pinKeyOf(e.fromPinId),
+          toPinKey: pinKeyOf(e.toPinId),
+        }));
         const first = viaComponents[0];
         edges.push({
           fromNetId: anchorNetId,
@@ -2706,8 +2713,10 @@ export function buildPowerTreeFromRail(
           chainTruncated: chainTruncated || nextChain.length > POWER_TREE_CHAIN_CAP,
           ...(viaJumperLabel ? {
             viaJumperLabel,
-            viaJumperFromPinKey: pinKeyOf(jumperEntry?.fromPinId ?? null),
-            viaJumperToPinKey: pinKeyOf(jumperEntry?.toPinId ?? null),
+            viaJumperLabels: viaJumpers.map((j) => j.label),
+            viaJumpers,
+            viaJumperFromPinKey: viaJumpers[0]?.fromPinKey ?? null,
+            viaJumperToPinKey: viaJumpers[0]?.toPinKey ?? null,
           } : {}),
           ...(estimated ? { estimated: true } : {}),
         });
@@ -2731,7 +2740,13 @@ export function buildPowerTreeFromRail(
           // downstream nodes already emitted stay estimated
           // (conservative — never the reverse).
           const existing = shownNodes.get(nextNet.id);
-          if (existing?.estimated) existing.estimated = false;
+          if (existing?.estimated) {
+            existing.estimated = false;
+            // Proven arrival: stale jumper/island provenance must not
+            // linger on a node that is no longer estimated.
+            existing.viaJumperLabel = null;
+            existing.islandUnknown = false;
+          }
         }
         enqueue({
           netId: nextNet.id,

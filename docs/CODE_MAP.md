@@ -561,9 +561,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L33:ghostRectCorners, L42:buildGhostLinePositions, L65:VirtualDepopGhostOverlay
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3028 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3043 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
-- L1498:buildCopperIslandOverlay, L1711:buildConnectivity, L2158:articulationPoints, L2377:buildPowerTreeFromRail, L2926:buildAllPowerTrees, L3021:buildConnectivityMemo
+- L1498:buildCopperIslandOverlay, L1711:buildConnectivity, L2158:articulationPoints, L2378:buildPowerTreeFromRail, L2941:buildAllPowerTrees, L3036:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/connectivityChecks.ts (296 lines)
@@ -583,9 +583,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L261:PathTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivityQueries.ts (165 lines)
 - L25:filterNets, L48:neighborhood, L91:commonNets, L103:netsOnLayer, L107:allLayers, L114:layoutNeighborhood
-### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (422 lines)
-- L60:serializeConnectivityJson, L116:serializeGraphJson, L137:serializeNetlistCsv, L150:serializePinNetCsv, L166:serializeConnectivityMarkdown, L290:serializePowerTreeReport, L305:serializePowerTreeCsv
-- L356:serializePowerTreeJson
+### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (428 lines)
+- L60:serializeConnectivityJson, L116:serializeGraphJson, L137:serializeNetlistCsv, L150:serializePinNetCsv, L166:serializeConnectivityMarkdown, L294:serializePowerTreeReport, L309:serializePowerTreeCsv
+- L360:serializePowerTreeJson
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivitySubTabs.tsx (612 lines)
 - L15:CLASS_COLORS, L20:CLASS_BADGE, L86:NetsTab, L477:GraphTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivityXml.ts (362 lines)
@@ -594,27 +594,27 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L31:copperIslandOverlayRenderKey, L71:CopperIslandOverlay, L224:buildOverlayMesh
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (312 lines)
-- L76:POWER_TREE_CHAIN_CAP, L107:powerTreeChainLabel, L124:powerTreeCollapsedLabel, L165:classifyPowerComponentRole, L177:isPowerPathComponent, L191:extractNominalVoltage, L217:isVoltageSupplyRailName
-- L229:listVoltageSupplyRails, L246:findPrimaryPowerInputRail, L263:formatPowerTreeReport
-### pcb-3d-studio/src/plugins/connectivity/PowerTreeChain.tsx (97 lines)
-- L14:PowerTreeChainButtons, L81:powerTreePillSegments
+### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (333 lines)
+- L76:POWER_TREE_CHAIN_CAP, L118:powerTreeJumperLabels, L125:powerTreeChainLabel, L145:powerTreeCollapsedLabel, L186:classifyPowerComponentRole, L198:isPowerPathComponent, L212:extractNominalVoltage
+- L238:isVoltageSupplyRailName, L250:listVoltageSupplyRails, L267:findPrimaryPowerInputRail, L284:formatPowerTreeReport
+### pcb-3d-studio/src/plugins/connectivity/PowerTreeChain.tsx (102 lines)
+- L15:PowerTreeChainButtons, L86:powerTreePillSegments
 ### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (745 lines)
 - L62:PowerTreeModal
 ### pcb-3d-studio/src/plugins/connectivity/powerTreeRailActions.ts (121 lines)
 - L16:railRouteSelectionKey, L40:planRailSnapshotExport, L80:waitForRailRouteReady
-### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (1126 lines)
+### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (1135 lines)
 - L74:isCountedRouteWarning, L86:disconnectedDiagnosticSnippet, L258:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L259:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L267:routeOverlayNetEdgeKey, L468:returnPathWarnings, L852:buildLogicalRouteOverlay
-- L1021:buildPowerTreeRouteOverlay, L1061:buildPowerEdgeRouteOverlay, L1083:buildPowerChainRouteOverlay
+- L1030:buildPowerTreeRouteOverlay, L1070:buildPowerEdgeRouteOverlay, L1092:buildPowerChainRouteOverlay
 ### pcb-3d-studio/src/plugins/connectivity/routeOverlayOrchestration.ts (334 lines)
 - L48:ROUTE_OVERLAY_DENSE_SEGMENT_THRESHOLD, L50:ROUTE_OVERLAY_MAX_QUERIES, L54:ROUTE_OVERLAY_MAX_POWER_EDGES, L109:buildRouteOverlayAsync, L241:deriveRouteSteps, L297:routeStepIndexForPathStep, L309:nextRouteStepIndex
 - L323:shouldHandleRouteEscape
 ### pcb-3d-studio/src/plugins/connectivity/routeSnapshotCanvas.ts (317 lines)
 - L136:captureRouteSnapshotView
-### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (873 lines)
+### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (879 lines)
 - L139:buildRouteSnapshotModel, L267:deriveRouteSnapshotTitle, L293:formatMm, L296:formatPs, L299:formatOhm, L325:ROUTE_SNAPSHOT_JUMPER_LEGEND, L340:routeSnapshotLegendItems
-- L351:formatReturnPath, L376:serializeRouteSnapshotMarkdown, L447:redactRouteSnapshotJumperLabels, L468:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L469:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L470:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L490:chunkRouteSnapshotPdfSteps
-- L509:buildRouteSnapshotPdfDeck, L636:buildRouteSnapshotBundle, L665:planRouteSnapshotLegend, L760:exportRouteSnapshot
+- L351:formatReturnPath, L376:serializeRouteSnapshotMarkdown, L447:redactRouteSnapshotJumperLabels, L474:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L475:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L476:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L496:chunkRouteSnapshotPdfSteps
+- L515:buildRouteSnapshotPdfDeck, L642:buildRouteSnapshotBundle, L671:planRouteSnapshotLegend, L766:exportRouteSnapshot
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -2189,7 +2189,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L240: pathfinding banned only while sync ON
 - L251: power tree terminator + WHAT-IF note only while sync ON
 - L268: BOM + route snapshot banners carry the synced removal, redacted
-### pcb-3d-studio/src/__tests__/reworkJumperSync.test.ts (697 lines, 33 cases)
+### pcb-3d-studio/src/__tests__/reworkJumperSync.test.ts (780 lines, 36 cases)
 - L93: jumper resolver
 - L97: exact pin ids resolve estimated pin-to-pin
 - L107: feat/ pad target resolves via exact unambiguous RefDes.Pin label
@@ -2213,16 +2213,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L403: jumper from reached island feeds rail estimated; downstream propagates
 - L427: same-net island bridge energizes second island estimated
 - L441: unknown island membership: estimated + island-unknown caveat
-- L455: jumper cycle terminates; node metrics unchanged
-- L476: overlay + snapshot jumper rendering
-- L490: logical overlay: dashed fuchsia jumper leg, pickable rings, no metrics
-- L533: power-tree overlay emits jumper leg between bridge and exit
-- L548: snapshot: banner counts, legend item, partial totals, MD step
-- L590: what-if banner + redacted exports
-- L591: banner wording: exact legacy, jumper-only, combined
-- L604: BOM CSV/Excel carry jumper banner even with no removals
-- L613: power-tree serializers: banner counts preserved, labels/refs/nets scrubbed
-- L653: prepareTextExport scrubs banner refDes, keeps counts; PDF withheld
+- L455: collapsed chain with two jumpers keeps every jumper leg
+- L496: proven arrival clears estimated jumper/island provenance
+- L526: jumper cycle terminates; node metrics unchanged
+- L547: overlay + snapshot jumper rendering
+- L561: logical overlay: dashed fuchsia jumper leg, pickable rings, no metrics
+- L604: power-tree overlay emits jumper leg between bridge and exit
+- L619: snapshot: banner counts, legend item, partial totals, MD step
+- L660: jumper label redaction is word-boundary: W1 does not mangle SW1/PWM1/W10
+- L673: what-if banner + redacted exports
+- L674: banner wording: exact legacy, jumper-only, combined
+- L687: BOM CSV/Excel carry jumper banner even with no removals
+- L696: power-tree serializers: banner counts preserved, labels/refs/nets scrubbed
+- (+1 more)
 ### pcb-3d-studio/src/__tests__/reworkRouterCamera.test.ts (189 lines, 13 cases)
 - L22: reworkRouterCamera
 - L23: zoom-to-cursor keeps the anchor mm point invariant on screen (non-square view…

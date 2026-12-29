@@ -270,6 +270,10 @@ function redactPowerTree(graph: ConnectivityGraph, tree: PowerTreeResult, redact
       refDes: e.viaJumperLabel && e.viaComponents.length === 0
         ? 'what-if jumper' : safeRef(e.refDes),
       viaJumperLabel: e.viaJumperLabel ? 'what-if jumper' : e.viaJumperLabel,
+      viaJumperLabels: (e.viaJumperLabels ?? []).map(() => 'what-if jumper'),
+      viaJumpers: (e.viaJumpers ?? []).map(() => ({
+        label: 'what-if jumper', fromPinKey: 'REDACTED', toPinKey: 'REDACTED',
+      })),
       viaJumperFromPinKey: e.viaJumperFromPinKey ? 'REDACTED' : e.viaJumperFromPinKey,
       viaJumperToPinKey: e.viaJumperToPinKey ? 'REDACTED' : e.viaJumperToPinKey,
       partNumber: e.partNumber ? 'REDACTED' : e.partNumber,
@@ -344,7 +348,7 @@ export function serializePowerTreeCsv(
         n.layers.join('/'),
         n.loadComponents.slice(0, 8).map((c) => c.refDes).join(' '),
         (n.removedTerminators ?? []).map((t) => t.refDes).join(' '),
-        e?.viaJumperLabel ?? n.viaJumperLabel ?? '',
+        e?.viaJumperLabels?.length ? e.viaJumperLabels.join('>') : e?.viaJumperLabel ?? n.viaJumperLabel ?? '',
         (e?.estimated ?? n.estimated) ? 'YES' : 'NO',
       ].map(escapeCsvCell).join(','));
     }
@@ -412,6 +416,8 @@ export function serializePowerTreeJson(
       collapsedNetNames: e.collapsedNetNames,
       chainTruncated: e.chainTruncated,
       viaJumperLabel: e.viaJumperLabel ?? null,
+      viaJumperLabels: e.viaJumperLabels ?? (e.viaJumperLabel ? [e.viaJumperLabel] : []),
+      viaJumpers: e.viaJumpers ?? [],
       viaJumperFromPinKey: e.viaJumperFromPinKey ?? null,
       viaJumperToPinKey: e.viaJumperToPinKey ?? null,
       estimated: Boolean(e.estimated),
