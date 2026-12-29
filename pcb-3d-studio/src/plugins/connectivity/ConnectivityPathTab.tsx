@@ -29,6 +29,8 @@ export interface RouteOverlayUiState {
   renderedHops: number;
   warningCount: number;
   depthMode: CopperPathOverlayDepthMode;
+  /** True while a route snapshot export is in flight. */
+  snapshotExporting?: boolean;
 }
 
 const btnCls = 'inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40';
@@ -66,6 +68,8 @@ export interface PathTabProps {
   onCloseRoute?: () => void;
   onRouteDepthModeChange?: (mode: CopperPathOverlayDepthMode) => void;
   onRouteNextStep?: () => void;
+  /** Export the active route as a snapshot bundle (image + report). */
+  onExportRouteSnapshot?: () => void | Promise<void>;
   /** Hover/click sync for logical path step chips while its route is on. */
   onPathStepHover?: (resultIndex: number, pathStepIndex: number | null) => void;
   onPathStepClick?: (resultIndex: number, pathStepIndex: number) => void;
@@ -156,6 +160,19 @@ function RouteOverlayControls(p: PathTabProps) {
           {route.warningCount > 0 && ` · ${route.warningCount} warning leg(s)`}
         </p>
       )}
+      <div className="flex justify-end">
+        <button
+          type="button"
+          data-testid="route-snapshot-export"
+          className={btnCls}
+          disabled={route.status === 'loading' || route.steps.length === 0 || route.snapshotExporting}
+          onClick={() => void p.onExportRouteSnapshot?.()}
+          title="Export this route as a snapshot bundle (3D image + report)"
+        >
+          <Download className="h-3 w-3" />
+          {route.snapshotExporting ? 'Exporting…' : 'Export Route Snapshot'}
+        </button>
+      </div>
       {route.steps.length > 0 && (
         <div data-testid="route-overlay-player" className="space-y-1">
           <div className="flex items-center gap-1.5">

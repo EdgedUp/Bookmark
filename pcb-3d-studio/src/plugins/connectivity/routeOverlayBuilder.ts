@@ -90,6 +90,22 @@ export interface RouteOverlaySegment {
   viaPour: boolean;
 }
 
+/** Resolved pin-to-pin electrical metrics for one net leg. Present only
+ *  when copper resolved (`found`) between two known pins; fallback
+ *  chords, component hops, and open-ended (rail bridge / collapsed)
+ *  legs carry `null` — no electrical delay is invented for them. */
+export interface RouteOverlayLegMetrics {
+  found: true;
+  lengthMm: number;
+  delayPs: number;
+  resistanceOhm: number;
+  viaCount: number;
+  layers: string[];
+  confidence: PinToPinMetrics['confidence'];
+  estimated: boolean;
+  diagnostics: string[];
+}
+
 export interface RouteOverlayLeg {
   legId: string;
   /** Global traversal-order index of this leg within the result. */
@@ -118,6 +134,8 @@ export interface RouteOverlayLeg {
   warnings: RouteOverlayWarning[];
   tintOverride: 'warning' | null;
   segments: RouteOverlaySegment[];
+  /** Resolved pin-to-pin metrics; null/absent when unresolved. */
+  metrics?: RouteOverlayLegMetrics | null;
 }
 
 export interface RouteOverlayResult {
@@ -366,6 +384,26 @@ function buildNetLeg(
   if (tintOverride) {
     for (const seg of segments) seg.tintOverride = tintOverride;
   }
+  // Preserve pin-to-pin metrics only when they describe this exact leg:
+  // resolved copper between two known pins. Open-ended bridge/collapsed
+  // legs may render endpoint-matched copper, but its pin-to-pin totals
+  // belong to a different pin pair, so they stay null (n/a downstream).
+  const metrics: RouteOverlayLegMetrics | null =
+    copper && copper.found && copper.hops.length > 0 && fromPin && toPin
+      ? {
+        found: true,
+        lengthMm: copper.lengthMm,
+        delayPs: copper.delayPs,
+        resistanceOhm: copper.resistanceOhm,
+        viaCount: copper.hops.filter((h) => h.kind === 'via').length,
+        layers: [...new Set(copper.hops.flatMap(
+          (h) => (h.toLayerName ? [h.layerName, h.toLayerName] : [h.layerName]),
+        ))],
+        confidence: copper.confidence,
+        estimated: copper.estimated,
+        diagnostics: [...copper.diagnostics],
+      }
+      : null;
   return {
     legId,
     legIndex,
@@ -385,6 +423,7 @@ function buildNetLeg(
     warnings,
     tintOverride,
     segments,
+    metrics,
   };
 }
 
@@ -458,6 +497,7 @@ function buildComponentLeg(
     warnings: [...spec.extraWarnings],
     tintOverride,
     segments: [segment],
+    metrics: null,
   };
 }
 

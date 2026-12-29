@@ -37,6 +37,11 @@ import type {
   CopperPathOverlayPick, CopperPathOverlayPickRequest,
 } from './plugins/signals/CopperPathOverlay';
 import type { RouteOverlayStep } from './plugins/connectivity/routeOverlayOrchestration';
+import type { RouteSnapshotViewer } from './plugins/connectivity/routeSnapshotCanvas';
+import type {
+  RouteSnapshotCaptureResult,
+  RouteSnapshotModel,
+} from './plugins/connectivity/routeSnapshotExport';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { AppGlobalOverlays } from './components/AppGlobalOverlays';
 import { BoardMiniMapHud } from './components/BoardMiniMapHud';
@@ -421,6 +426,25 @@ export default function App() {
       useViewerStore.getState().setToast(null);
     }, 3600);
   }, []);
+
+  // Route snapshot capture: App owns the viewer, so the connectivity panel
+  // hands its snapshot model here and gets back the composited image.
+  const captureRouteSnapshot = useCallback(
+    async (model: RouteSnapshotModel): Promise<RouteSnapshotCaptureResult | null> => {
+      const viewer = viewerRef.current;
+      if (!viewer?.loaded) {
+        throw new Error('3D viewer is not ready for route snapshot capture.');
+      }
+      const { captureRouteSnapshotView } = await import(
+        './plugins/connectivity/routeSnapshotCanvas'
+      );
+      return captureRouteSnapshotView(viewer as unknown as RouteSnapshotViewer, model, {
+        background: themeMode === 'light' ? '#f1f5f9' : '#0f172a',
+        maxLongEdge: 1920,
+      });
+    },
+    [themeMode],
+  );
 
   useEffect(() => {
     registerActiveExportContextProvider(() => {
@@ -3314,6 +3338,7 @@ export default function App() {
                     onRouteOverlayChange={handleRouteOverlayChange}
                     onRouteStepFocus={handleRouteStepFocus}
                     overlayPick={overlayPick}
+                    onExportRouteSnapshot={captureRouteSnapshot}
                     onCreateFinding={(draft) => {
                       setPendingFindingDraft({
                         ...draft,

@@ -10,7 +10,7 @@ import type { Deck } from '../plugins/presentation/types';
 
 export type RedactedDeck = Deck & { readonly __brand: 'RedactedDeck' };
 
-export type ExportFormat = 'json' | 'csv' | 'md' | 'html' | 'pptx' | 'pdf' | 'svg' | 'png' | 'glb' | 'xml' | 'txt';
+export type ExportFormat = 'json' | 'csv' | 'md' | 'html' | 'pptx' | 'pdf' | 'svg' | 'png' | 'glb' | 'xml' | 'txt' | 'zip';
 
 export interface ExportPolicy {
   redacted: boolean;
@@ -446,7 +446,7 @@ export function prepareTextExport(
 }
 
 /**
- * Fail-closed gate for binary exports (PPTX, PDF, PNG, GLB).
+ * Fail-closed gate for binary exports (PPTX, PDF, PNG, GLB, ZIP).
  * Scans raw bytes for embedded forbidden tokens and blocks redacted binary
  * exports because compressed/raster pixels cannot be proven free of markings.
  */

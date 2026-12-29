@@ -523,9 +523,9 @@ function crc32(data: Uint8Array): number {
 function utf8(s: string): Uint8Array {
   return new TextEncoder().encode(s);
 }
-interface ZipEntry { name: string; data: Uint8Array; }
+export interface ZipEntry { name: string; data: Uint8Array; }
 /** Stored (uncompressed) ZIP — deterministic, no compression dependency. */
-function zipStore(entries: ZipEntry[], dateIso: string): Uint8Array {
+export function zipStore(entries: ZipEntry[], dateIso: string): Uint8Array {
   const d = new Date(dateIso || '2020-01-01T00:00:00Z');
   const valid = !Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 1980;
   const year = valid ? d.getUTCFullYear() : 2020;

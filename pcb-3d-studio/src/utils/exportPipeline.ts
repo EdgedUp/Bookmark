@@ -155,13 +155,13 @@ export interface DownloadTextOptions {
   rawBytes?: Uint8Array;
 }
 
-function inferExportFormat(filename: string, explicit?: ExportFormat): ExportFormat {
+export function inferExportFormat(filename: string, explicit?: ExportFormat): ExportFormat {
   if (explicit) return explicit;
   const ext = (filename.split('.').pop()?.toLowerCase() ?? 'txt');
   if (
     ext === 'json' || ext === 'csv' || ext === 'md' || ext === 'html' ||
     ext === 'pptx' || ext === 'pdf' || ext === 'svg' || ext === 'png' ||
-    ext === 'glb' || ext === 'xml' || ext === 'txt'
+    ext === 'glb' || ext === 'xml' || ext === 'txt' || ext === 'zip'
   ) {
     return ext;
   }
@@ -175,7 +175,7 @@ const UNKNOWN_CLASSIFICATION_RANK = 100; // fail closed: unmapped markings outra
 function classificationRank(label: string): number {
   return CLASSIFICATION_RANK[label.trim().toUpperCase()] ?? UNKNOWN_CLASSIFICATION_RANK;
 }
-function stricterClassification(global: string, local?: string): string {
+export function stricterClassification(global: string, local?: string): string {
   // Whitespace-only markings carry no label: ignore them rather than
   // treating blank as an unknown marking that wins and erases the real one.
   // If both sides are blank, fail closed to the Internal floor.
@@ -214,7 +214,7 @@ export class CrossBoardExportError extends Error {
   }
 }
 
-function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardIdentity: { boardName: string; sourceSha256: string | null } } {
+export function mergePolicy(opts?: DownloadTextOptions): { policy: ExportPolicy; boardIdentity: { boardName: string; sourceSha256: string | null } } {
   const active = getActiveExportContext();
   // Async export started on another board must not download under the
   // current board's identity/policy (cross-board leak/mislabel).

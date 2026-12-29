@@ -27,7 +27,15 @@ import {
 } from './routeOverlayOrchestration';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import type { ConnectivityWorkerResponse } from './connectivity.worker';
-import { copyResultToast, copyToClipboard, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import {
+  copyResultToast, copyToClipboard, downloadBlobFile, downloadTextFile, safeFileStem,
+} from '../../utils/exportPipeline';
+import { getActiveExportContext } from '../../utils/exportGateway';
+import {
+  buildRouteSnapshotModel, exportRouteSnapshot,
+  type RouteSnapshotCaptureResult, type RouteSnapshotModel,
+  type RouteSnapshotSelectionKind,
+} from './routeSnapshotExport';
 import { isValidBoardKey, readBoardStorageJson, writeBoardStorageJson } from '../../utils/boardStorage';
 import { nextHighlightColor } from '../search/commandIndex';
 import {
@@ -85,6 +93,8 @@ export interface ConnectivityPanelProps {
   onRouteStepFocus?: (step: RouteOverlayStep) => void;
   /** Reverse 3D pick of a route leg (App token); activates its step. */
   overlayPick?: CopperPathOverlayPickRequest | null;
+  /** Capture the live 3D view for a route snapshot export (App-owned viewer). */
+  onExportRouteSnapshot?: (model: RouteSnapshotModel) => Promise<RouteSnapshotCaptureResult | null>;
   onCreateFinding?: (draft: ConnectivityFindingDraft) => void;
   onToast?: (msg: string) => void;
   focusNetName?: string | null;
@@ -408,6 +418,16 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [routeDepthMode, setRouteDepthMode] =
     useState<CopperPathOverlayDepthMode>(COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE);
   const routeGenerationRef = useRef(0);
+  const [routeSnapshotExporting, setRouteSnapshotExporting] = useState(false);
+  const routeSnapshotExportingRef = useRef(false);
+  // Live identity for an in-flight snapshot export: refreshed every render
+  // so exportRouteSnapshot can detect a board/selection change mid-export.
+  const routeSelectionKeyRef = useRef<string | null>(routeSelectionKey);
+  routeSelectionKeyRef.current = routeSelectionKey;
+  const routeOutcomeRef = useRef<RouteOverlayOutcome | null>(routeOutcome);
+  routeOutcomeRef.current = routeOutcome;
+  const boardKeyRef = useRef<string | undefined>(boardKey);
+  boardKeyRef.current = boardKey;
   const routeSessionId = useViewerStore((st) => st.session.id);
   const routeContentHash = useViewerStore((st) => st.session.contentHash);
   const routeStamp = useMemo(
@@ -568,6 +588,81 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     props.onRouteStepFocus?.(step);
   }, [routeOutcome, props]);
 
+  const handleExportRouteSnapshot = useCallback(async () => {
+    if (routeSnapshotExportingRef.current) return;
+    if (!routeSelectionKey || !routeOutcome || routeOutcome.steps.length === 0) return;
+    // Snapshot identity, outcome, and model BEFORE any await so a board or
+    // selection change during capture cannot leak into this export; the
+    // live-identity callback below lets the exporter detect that change.
+    const outcome = routeOutcome;
+    const identity = {
+      sourceSha256: boardKey || getActiveExportContext().boardIdentity.sourceSha256 || null,
+      selectionKey: routeSelectionKey,
+      legIds: outcome.result.legs.map((leg) => leg.legId),
+    };
+    const selectionKind: RouteSnapshotSelectionKind = routeSelectionKey.startsWith('power-tree')
+      ? 'power-tree'
+      : routeSelectionKey.startsWith('power-edge')
+        ? 'power-edge'
+        : 'logical';
+    const title = selectionKind === 'logical'
+      ? 'Logical route'
+      : selectionKind === 'power-tree'
+        ? 'Power tree'
+        : `Power edge ${routeSelection?.kind === 'power-edge' ? routeSelection.edge.refDes : ''}`.trim();
+    const exportedAtIso = new Date().toISOString();
+    routeSnapshotExportingRef.current = true;
+    setRouteSnapshotExporting(true);
+    try {
+      const model = buildRouteSnapshotModel({
+        outcome,
+        selectionKind,
+        title,
+        boardName,
+        depthMode: routeDepthMode,
+        exportedAtIso,
+      });
+      await exportRouteSnapshot({
+        model,
+        identity,
+        getLiveIdentity: () => ({
+          sourceSha256: boardKeyRef.current
+            || getActiveExportContext().boardIdentity.sourceSha256
+            || null,
+          selectionKey: routeSelectionKeyRef.current,
+          legIds: routeOutcomeRef.current?.result.legs.map((leg) => leg.legId) ?? [],
+        }),
+        localRedact: redact,
+        boardName,
+        captureView: async () => {
+          if (!props.onExportRouteSnapshot) {
+            throw new Error('3D view capture is unavailable.');
+          }
+          return props.onExportRouteSnapshot(model);
+        },
+        downloadText: (content, filename, opts) =>
+          downloadTextFile(content, filename, 'text/markdown;charset=utf-8', opts),
+        downloadBundle: (bytes, filename, opts) =>
+          downloadBlobFile(
+            new Blob([bytes.slice().buffer as ArrayBuffer], { type: 'application/zip' }),
+            filename,
+            opts,
+          ),
+        toast: (msg) => onToast?.(msg),
+      });
+    } catch (err) {
+      // exportRouteSnapshot toasts its own failures; this covers model
+      // construction before it runs.
+      onToast?.(err instanceof Error ? err.message : String(err));
+    } finally {
+      routeSnapshotExportingRef.current = false;
+      setRouteSnapshotExporting(false);
+    }
+  }, [
+    boardKey, boardName, onToast, props, redact,
+    routeDepthMode, routeOutcome, routeSelection, routeSelectionKey,
+  ]);
+
   // Esc exits the route unless typing or a modal owns the key.
   useEffect(() => {
     if (!routeSelectionKey) return;
@@ -604,6 +699,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     warningCount: routeOutcome?.result.legs
       .filter((leg) => leg.tintOverride === 'warning').length ?? 0,
     depthMode: routeDepthMode,
+    snapshotExporting: routeSnapshotExporting,
   } : null;
 
   const highlightedById = useMemo(
@@ -1067,6 +1163,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             onTogglePowerEdgeRoute={(edgeIndex) => toggleRouteOverlay(`power-edge:${edgeIndex}`)}
             onCloseRoute={clearRouteOverlay}
             onRouteDepthModeChange={setRouteDepthMode}
+            onExportRouteSnapshot={handleExportRouteSnapshot}
             onRouteStepHover={setRouteHoverStep}
             onRouteStepSelect={focusRouteStep}
             onRoutePrevStep={() => {

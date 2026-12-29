@@ -384,8 +384,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3602 lines)
-- L223:App
+### pcb-3d-studio/src/App.tsx (3627 lines)
+- L228:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -547,13 +547,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
 - L516:RADIUS_TIER_CAPS_MM, L517:radiusTier, L524:pointExcludedByHole, L557:pointInOrNearPolygon, L637:segIntersectT, L654:polygonsOverlapOutsideCutouts, L718:resolveLayerIndexForCompat
 - L775:layersCompatible, L801:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1233 lines)
-- L113:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1330 lines)
+- L123:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (347 lines)
 - L45:resolveEndpoint, L64:POWER_SHORTCUT_PENALTY, L65:GROUND_SHORTCUT_PENALTY, L66:CAPACITOR_HOP_PENALTY, L151:toNode, L154:findPath, L276:findAlternatePaths
 - L297:formatPathReport, L316:findPowerRailPaths
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (780 lines)
-- L214:PathTab
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (797 lines)
+- L231:PathTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (334 lines)
 - L28:serializeConnectivityJson, L84:serializeGraphJson, L105:serializeNetlistCsv, L118:serializePinNetCsv, L134:serializeConnectivityMarkdown, L225:serializePowerTreeReport, L238:serializePowerTreeCsv
 - L280:serializePowerTreeJson
@@ -572,11 +572,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L14:PowerTreeChainButtons, L63:powerTreePillSegments
 ### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (644 lines)
 - L48:PowerTreeModal
-### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (761 lines)
-- L157:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L158:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L166:routeOverlayNetEdgeKey, L506:buildLogicalRouteOverlay, L656:buildPowerTreeRouteOverlay, L696:buildPowerEdgeRouteOverlay, L718:buildPowerChainRouteOverlay
+### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (801 lines)
+- L175:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L176:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L184:routeOverlayNetEdgeKey, L546:buildLogicalRouteOverlay, L696:buildPowerTreeRouteOverlay, L736:buildPowerEdgeRouteOverlay, L758:buildPowerChainRouteOverlay
 ### pcb-3d-studio/src/plugins/connectivity/routeOverlayOrchestration.ts (326 lines)
 - L45:ROUTE_OVERLAY_DENSE_SEGMENT_THRESHOLD, L47:ROUTE_OVERLAY_MAX_QUERIES, L51:ROUTE_OVERLAY_MAX_POWER_EDGES, L106:buildRouteOverlayAsync, L236:deriveRouteSteps, L289:routeStepIndexForPathStep, L301:nextRouteStepIndex
 - L315:shouldHandleRouteEscape
+### pcb-3d-studio/src/plugins/connectivity/routeSnapshotCanvas.ts (294 lines)
+- L136:captureRouteSnapshotView
+### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (662 lines)
+- L124:buildRouteSnapshotModel, L234:formatMm, L237:formatPs, L240:formatOhm, L278:serializeRouteSnapshotMarkdown, L342:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L343:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE
+- L345:buildRouteSnapshotPdfDeck, L451:buildRouteSnapshotBundle, L480:planRouteSnapshotLegend, L569:exportRouteSnapshot
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -678,8 +683,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/presentation/deck.ts (932 lines)
 - L25:AUDIENCE_PRESETS, L896:buildDeck
 ### pcb-3d-studio/src/plugins/presentation/exporters.ts (1441 lines)
-- L693:deckToPptx, L866:deckToPdf, L1008:sanitizeSvg, L1148:deckToHtml, L1327:deckToMarkdown, L1364:deckAppendixJson, L1409:deckTablesCsv
-- L1429:presentationFileName
+- L528:zipStore, L693:deckToPptx, L866:deckToPdf, L1008:sanitizeSvg, L1148:deckToHtml, L1327:deckToMarkdown, L1364:deckAppendixJson
+- L1409:deckTablesCsv, L1429:presentationFileName
 ### pcb-3d-studio/src/plugins/presentation/index.ts (36 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1061 lines)
@@ -805,8 +810,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L230:scanExportForLeaks, L264:sanitizeExportStem
 - L345:scrubExportTokens, L379:prepareTextExport, L453:prepareBinaryExport
 ### pcb-3d-studio/src/utils/exportPipeline.ts (414 lines)
-- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L210:CrossBoardExportError, L277:downloadDataUrl
-- L299:downloadBlobFile, L324:downloadTextFile, L361:copyResultToast, L367:copyToClipboard
+- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L158:inferExportFormat, L178:stricterClassification
+- L210:CrossBoardExportError, L217:mergePolicy, L277:downloadDataUrl, L299:downloadBlobFile, L324:downloadTextFile, L361:copyResultToast, L367:copyToClipboard
 ### pcb-3d-studio/src/utils/importTransaction.ts (102 lines)
 - L37:prepareImportTransaction
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
@@ -2007,6 +2012,27 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L275: shared signals worker client
 - L276: stampFor: stable geometryVersion per geometry identity
 - L289: local fallback reuses queryPinPath topology cache; accept drops stale
+### pcb-3d-studio/src/__tests__/routeSnapshotExport.test.ts (464 lines, 20 cases)
+- L74: route snapshot totals semantics
+- L75: logical: sums resolved series legs once, dedupes repeats, excludes fallback/c…
+- L109: power-tree: branching totals n/a, parallel legs labeled branch
+- L123: power-edge: chosen parallel edge still counts as the series path
+- L132: partial flag from truncation / query cap
+- L140: markdown carries every warning kind and step order
+- L158: builder metrics preservation (production path)
+- L159: resolved leg keeps delay/R/via/layers; endpoint and component legs null
+- L217: redaction, classification, binary gating
+- L218: zip format inferred and gated fail-closed when redacted
+- L236: classification monotonic: PUBLIC preserved, ITAR never lowered
+- L249: redacted export: MD only, no image refs, scrubbed clean, toast explains
+- L288: unredacted export downloads one gated zip with classification preserved
+- L316: PDF pagination and ZIP integrity
+- L317: many steps chunk across slides, PDF Count >= 2, no dropped rows
+- L336: zip deterministic, EOCD/central directory order, offsets, DOS time, CRC
+- L393: stale-state abort and atomicity
+- L430: PDF/ZIP/capture failure downloads zero files
+- L447: legend strip capping
+- L448: caps visible steps with +N more and scales fonts with width
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay
