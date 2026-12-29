@@ -62,6 +62,9 @@ interface Props {
   hasActiveWireMod?: boolean;
   defaultOpenRework?: boolean;
   onReworkAction?: (action: ReworkContextAction, targetIdOverride?: string) => void;
+  /** Virtual depopulate (what-if) state for this component. */
+  isVirtuallyRemoved?: boolean;
+  onToggleVirtualDepop?: () => void;
 }
 
 type SubMenuId = 'rework' | 'models' | 'position' | 'copy' | null;
@@ -148,6 +151,18 @@ export function ComponentContextMenu(p: Props) {
       <button type="button" className={item} onClick={() => { p.onFocus(); p.onClose(); }}>
         Focus / frame component
       </button>
+      {p.onToggleVirtualDepop && (
+        <button
+          type="button"
+          className={`${item} ${p.isVirtuallyRemoved ? 'text-emerald-300' : 'text-rose-300'}`}
+          data-testid="ctx-virtual-depop"
+          onClick={() => { p.onToggleVirtualDepop?.(); p.onClose(); }}
+        >
+          {p.isVirtuallyRemoved
+            ? `Restore ${p.component.refDes} (what-if)`
+            : `Virtually remove ${p.component.refDes} (what-if)`}
+        </button>
+      )}
 
       {/* Consolidated sub-menu 1: Board Mod / Rework */}
       {p.onReworkAction && (

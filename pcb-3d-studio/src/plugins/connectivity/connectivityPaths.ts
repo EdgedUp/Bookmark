@@ -49,6 +49,11 @@ export interface PathOptions {
    *  are intended pass-throughs. Start/goal components are always
    *  exempt. Does not exempt the capacitor penalty. */
   exemptComponentIds?: ReadonlySet<string>;
+  /** Virtually removed (what-if depopulate) components, by component
+   *  id or refDes: internal hops through them are banned, bare-pad
+   *  endpoints on them stay queryable, and a component endpoint on
+   *  one returns an explicit removed message. */
+  removedComponentIds?: ReadonlySet<string>;
 }
 
 /** Resolve "U1", "U1.3", a net name, or a raw id to a graph node id. */
@@ -136,7 +141,7 @@ export function multiPinIcHopPenalty(comp: MultiPinHopComponent): number {
 
 function neighbours(
   graph: ConnectivityGraph, node: NodeId,
-  opts: Required<Omit<PathOptions, 'bannedNodeIds' | 'exemptComponentIds'>>,
+  opts: Required<Omit<PathOptions, 'bannedNodeIds' | 'exemptComponentIds' | 'removedComponentIds'>>,
   endpointNetIds: ReadonlySet<string>, goal: NodeId,
   exemptCompNodeIds: ReadonlySet<string>,
 ): Array<{ node: NodeId; cost: number; via: PathStep['via']; confidence: Confidence }> {
@@ -243,9 +248,28 @@ export function findPath(
     avoidPowerGround: options.avoidPowerGround ?? false,
     lengthWeight: options.lengthWeight ?? 0,
   };
+  const removedComps = new Map<string, string>(); // comp id -> refDes
+  for (const spec of options.removedComponentIds ?? []) {
+    const comp = graph.componentById.get(spec)
+      ?? graph.components.find((c) => c.refDes === spec);
+    if (comp) removedComps.set(comp.id, comp.refDes);
+  }
+  for (const ep of [from, to]) {
+    if (ep.kind === 'component' && removedComps.has(ep.id)) {
+      const refDes = removedComps.get(ep.id)!;
+      const firstPin = graph.componentById.get(ep.id)?.pinIds
+        .map((pid) => graph.pinById.get(pid)?.number).find(Boolean);
+      return {
+        ...empty,
+        note: `${refDes} is virtually removed (what-if) — restore it or `
+          + `query a bare pad like ${refDes}.${firstPin ?? '1'}.`,
+      };
+    }
+  }
   const start = toNode(from.kind, from.id);
   const goal = toNode(to.kind, to.id);
-  const banned = options.bannedNodeIds ?? new Set<string>();
+  const banned = new Set<string>(options.bannedNodeIds ?? []);
+  for (const compId of removedComps.keys()) banned.add(`comp:${compId}`);
   const endpointNetIds = new Set<string>();
   for (const ep of [from, to]) {
     if (ep.kind === 'net') endpointNetIds.add(ep.id);
@@ -290,7 +314,10 @@ export function findPath(
     }
   }
   if (!dist.has(goal)) {
-    return { ...empty, note: `No logical path between ${from.label} and ${to.label} (separate islands, or only reachable through unconnected pins).` };
+    const removedNote = removedComps.size
+      ? ` ${removedComps.size} component(s) virtually removed (what-if): ${[...removedComps.values()].join(', ')}.`
+      : '';
+    return { ...empty, note: `No logical path between ${from.label} and ${to.label} (separate islands, or only reachable through unconnected pins).${removedNote}` };
   }
   const nodes: NodeId[] = [goal];
   while (nodes[nodes.length - 1] !== start) {
@@ -420,6 +447,7 @@ export function findPowerRailPaths(
   fromSpec: string,
   toSpec: string,
   k = 3,
+  options: Pick<PathOptions, 'removedComponentIds'> = {},
 ): PathResult[] {
   const from = resolveEndpoint(graph, fromSpec);
   const to = resolveEndpoint(graph, toSpec);
@@ -444,5 +472,6 @@ export function findPowerRailPaths(
     avoidPowerGround: false,
     componentPenalty: 2.5,
     bannedNodeIds: banned,
+    removedComponentIds: options.removedComponentIds,
   });
 }

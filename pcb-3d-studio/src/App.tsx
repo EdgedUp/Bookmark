@@ -24,6 +24,10 @@ import { useModelPipeline } from './hooks/useModelPipeline';
 import { useModelVault } from './hooks/useModelVault';
 import { useOverlaySlot } from './hooks/useOverlaySlot';
 import { usePlanePeek } from './hooks/usePlanePeek';
+import { useVirtualDepop } from './hooks/useVirtualDepop';
+import {
+  VirtualDepopGhostOverlay, type DepopGhost,
+} from './plugins/bom/VirtualDepopGhostOverlay';
 import {
   planePeekClearPlan, planePeekVisualCount,
 } from './plugins/signals/planePeek';
@@ -957,6 +961,70 @@ export default function App() {
     clearAllHighlights();
   }, [clearPlanePeek, clearAllHighlights]);
 
+  // Virtual depopulate (what-if): session-only, Clear never restores.
+  const virtualDepop = useVirtualDepop(
+    viewerRef, state.boardSha256, state.modelsShown,
+  );
+  const depopRemovedIds = virtualDepop.removedIds;
+  const depopItems = useMemo(() => state.bomRows
+    .filter((r) => depopRemovedIds.has(r.id))
+    .map((r) => ({ id: r.id, refDes: r.refDes })),
+  [state.bomRows, depopRemovedIds]);
+  const depopRemovedRefDes = useMemo(
+    () => depopItems.map((i) => i.refDes), [depopItems],
+  );
+  // Ghost boxes captured BEFORE hiding (bounds of a hidden element
+  // are unverified); refreshed whenever a part is newly removed.
+  const [depopGhosts, setDepopGhosts] = useState<DepopGhost[]>([]);
+  useEffect(() => { setDepopGhosts([]); }, [state.boardSha256]);
+  const captureDepopGhosts = useCallback((ids: readonly string[]) => {
+    setDepopGhosts((prev) => {
+      const byId = new Map(prev.map((g) => [g.componentId, g]));
+      for (const id of ids) {
+        if (byId.has(id)) continue;
+        const row = useViewerStore.getState().bomRows.find((r) => r.id === id);
+        const box = resolveLiveBox(id);
+        if (row && box) {
+          byId.set(id, {
+            componentId: id,
+            refDes: row.refDes,
+            side: row.side.toUpperCase().includes('BOT') ? 'BOTTOM' : 'TOP',
+            box,
+          });
+        }
+      }
+      return [...byId.values()];
+    });
+  }, [resolveLiveBox]);
+  const depopControls = useMemo(() => ({
+    ...virtualDepop.controls,
+    toggle: (id: string) => {
+      if (!depopRemovedIds.has(id)) captureDepopGhosts([id]);
+      virtualDepop.controls.toggle(id);
+    },
+    removeMany: (ids: readonly string[]) => {
+      captureDepopGhosts(ids);
+      virtualDepop.controls.removeMany(ids);
+    },
+  }), [virtualDepop.controls, depopRemovedIds, captureDepopGhosts]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('input, select, textarea')) return;
+      if (!virtualDepop.controls.canUndo) return;
+      e.preventDefault();
+      virtualDepop.controls.undo();
+      showToast('Undid virtual depopulate change.');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [virtualDepop.controls, showToast]);
+  const visibleDepopGhosts = useMemo(
+    () => depopGhosts.filter((g) => depopRemovedIds.has(g.componentId)),
+    [depopGhosts, depopRemovedIds],
+  );
+
   const applyShareStateIfPending = useShareStateRestore({
     pendingShareStateRef,
     polarityOverridesRef,
@@ -1220,6 +1288,8 @@ export default function App() {
         if (bareBoard && viewer.loaded) {
           reapplyBareBoard(viewer);
         }
+        // Model refresh must not resurrect virtually removed bodies.
+        virtualDepop.reapply();
       });
     }
     const targetLabel = usePackageScope ? comp.packageName : comp.refDes;
@@ -1228,7 +1298,7 @@ export default function App() {
         ? `Flipped polarity / pin 1 for ${targetLabel} (${affectedIds.length} component${affectedIds.length === 1 ? '' : 's'}).`
         : `Restored polarity / pin 1 for ${targetLabel}.`,
     );
-  }, [bareBoard, reapplyBareBoard, showToast]);
+  }, [bareBoard, reapplyBareBoard, showToast, virtualDepop]);
 
   const handleChangeAppearance = useCallback((patch: Partial<BoardAppearanceOptions>) => {
     const store = useViewerStore.getState();
@@ -1636,6 +1706,15 @@ export default function App() {
                   (m.scope === 'part' && m.match === contextMenu.component.partNumber) ||
                   (m.scope === 'package' && m.match === contextMenu.component.packageName))}
                 onClose={() => setContextMenu(null)}
+                isVirtuallyRemoved={depopRemovedIds.has(contextMenu.component.id)}
+                onToggleVirtualDepop={() => {
+                  const comp = contextMenu.component;
+                  const wasRemoved = depopRemovedIds.has(comp.id);
+                  depopControls.toggle(comp.id);
+                  showToast(wasRemoved
+                    ? `${comp.refDes} restored.`
+                    : `${comp.refDes} virtually removed (what-if); bare pads remain visible.`);
+                }}
                 onFocus={() => viewerRef.current?.focus(contextMenu.component.id)}
                 componentPolarityFlipped={Boolean(polarityOverrides[`cmp:${contextMenu.component.refDes}`])}
                 packagePolarityFlipped={Boolean(
@@ -2381,6 +2460,19 @@ export default function App() {
                   state.setMeasureMode(next);
                   if (next) state.setActiveTab('measure');
                 }}
+                depopItems={depopItems}
+                depopCanUndo={virtualDepop.controls.canUndo}
+                onDepopFocus={(id) => viewerRef.current?.focus(id)}
+                onDepopRestore={(id) => {
+                  depopControls.toggle(id);
+                  const row = state.bomRows.find((r) => r.id === id);
+                  showToast(`${row?.refDes ?? id} restored.`);
+                }}
+                onDepopRestoreAll={() => {
+                  virtualDepop.controls.restoreAll();
+                  showToast('Restored all virtually removed parts.');
+                }}
+                onDepopUndo={() => virtualDepop.controls.undo()}
                 onTogglePinMode={() => {
                   const next = !state.pinMode;
                   state.setPinMode(next);
@@ -2435,6 +2527,31 @@ export default function App() {
               />
             </Suspense>
           )}
+
+          <VirtualDepopGhostOverlay
+            key={`depop-${state.session.id}`}
+            visible={hasBoard}
+            ghosts={visibleDepopGhosts}
+            xrayActive={state.xray}
+            getCameraPose={() => {
+              const v = viewerRef.current;
+              if (!v?.loaded) return null;
+              const pose = v.getCameraState();
+              return pose ? { position: pose.position, target: pose.target } : null;
+            }}
+            onGhostContextMenu={(componentId, x, y) => {
+              const row = state.bomRows.find((r) => r.id === componentId);
+              if (!row) return;
+              setContextMenu({
+                x, y,
+                pickedTarget: null,
+                component: {
+                  id: row.id, refDes: row.refDes,
+                  partNumber: row.partNumber, packageName: row.packageName,
+                },
+              });
+            }}
+          />
 
           <Rework3DOverlay
             key={state.session.id}
@@ -2629,6 +2746,7 @@ export default function App() {
                   onSelectComponent={(id) => selectAndFocus(id, true)}
                   onMergeResult={(rows, cols, fileName) => state.setBomMergeResult(rows, cols, fileName)}
                   onToast={showToast}
+                  depop={depopControls}
                 />
               )}
 
@@ -3105,6 +3223,8 @@ export default function App() {
                     focusRequestToken={connectivityFocus?.token}
                     xrayActive={state.xray}
                     planePeek={planePeek.controls}
+                    removedComponentIds={depopRemovedIds}
+                    removedRefDes={depopRemovedRefDes}
                     onShowPlanes={() => {
                       applyLayerPreset('planes');
                       showToast('Plane layers enabled for X-Ray inspection.');

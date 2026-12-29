@@ -202,6 +202,25 @@ function redactPowerTree(graph: ConnectivityGraph, tree: PowerTreeResult, redact
       loadComponents: n.loadComponents.map((l) => ({
         ...l, id: safeRef(l.refDes), refDes: safeRef(l.refDes), partNumber: 'REDACTED',
       })),
+      removedLoadComponents: (n.removedLoadComponents ?? []).map((l) => ({
+        ...l, id: safeRef(l.refDes), refDes: safeRef(l.refDes), partNumber: 'REDACTED',
+      })),
+      removedTerminators: (n.removedTerminators ?? []).map((t) => ({
+        ...t,
+        componentId: safeRef(t.refDes),
+        refDes: safeRef(t.refDes),
+        partNumber: t.partNumber ? 'REDACTED' : t.partNumber,
+        fromNetName: safeNet(t.fromNetName),
+        downstreamNetNames: t.downstreamNetNames.map((name) => safeNet(name)),
+      })),
+    })),
+    removedTerminators: (tree.removedTerminators ?? []).map((t) => ({
+      ...t,
+      componentId: safeRef(t.refDes),
+      refDes: safeRef(t.refDes),
+      partNumber: t.partNumber ? 'REDACTED' : t.partNumber,
+      fromNetName: safeNet(t.fromNetName),
+      downstreamNetNames: t.downstreamNetNames.map((name) => safeNet(name)),
     })),
     edges: tree.edges.map((e) => ({
       ...e,
@@ -249,7 +268,8 @@ export function serializePowerTreeCsv(
   }
   const header = [
     'Depth', 'Rail Net', 'Via Component', 'Role', 'Via Chain', 'Collapsed Nets',
-    'Chain Truncated', 'Pins', 'Vias', 'Decaps', 'Copper (mm)', 'Layers', 'Top Loads',
+    'Chain Truncated', 'Pins', 'Vias', 'Decaps', 'Decaps Total', 'Copper (mm)', 'Layers', 'Top Loads',
+    'What-If Removed Terminators',
   ];
   const lines = [header.map(escapeCsvCell).join(',')];
   for (const n of t.nodes) {
@@ -267,9 +287,11 @@ export function serializePowerTreeCsv(
         n.pinCount,
         n.viaCount,
         n.decapCount ?? 0,
+        n.decapTotal ?? n.decapCount ?? 0,
         n.copperLengthMm.toFixed(2),
         n.layers.join('/'),
         n.loadComponents.slice(0, 8).map((c) => c.refDes).join(' '),
+        (n.removedTerminators ?? []).map((t) => t.refDes).join(' '),
       ].map(escapeCsvCell).join(','));
     }
   }
@@ -311,12 +333,16 @@ export function serializePowerTreeJson(
       viaComponentRole: n.viaComponentRole,
       pinCount: n.pinCount,
       decapCount: n.decapCount ?? 0,
+      decapTotal: n.decapTotal ?? n.decapCount ?? 0,
       layers: n.layers,
       viaCount: n.viaCount,
       copperLengthMm: n.copperLengthMm,
       childrenNetIds: n.childrenNetIds.map(netLabel),
       loadComponents: n.loadComponents,
+      removedLoadComponents: n.removedLoadComponents ?? [],
+      removedTerminators: n.removedTerminators ?? [],
     })),
+    removedTerminators: t.removedTerminators ?? [],
     edges: t.edges.map((e) => ({
       fromNetId: netLabel(e.fromNetId),
       toNetId: netLabel(e.toNetId),

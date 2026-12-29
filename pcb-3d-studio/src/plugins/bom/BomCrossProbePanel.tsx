@@ -13,6 +13,8 @@ import type { BomRow } from '../../core/pluginTypes';
 import { loadActiveProjectBom, saveActiveProjectBom } from '../../utils/activeBomHandoff';
 import { compareTeamcenterBom, type TeamcenterCompare } from './teamcenterBom';
 import { useViewerStore } from '../../state/viewerStore';
+import { isPopulatedValue } from './bomUtils';
+import type { VirtualDepopControls } from '../../hooks/useVirtualDepop';
 
 export interface BomCrossProbePanelProps {
   boardName: string;
@@ -23,6 +25,8 @@ export interface BomCrossProbePanelProps {
   onSelectComponent: (id: string) => void;
   onMergeResult: (rows: BomRow[], extraCols: string[], fileName: string | null) => void;
   onToast: (msg: string) => void;
+  /** Virtual depopulate (what-if) controls; absent = feature off. */
+  depop?: VirtualDepopControls | null;
 }
 
 type SortKey = 'refDes' | 'partNumber' | 'packageName' | 'side' | 'pinCount' | string;
@@ -36,9 +40,11 @@ export function BomCrossProbePanel({
   onSelectComponent,
   onMergeResult,
   onToast,
+  depop,
 }: BomCrossProbePanelProps) {
   const [query, setQuery] = useState('');
   const [sideFilter, setSideFilter] = useState<'ALL' | 'TOP' | 'BOTTOM'>('ALL');
+  const [removedOnly, setRemovedOnly] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('refDes');
   const [sortAsc, setSortAsc] = useState(true);
   const uploadRef = useRef<HTMLInputElement>(null);
@@ -69,6 +75,7 @@ export function BomCrossProbePanel({
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = bomRows.filter((row) => {
+      if (removedOnly && !depop?.removedIds.has(row.id)) return false;
       if (sideFilter !== 'ALL' && row.side.toUpperCase() !== sideFilter) return false;
       if (!q) return true;
       const haystack = [
@@ -97,7 +104,7 @@ export function BomCrossProbePanel({
       return sortAsc ? cmp : -cmp;
     });
     return sorted;
-  }, [bomRows, query, sideFilter, sortKey, sortAsc]);
+  }, [bomRows, query, sideFilter, sortKey, sortAsc, removedOnly, depop]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) setSortAsc((v) => !v);
@@ -309,7 +316,7 @@ export function BomCrossProbePanel({
         <button
           id="bomExportCsvBtn"
           type="button"
-          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomCsv }) => exportBomCsv(filteredRows, externalColumns, boardName, sha)); }}
+          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomCsv }) => exportBomCsv(filteredRows, externalColumns, boardName, sha, depop?.removedIds)); }}
           className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
         >
           <Download className="h-3 w-3" /> CSV
@@ -317,7 +324,7 @@ export function BomCrossProbePanel({
         <button
           id="bomExportExcelBtn"
           type="button"
-          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomExcel }) => exportBomExcel(filteredRows, externalColumns, boardName, sha)); }}
+          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomExcel }) => exportBomExcel(filteredRows, externalColumns, boardName, sha, depop?.removedIds)); }}
           className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
         >
           <FileSpreadsheet className="h-3 w-3" /> Excel
@@ -334,6 +341,57 @@ export function BomCrossProbePanel({
           </span>
         )}
       </div>
+
+      {depop && (
+        <div className="flex flex-wrap items-center gap-1" data-testid="virtual-depop-bar">
+          <button
+            type="button"
+            aria-pressed={removedOnly}
+            onClick={() => setRemovedOnly((v) => !v)}
+            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${removedOnly ? 'border-rose-500 bg-rose-950/70 text-rose-200' : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'}`}
+            title="Show only virtually removed (what-if) parts"
+          >
+            Removed ({depop.removedCount})
+          </button>
+          {(() => {
+            const dnp = bomRows.filter((r) => !isPopulatedValue(r.populate) && !depop.removedIds.has(r.id));
+            return dnp.length > 0 ? (
+              <button
+                type="button"
+                className="rounded border border-rose-700/60 bg-rose-950/40 px-2 py-0.5 text-[11px] text-rose-200 hover:bg-rose-900/50"
+                title="Virtually remove every DNP/unpopulated part (what-if; copper stays)"
+                onClick={() => {
+                  depop.removeMany(dnp.map((r) => r.id));
+                  onToast(`WHAT-IF: virtually removed ${dnp.length} DNP part(s); bare pads remain.`);
+                }}
+              >
+                Hide all DNP ({dnp.length})
+              </button>
+            ) : null;
+          })()}
+          <button
+            type="button"
+            disabled={!depop.canUndo}
+            className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700 disabled:opacity-40"
+            onClick={() => depop.undo()}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            disabled={depop.removedCount === 0}
+            className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700 disabled:opacity-40"
+            onClick={() => { depop.restoreAll(); onToast('Restored all virtually removed parts.'); }}
+          >
+            Restore all
+          </button>
+          {depop.removedCount > 0 && (
+            <span className="font-medium text-rose-300">
+              WHAT-IF: {depop.removedCount} removed
+            </span>
+          )}
+        </div>
+      )}
 
       {tcResult && (
         <details open className="rounded border border-emerald-700/40 bg-emerald-950/20 p-2 text-[11px]">
@@ -368,6 +426,7 @@ export function BomCrossProbePanel({
               <th className="cursor-pointer whitespace-nowrap px-2 py-1.5 text-right hover:text-slate-100" onClick={() => handleSort('pinCount')}>
                 Pins{renderSortIcon('pinCount')}
               </th>
+              {depop && <th className="whitespace-nowrap px-2 py-1.5">What-If</th>}
               {externalColumns.slice(0, 8).map((col) => (
                 <th
                   key={col}
@@ -383,6 +442,7 @@ export function BomCrossProbePanel({
           <tbody className="divide-y divide-slate-800/70">
             {filteredRows.map((row) => {
               const active = selectedComponentId === row.id;
+              const removed = Boolean(depop?.removedIds.has(row.id));
               return (
                 <tr
                   key={row.id}
@@ -395,7 +455,7 @@ export function BomCrossProbePanel({
                     active
                       ? 'bg-cyan-950/60 text-cyan-200'
                       : 'text-slate-200 hover:bg-slate-800/60'
-                  }`}
+                  } ${removed ? 'opacity-60 line-through decoration-rose-400' : ''}`}
                 >
                   <td className="whitespace-nowrap px-2 py-1 font-mono font-semibold">
                     {row.refDes}
@@ -413,6 +473,27 @@ export function BomCrossProbePanel({
                   <td className="whitespace-nowrap px-2 py-1 text-right font-mono text-slate-300">
                     {row.pinCount}
                   </td>
+                  {depop && (
+                    <td className="whitespace-nowrap px-2 py-1">
+                      <button
+                        type="button"
+                        aria-pressed={removed}
+                        title={removed
+                          ? `Restore ${row.refDes} (what-if)`
+                          : `Virtually remove ${row.refDes} (what-if; pads/copper stay)`}
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium no-underline ${removed ? 'border-rose-500 bg-rose-950/70 text-rose-200' : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          depop.toggle(row.id);
+                          onToast(removed
+                            ? `${row.refDes} restored.`
+                            : `${row.refDes} virtually removed (what-if); bare pads remain visible.`);
+                        }}
+                      >
+                        {removed ? 'Restore' : 'Remove'}
+                      </button>
+                    </td>
+                  )}
                   {externalColumns.slice(0, 8).map((col) => (
                     <td key={col} className="max-w-[120px] truncate px-2 py-1 text-emerald-300/90" title={row.extras[col] ?? ''}>
                       {row.extras[col] || '—'}

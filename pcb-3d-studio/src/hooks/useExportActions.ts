@@ -25,6 +25,7 @@ export interface UseExportActionsOptions {
   enableBareBoard: (viewer?: BoardViewerElement | null) => boolean;
   disableBareBoard: () => void;
   showToast: (msg: string) => void;
+  removedComponentIds?: ReadonlySet<string>;
 }
 
 /**
@@ -40,6 +41,7 @@ export function useExportActions({
   enableBareBoard,
   disableBareBoard,
   showToast,
+  removedComponentIds,
 }: UseExportActionsOptions) {
   const handleExport = useCallback(
     async (kind: ExportKind) => {
@@ -48,6 +50,10 @@ export function useExportActions({
       // Capture board identity before any await; download helpers fail
       // closed if the board changed while the export was prepared.
       const sourceSha256 = s.boardSha256 || null;
+      if ((kind === 'png-transparent' || kind === 'png' || kind === 'png-pair')
+        && (removedComponentIds?.size ?? 0) > 0) {
+        showToast(`WHAT-IF: ${removedComponentIds!.size} component(s) virtually removed in this capture — not as-built.`);
+      }
       if (kind === 'png-transparent') {
         // Clean board export: scene overlays excluded.
         const dataUrl = viewerRef.current?.capturePng({ transparent: true, scale: 2, includeOverlays: false });
@@ -106,13 +112,13 @@ export function useExportActions({
       }
       if (kind === 'bom-csv') {
         const { exportBomCsv } = await import('../plugins/bom/bomExport');
-        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256);
+        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256, removedComponentIds);
         showToast(`Exported ${stem}-bom.csv (${s.bomRows.length} rows)`);
         return;
       }
       if (kind === 'bom-xls') {
         const { exportBomExcel } = await import('../plugins/bom/bomExport');
-        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256);
+        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256, removedComponentIds);
         showToast(`Exported ${stem}-bom.xls (${s.bomRows.length} rows)`);
         return;
       }

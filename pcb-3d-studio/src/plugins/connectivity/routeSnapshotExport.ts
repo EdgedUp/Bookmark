@@ -34,6 +34,7 @@ import {
 } from './routeOverlayBuilder';
 import type { RouteOverlayOutcome } from './routeOverlayOrchestration';
 import { PLANE_HOP_LEGEND_LABEL } from '../signals/planeFill';
+import { whatIfBanner } from '../bom/virtualDepop';
 
 export type RouteSnapshotSelectionKind = 'logical' | 'power-tree' | 'power-edge';
 
@@ -85,6 +86,9 @@ export interface RouteSnapshotModel {
   warnings: RouteOverlayWarning[];
   warningCount: number;
   warningLegCount: number;
+  /** WHAT-IF banner when components are virtually removed; refDes
+   *  tokens scrubbed by prepareTextExport in redacted mode. */
+  whatIfBanner: string | null;
   counts: {
     steps: number;
     renderedHops: number;
@@ -105,6 +109,8 @@ export interface BuildRouteSnapshotModelArgs {
   boardName: string;
   depthMode: string;
   exportedAtIso: string;
+  /** Virtually removed refDes (what-if depopulate), if any. */
+  removedRefDes?: readonly string[];
 }
 
 function canonicalLegKey(leg: RouteOverlayLeg): string | null {
@@ -231,6 +237,7 @@ export function buildRouteSnapshotModel(
       (l) => l.tintOverride === 'warning'
         && legWarnings(l).some(isCountedRouteWarning),
     ).length,
+    whatIfBanner: whatIfBanner(args.removedRefDes ?? []),
     counts: {
       steps: steps.length,
       renderedHops: outcome.result.renderedHops,
@@ -349,6 +356,7 @@ export function serializeRouteSnapshotMarkdown(
 ): string {
   const lines: string[] = [];
   lines.push(`# Route Snapshot — ${mdCell(model.title)}`, '');
+  if (model.whatIfBanner) lines.push(`> **${mdCell(model.whatIfBanner)}**`, '');
   lines.push(`- Board: ${mdCell(model.boardName || 'board')}`);
   lines.push(`- Exported: ${model.exportedAtIso}`);
   lines.push(`- Selection: ${model.selectionKind} · depth mode: ${model.depthMode}`);
@@ -490,6 +498,7 @@ export function buildRouteSnapshotPdfDeck(
       {
         kind: 'bullets' as const,
         items: [
+          ...(model.whatIfBanner ? [model.whatIfBanner] : []),
           `Legend: ${LEGEND_ITEMS.map((i) => i.label).join(' · ')}`,
           totalsSummary(model),
         ],
@@ -648,7 +657,8 @@ export function planRouteSnapshotLegend(
     footerHeightPx: Math.ceil(paddingPx * 2 + lineHeightPx * lines),
     visibleSteps,
     moreText,
-    summaryText: `${model.title} · ${totalsSummary(model)} · ${model.warningCount} warning(s)`,
+    summaryText: `${model.title} · ${totalsSummary(model)} · ${model.warningCount} warning(s)`
+      + (model.whatIfBanner ? ` · ${model.whatIfBanner}` : ''),
     legendItems: LEGEND_ITEMS.map((i) => ({ ...i })),
     legendRows,
   };

@@ -21,12 +21,30 @@ export interface PowerTreeNode {
   viaComponentPart: string | null;
   viaComponentRole: PowerComponentRole | null;
   pinCount: number;
+  /** Populated (not virtually removed) decoupling caps on this rail. */
   decapCount?: number;
+  /** Physical decap total incl. virtually removed (copper unchanged). */
+  decapTotal?: number;
   layers: string[];
   viaCount: number;
   copperLengthMm: number;
   childrenNetIds: string[];
   loadComponents: Array<{ id: string; refDes: string; partNumber: string; pinCount: number }>;
+  /** Virtually removed loads on this rail (excluded from loadComponents). */
+  removedLoadComponents?: Array<{ id: string; refDes: string; partNumber: string; pinCount: number }>;
+  /** Removed series parts that would have expanded from this rail. */
+  removedTerminators?: PowerTreeRemovedTerminator[];
+}
+
+/** A virtually removed series element: expansion stops here and the
+ *  downstream nets it fed are unpowered in the what-if scenario. */
+export interface PowerTreeRemovedTerminator {
+  componentId: string;
+  refDes: string;
+  partNumber: string;
+  fromNetId: string;
+  fromNetName: string;
+  downstreamNetNames: string[];
 }
 
 /** One series element of a (possibly collapsed) power-tree hop, in traversal order. */
@@ -97,6 +115,8 @@ export interface PowerTreeResult {
   maxDepth: number;
   nodes: PowerTreeNode[];
   edges: PowerTreeEdge[];
+  /** Removed series terminators (what-if); empty/absent as-built. */
+  removedTerminators?: PowerTreeRemovedTerminator[];
   note: string;
 }
 
@@ -107,6 +127,10 @@ export interface PowerTreeOptions {
    * supply voltage rails containing `V` (plus the root node).
    */
   voltageRailsOnly?: boolean;
+  /** Virtually removed (what-if depopulate) components by id or
+   *  refDes: no expansion across them, terminator notes emitted,
+   *  decap/load counts decrement; copper metrics unchanged. */
+  excludedComponentIds?: ReadonlySet<string>;
 }
 
 export function classifyPowerComponentRole(comp: Pick<ConnComponent, 'refDes' | 'pinIds'>): PowerComponentRole {
@@ -231,9 +255,14 @@ export function formatPowerTreeReport(tree: PowerTreeResult): string {
       : n.viaComponentRef
         ? `via ${n.viaComponentRef} (${n.viaComponentRole}) -> `
         : '';
-    const decap = n.decapCount ? `, ${n.decapCount}C` : '';
+    const decap = n.decapTotal && n.decapTotal !== n.decapCount
+      ? `, ${n.decapCount ?? 0}/${n.decapTotal}C populated`
+      : n.decapCount ? `, ${n.decapCount}C` : '';
     const loads = n.loadComponents.length ? ` | loads: ${n.loadComponents.map((l) => l.refDes).join(', ')}` : '';
     lines.push(`${indent}- ${via}${n.netName} (${n.pinCount} pins, ${n.viaCount} vias${decap}, layers: ${n.layers.join('/') || '?'})${loads}`);
+    for (const t of n.removedTerminators ?? []) {
+      lines.push(`${indent}  - ~~${t.refDes}~~ Removed (what-if) — downstream unpowered: ${t.downstreamNetNames.join(', ') || 'none'}`);
+    }
   }
   for (const e of tree.edges) {
     const from = nameById.get(e.fromNetId) ?? e.fromNetId;

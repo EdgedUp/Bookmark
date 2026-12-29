@@ -372,6 +372,18 @@ export function PowerTreeModal({
           )}
         </div>
 
+        {(tree.removedTerminators?.length ?? 0) > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rose-800/60 bg-rose-950/40 px-3 py-1.5 text-[11px] text-rose-200">
+            <span className="font-semibold">WHAT-IF removed:</span>
+            {tree.removedTerminators!.map((t) => (
+              <span key={`${t.fromNetId}-${t.componentId}`}>
+                <span className="font-mono line-through decoration-rose-400">{t.refDes}</span>
+                {' '}from {t.fromNetName} — downstream unpowered: {t.downstreamNetNames.join(', ') || 'none'}
+              </span>
+            ))}
+          </div>
+        )}
+
         {/* Scrollable Diagram Canvas */}
         <div
           ref={scrollRef}
@@ -534,7 +546,7 @@ export function PowerTreeModal({
                     fontSize="9"
                     fontFamily="monospace"
                   >
-                    {n.pinCount}p · {n.viaCount}v{n.decapCount ? ` · ${n.decapCount}C` : ''} · {n.copperLengthMm.toFixed(1)}mm
+                    {n.pinCount}p · {n.viaCount}v{n.decapTotal ? ` · ${n.decapCount ?? 0}/${n.decapTotal}C` : ''} · {n.copperLengthMm.toFixed(1)}mm
                   </text>
                   <text
                     x={pt.x + 8}
@@ -596,8 +608,8 @@ export function PowerTreeModal({
             <span className="text-slate-400">
               {selectedNode.pinCount} pins · {selectedNode.viaCount} vias
               {' · '}
-              {selectedNode.decapCount ? (
-                <span className="text-emerald-300">{selectedNode.decapCount} decaps</span>
+              {selectedNode.decapTotal ? (
+                <span className="text-emerald-300">{selectedNode.decapCount ?? 0}/{selectedNode.decapTotal} decaps populated</span>
               ) : selectedNode.pinCount >= 4 ? (
                 <span className="rounded border border-amber-700/60 bg-amber-950/60 px-1 py-0.5 text-[10px] text-amber-200">0 decaps</span>
               ) : (

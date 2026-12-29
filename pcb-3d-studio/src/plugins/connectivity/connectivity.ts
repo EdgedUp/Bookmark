@@ -2342,6 +2342,7 @@ import {
   type PowerTreeEdge,
   type PowerTreeNode,
   type PowerTreeOptions,
+  type PowerTreeRemovedTerminator,
   type PowerTreeResult,
   type PowerTreeViaComponent,
 } from './powerTree';
@@ -2361,6 +2362,7 @@ export {
   type PowerTreeEdge,
   type PowerTreeNode,
   type PowerTreeOptions,
+  type PowerTreeRemovedTerminator,
   type PowerTreeResult,
   type PowerTreeViaComponent,
 } from './powerTree';
@@ -2378,6 +2380,12 @@ export function buildPowerTreeFromRail(
   options: PowerTreeOptions = {},
 ): PowerTreeResult {
   const voltageRailsOnly = Boolean(options.voltageRailsOnly);
+  const excludedIds = new Set<string>();
+  for (const spec of options.excludedComponentIds ?? []) {
+    const comp = graph.componentById.get(spec)
+      ?? graph.components.find((c) => c.refDes === spec);
+    if (comp) excludedIds.add(comp.id);
+  }
   const resolved = resolveEndpoint(graph, rootSpec);
   if (!resolved) {
     return {
@@ -2397,6 +2405,18 @@ export function buildPowerTreeFromRail(
     startNetId = graph.pinById.get(resolved.id)?.netId ?? null;
   } else {
     const comp = graph.componentById.get(resolved.id);
+    if (comp && excludedIds.has(comp.id)) {
+      return {
+        found: false,
+        rootLabel: resolved.label,
+        rootNetId: null,
+        maxDepth,
+        nodes: [],
+        edges: [],
+        removedTerminators: [],
+        note: `${comp.refDes} is virtually removed (what-if) — restore it or root the tree at a rail/pad.`,
+      };
+    }
     if (comp) {
       for (const pid of comp.pinIds) {
         const nid = graph.pinById.get(pid)?.netId ?? null;
@@ -2422,6 +2442,8 @@ export function buildPowerTreeFromRail(
   }
 
   const visitedAll = new Set<string>();
+  const removedTerminators: PowerTreeRemovedTerminator[] = [];
+  const terminatorKeys = new Set<string>();
   const shownNodes = new Map<string, PowerTreeNode>();
   const edges: PowerTreeEdge[] = [];
   const emittedEdgeKeys = new Set<string>();
@@ -2463,18 +2485,21 @@ export function buildPowerTreeFromRail(
   ): PowerTreeNode => {
     const seenLoadIds = new Set<string>();
     const seenDecapIds = new Set<string>();
+    const seenDecapTotalIds = new Set<string>();
     const loadComponents: PowerTreeNode['loadComponents'] = [];
+    const removedLoadComponents: NonNullable<PowerTreeNode['removedLoadComponents']> = [];
     for (const pid of net.pinIds) {
       const pin = graph.pinById.get(pid);
       if (!pin) continue;
       const comp = graph.componentById.get(pin.componentId);
       if (!comp) continue;
-      if (!seenDecapIds.has(comp.id) && /^C\d/i.test(comp.refDes)) {
-        seenDecapIds.add(comp.id);
+      if (/^C\d/i.test(comp.refDes)) {
+        seenDecapTotalIds.add(comp.id);
+        if (!excludedIds.has(comp.id)) seenDecapIds.add(comp.id);
       }
       if (!seenLoadIds.has(comp.id) && (comp.pinIds.length > 20 || /^J\d*/i.test(comp.refDes))) {
         seenLoadIds.add(comp.id);
-        loadComponents.push({
+        (excludedIds.has(comp.id) ? removedLoadComponents : loadComponents).push({
           id: comp.id,
           refDes: comp.refDes,
           partNumber: comp.partNumber,
@@ -2495,11 +2520,14 @@ export function buildPowerTreeFromRail(
       viaComponentRole: viaComp ? classifyPowerComponentRole(viaComp) : null,
       pinCount: net.fanout,
       decapCount: seenDecapIds.size,
+      decapTotal: seenDecapTotalIds.size,
       layers: [...net.layers],
       viaCount: net.viaCount,
       copperLengthMm: net.traceLengthMm,
       childrenNetIds: [],
       loadComponents: loadComponents.slice(0, 12),
+      removedLoadComponents: removedLoadComponents.slice(0, 12),
+      removedTerminators: [],
     };
   };
 
@@ -2544,6 +2572,35 @@ export function buildPowerTreeFromRail(
     for (const [compId, fromPin] of entryPinByComp) {
       const comp = graph.componentById.get(compId);
       if (!comp || !isPowerPathComponent(comp)) continue;
+      if (excludedIds.has(comp.id)) {
+        // What-if terminator: record once per (anchor rail, part),
+        // naming the downstream nets it would have fed; no expansion.
+        const key = `${anchorNetId}\u0000${comp.id}`;
+        if (!terminatorKeys.has(key)) {
+          terminatorKeys.add(key);
+          const downstream = new Set<string>();
+          for (const cPid of comp.pinIds) {
+            const cPin = graph.pinById.get(cPid);
+            if (!cPin?.netId || cPin.netId === netId) continue;
+            const dn = graph.netById.get(cPin.netId);
+            if (dn && dn.netClass !== 'ground' && dn.netClass !== 'no-connect') {
+              downstream.add(dn.name);
+            }
+          }
+          const anchorNode = shownNodes.get(anchorNetId);
+          const term: PowerTreeRemovedTerminator = {
+            componentId: comp.id,
+            refDes: comp.refDes,
+            partNumber: comp.partNumber,
+            fromNetId: anchorNetId,
+            fromNetName: anchorNode?.netName ?? net.name,
+            downstreamNetNames: [...downstream].sort(),
+          };
+          removedTerminators.push(term);
+          anchorNode?.removedTerminators?.push(term);
+        }
+        continue;
+      }
 
       // One hop per component per destination net (first exit pin wins), so a
       // multi-pin regulator with several pins on the same rail emits one edge.
@@ -2634,6 +2691,10 @@ export function buildPowerTreeFromRail(
 
   const nodes = [...shownNodes.values()];
   const hiddenCount = voltageRailsOnly ? Math.max(0, visitedAll.size - shownNodes.size) : 0;
+  const whatIfNote = removedTerminators.length
+    ? ` WHAT-IF: ${removedTerminators.length} removed series part(s) `
+      + `(${removedTerminators.map((t) => t.refDes).join(', ')}) stop expansion; downstream rails unpowered.`
+    : '';
   return {
     found: true,
     rootLabel: rootNet.name,
@@ -2641,9 +2702,10 @@ export function buildPowerTreeFromRail(
     maxDepth,
     nodes,
     edges,
-    note: voltageRailsOnly
+    removedTerminators,
+    note: (voltageRailsOnly
       ? `Expanded ${nodes.length} supply voltage rail(s) and ${edges.length} hop(s) from ${rootNet.name}${hiddenCount ? ` (${hiddenCount} non-V intermediate net(s) collapsed)` : ''}.`
-      : `Expanded ${nodes.length} rail(s) and ${edges.length} power-element hop(s) from ${rootNet.name} (GND, capacitors, and >20-pin ICs excluded as pass-throughs).`,
+      : `Expanded ${nodes.length} rail(s) and ${edges.length} power-element hop(s) from ${rootNet.name} (GND, capacitors, and >20-pin ICs excluded as pass-throughs).`) + whatIfNote,
   };
 }
 
@@ -2671,6 +2733,8 @@ export function buildAllPowerTrees(
   const seenNetIds = new Set<string>();
   const allNodes: PowerTreeNode[] = [];
   const allEdges: PowerTreeEdge[] = [];
+  const allTerminators: PowerTreeRemovedTerminator[] = [];
+  const terminatorSeen = new Set<string>();
   let domainCount = 0;
 
   for (const rail of candidates) {
@@ -2684,6 +2748,10 @@ export function buildAllPowerTrees(
     for (const n of freshNodes) {
       seenNetIds.add(n.netId);
       allNodes.push(n);
+    }
+    for (const t of sub.removedTerminators ?? []) {
+      const key = `${t.fromNetId}\u0000${t.componentId}`;
+      if (!terminatorSeen.has(key)) { terminatorSeen.add(key); allTerminators.push(t); }
     }
     const freshSet = new Set(freshNodes.map((n) => n.netId));
     for (const e of sub.edges) {
@@ -2700,7 +2768,11 @@ export function buildAllPowerTrees(
     maxDepth,
     nodes: allNodes,
     edges: allEdges,
-    note: `Combined ${domainCount} independent supply domain(s): ${allNodes.length} rail(s) and ${allEdges.length} hop(s).`,
+    removedTerminators: allTerminators,
+    note: `Combined ${domainCount} independent supply domain(s): ${allNodes.length} rail(s) and ${allEdges.length} hop(s).`
+      + (allTerminators.length
+        ? ` WHAT-IF: ${allTerminators.length} removed series part(s) stop expansion.`
+        : ''),
   };
 }
 

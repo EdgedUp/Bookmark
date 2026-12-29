@@ -35,3 +35,15 @@ export function expandRefDesList(raw: string): string[] {
   }
   return out;
 }
+
+/**
+ * Shared populate/DNP predicate (Presentation extremes + Bulk DNP
+ * hide). Word-boundary anchored so "NOTES…"/"NORMAL" stay populated
+ * while "DNP", "NO-POP", "NOT POPULATED", "DO NOT POPULATE" do not.
+ */
+const DNP_POPULATE_RE =
+  /^\s*(?:DNP|DNF|UNPOPULATED|NOT\s+POPULATED|DO\s+NOT\s+POPULATE|NO[-\s]?POP(?:ULATE)?|NO)(?=$|[^A-Z0-9])/i;
+
+export function isPopulatedValue(populate: string | null | undefined): boolean {
+  return !DNP_POPULATE_RE.test(populate ?? '');
+}

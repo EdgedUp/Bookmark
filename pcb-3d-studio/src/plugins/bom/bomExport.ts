@@ -10,21 +10,52 @@ function xmlEscape(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-import { downloadBlobFile } from '../../utils/exportPipeline';
+import { downloadTextFile } from '../../utils/exportPipeline';
+import { whatIfBanner } from './virtualDepop';
 
-function triggerDownload(blob: Blob, filename: string, sourceSha256?: string | null): void {
-  downloadBlobFile(blob, filename, sourceSha256 === undefined ? undefined : { sourceSha256 });
+function triggerDownload(content: string, filename: string, mime: string, sourceSha256?: string | null): void {
+  // Text path so ExportGateway redaction scrubs every field
+  // (including WHAT-IF refDes) and fails closed on leaks.
+  downloadTextFile(content, filename, mime,
+    sourceSha256 === undefined ? undefined : { sourceSha256 });
 }
 
-export function exportBomCsv(rows: readonly BomRow[], extraColumns: readonly string[], boardName: string, sourceSha256?: string | null): void {
-  const csv = '\uFEFF' + serializePcbBomToCsv(rows, extraColumns);
+const isRemoved = (row: BomRow, removed?: ReadonlySet<string>): boolean =>
+  Boolean(removed && (removed.has(row.id) || removed.has(row.refDes)));
+
+export function serializeBomCsv(
+  rows: readonly BomRow[],
+  extraColumns: readonly string[],
+  removedComponentIds?: ReadonlySet<string>,
+): string {
+  const removedRows = rows.filter((r) => isRemoved(r, removedComponentIds));
+  const banner = whatIfBanner(removedRows.map((r) => r.refDes));
+  if (!banner) return serializePcbBomToCsv(rows, extraColumns);
+  const header = ['RefDes', 'Part Number', 'Package', 'Side', 'Mount', 'Populate', 'Pins', 'What-If Status', ...extraColumns];
+  const lines = [`# ${banner}`, header.map(escapeCsvCell).join(',')];
+  for (const row of rows) {
+    lines.push([
+      row.refDes, row.partNumber, row.packageName, row.side, row.mount,
+      row.populate, row.pinCount,
+      isRemoved(row, removedComponentIds) ? 'Virtually removed (what-if)' : '',
+      ...extraColumns.map((c) => row.extras[c] ?? ''),
+    ].map(escapeCsvCell).join(','));
+  }
+  return lines.join('\n');
+}
+
+export function exportBomCsv(rows: readonly BomRow[], extraColumns: readonly string[], boardName: string, sourceSha256?: string | null, removedComponentIds?: ReadonlySet<string>): void {
+  const csv = '\uFEFF' + serializeBomCsv(rows, extraColumns, removedComponentIds);
   const safeName = (boardName || 'pcb-board').replace(/[^A-Za-z0-9._-]+/g, '_');
-  triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${safeName}-bom.csv`, sourceSha256);
+  triggerDownload(csv, `${safeName}-bom.csv`, 'text/csv;charset=utf-8', sourceSha256);
 }
 
 /** Build an Excel-compatible SpreadsheetML 2003 `.xls` file with zero external dependencies. */
-export function buildExcelSpreadsheetXml(rows: readonly BomRow[], extraColumns: readonly string[]): string {
-  const headers = ['RefDes', 'Part Number', 'Package', 'Side', 'Mount', 'Populate', 'Pins', ...extraColumns];
+export function buildExcelSpreadsheetXml(rows: readonly BomRow[], extraColumns: readonly string[], removedComponentIds?: ReadonlySet<string>): string {
+  const removedRows = rows.filter((r) => isRemoved(r, removedComponentIds));
+  const banner = whatIfBanner(removedRows.map((r) => r.refDes));
+  const headers = ['RefDes', 'Part Number', 'Package', 'Side', 'Mount', 'Populate', 'Pins',
+    ...(banner ? ['What-If Status'] : []), ...extraColumns];
   const makeRow = (cells: Array<string | number>, isHeader = false) => {
     const style = isHeader ? ' ss:StyleID="hdr"' : '';
     const inner = cells
@@ -44,6 +75,7 @@ export function buildExcelSpreadsheetXml(rows: readonly BomRow[], extraColumns: 
       row.mount,
       row.populate,
       row.pinCount,
+      ...(banner ? [isRemoved(row, removedComponentIds) ? 'Virtually removed (what-if)' : ''] : []),
       ...extraColumns.map((c) => row.extras[c] ?? ''),
     ]),
   );
@@ -54,6 +86,7 @@ export function buildExcelSpreadsheetXml(rows: readonly BomRow[], extraColumns: 
     ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">',
     ' <Styles><Style ss:ID="hdr"><Font ss:Bold="1"/></Style></Styles>',
     ' <Worksheet ss:Name="BOM"><Table>',
+    ...(banner ? [`  ${makeRow([banner])}`] : []),
     `  ${makeRow(headers, true)}`,
     ...bodyRows.map((r) => `  ${r}`),
     ' </Table></Worksheet>',
@@ -61,10 +94,10 @@ export function buildExcelSpreadsheetXml(rows: readonly BomRow[], extraColumns: 
   ].join('\n');
 }
 
-export function exportBomExcel(rows: readonly BomRow[], extraColumns: readonly string[], boardName: string, sourceSha256?: string | null): void {
-  const xml = buildExcelSpreadsheetXml(rows, extraColumns);
+export function exportBomExcel(rows: readonly BomRow[], extraColumns: readonly string[], boardName: string, sourceSha256?: string | null, removedComponentIds?: ReadonlySet<string>): void {
+  const xml = buildExcelSpreadsheetXml(rows, extraColumns, removedComponentIds);
   const safeName = (boardName || 'pcb-board').replace(/[^A-Za-z0-9._-]+/g, '_');
-  triggerDownload(new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' }), `${safeName}-bom.xls`, sourceSha256);
+  triggerDownload(xml, `${safeName}-bom.xls`, 'application/vnd.ms-excel;charset=utf-8', sourceSha256);
 }
 
 export function serializeMeasurementsCsv(

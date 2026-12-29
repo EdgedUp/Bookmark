@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3434 lines)
-- L244:App
+### pcb-3d-studio/src/App.tsx (3554 lines)
+- L248:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -421,8 +421,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (468 lines)
 - L65:TopToolbar
-### pcb-3d-studio/src/components/ViewportDock.tsx (349 lines)
-- L54:ViewportDock
+### pcb-3d-studio/src/components/ViewportDock.tsx (425 lines)
+- L62:ViewportDock
 ### pcb-3d-studio/src/components/ViewportOverlays.tsx (118 lines)
 - L47:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
@@ -507,8 +507,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13:useCinematicTour
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
-### pcb-3d-studio/src/hooks/useExportActions.ts (193 lines)
-- L34:useExportActions
+### pcb-3d-studio/src/hooks/useExportActions.ts (199 lines)
+- L35:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
 ### pcb-3d-studio/src/hooks/useHighlightControls.ts (153 lines)
@@ -529,6 +529,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L35:useSuperCommandDispatcher
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
+### pcb-3d-studio/src/hooks/useVirtualDepop.ts (106 lines)
+- L29:useVirtualDepop
 ### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
@@ -541,21 +543,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:AssemblyGuidePanel
 ### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (136 lines)
 - L30:buildAssemblyGroups, L95:loadAssemblyState, L108:saveAssemblyState, L117:serializeAssemblyChecklistCsv
-### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (430 lines)
-- L30:BomCrossProbePanel
-### pcb-3d-studio/src/plugins/bom/bomExport.ts (104 lines)
-- L19:exportBomCsv, L26:buildExcelSpreadsheetXml, L64:exportBomExcel, L70:serializeMeasurementsCsv
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (511 lines)
+- L34:BomCrossProbePanel
+### pcb-3d-studio/src/plugins/bom/bomExport.ts (137 lines)
+- L26:serializeBomCsv, L47:exportBomCsv, L54:buildExcelSpreadsheetXml, L97:exportBomExcel, L103:serializeMeasurementsCsv
 ### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (163 lines)
 - L5:parseDelimitedText, L81:mergeExternalBomTable, L141:parseExternalBomFile, L154:collectAttributeColumns
-### pcb-3d-studio/src/plugins/bom/bomUtils.ts (38 lines)
-- L5:expandRefDesList
+### pcb-3d-studio/src/plugins/bom/bomUtils.ts (50 lines)
+- L5:expandRefDesList, L47:isPopulatedValue
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (125 lines)
 - L41:compareTeamcenterBom
+### pcb-3d-studio/src/plugins/bom/virtualDepop.ts (160 lines)
+- L10:VIRTUAL_DEPOP_UNDO_CAP, L12:GHOST_PICK_DRAG_THRESHOLD_PX, L22:emptyVirtualDepop, L39:virtualDepopToggle, L47:virtualDepopRemoveMany, L55:virtualDepopRestoreAll, L61:virtualDepopUndo
+- L74:virtualDepopForBoard, L85:whatIfBanner, L112:ghostHitTest, L129:isGhostPickDrag, L136:virtualDepopImpactSummary
+### pcb-3d-studio/src/plugins/bom/VirtualDepopGhostOverlay.tsx (210 lines)
+- L33:ghostRectCorners, L42:buildGhostLinePositions, L65:VirtualDepopGhostOverlay
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2746 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2818 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
-- L1498:buildCopperIslandOverlay, L1711:buildConnectivity, L2158:articulationPoints, L2374:buildPowerTreeFromRail, L2654:buildAllPowerTrees, L2739:buildConnectivityMemo
+- L1498:buildCopperIslandOverlay, L1711:buildConnectivity, L2158:articulationPoints, L2376:buildPowerTreeFromRail, L2716:buildAllPowerTrees, L2811:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/connectivityChecks.ts (296 lines)
@@ -565,18 +572,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
 - L518:RADIUS_TIER_CAPS_MM, L519:radiusTier, L526:pointExcludedByHole, L559:pointInOrNearPolygon, L639:segIntersectT, L656:polygonsOverlapOutsideCutouts, L720:resolveLayerIndexForCompat
 - L777:layersCompatible, L803:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1480 lines)
-- L130:ConnectivityPanel
-### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (449 lines)
-- L55:resolveEndpoint, L74:POWER_SHORTCUT_PENALTY, L75:GROUND_SHORTCUT_PENALTY, L76:CAPACITOR_HOP_PENALTY, L82:MULTI_PIN_IC_HOP_PENALTY, L85:MULTI_PIN_IC_REGULATOR_MAX_PINS, L106:hasRegulatorKeyword
-- L121:isMultiPinIcHop, L133:multiPinIcHopPenalty, L225:toNode, L228:findPath, L375:findAlternatePaths, L396:formatPathReport, L418:findPowerRailPaths
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1546 lines)
+- L134:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (478 lines)
+- L60:resolveEndpoint, L79:POWER_SHORTCUT_PENALTY, L80:GROUND_SHORTCUT_PENALTY, L81:CAPACITOR_HOP_PENALTY, L87:MULTI_PIN_IC_HOP_PENALTY, L90:MULTI_PIN_IC_REGULATOR_MAX_PINS, L111:hasRegulatorKeyword
+- L126:isMultiPinIcHop, L138:multiPinIcHopPenalty, L230:toNode, L233:findPath, L402:findAlternatePaths, L423:formatPathReport, L445:findPowerRailPaths
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPathTab.tsx (833 lines)
 - L260:PathTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivityQueries.ts (165 lines)
 - L25:filterNets, L48:neighborhood, L91:commonNets, L103:netsOnLayer, L107:allLayers, L114:layoutNeighborhood
-### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (334 lines)
-- L28:serializeConnectivityJson, L84:serializeGraphJson, L105:serializeNetlistCsv, L118:serializePinNetCsv, L134:serializeConnectivityMarkdown, L225:serializePowerTreeReport, L238:serializePowerTreeCsv
-- L280:serializePowerTreeJson
+### pcb-3d-studio/src/plugins/connectivity/connectivitySerializers.ts (360 lines)
+- L28:serializeConnectivityJson, L84:serializeGraphJson, L105:serializeNetlistCsv, L118:serializePinNetCsv, L134:serializeConnectivityMarkdown, L244:serializePowerTreeReport, L257:serializePowerTreeCsv
+- L302:serializePowerTreeJson
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivitySubTabs.tsx (612 lines)
 - L15:CLASS_COLORS, L20:CLASS_BADGE, L86:NetsTab, L477:GraphTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivityXml.ts (362 lines)
@@ -585,12 +592,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L31:copperIslandOverlayRenderKey, L71:CopperIslandOverlay, L224:buildOverlayMesh
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (247 lines)
-- L45:POWER_TREE_CHAIN_CAP, L68:powerTreeChainLabel, L82:powerTreeCollapsedLabel, L112:classifyPowerComponentRole, L124:isPowerPathComponent, L138:extractNominalVoltage, L164:isVoltageSupplyRailName
-- L176:listVoltageSupplyRails, L193:findPrimaryPowerInputRail, L210:formatPowerTreeReport
+### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (276 lines)
+- L63:POWER_TREE_CHAIN_CAP, L86:powerTreeChainLabel, L100:powerTreeCollapsedLabel, L136:classifyPowerComponentRole, L148:isPowerPathComponent, L162:extractNominalVoltage, L188:isVoltageSupplyRailName
+- L200:listVoltageSupplyRails, L217:findPrimaryPowerInputRail, L234:formatPowerTreeReport
 ### pcb-3d-studio/src/plugins/connectivity/PowerTreeChain.tsx (76 lines)
 - L14:PowerTreeChainButtons, L63:powerTreePillSegments
-### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (701 lines)
+### pcb-3d-studio/src/plugins/connectivity/PowerTreeModal.tsx (713 lines)
 - L58:PowerTreeModal
 ### pcb-3d-studio/src/plugins/connectivity/powerTreeRailActions.ts (121 lines)
 - L16:railRouteSelectionKey, L40:planRailSnapshotExport, L80:waitForRailRouteReady
@@ -602,10 +609,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L321:shouldHandleRouteEscape
 ### pcb-3d-studio/src/plugins/connectivity/routeSnapshotCanvas.ts (307 lines)
 - L136:captureRouteSnapshotView
-### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (815 lines)
-- L129:buildRouteSnapshotModel, L251:deriveRouteSnapshotTitle, L277:formatMm, L280:formatPs, L283:formatOhm, L321:formatReturnPath, L346:serializeRouteSnapshotMarkdown
-- L415:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L416:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L417:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L437:chunkRouteSnapshotPdfSteps, L456:buildRouteSnapshotPdfDeck, L582:buildRouteSnapshotBundle, L611:planRouteSnapshotLegend
-- L704:exportRouteSnapshot
+### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (825 lines)
+- L135:buildRouteSnapshotModel, L258:deriveRouteSnapshotTitle, L284:formatMm, L287:formatPs, L290:formatOhm, L328:formatReturnPath, L353:serializeRouteSnapshotMarkdown
+- L423:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L424:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L425:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L445:chunkRouteSnapshotPdfSteps, L464:buildRouteSnapshotPdfDeck, L591:buildRouteSnapshotBundle, L620:planRouteSnapshotLegend
+- L714:exportRouteSnapshot
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -633,8 +640,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L56:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (396 lines)
-- L75:ComponentContextMenu
+### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (411 lines)
+- L78:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (559 lines)
@@ -711,8 +718,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
 - L141:looksBlankJpeg, L168:collectSvgElements, L257:findViewerCanvas, L315:computeContentCropRect, L442:withCapturedOverlayVisibility, L519:captureBoardViews, L598:rasterizeSvg
 - L643:rasterizeDeckSvgs
-### pcb-3d-studio/src/plugins/presentation/data.ts (764 lines)
-- L82:inferLayerFunction, L130:buildPresentationData
+### pcb-3d-studio/src/plugins/presentation/data.ts (763 lines)
+- L83:inferLayerFunction, L131:buildPresentationData
 ### pcb-3d-studio/src/plugins/presentation/deck.ts (932 lines)
 - L25:AUDIENCE_PRESETS, L896:buildDeck
 ### pcb-3d-studio/src/plugins/presentation/exporters.ts (1441 lines)
@@ -2327,6 +2334,32 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L111: round-trips bareBoard and lighting preset while omitting defaults
 - L122: round-trips polarityOverrides and filters invalid keys
 - L135: redacted share omits sample/nets/layer names/selection/polarity and query
+### pcb-3d-studio/src/__tests__/virtualDepop.test.ts (273 lines, 25 cases)
+- L56: virtual depop state
+- L57: toggle/removeMany/restoreAll/undo with immutable snapshots
+- L73: undo stack capped at 50
+- L79: board swap clears state + undo; same board keeps
+- L87: what-if banner caps refDes list
+- L94: impact summary names broken path and stopped rails
+- L104: isPopulatedValue (shared DNP predicate)
+- L105: word-boundary anchored
+- L116: ghost outline + hit test
+- L120: smallest containing rect wins; miss returns null
+- L126: drag threshold matches camera slop (4px)
+- L130: TOP/BOTTOM face corners and line positions
+- L141: pathfinding with removed components
+- L142: banned comp breaks bridge; bare pad endpoint still queryable
+- L154: component endpoint on removed part returns explicit message (id or refDes)
+- L164: as-built path unchanged without removed set
+- L170: power tree with excluded components
+- L171: stops at removed series part with terminator; downstream unpowered
+- L184: decap/load counts decrement; copper metrics intact
+- L204: removed root component explicit; serializers redact terminators
+- L227: BOM export what-if banner
+- L229: CSV banner + status column only when removed
+- L238: Excel banner row + status column
+- L246: route snapshot what-if banner
+- L259: MD/PDF/PNG legend all carry banner; absent as-built
 ### pcb-3d-studio/src/__tests__/workspaces.test.ts (56 lines, 3 cases)
 - L31: workspace navigation taxonomy
 - L32: groups all 18 PluginTabId tools exactly once across 6 workspaces

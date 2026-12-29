@@ -31,6 +31,7 @@ import {
   type TracedValue,
 } from './types';
 import { densitySvg, graphSvg, layerArtworkSvg, outlineSvg, stackupSvg } from './visuals';
+import { isPopulatedValue } from '../bom/bomUtils';
 
 /** LayerState-compatible subset (see @boardui/viewer LayerState). */
 export interface PresentationLayerInput {
@@ -388,10 +389,8 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
     });
   }
   components.sort((a, b) => natural(a.refDes, b.refDes));
-  const isPopulated = (c: ComponentInfo): boolean => {
-    const populate = (populateByRef.get(c.refDes) ?? '').toUpperCase();
-    return !/^(NO|DNP|DNF|NOT|UNPOPULATED)/.test(populate);
-  };
+  const isPopulated = (c: ComponentInfo): boolean =>
+    isPopulatedValue(populateByRef.get(c.refDes));
   const populated = components.filter(isPopulated);
   const bodyArea = (c: ComponentInfo): number | null =>
     finite(c.bodyXmm) && finite(c.bodyYmm) ? c.bodyXmm * c.bodyYmm : null;

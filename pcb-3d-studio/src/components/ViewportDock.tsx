@@ -30,6 +30,14 @@ export interface ViewportDockProps {
   onToggleSection: () => void;
   onToggleMeasureMode: () => void;
   onTogglePinMode: () => void;
+  /** Virtual depopulate (what-if): badge/popover, separate from
+   *  activeVisualCount — Clear never restores removed parts. */
+  depopItems?: ReadonlyArray<{ id: string; refDes: string }>;
+  depopCanUndo?: boolean;
+  onDepopFocus?: (id: string) => void;
+  onDepopRestore?: (id: string) => void;
+  onDepopRestoreAll?: () => void;
+  onDepopUndo?: () => void;
 }
 
 const MOUSE_CONTROLS: Array<[string, string]> = [
@@ -68,8 +76,15 @@ export function ViewportDock({
   onToggleSection,
   onToggleMeasureMode,
   onTogglePinMode,
+  depopItems = [],
+  depopCanUndo = false,
+  onDepopFocus,
+  onDepopRestore,
+  onDepopRestoreAll,
+  onDepopUndo,
 }: ViewportDockProps) {
   const [helpOpen, setHelpOpen] = useState(false);
+  const [depopOpen, setDepopOpen] = useState(false);
   const helpRef = useRef<HTMLDivElement>(null);
   const helpBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -239,6 +254,22 @@ export function ViewportDock({
         <MapPin className="h-3.5 w-3.5" />
         <span className="hidden lg:inline">Pin</span>
       </button>
+      {depopItems.length > 0 && (
+        <>
+          <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
+          <button
+            id="virtualDepopBadgeBtn"
+            type="button"
+            aria-expanded={depopOpen}
+            aria-haspopup="dialog"
+            onClick={() => setDepopOpen((v) => !v)}
+            className={`${baseBtn} bg-rose-950/75 font-semibold text-rose-200 ring-1 ring-inset ring-rose-500/70 hover:bg-rose-900/80`}
+            title="What-if: virtually removed parts (Clear does not restore these)"
+          >
+            What-If: {depopItems.length} removed
+          </button>
+        </>
+      )}
       {onClearVisuals && (
         <>
           <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
@@ -290,6 +321,51 @@ export function ViewportDock({
         <HelpCircle className="h-3.5 w-3.5" />
       </button>
 
+      {depopOpen && depopItems.length > 0 && (
+        <div
+          id="virtualDepopPopover"
+          role="dialog"
+          aria-label="Virtually removed components (what-if)"
+          className="absolute bottom-full left-1/2 mb-2 w-72 -translate-x-1/2 rounded-xl border border-rose-800/70 bg-slate-900/95 p-3 text-left text-xs text-slate-200 shadow-2xl backdrop-blur"
+        >
+          <div className="mb-1 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-300">
+              What-If: {depopItems.length} removed
+            </span>
+            <button type="button" aria-label="Close what-if popover"
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              onClick={() => setDepopOpen(false)}>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <p className="mb-2 text-[10px] text-slate-400">
+            Bodies hidden; pads/copper intact. Clear does not restore these.
+          </p>
+          <div className="max-h-48 space-y-1 overflow-y-auto">
+            {depopItems.map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-2">
+                <span className="font-mono font-semibold line-through decoration-rose-400">{item.refDes}</span>
+                <span className="flex gap-1">
+                  <button type="button" className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
+                    onClick={() => onDepopFocus?.(item.id)}>Focus</button>
+                  <button type="button" className="rounded border border-emerald-700/60 bg-emerald-950/50 px-1.5 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-900/60"
+                    onClick={() => onDepopRestore?.(item.id)}>Restore</button>
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 flex gap-1 border-t border-slate-800 pt-2">
+            <button type="button" disabled={!depopCanUndo}
+              className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700 disabled:opacity-40"
+              onClick={() => onDepopUndo?.()}>Undo</button>
+            <button type="button"
+              className="rounded border border-emerald-700/60 bg-emerald-950/50 px-2 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-900/60"
+              onClick={() => { onDepopRestoreAll?.(); setDepopOpen(false); }}>
+              Restore all
+            </button>
+          </div>
+        </div>
+      )}
       {helpOpen && (
         <div
           ref={helpRef}

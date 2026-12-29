@@ -54,6 +54,7 @@ import type { PlanePeekControls } from '../signals/planePeek';
 import { planeHopKey } from '../signals/planeFill';
 import { GraphTab, NetsTab, type SortKey } from './ConnectivitySubTabs';
 import { PowerTreeModal } from './PowerTreeModal';
+import { virtualDepopImpactSummary } from '../bom/virtualDepop';
 import {
   planRailSnapshotExport, railRouteSelectionKey, waitForRailRouteReady,
 } from './powerTreeRailActions';
@@ -106,6 +107,9 @@ export interface ConnectivityPanelProps {
   focusRequestToken?: number;
   /** Opt-in plane Peek controls (App-owned), forwarded to PathTab. */
   planePeek?: PlanePeekControls | null;
+  /** Virtually removed (what-if) component ids; banned on query. */
+  removedComponentIds?: ReadonlySet<string>;
+  removedRefDes?: readonly string[];
 }
 
 type TabId = 'nets' | 'graph' | 'path' | 'checks' | 'saved';
@@ -653,6 +657,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         boardName,
         depthMode: routeDepthMode,
         exportedAtIso,
+        removedRefDes: props.removedRefDes ?? [],
       });
       await exportRouteSnapshot({
         model,
@@ -1006,9 +1011,9 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     if (!pathFrom.trim() || !pathTo.trim()) return;
     clearRouteOverlay();
     if (pathMode === 'power') {
-      setPathResults(findPowerRailPaths(graph, pathFrom, pathTo, 3));
+      setPathResults(findPowerRailPaths(graph, pathFrom, pathTo, 3, { removedComponentIds: props.removedComponentIds }));
     } else {
-      setPathResults(findAlternatePaths(graph, pathFrom, pathTo, 3, { avoidPowerGround: avoidRails }));
+      setPathResults(findAlternatePaths(graph, pathFrom, pathTo, 3, { avoidPowerGround: avoidRails, removedComponentIds: props.removedComponentIds }));
     }
   };
 
@@ -1017,7 +1022,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     if (!root) return;
     clearRouteOverlay();
     if (rootOverride) setPathFrom(rootOverride);
-    setPowerTree(buildPowerTreeFromRail(graph, root, treeDepth, { voltageRailsOnly }));
+    setPowerTree(buildPowerTreeFromRail(graph, root, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds }));
   };
 
   const runAutoInputRail = () => {
@@ -1028,13 +1033,13 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       return;
     }
     setPathFrom(rail.name);
-    setPowerTree(buildPowerTreeFromRail(graph, rail.name, treeDepth, { voltageRailsOnly }));
+    setPowerTree(buildPowerTreeFromRail(graph, rail.name, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds }));
     onToast?.(`Auto-selected primary input rail: ${rail.name}`);
   };
 
   const runAllPowerTrees = () => {
     clearRouteOverlay();
-    const overview = buildAllPowerTrees(graph, treeDepth, { voltageRailsOnly });
+    const overview = buildAllPowerTrees(graph, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds });
     setPowerTree(overview);
     if (overview.found) {
       setPowerTreeModalOpen(true);
@@ -1042,6 +1047,67 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       onToast?.(overview.note);
     }
   };
+
+  // What-if depop change: re-derive active path/tree on the main
+  // thread (no worker rebuild). Sequence token drops stale runs;
+  // route overlay re-derives from the new results via its own
+  // generation guard. Bounded impact toast only when a route/tree
+  // is active.
+  const depopSeqRef = useRef(0);
+  const prevRemovedRef = useRef<ReadonlySet<string> | undefined>(props.removedComponentIds);
+  const pathStateRef = useRef({ pathResults, powerTree, pathFrom, pathTo, pathMode, avoidRails, treeDepth, voltageRailsOnly });
+  pathStateRef.current = { pathResults, powerTree, pathFrom, pathTo, pathMode, avoidRails, treeDepth, voltageRailsOnly };
+  useEffect(() => {
+    const prev = prevRemovedRef.current;
+    const next = props.removedComponentIds;
+    prevRemovedRef.current = next;
+    if (prev === next) return;
+    const seq = ++depopSeqRef.current;
+    const st = pathStateRef.current;
+    const hasPath = st.pathResults.length > 0 && st.pathFrom.trim() && st.pathTo.trim();
+    const hasTree = Boolean(st.powerTree?.found);
+    if (!hasPath && !hasTree) return;
+    const added = [...(next ?? [])].filter((id) => !prev?.has(id));
+    const addedRef = added
+      .map((id) => graph.componentById.get(id)?.refDes ?? id)
+      .join(', ');
+    let pathAfter: boolean | null = null;
+    let railsAfter: number | null = null;
+    if (hasPath) {
+      const results = st.pathMode === 'power'
+        ? findPowerRailPaths(graph, st.pathFrom, st.pathTo, 3, { removedComponentIds: next })
+        : findAlternatePaths(graph, st.pathFrom, st.pathTo, 3, {
+          avoidPowerGround: st.avoidRails, removedComponentIds: next,
+        });
+      if (depopSeqRef.current !== seq) return;
+      pathAfter = results[0]?.found ?? false;
+      setPathResults(results);
+    }
+    if (hasTree && st.powerTree) {
+      const tree = st.powerTree.rootLabel === 'All Supply Domains'
+        || st.powerTree.rootLabel.startsWith('All Supply')
+        ? buildAllPowerTrees(graph, st.treeDepth, {
+          voltageRailsOnly: st.voltageRailsOnly, excludedComponentIds: next,
+        })
+        : buildPowerTreeFromRail(graph, st.powerTree.rootLabel, st.treeDepth, {
+          voltageRailsOnly: st.voltageRailsOnly, excludedComponentIds: next,
+        });
+      if (depopSeqRef.current !== seq) return;
+      railsAfter = tree.nodes.length;
+      setPowerTree(tree);
+    }
+    if (addedRef) {
+      onToast?.(virtualDepopImpactSummary({
+        refDes: addedRef,
+        pathBefore: hasPath ? (st.pathResults[0]?.found ?? false) : null,
+        pathAfter,
+        pathLabel: hasPath ? `${st.pathFrom} → ${st.pathTo}` : null,
+        railsBefore: hasTree ? (st.powerTree?.nodes.length ?? null) : null,
+        railsAfter,
+      }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.removedComponentIds, graph]);
 
   const highlightPathNets = (netIds: readonly string[], focusCompId?: string) => {
     if (netIds.length === 0) return;
@@ -1288,7 +1354,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               setVoltageRailsOnly(v);
               clearRouteOverlay();
               if (pathFrom.trim() && powerTree) {
-                setPowerTree(buildPowerTreeFromRail(graph, pathFrom.trim(), treeDepth, { voltageRailsOnly: v }));
+                setPowerTree(buildPowerTreeFromRail(graph, pathFrom.trim(), treeDepth, { voltageRailsOnly: v, excludedComponentIds: props.removedComponentIds }));
               }
             }}
             powerTree={powerTree} redact={redact} onRunTree={runPowerTree}
