@@ -84,6 +84,14 @@ import {
   reworkDnpSyncForBoard,
 } from './plugins/rework/reworkDnpSync';
 import {
+  emptyReworkJumperSync, isReworkJumperSyncOn, resolveVirtualJumpers,
+  reworkJumperSyncForBoard, type VirtualJumper,
+} from './plugins/rework/reworkJumperSync';
+
+/** Stable empty jumper list: identity must not churn per render or
+ *  ConnectivityPanel would re-derive path/tree every frame. */
+const EMPTY_VIRTUAL_JUMPERS: readonly VirtualJumper[] = [];
+import {
   addBondPointSeededWithVerdict,
   bondPointFromProjection,
   reprojectBondPoints,
@@ -986,6 +994,36 @@ export default function App() {
     [reworkDnpSyncOn, reworkDnpIds],
   );
 
+  // Stage 3B white-wire what-if jumpers: second independent
+  // session-only toggle, default OFF, board-scoped like DNP sync.
+  // Resolution runs here against state.pins (always available;
+  // ConnectivityPanel owns the async graph and is tab-exclusive
+  // with ReworkPanel, so counts/diagnostics could not lift from
+  // there). Record pin ids are identical in the graph; a mod whose
+  // pin exists only as a derived graph pin fails closed as skipped.
+  const [reworkJumperSync, setReworkJumperSync] = useState(
+    () => emptyReworkJumperSync(state.boardSha256),
+  );
+  useEffect(() => {
+    setReworkJumperSync((s) => reworkJumperSyncForBoard(s, state.boardSha256));
+  }, [state.boardSha256]);
+  const reworkJumperSyncOn = isReworkJumperSyncOn(
+    reworkJumperSync, state.boardSha256,
+  );
+  const jumperResolution = useMemo(
+    () => resolveVirtualJumpers(reworkMods, { pins: state.pins }),
+    [reworkMods, state.pins],
+  );
+  const virtualJumpers = reworkJumperSyncOn
+    ? jumperResolution.jumpers : EMPTY_VIRTUAL_JUMPERS;
+  const handleToggleReworkJumperSync = useCallback((on: boolean) => {
+    setReworkJumperSync({ boardKey: state.boardSha256, on });
+    showToast(on
+      ? `WHAT-IF: ${jumperResolution.jumpers.length} white-wire jumper(s) `
+        + 'assumed in connectivity (estimated).'
+      : 'White-wire jumpers off — connectivity is as-built again.');
+  }, [jumperResolution.jumpers.length, state.boardSha256, showToast]);
+
   // Virtual depopulate (what-if): session-only, Clear never restores.
   // Manual state/undo stay manual-only; the hook hides the effective
   // union (manual + rework DNP while sync is ON).
@@ -1465,6 +1503,7 @@ export default function App() {
     disableBareBoard,
     showToast,
     removedComponentIds: effectiveRemovedIds,
+    jumperCount: virtualJumpers.length,
   });
 
   const handleCopyCoords = useCallback(
@@ -3339,6 +3378,7 @@ export default function App() {
                     planePeek={planePeek.controls}
                     removedComponentIds={effectiveRemovedIds}
                     removedRefDes={depopRemovedRefDes}
+                    virtualJumpers={virtualJumpers}
                     onShowPlanes={() => {
                       applyLayerPreset('planes');
                       showToast('Plane layers enabled for X-Ray inspection.');
@@ -3443,6 +3483,10 @@ export default function App() {
                     dnpSyncOn={reworkDnpSyncOn}
                     onToggleDnpSync={handleToggleReworkDnpSync}
                     dnpSyncCount={reworkDnpIds.size}
+                    jumperSyncOn={reworkJumperSyncOn}
+                    onToggleJumperSync={handleToggleReworkJumperSync}
+                    jumperDiagnostics={jumperResolution.diagnostics}
+                    jumperResolvedCount={jumperResolution.jumpers.length}
                     onCapture3DView={async () => {
                       const viewer = viewerRef.current;
                       if (!viewer?.loaded) return null;

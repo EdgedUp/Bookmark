@@ -66,6 +66,7 @@ import {
   resetReworkHistory,
 } from './reworkHistory';
 import { undoRedoActionForKey } from './reworkRouterClarity';
+import type { JumperDiagnostic } from './reworkJumperSync';
 import { ReworkComplianceCard } from './ReworkComplianceCard';
 import { ReworkExportTab } from './ReworkExportTab';
 import { ReworkModList } from './ReworkModList';
@@ -98,6 +99,14 @@ export interface ReworkPanelProps {
   onToggleDnpSync?: (on: boolean) => void;
   /** Active remove-component mods resolved to board components. */
   dnpSyncCount?: number;
+  /** Stage 3B: include white-wire mods as what-if jumpers in
+   *  connectivity queries (session-only, default OFF, owned by App).
+   *  Independent of the DNP sync toggle above. */
+  jumperSyncOn?: boolean;
+  onToggleJumperSync?: (on: boolean) => void;
+  /** Resolution diagnostics for eligible visible wire mods. */
+  jumperDiagnostics?: readonly JumperDiagnostic[];
+  jumperResolvedCount?: number;
   onCapture3DView?: () => Promise<string | null>;
   onAutoCaptureAllMods?: () => Promise<ReworkTravelerSnapshot[]>;
   onFocusElement?: (id: string) => void;
@@ -131,6 +140,10 @@ export function ReworkPanel({
   dnpSyncOn = false,
   onToggleDnpSync,
   dnpSyncCount = 0,
+  jumperSyncOn = false,
+  onToggleJumperSync,
+  jumperDiagnostics = [],
+  jumperResolvedCount = 0,
   onCapture3DView,
   onAutoCaptureAllMods,
   onFocusElement,
@@ -799,6 +812,48 @@ export function ReworkPanel({
                     </span>
                   </span>
                 </label>
+              )}
+
+              {onToggleJumperSync && (
+                <div
+                  className={`rounded border px-2 py-1.5 text-[10px] ${jumperSyncOn ? 'border-fuchsia-600/70 bg-fuchsia-950/50 text-fuchsia-200' : 'border-slate-800 bg-slate-950/60 text-slate-400'}`}
+                >
+                  <label
+                    className="flex cursor-pointer items-start gap-1.5"
+                    title="Session-only what-if: visible white-wire / wire-and-deadbug mods (wire leg only) become estimated pin-to-pin jumpers for pathfinding and the power tree. Exact pads only; lifted-lead ends and component-only targets are skipped. Trace cuts are not severed. Independent of DNP sync."
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid="rework-jumper-sync-toggle"
+                      checked={jumperSyncOn}
+                      onChange={(e) => onToggleJumperSync(e.target.checked)}
+                      className="mt-px h-3 w-3 accent-fuchsia-500"
+                    />
+                    <span>
+                      Include white-wire mods as what-if jumpers
+                      <span className="block text-[9px] opacity-80">
+                        {jumperResolvedCount} jumper{jumperResolvedCount === 1 ? '' : 's'} resolved
+                        {' · '}
+                        {jumperDiagnostics.filter((d) => d.status === 'skipped').length} skipped
+                        {jumperSyncOn
+                          ? ' — WHAT-IF active; estimated, not as-built copper.'
+                          : ' — off by default; mods are markers only.'}
+                      </span>
+                    </span>
+                  </label>
+                  {jumperDiagnostics.length > 0 && (
+                    <ul data-testid="rework-jumper-diagnostics" className="mt-1 space-y-0.5 text-[9px] opacity-90">
+                      {jumperDiagnostics.slice(0, 5).map((d) => (
+                        <li key={d.modId} className="font-mono">
+                          {d.status === 'resolved' ? '⤳' : '⊘'} {d.message}
+                        </li>
+                      ))}
+                      {jumperDiagnostics.length > 5 && (
+                        <li>+{jumperDiagnostics.length - 5} more</li>
+                      )}
+                    </ul>
+                  )}
+                </div>
               )}
 
               {undoBanner && (

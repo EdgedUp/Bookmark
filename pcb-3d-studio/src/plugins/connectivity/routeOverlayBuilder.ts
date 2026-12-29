@@ -34,7 +34,8 @@ export interface RouteOverlayStamp {
 }
 
 export type RouteOverlaySegmentKind =
-  | 'trace' | 'via' | 'pour' | 'component-hop' | 'fallback-chord';
+  | 'trace' | 'via' | 'pour' | 'component-hop' | 'fallback-chord'
+  | 'virtual-jumper';
 
 export type RouteOverlayWarningKind =
   /** Intermediate power/ground net crossed as a shortcut (PathResult.shortcutNets). */
@@ -54,7 +55,10 @@ export type RouteOverlayWarningKind =
   /** Open-ended rail leg: copper is not queried without two pin
    *  endpoints, so the chord is expected, not a defect. Info only:
    *  no warning tint, excluded from warning counts. */
-  | 'open-rail';
+  | 'open-rail'
+  /** White-wire what-if jumper hop: estimated, not as-built copper.
+   *  Info only (distinct fuchsia rendering carries the signal). */
+  | 'virtual-jumper';
 
 export interface RouteOverlayWarning {
   kind: RouteOverlayWarningKind;
@@ -139,6 +143,8 @@ export interface RouteOverlaySegment {
    * ribbon. Visual only.
    */
   planeHop?: PlaneHopMetadata | null;
+  /** Jumper label for virtual-jumper segments; null/absent else. */
+  jumperLabel?: string | null;
 }
 
 /** Resolved pin-to-pin electrical metrics for one net leg. Present only
@@ -185,7 +191,7 @@ export interface RouteOverlayLeg {
   legId: string;
   /** Global traversal-order index of this leg within the result. */
   legIndex: number;
-  kind: 'net' | 'component-hop';
+  kind: 'net' | 'component-hop' | 'virtual-jumper';
   /** PathResult step index of the net/component step (power: chain index). */
   stepIndex: number;
   netName: string | null;
@@ -211,6 +217,8 @@ export interface RouteOverlayLeg {
   segments: RouteOverlaySegment[];
   /** Resolved pin-to-pin metrics; null/absent when unresolved. */
   metrics?: RouteOverlayLegMetrics | null;
+  /** Jumper label for virtual-jumper legs; null/absent else. */
+  jumperLabel?: string | null;
 }
 
 export interface RouteOverlayResult {
@@ -282,6 +290,15 @@ function pinInfo(graph: ConnectivityGraph, pinId: string): PinInfo | null {
     positionMm: pin.positionMm ? { ...pin.positionMm } : null,
     padLayers: [...pin.padLayers],
   };
+}
+
+/** Find a pin by exact `REFDES.number` key (jumper endpoints). */
+function pinInfoByKey(
+  graph: ConnectivityGraph, key: string | null | undefined,
+): PinInfo | null {
+  if (!key) return null;
+  const pin = graph.pins.find((candidate) => candidate.key === key);
+  return pin ? pinInfo(graph, pin.id) : null;
 }
 
 /** Find a pin by refDes + pin number (power-tree viaComponents carry both). */
@@ -713,6 +730,83 @@ function buildComponentLeg(
   };
 }
 
+interface JumperLegSpec {
+  label: string;
+  from: PinInfo | null;
+  to: PinInfo | null;
+  stepIndex: number;
+  depth: number | null;
+  parallelIndex: number;
+}
+
+/**
+ * White-wire what-if jumper leg: one dashed estimated segment
+ * pin-to-pin with endpoint rings (renderer), never queried for
+ * copper and carrying no length/delay/resistance metrics.
+ */
+function buildJumperLeg(
+  spec: JumperLegSpec,
+  legId: string,
+  legIndex: number,
+): RouteOverlayLeg {
+  const zOffsetMm = spec.parallelIndex * ROUTE_OVERLAY_PARALLEL_Z_STEP_MM;
+  const fromPin = spec.from?.key ?? null;
+  const toPin = spec.to?.key ?? null;
+  const from = spec.from?.positionMm ?? null;
+  const to = spec.to?.positionMm ?? null;
+  const warning: RouteOverlayWarning = {
+    kind: 'virtual-jumper', subject: spec.label, severity: 'info',
+    message: `White-wire what-if jumper ${spec.label}`
+      + `${fromPin && toPin ? ` (${fromPin} → ${toPin})` : ''}`
+      + ' — estimated, not as-built copper.',
+  };
+  const segment: RouteOverlaySegment = {
+    kind: 'virtual-jumper',
+    segmentIndex: 0,
+    stepIndex: spec.stepIndex,
+    netName: null,
+    fromPin, toPin,
+    refDes: null,
+    from, to,
+    points: [from, to].filter((pt): pt is RouteOverlayPoint => pt !== null),
+    layerName: spec.from?.padLayers[0] ?? spec.to?.padLayers[0] ?? null,
+    toLayerName: spec.to?.padLayers[0] ?? null,
+    estimated: true,
+    dashed: true,
+    warnings: [warning],
+    tintOverride: null,
+    zOffsetMm,
+    sourceHopKind: null,
+    // No copper length is invented for a planned wire.
+    lengthMm: null,
+    widthMm: null,
+    viaPour: false,
+    jumperLabel: spec.label,
+  };
+  return {
+    legId,
+    legIndex,
+    kind: 'virtual-jumper',
+    stepIndex: spec.stepIndex,
+    netName: null,
+    netId: null,
+    refDes: null,
+    componentId: null,
+    fromPin, toPin,
+    side: null,
+    bodyHeightMm: null,
+    depth: spec.depth,
+    parallelIndex: spec.parallelIndex,
+    zOffsetMm,
+    estimated: true,
+    warnings: [warning],
+    tintOverride: null,
+    segments: [segment],
+    metrics: null,
+    jumperLabel: spec.label,
+  };
+}
+
 /** Apply the hop cap in traversal order; drop legs emptied by truncation. */
 function finalize(
   legs: RouteOverlayLeg[],
@@ -789,6 +883,12 @@ export function buildLogicalRouteOverlay(
         netName, netId: step.id, from: prevPin, to: nextPin,
         stepIndex: i, depth: null, parallelIndex: 0, extraWarnings: warnings,
       }, resolved, options, `${prefix}:logical:${legs.length}:net:${netName}`, legs.length));
+    } else if (step.kind === 'pin' && step.via === 'virtual-jumper' && prevPin) {
+      const label = step.jumperLabel ?? 'jumper';
+      legs.push(buildJumperLeg({
+        label, from: prevPin, to: pinInfo(graph, step.id),
+        stepIndex: i, depth: null, parallelIndex: 0,
+      }, `${prefix}:logical:${legs.length}:jumper:${label}`, legs.length));
     } else if (step.kind === 'component' && prevPin && nextPin) {
       const comp = graph.componentById.get(step.id);
       const refDes = comp?.refDes ?? step.label;
@@ -843,14 +943,27 @@ function buildPowerEdgeLegs(
 
   const entryPins = chain.map((c) => pinInfoByRef(graph, c.refDes, c.fromPin));
   const exitPins = chain.map((c) => pinInfoByRef(graph, c.refDes, c.toPin));
+  const jumperFromPin = pinInfoByKey(graph, edge.viaJumperFromPinKey);
+  const jumperToPin = pinInfoByKey(graph, edge.viaJumperToPinKey);
 
-  // Bridge: fromNet -> first component's entry pin (open at the rail end).
+  // Bridge: fromNet -> first element's entry pin (open at the rail end).
   legs.push(buildNetLeg({
     netName: fromNetName, netId: edge.fromNetId,
-    from: null, to: entryPins[0] ?? null,
+    from: null, to: entryPins[0] ?? jumperFromPin,
     stepIndex: 0, depth: ctx.depth, parallelIndex: ctx.parallelIndex,
     extraWarnings: chainWarnings,
   }, resolved, options, nextId(`net:${fromNetName}`), ctx.startLegIndex + legs.length));
+
+  // White-wire jumper leg. Pure jumper hop: bridge -> jumper -> exit.
+  // Mixed collapsed chain: jumper position within the chain is not
+  // retained on the edge, so it renders right after the bridge with
+  // its exact endpoint pins (order approximate, endpoints exact).
+  if (edge.viaJumperLabel) {
+    legs.push(buildJumperLeg({
+      label: edge.viaJumperLabel, from: jumperFromPin, to: jumperToPin,
+      stepIndex: 1, depth: ctx.depth, parallelIndex: ctx.parallelIndex,
+    }, nextId(`jumper:${edge.viaJumperLabel}`), ctx.startLegIndex + legs.length));
+  }
 
   chain.forEach((via, i) => {
     legs.push(buildComponentLeg(graph, {
@@ -888,10 +1001,10 @@ function buildPowerEdgeLegs(
     }, resolved, options, nextId(`net:${name}`), ctx.startLegIndex + legs.length));
   }
 
-  // Exit: last component's toPin -> toNet (open at the rail end).
+  // Exit: last element's toPin -> toNet (open at the rail end).
   legs.push(buildNetLeg({
     netName: toNetName, netId: edge.toNetId,
-    from: exitPins[exitPins.length - 1] ?? null, to: null,
+    from: exitPins[exitPins.length - 1] ?? jumperToPin, to: null,
     stepIndex: chain.length + 1, depth: ctx.depth,
     parallelIndex: ctx.parallelIndex, extraWarnings: [],
   }, resolved, options, nextId(`net:${toNetName}`), ctx.startLegIndex + legs.length));

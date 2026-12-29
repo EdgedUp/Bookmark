@@ -26,6 +26,8 @@ export interface UseExportActionsOptions {
   disableBareBoard: () => void;
   showToast: (msg: string) => void;
   removedComponentIds?: ReadonlySet<string>;
+  /** Resolved white-wire what-if jumpers assumed (toggle ON). */
+  jumperCount?: number;
 }
 
 /**
@@ -42,6 +44,7 @@ export function useExportActions({
   disableBareBoard,
   showToast,
   removedComponentIds,
+  jumperCount = 0,
 }: UseExportActionsOptions) {
   const handleExport = useCallback(
     async (kind: ExportKind) => {
@@ -112,13 +115,13 @@ export function useExportActions({
       }
       if (kind === 'bom-csv') {
         const { exportBomCsv } = await import('../plugins/bom/bomExport');
-        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256, removedComponentIds);
+        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256, removedComponentIds, jumperCount);
         showToast(`Exported ${stem}-bom.csv (${s.bomRows.length} rows)`);
         return;
       }
       if (kind === 'bom-xls') {
         const { exportBomExcel } = await import('../plugins/bom/bomExport');
-        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256, removedComponentIds);
+        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256, removedComponentIds, jumperCount);
         showToast(`Exported ${stem}-bom.xls (${s.bomRows.length} rows)`);
         return;
       }
@@ -192,7 +195,7 @@ export function useExportActions({
       window.history.replaceState(null, '', url);
     }
     showToast(copied.ok ? 'Shareable URL copied to clipboard.' : (copied.reason === 'policy' ? (copied.message ?? 'Copy blocked by redaction policy.') : 'Updated URL hash with current view.'));
-  }, [bareBoard, lightingPreset, polarityOverridesRef, showToast, viewerRef]);
+  }, [bareBoard, lightingPreset, polarityOverridesRef, showToast, viewerRef, removedComponentIds, jumperCount]);
 
   return { handleExport, handleShareView };
 }

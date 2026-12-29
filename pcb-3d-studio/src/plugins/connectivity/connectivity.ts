@@ -30,7 +30,7 @@ export type NetClass =
   | 'power' | 'ground' | 'clock' | 'reset' | 'control' | 'diff-pair'
   | 'bus' | 'test' | 'connector' | 'no-connect' | 'signal' | 'unknown';
 
-export type Confidence = 'proven' | 'likely' | 'heuristic' | 'unknown';
+export type Confidence = 'proven' | 'likely' | 'heuristic' | 'unknown' | 'estimated';
 
 export interface Evidence {
   kind: string;
@@ -2325,6 +2325,7 @@ export {
   resolveEndpoint,
   MULTI_PIN_IC_HOP_PENALTY,
   MULTI_PIN_IC_REGULATOR_MAX_PINS,
+  VIRTUAL_JUMPER_HOP_PENALTY,
   type PathNodeKind,
   type PathOptions,
   type PathResult,
@@ -2386,6 +2387,43 @@ export function buildPowerTreeFromRail(
       ?? graph.components.find((c) => c.refDes === spec);
     if (comp) excludedIds.add(comp.id);
   }
+  // Stage 3B white-wire jumpers, validated against the graph:
+  // endpoints that are not graph pins never traverse. Their presence
+  // switches expansion to pin-island-aware mode (below); without
+  // jumpers the traversal is exactly the as-built logical one.
+  const jumpers = (options.virtualJumpers ?? []).filter((j) =>
+    j.fromPinId !== j.toPinId
+    && graph.pinById.has(j.fromPinId) && graph.pinById.has(j.toPinId));
+  const islandAware = jumpers.length > 0;
+  let islandUnknownSeen = false;
+  let jumperHopSeen = false;
+
+  /**
+   * Copper island a pin sits on, when knowable. Single-island nets
+   * are island 1; split nets match the pin against the exported
+   * copperIslands representative pad features. Null physicalIslands,
+   * a truncated island list, or a pin absent from the representative
+   * sample is unknown — expansion then assumes the whole net and
+   * marks the hop estimated with an island-unknown caveat.
+   */
+  const islandOfPin = (
+    net: ConnNet, pin: ConnPin,
+  ): { index: number | null; unknown: boolean } => {
+    if (!islandAware) return { index: null, unknown: false };
+    if (net.physicalIslands === 1) return { index: 1, unknown: false };
+    if (net.physicalIslands !== null && net.physicalIslands > 1
+      && net.copperIslands && net.copperIslands.length > 0) {
+      for (const island of net.copperIslands) {
+        if (island.features.some(
+          (f) => f.refDes === pin.refDes && f.pin === pin.number,
+        )) {
+          return { index: island.index, unknown: false };
+        }
+      }
+    }
+    return { index: null, unknown: true };
+  };
+
   const resolved = resolveEndpoint(graph, rootSpec);
   if (!resolved) {
     return {
@@ -2399,10 +2437,12 @@ export function buildPowerTreeFromRail(
     };
   }
   let startNetId: string | null = null;
+  let rootPin: ConnPin | null = null;
   if (resolved.kind === 'net') {
     startNetId = resolved.id;
   } else if (resolved.kind === 'pin') {
-    startNetId = graph.pinById.get(resolved.id)?.netId ?? null;
+    rootPin = graph.pinById.get(resolved.id) ?? null;
+    startNetId = rootPin?.netId ?? null;
   } else {
     const comp = graph.componentById.get(resolved.id);
     if (comp && excludedIds.has(comp.id)) {
@@ -2449,29 +2489,47 @@ export function buildPowerTreeFromRail(
   const emittedEdgeKeys = new Set<string>();
   const queuedStateKeys = new Set<string>();
   interface BridgeEntry {
-    comp: ConnComponent;
+    /** Null for a white-wire jumper hop (jumperLabel set instead). */
+    comp: ConnComponent | null;
+    jumperLabel: string | null;
     fromPin: string | null;
     toPin: string | null;
+    fromPinId: string | null;
+    toPinId: string | null;
   }
   interface QueueItem {
     netId: string;
     anchorNetId: string;
     anchorDepth: number;
-    /** Ordered series components collapsed since the anchor rail. */
+    /** Ordered series elements collapsed since the anchor rail. */
     bridgeChain: BridgeEntry[];
     /** Non-V intermediate net names collapsed since the anchor rail. */
     collapsedNets: string[];
     chainTruncated: boolean;
     /** Nets on this path (ancestors + collapsed intermediates) for cycle protection. */
     pathNetIds: ReadonlySet<string>;
+    /** Copper island reached on netId; null = whole net (root /
+     *  single-island / island-unknown expansion). Visited identity
+     *  is (netId, islandIndex), so a split net reached on a second
+     *  island expands again from that island's pins. */
+    islandIndex: number | null;
+    /** Reached via jumper / downstream of one / unknown island. */
+    estimated: boolean;
+    islandUnknown: boolean;
   }
   const queue: QueueItem[] = [];
   const chainKeyOf = (chain: readonly BridgeEntry[]): string =>
-    chain.map((e) => `${e.comp.id}:${e.fromPin ?? ''}>${e.toPin ?? ''}`).join('|');
+    chain.map((e) => (e.comp
+      ? `${e.comp.id}:${e.fromPin ?? ''}>${e.toPin ?? ''}`
+      : `jumper:${e.jumperLabel ?? ''}:${e.fromPinId ?? ''}>${e.toPinId ?? ''}`))
+      .join('|');
   const enqueue = (item: QueueItem): void => {
     // A collapsed net reached via a different series chain is a distinct
     // parallel path and must expand separately; identical states dedupe.
-    const key = `${item.anchorNetId}\u0000${item.netId}\u0000${chainKeyOf(item.bridgeChain)}`;
+    // Island identity is part of the state: the same net on another
+    // copper island is a different energization.
+    const key = `${item.anchorNetId}\u0000${item.netId}`
+      + `\u0000${item.islandIndex ?? 'all'}\u0000${chainKeyOf(item.bridgeChain)}`;
     if (queuedStateKeys.has(key)) return;
     queuedStateKeys.add(key);
     queue.push(item);
@@ -2482,6 +2540,7 @@ export function buildPowerTreeFromRail(
     depth: number,
     parentNetId: string | null,
     viaComp: ConnComponent | null,
+    flags: { estimated?: boolean; viaJumperLabel?: string | null; islandUnknown?: boolean } = {},
   ): PowerTreeNode => {
     const seenLoadIds = new Set<string>();
     const seenDecapIds = new Set<string>();
@@ -2528,10 +2587,22 @@ export function buildPowerTreeFromRail(
       loadComponents: loadComponents.slice(0, 12),
       removedLoadComponents: removedLoadComponents.slice(0, 12),
       removedTerminators: [],
+      ...(flags.estimated ? { estimated: true } : {}),
+      ...(flags.viaJumperLabel ? { viaJumperLabel: flags.viaJumperLabel } : {}),
+      ...(flags.islandUnknown ? { islandUnknown: true } : {}),
     };
   };
 
-  const rootNode = makeNode(rootNet, 0, null, null);
+  // Root island: a pin root energizes only that pin's island; a
+  // net/component root is the operator asserting the rail, so the
+  // whole net (all islands) expands.
+  const rootIsland = rootPin
+    ? islandOfPin(rootNet, rootPin)
+    : { index: null, unknown: false };
+  if (rootIsland.unknown) islandUnknownSeen = true;
+  const rootNode = makeNode(rootNet, 0, null, null, {
+    islandUnknown: rootIsland.unknown,
+  });
   shownNodes.set(rootNet.id, rootNode);
   visitedAll.add(rootNet.id);
   enqueue({
@@ -2542,6 +2613,9 @@ export function buildPowerTreeFromRail(
     collapsedNets: [],
     chainTruncated: false,
     pathNetIds: new Set([rootNet.id]),
+    islandIndex: rootIsland.index,
+    estimated: false,
+    islandUnknown: rootIsland.unknown,
   });
 
   const MAX_VISITED = voltageRailsOnly ? 220 : 80;
@@ -2554,22 +2628,157 @@ export function buildPowerTreeFromRail(
   while (queue.length > 0 && visitedAll.size < MAX_VISITED && processedStates < MAX_STATES) {
     const item = queue.shift()!;
     processedStates += 1;
-    const { netId, anchorNetId, anchorDepth, bridgeChain, collapsedNets, chainTruncated, pathNetIds } = item;
+    const {
+      netId, anchorNetId, anchorDepth, bridgeChain, collapsedNets,
+      chainTruncated, pathNetIds,
+    } = item;
     // Depth guard applies to rail hops only: a long collapsed series chain at
     // a deep anchor is bounded by POWER_TREE_CHAIN_CAP, not by maxDepth.
     if (anchorDepth >= maxDepth) continue;
     const net = graph.netById.get(netId);
     if (!net) continue;
 
+    /**
+     * May expansion leave this net through `pin`? In island-aware
+     * mode a pin known to sit on a different copper island than the
+     * one reached must not leak energization across the split;
+     * unknown membership is allowed but flags the hop estimated.
+     */
+    const pinGate = (pin: ConnPin): { allowed: boolean; unknown: boolean } => {
+      if (!islandAware || item.islandIndex === null) {
+        return { allowed: true, unknown: item.islandUnknown };
+      }
+      const m = islandOfPin(net, pin);
+      if (m.unknown) return { allowed: true, unknown: true };
+      return { allowed: m.index === item.islandIndex, unknown: false };
+    };
+
+    /** Shared hop handling for component and jumper bridges. */
+    const hop = (
+      entry: BridgeEntry,
+      nextNet: ConnNet,
+      exitPin: ConnPin,
+      hopUnknown: boolean,
+    ): void => {
+      const arrival = islandOfPin(nextNet, exitPin);
+      const estimated = item.estimated
+        || entry.jumperLabel !== null || hopUnknown || arrival.unknown;
+      if (hopUnknown || arrival.unknown) islandUnknownSeen = true;
+      if (entry.jumperLabel !== null) jumperHopSeen = true;
+      const nextChain = [...bridgeChain, entry];
+      const isVoltage = !voltageRailsOnly || isVoltageSupplyRailName(nextNet.name);
+      if (isVoltage) {
+        // Edge emission is separate from BFS expansion: a parallel path into
+        // an already-shown rail still emits its own edge. Expansion is
+        // keyed by (net, island): a rail already shown but reached on a
+        // new island expands again from that island's pins.
+        const edgeKey = `${anchorNetId}\u0000${nextNet.id}\u0000${chainKeyOf(nextChain)}`;
+        if (emittedEdgeKeys.has(edgeKey)) return;
+        const firstDiscovery = !shownNodes.has(nextNet.id);
+        if (firstDiscovery && shownNodes.size >= MAX_SHOWN) return;
+        emittedEdgeKeys.add(edgeKey);
+        visitedAll.add(nextNet.id);
+        const keptChain = nextChain.slice(0, POWER_TREE_CHAIN_CAP);
+        const viaComponents: PowerTreeViaComponent[] = keptChain
+          .filter((e) => e.comp !== null)
+          .map((e) => ({
+            componentId: e.comp!.id,
+            refDes: e.comp!.refDes,
+            partNumber: e.comp!.partNumber,
+            role: classifyPowerComponentRole(e.comp!),
+            fromPin: e.fromPin,
+            toPin: e.toPin,
+          }));
+        const jumperEntry = keptChain.find((e) => e.jumperLabel !== null);
+        const viaJumperLabel = jumperEntry?.jumperLabel ?? null;
+        const pinKeyOf = (pinId: string | null): string | null =>
+          (pinId ? graph.pinById.get(pinId)?.key ?? null : null);
+        const first = viaComponents[0];
+        edges.push({
+          fromNetId: anchorNetId,
+          toNetId: nextNet.id,
+          componentId: first?.componentId ?? '',
+          refDes: first?.refDes ?? viaJumperLabel ?? '',
+          partNumber: first?.partNumber ?? '',
+          role: first?.role ?? 'other',
+          viaComponents,
+          collapsedNetNames: collapsedNets.slice(0, POWER_TREE_CHAIN_CAP),
+          chainTruncated: chainTruncated || nextChain.length > POWER_TREE_CHAIN_CAP,
+          ...(viaJumperLabel ? {
+            viaJumperLabel,
+            viaJumperFromPinKey: pinKeyOf(jumperEntry?.fromPinId ?? null),
+            viaJumperToPinKey: pinKeyOf(jumperEntry?.toPinId ?? null),
+          } : {}),
+          ...(estimated ? { estimated: true } : {}),
+        });
+        if (firstDiscovery) {
+          const parentNode = shownNodes.get(anchorNetId);
+          const childNode = makeNode(
+            nextNet, anchorDepth + 1, anchorNetId,
+            keptChain.find((e) => e.comp !== null)?.comp ?? null,
+            {
+              estimated,
+              viaJumperLabel,
+              islandUnknown: hopUnknown || arrival.unknown,
+            },
+          );
+          shownNodes.set(nextNet.id, childNode);
+          if (parentNode && !parentNode.childrenNetIds.includes(nextNet.id)) {
+            parentNode.childrenNetIds.push(nextNet.id);
+          }
+        } else if (!estimated) {
+          // A later proven arrival upgrades an estimated node flag;
+          // downstream nodes already emitted stay estimated
+          // (conservative — never the reverse).
+          const existing = shownNodes.get(nextNet.id);
+          if (existing?.estimated) existing.estimated = false;
+        }
+        enqueue({
+          netId: nextNet.id,
+          anchorNetId: nextNet.id,
+          anchorDepth: anchorDepth + 1,
+          bridgeChain: [],
+          collapsedNets: [],
+          chainTruncated: false,
+          pathNetIds: new Set([...pathNetIds, nextNet.id]),
+          islandIndex: arrival.index,
+          estimated,
+          islandUnknown: hopUnknown || arrival.unknown,
+        });
+      } else {
+        // Collapse the intermediate non-V net: append the element and net
+        // name to the chain and keep BFS anchored at the last shown rail.
+        // Beyond the cap, traversal continues but the chain is flagged
+        // truncated and only the first POWER_TREE_CHAIN_CAP elements emit.
+        visitedAll.add(nextNet.id);
+        const truncated = chainTruncated || nextChain.length > POWER_TREE_CHAIN_CAP;
+        enqueue({
+          netId: nextNet.id,
+          anchorNetId,
+          anchorDepth,
+          bridgeChain: truncated ? nextChain.slice(0, POWER_TREE_CHAIN_CAP) : nextChain,
+          collapsedNets: [...collapsedNets, nextNet.name].slice(0, POWER_TREE_CHAIN_CAP),
+          chainTruncated: truncated,
+          pathNetIds: new Set([...pathNetIds, nextNet.id]),
+          islandIndex: arrival.index,
+          estimated,
+          islandUnknown: hopUnknown || arrival.unknown,
+        });
+      }
+    };
+
     // Collect unique power-path components attached to this net, keeping the
-    // first pin each component presents on this net as its entry pin.
-    const entryPinByComp = new Map<string, string>();
+    // first island-allowed pin each component presents as its entry pin.
+    const entryPinByComp = new Map<string, { pin: ConnPin; unknown: boolean }>();
     for (const pid of net.pinIds) {
       const pin = graph.pinById.get(pid);
       if (!pin || entryPinByComp.has(pin.componentId)) continue;
-      entryPinByComp.set(pin.componentId, pin.number);
+      const gate = pinGate(pin);
+      if (!gate.allowed) continue;
+      entryPinByComp.set(pin.componentId, { pin, unknown: gate.unknown });
     }
-    for (const [compId, fromPin] of entryPinByComp) {
+    for (const [compId, entryInfo] of entryPinByComp) {
+      const fromPin = entryInfo.pin.number;
       const comp = graph.componentById.get(compId);
       if (!comp || !isPowerPathComponent(comp)) continue;
       if (excludedIds.has(comp.id)) {
@@ -2615,76 +2824,66 @@ export function buildPowerTreeFromRail(
         if (pathNetIds.has(nextNet.id)) continue;
         // Dedupe the same component traversed through the same pins; the same
         // component through genuinely different pins may appear again.
-        if (bridgeChain.some((e) => e.comp.id === comp.id && e.fromPin === fromPin && e.toPin === cPin.number)) continue;
+        if (bridgeChain.some((e) => e.comp?.id === comp.id && e.fromPin === fromPin && e.toPin === cPin.number)) continue;
+        hop(
+          {
+            comp, jumperLabel: null, fromPin, toPin: cPin.number,
+            fromPinId: entryInfo.pin.id, toPinId: cPin.id,
+          },
+          nextNet, cPin, entryInfo.unknown,
+        );
+      }
+    }
 
-        const entry: BridgeEntry = { comp, fromPin, toPin: cPin.number };
-        const nextChain = [...bridgeChain, entry];
-        const isVoltage = !voltageRailsOnly || isVoltageSupplyRailName(nextNet.name);
-        if (isVoltage) {
-          // Edge emission is separate from BFS expansion: a parallel path into
-          // an already-shown rail still emits its own edge, but the rail node
-          // is created/expanded only on first discovery.
-          const edgeKey = `${anchorNetId}\u0000${nextNet.id}\u0000${chainKeyOf(nextChain)}`;
-          if (emittedEdgeKeys.has(edgeKey)) continue;
-          const firstDiscovery = !shownNodes.has(nextNet.id);
-          if (firstDiscovery && shownNodes.size >= MAX_SHOWN) continue;
-          emittedEdgeKeys.add(edgeKey);
-          visitedAll.add(nextNet.id);
-          const keptChain = nextChain.slice(0, POWER_TREE_CHAIN_CAP);
-          const viaComponents: PowerTreeViaComponent[] = keptChain.map((e) => ({
-            componentId: e.comp.id,
-            refDes: e.comp.refDes,
-            partNumber: e.comp.partNumber,
-            role: classifyPowerComponentRole(e.comp),
-            fromPin: e.fromPin,
-            toPin: e.toPin,
-          }));
-          const first = viaComponents[0];
-          edges.push({
-            fromNetId: anchorNetId,
-            toNetId: nextNet.id,
-            componentId: first.componentId,
-            refDes: first.refDes,
-            partNumber: first.partNumber,
-            role: first.role,
-            viaComponents,
-            collapsedNetNames: collapsedNets.slice(0, POWER_TREE_CHAIN_CAP),
-            chainTruncated: chainTruncated || nextChain.length > POWER_TREE_CHAIN_CAP,
-          });
-          if (firstDiscovery) {
-            const parentNode = shownNodes.get(anchorNetId);
-            const childNode = makeNode(nextNet, anchorDepth + 1, anchorNetId, keptChain[0].comp);
-            shownNodes.set(nextNet.id, childNode);
-            if (parentNode && !parentNode.childrenNetIds.includes(nextNet.id)) {
-              parentNode.childrenNetIds.push(nextNet.id);
-            }
-            enqueue({
-              netId: nextNet.id,
-              anchorNetId: nextNet.id,
-              anchorDepth: anchorDepth + 1,
-              bridgeChain: [],
-              collapsedNets: [],
-              chainTruncated: false,
-              pathNetIds: new Set([...pathNetIds, nextNet.id]),
-            });
-          }
-        } else {
-          // Collapse the intermediate non-V net: append the component and net
-          // name to the chain and keep BFS anchored at the last shown rail.
-          // Beyond the cap, traversal continues but the chain is flagged
-          // truncated and only the first POWER_TREE_CHAIN_CAP elements emit.
-          visitedAll.add(nextNet.id);
-          const truncated = chainTruncated || nextChain.length > POWER_TREE_CHAIN_CAP;
+    // White-wire jumpers leaving this net (either direction). Bare
+    // pads of removed components bridge fine; no component-internal
+    // traversal is involved. A jumper landing on another island of
+    // the same net energizes that island (estimated) without a
+    // self-edge; a jumper to a net already on this path is a cycle.
+    for (const jumper of jumpers) {
+      for (const [srcId, dstId] of [
+        [jumper.fromPinId, jumper.toPinId],
+        [jumper.toPinId, jumper.fromPinId],
+      ] as const) {
+        const srcPin = graph.pinById.get(srcId);
+        const dstPin = graph.pinById.get(dstId);
+        if (!srcPin || !dstPin || srcPin.netId !== netId || !dstPin.netId) continue;
+        const gate = pinGate(srcPin);
+        if (!gate.allowed) continue;
+        if (bridgeChain.some((e) => e.jumperLabel === jumper.label
+          && e.fromPinId === srcId && e.toPinId === dstId)) continue;
+        const entry: BridgeEntry = {
+          comp: null, jumperLabel: jumper.label,
+          fromPin: srcPin.number, toPin: dstPin.number,
+          fromPinId: srcId, toPinId: dstId,
+        };
+        if (dstPin.netId === netId) {
+          // Whole net already energized (net/component root): the
+          // same-net jumper adds nothing.
+          if (item.islandIndex === null && !item.islandUnknown) continue;
+          const arrival = islandOfPin(net, dstPin);
+          if (arrival.index !== null && arrival.index === item.islandIndex) continue;
+          jumperHopSeen = true;
+          if (gate.unknown || arrival.unknown) islandUnknownSeen = true;
           enqueue({
-            netId: nextNet.id,
+            netId,
             anchorNetId,
             anchorDepth,
-            bridgeChain: truncated ? nextChain.slice(0, POWER_TREE_CHAIN_CAP) : nextChain,
-            collapsedNets: [...collapsedNets, nextNet.name].slice(0, POWER_TREE_CHAIN_CAP),
-            chainTruncated: truncated,
-            pathNetIds: new Set([...pathNetIds, nextNet.id]),
+            bridgeChain,
+            collapsedNets,
+            chainTruncated,
+            pathNetIds,
+            islandIndex: arrival.index,
+            estimated: true,
+            islandUnknown: gate.unknown || arrival.unknown,
           });
+          continue;
         }
+        if (pathNetIds.has(dstPin.netId)) continue;
+        const nextNet = graph.netById.get(dstPin.netId);
+        if (!nextNet || nextNet.netClass === 'ground'
+          || nextNet.netClass === 'no-connect') continue;
+        hop(entry, nextNet, dstPin, gate.unknown);
       }
     }
   }
@@ -2695,6 +2894,17 @@ export function buildPowerTreeFromRail(
     ? ` WHAT-IF: ${removedTerminators.length} removed series part(s) `
       + `(${removedTerminators.map((t) => t.refDes).join(', ')}) stop expansion; downstream rails unpowered.`
     : '';
+  const jumperNote = jumperHopSeen
+    ? ' WHAT-IF: white-wire jumper(s) assumed (estimated) — rails reached '
+      + 'through them are not as-built energized.'
+      + (islandUnknownSeen
+        ? ' Copper-island membership was unknown for some hops '
+          + '(island-unknown caveat); those expansions assumed the whole net.'
+        : '')
+    : islandUnknownSeen
+      ? ' Copper-island membership was unknown for some hops '
+        + '(island-unknown caveat); those expansions assumed the whole net.'
+      : '';
   return {
     found: true,
     rootLabel: rootNet.name,
@@ -2705,7 +2915,7 @@ export function buildPowerTreeFromRail(
     removedTerminators,
     note: (voltageRailsOnly
       ? `Expanded ${nodes.length} supply voltage rail(s) and ${edges.length} hop(s) from ${rootNet.name}${hiddenCount ? ` (${hiddenCount} non-V intermediate net(s) collapsed)` : ''}.`
-      : `Expanded ${nodes.length} rail(s) and ${edges.length} power-element hop(s) from ${rootNet.name} (GND, capacitors, and >20-pin ICs excluded as pass-throughs).`) + whatIfNote,
+      : `Expanded ${nodes.length} rail(s) and ${edges.length} power-element hop(s) from ${rootNet.name} (GND, capacitors, and >20-pin ICs excluded as pass-throughs).`) + whatIfNote + jumperNote,
   };
 }
 

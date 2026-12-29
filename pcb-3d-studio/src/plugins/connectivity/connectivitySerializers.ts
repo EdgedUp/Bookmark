@@ -1,8 +1,40 @@
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import type { ConnectivityGraph, PowerTreeEdge, PowerTreeResult } from './connectivity';
 import { formatPowerTreeReport } from './powerTree';
+import { whatIfBanner } from '../bom/virtualDepop';
 
-export interface ExportOptions { boardName?: string; redact?: boolean }
+export interface ExportOptions {
+  boardName?: string;
+  redact?: boolean;
+  /** Virtually removed refDes for the WHAT-IF banner (scrubbed to
+   *  counts only when redacted: the banner is rebuilt from counts). */
+  removedRefDes?: readonly string[];
+  /** Resolved white-wire what-if jumpers assumed (toggle ON). */
+  jumperCount?: number;
+}
+
+/**
+ * WHAT-IF banner for power-tree exports. Redacted: refDes list is
+ * dropped wholesale (fail closed — counts preserved, identities
+ * scrubbed); unredacted: full banner like BOM/snapshot exports.
+ */
+function powerTreeBanner(opts: ExportOptions): string | null {
+  const removed = opts.removedRefDes ?? [];
+  const jumpers = opts.jumperCount ?? 0;
+  if (opts.redact) {
+    const parts: string[] = [];
+    if (removed.length > 0) {
+      parts.push(`${removed.length} component(s) virtually removed`);
+    }
+    if (jumpers > 0) {
+      parts.push(`${jumpers} white-wire jumper(s) assumed (estimated)`);
+    }
+    return parts.length
+      ? `WHAT-IF: ${parts.join(', ')} — not the as-built board`
+      : null;
+  }
+  return whatIfBanner(removed, jumpers);
+}
 
 function naturalCompare(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
@@ -196,6 +228,9 @@ function redactPowerTree(graph: ConnectivityGraph, tree: PowerTreeResult, redact
     nodes: tree.nodes.map((n) => ({
       ...n,
       netName: safeNet(n.netName),
+      // Jumper labels embed mod identity; replace wholesale. The
+      // estimated flag and banner jumper count survive redaction.
+      viaJumperLabel: n.viaJumperLabel ? 'what-if jumper' : n.viaJumperLabel,
       viaComponentId: n.viaComponentRef ? safeRef(n.viaComponentRef) : null,
       viaComponentRef: n.viaComponentRef ? safeRef(n.viaComponentRef) : null,
       viaComponentPart: n.viaComponentPart ? 'REDACTED' : n.viaComponentPart,
@@ -210,6 +245,8 @@ function redactPowerTree(graph: ConnectivityGraph, tree: PowerTreeResult, redact
         componentId: safeRef(t.refDes),
         refDes: safeRef(t.refDes),
         partNumber: t.partNumber ? 'REDACTED' : t.partNumber,
+        // Raw net id embeds the net name (net/1.8V): scrub it too.
+        fromNetId: safeNet(graph.netById.get(t.fromNetId)?.name ?? t.fromNetName),
         fromNetName: safeNet(t.fromNetName),
         downstreamNetNames: t.downstreamNetNames.map((name) => safeNet(name)),
       })),
@@ -219,13 +256,22 @@ function redactPowerTree(graph: ConnectivityGraph, tree: PowerTreeResult, redact
       componentId: safeRef(t.refDes),
       refDes: safeRef(t.refDes),
       partNumber: t.partNumber ? 'REDACTED' : t.partNumber,
+      // Raw net id embeds the net name (net/1.8V): scrub it too.
+      fromNetId: safeNet(graph.netById.get(t.fromNetId)?.name ?? t.fromNetName),
       fromNetName: safeNet(t.fromNetName),
       downstreamNetNames: t.downstreamNetNames.map((name) => safeNet(name)),
     })),
     edges: tree.edges.map((e) => ({
       ...e,
-      componentId: safeRef(e.refDes),
-      refDes: safeRef(e.refDes),
+      // Pure jumper hop: refDes carries the jumper label, which is
+      // not a component refDes — scrub it like the label itself.
+      componentId: e.viaJumperLabel && e.viaComponents.length === 0
+        ? 'REDACTED' : safeRef(e.refDes),
+      refDes: e.viaJumperLabel && e.viaComponents.length === 0
+        ? 'what-if jumper' : safeRef(e.refDes),
+      viaJumperLabel: e.viaJumperLabel ? 'what-if jumper' : e.viaJumperLabel,
+      viaJumperFromPinKey: e.viaJumperFromPinKey ? 'REDACTED' : e.viaJumperFromPinKey,
+      viaJumperToPinKey: e.viaJumperToPinKey ? 'REDACTED' : e.viaJumperToPinKey,
       partNumber: e.partNumber ? 'REDACTED' : e.partNumber,
       viaComponents: e.viaComponents.map((c) => ({
         ...c,
@@ -246,7 +292,9 @@ export function serializePowerTreeReport(
   tree: PowerTreeResult,
   opts: ExportOptions = {},
 ): string {
-  return formatPowerTreeReport(redactPowerTree(graph, tree, Boolean(opts.redact)));
+  const banner = powerTreeBanner(opts);
+  const report = formatPowerTreeReport(redactPowerTree(graph, tree, Boolean(opts.redact)));
+  return banner ? `${banner}\n${report}` : report;
 }
 
 /**
@@ -269,9 +317,13 @@ export function serializePowerTreeCsv(
   const header = [
     'Depth', 'Rail Net', 'Via Component', 'Role', 'Via Chain', 'Collapsed Nets',
     'Chain Truncated', 'Pins', 'Vias', 'Decaps', 'Decaps Total', 'Copper (mm)', 'Layers', 'Top Loads',
-    'What-If Removed Terminators',
+    'What-If Removed Terminators', 'Via Jumper', 'Estimated',
   ];
-  const lines = [header.map(escapeCsvCell).join(',')];
+  const banner = powerTreeBanner(opts);
+  const lines = [
+    ...(banner ? [`# ${banner}`] : []),
+    header.map(escapeCsvCell).join(','),
+  ];
   for (const n of t.nodes) {
     const edgesIn = incoming.get(n.netId) ?? [];
     const rows: Array<PowerTreeEdge | null> = edgesIn.length ? edgesIn : [null];
@@ -292,6 +344,8 @@ export function serializePowerTreeCsv(
         n.layers.join('/'),
         n.loadComponents.slice(0, 8).map((c) => c.refDes).join(' '),
         (n.removedTerminators ?? []).map((t) => t.refDes).join(' '),
+        e?.viaJumperLabel ?? n.viaJumperLabel ?? '',
+        (e?.estimated ?? n.estimated) ? 'YES' : 'NO',
       ].map(escapeCsvCell).join(','));
     }
   }
@@ -317,6 +371,7 @@ export function serializePowerTreeJson(
     board: r.board(opts.boardName ?? ''),
     exportedAt: new Date().toISOString(),
     redacted: redact,
+    whatIfBanner: powerTreeBanner(opts),
     rootLabel: t.rootLabel,
     rootNetId: t.rootNetId ? netLabel(t.rootNetId) : null,
     maxDepth: t.maxDepth,
@@ -341,6 +396,9 @@ export function serializePowerTreeJson(
       loadComponents: n.loadComponents,
       removedLoadComponents: n.removedLoadComponents ?? [],
       removedTerminators: n.removedTerminators ?? [],
+      estimated: Boolean(n.estimated),
+      viaJumperLabel: n.viaJumperLabel ?? null,
+      islandUnknown: Boolean(n.islandUnknown),
     })),
     removedTerminators: t.removedTerminators ?? [],
     edges: t.edges.map((e) => ({
@@ -353,6 +411,10 @@ export function serializePowerTreeJson(
       viaComponents: e.viaComponents,
       collapsedNetNames: e.collapsedNetNames,
       chainTruncated: e.chainTruncated,
+      viaJumperLabel: e.viaJumperLabel ?? null,
+      viaJumperFromPinKey: e.viaJumperFromPinKey ?? null,
+      viaJumperToPinKey: e.viaJumperToPinKey ?? null,
+      estimated: Boolean(e.estimated),
     })),
   };
   return JSON.stringify(payload, null, 2);

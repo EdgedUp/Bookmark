@@ -34,6 +34,10 @@ export interface PowerTreeModalProps {
   onExportRailSnapshot?: (netId: string, netName: string) => void;
   /** Snapshot export in flight: Export Snapshot is busy/disabled. */
   snapshotExporting?: boolean;
+  /** Virtually removed refDes for the WHAT-IF banner on exports. */
+  removedRefDes?: readonly string[];
+  /** Resolved white-wire what-if jumpers assumed (toggle ON). */
+  jumperCount?: number;
 }
 
 function nodeColors(node: PowerTreeNode): { fill: string; stroke: string; badge: string } {
@@ -67,6 +71,8 @@ export function PowerTreeModal({
   onRouteRail,
   onExportRailSnapshot,
   snapshotExporting = false,
+  removedRefDes = [],
+  jumperCount = 0,
 }: PowerTreeModalProps) {
   const [zoom, setZoom] = useState(1);
   const [search, setSearch] = useState('');
@@ -229,7 +235,7 @@ export function PowerTreeModal({
 
   const handleExportCsv = () => {
     downloadTextFile(
-      serializePowerTreeCsv(graph, tree, { redact: effectiveRedact }),
+      serializePowerTreeCsv(graph, tree, { redact: effectiveRedact, removedRefDes, jumperCount }),
       `${exportStem}-rails.csv`,
       'text/csv;charset=utf-8',
       exportPolicy,
@@ -238,7 +244,7 @@ export function PowerTreeModal({
 
   const handleExportJson = () => {
     downloadTextFile(
-      serializePowerTreeJson(graph, tree, { redact: effectiveRedact }),
+      serializePowerTreeJson(graph, tree, { redact: effectiveRedact, removedRefDes, jumperCount }),
       `${exportStem}-tree.json`,
       'application/json',
       exportPolicy,
@@ -295,7 +301,7 @@ export function PowerTreeModal({
             </button>
             <button
               type="button"
-              onClick={() => onCopy(serializePowerTreeReport(graph, tree, { redact: effectiveRedact }))}
+              onClick={() => onCopy(serializePowerTreeReport(graph, tree, { redact: effectiveRedact, removedRefDes, jumperCount }))}
               className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
             >
               <Copy className="h-3 w-3" /> Copy
@@ -384,6 +390,20 @@ export function PowerTreeModal({
           </div>
         )}
 
+        {(removedRefDes.length > 0 || jumperCount > 0) && (
+          <div data-testid="power-tree-whatif-banner"
+            className="border-b border-fuchsia-800/60 bg-fuchsia-950/40 px-3 py-1.5 text-[11px] text-fuchsia-200">
+            WHAT-IF: {[
+              removedRefDes.length > 0
+                ? `${removedRefDes.length} component(s) virtually removed (${removedRefDes.slice(0, 12).join(', ')})`
+                : '',
+              jumperCount > 0
+                ? `${jumperCount} white-wire jumper(s) assumed (estimated)`
+                : '',
+            ].filter(Boolean).join(', ')} — not the as-built board
+          </div>
+        )}
+
         {/* Scrollable Diagram Canvas */}
         <div
           ref={scrollRef}
@@ -419,7 +439,8 @@ export function PowerTreeModal({
                   <path
                     d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`}
                     fill="none"
-                    stroke="#f59e0b"
+                    stroke={e.viaJumperLabel ? '#e879f9' : '#f59e0b'}
+                    strokeDasharray={e.viaJumperLabel ? '5 3' : undefined}
                     strokeOpacity={0.75}
                     strokeWidth={1.8}
                   />
@@ -427,7 +448,7 @@ export function PowerTreeModal({
                   {(() => {
                     const pill = powerTreePillSegments(e, 26);
                     const pillW = Math.max(48, Math.min(150, pill.label.length * 5.8 + 12));
-                    const truncated = pill.label !== e.viaComponents.map((c) => c.refDes).join(' → ');
+                    const truncated = pill.label !== [...e.viaComponents.map((c) => c.refDes), ...(e.viaJumperLabel ? [`${e.viaJumperLabel} (jumper)`] : [])].join(' → ');
                     return (
                       <g>
                         <title>{pill.title}</title>
@@ -453,7 +474,7 @@ export function PowerTreeModal({
                           {truncated ? (
                             <tspan
                               className="cursor-pointer"
-                              onClick={() => onStep('component', e.componentId, e.refDes)}
+                              onClick={() => e.componentId && onStep('component', e.componentId, e.refDes)}
                             >
                               {pill.label}
                             </tspan>
@@ -467,8 +488,11 @@ export function PowerTreeModal({
                                 {c.refDes}
                               </tspan>
                             </tspan>
-                          ))}
-                        </text>
+                                  ))}
+                          {!truncated && e.viaJumperLabel && (
+                            <tspan fill="#f0abfc">{e.viaComponents.length > 0 ? ' → ' : ''}{e.viaJumperLabel} (jumper)</tspan>
+                          )}
+                          </text>
                       </g>
                     );
                   })()}
@@ -513,7 +537,8 @@ export function PowerTreeModal({
                     height={layout.nodeH}
                     rx={6}
                     fill={c.fill}
-                    stroke={isSelected ? '#ffffff' : c.stroke}
+                    stroke={isSelected ? '#ffffff' : n.estimated ? '#e879f9' : c.stroke}
+                    strokeDasharray={n.estimated ? '5 3' : undefined}
                     strokeWidth={isSelected ? 2.2 : 1.3}
                   />
                   <text
@@ -569,6 +594,13 @@ export function PowerTreeModal({
         {selectedNode && (
           <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 bg-slate-950 px-3 py-2 text-[11px] text-slate-300">
             <span className="font-mono font-semibold text-cyan-300">{selectedNode.netName}</span>
+            {selectedNode.estimated && (
+              <span data-testid="power-tree-estimated-badge"
+                className="rounded border border-fuchsia-600/70 bg-fuchsia-950/60 px-1 py-px font-mono text-[9px] text-fuchsia-200"
+                title={`Estimated energization${selectedNode.viaJumperLabel ? ` via white-wire jumper ${selectedNode.viaJumperLabel}` : ''}${selectedNode.islandUnknown ? '; copper-island membership unknown' : ''} — not as-built`}>
+                estimated{selectedNode.viaJumperLabel ? ` via ${selectedNode.viaJumperLabel}` : ''}{selectedNode.islandUnknown ? ' · island unknown' : ''}
+              </span>
+            )}
             {(() => {
               const incoming = tree.edges.filter((e) => e.toNetId === selectedNode.netId);
               if (incoming.length) {

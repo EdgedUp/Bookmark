@@ -145,6 +145,9 @@ export const ROUTE_OVERLAY_FALLBACK_COLOR = '#94a3b8';
 /** Open-rail marker tint: neutral slate (never the amber warning /
  *  progress-end tint) — an open-ended rail is expected, not a defect. */
 export const ROUTE_OVERLAY_OPEN_RAIL_COLOR = ROUTE_OVERLAY_FALLBACK_COLOR;
+/** White-wire what-if jumper tint: distinct fuchsia, dashed with
+ *  endpoint rings — never reads as copper, fallback, or warning. */
+export const ROUTE_OVERLAY_JUMPER_COLOR = '#e879f9';
 
 /** Pour hops carry an electrical equivalent width (often tens of mm);
  *  the drawn ribbon is capped slender regardless — visual only, the
@@ -158,7 +161,7 @@ export const CHEVRON_MAX_SIZE_MM = 0.55;
 
 export type CopperPathVisualKind =
   | 'trace' | 'via' | 'pour' | 'viaPour' | 'pad' | 'contact'
-  | 'component-hop' | 'fallback-chord';
+  | 'component-hop' | 'fallback-chord' | 'virtual-jumper';
 
 /**
  * Shared visual half-width for signal hops and route segments.
@@ -1438,13 +1441,15 @@ export function buildCopperPathOverlayMesh(
   const dashedRibbon = (
     ax: number, ay: number, bx: number, by: number,
     halfWidthMm: number, heightMm: number, c: Color,
-    pattern: 'pour' | 'fallback' = 'pour',
+    pattern: 'pour' | 'fallback' | 'jumper' = 'pour',
   ) => {
     const len = Math.hypot(bx - ax, by - ay);
     if (len < 1e-9) { disc(ax, ay, halfWidthMm, heightMm, c, 10); return; }
     const pourPattern = pourDashPatternMm(halfWidthMm);
-    let dashMm = pattern === 'pour' ? pourPattern.dashMm : 0.9;
-    let gapMm = pattern === 'pour' ? pourPattern.gapMm : 1.15;
+    let dashMm = pattern === 'pour' ? pourPattern.dashMm
+      : pattern === 'jumper' ? 0.7 : 0.9;
+    let gapMm = pattern === 'pour' ? pourPattern.gapMm
+      : pattern === 'jumper' ? 0.55 : 1.15;
     // Bound triangles at 240 dashes without truncating the hop: a
     // long narrow pour/fallback hop scales dash+gap period up so the
     // same 240 dashes span the full length (dash:gap ratio kept).
@@ -1740,11 +1745,13 @@ export function buildCopperPathOverlayMesh(
    *  warning/fallback route never starts/ends in progress tint. */
   const routeSegmentColor = (
     leg: RouteOverlayLeg, seg: RouteOverlayLeg['segments'][number], legIdx: number,
-  ): Color => (seg.tintOverride === 'warning' || leg.tintOverride === 'warning'
-    ? new Color(ROUTE_OVERLAY_WARNING_COLOR)
-    : seg.kind === 'fallback-chord'
-      ? new Color(ROUTE_OVERLAY_FALLBACK_COLOR)
-      : progressColor(legIdx));
+  ): Color => (seg.kind === 'virtual-jumper'
+    ? new Color(ROUTE_OVERLAY_JUMPER_COLOR)
+    : seg.tintOverride === 'warning' || leg.tintOverride === 'warning'
+      ? new Color(ROUTE_OVERLAY_WARNING_COLOR)
+      : seg.kind === 'fallback-chord'
+        ? new Color(ROUTE_OVERLAY_FALLBACK_COLOR)
+        : progressColor(legIdx));
   /** Open-rail fallback chord with exactly one known pin endpoint
    *  (seg.from xor seg.to): no chord can be drawn, so a marker ring
    *  at the known pin stands in for the step. */
@@ -1855,6 +1862,19 @@ export function buildCopperPathOverlayMesh(
           dashedRibbon(from.x, from.y, to.x, to.y, halfWidth, heightMm, color, 'pour');
           segmentChevrons(from.x, from.y, to.x, to.y, halfWidth, heightMm, color);
           recordPickSegment(leg.legId, seg.segmentIndex, from.x, from.y, heightMm, to.x, to.y, heightMm);
+        } else if (seg.kind === 'virtual-jumper') {
+          // Dashed fuchsia chord + endpoint rings at both pads.
+          // Ghost-consistent: hidden-layer jumpers keep the ghosted
+          // tint (color already muted above) and stay pickable —
+          // chord and both rings record pick segments.
+          dashedRibbon(from.x, from.y, to.x, to.y,
+            Math.max(halfWidth, 0.09), heightMm, color, 'jumper');
+          segmentChevrons(from.x, from.y, to.x, to.y, halfWidth, heightMm, color);
+          ring(from.x, from.y, 0.42, heightMm, color);
+          ring(to.x, to.y, 0.42, heightMm, color);
+          recordPickSegment(leg.legId, seg.segmentIndex, from.x, from.y, heightMm, to.x, to.y, heightMm);
+          recordPickSegment(leg.legId, seg.segmentIndex, from.x, from.y, heightMm, from.x, from.y, heightMm);
+          recordPickSegment(leg.legId, seg.segmentIndex, to.x, to.y, heightMm, to.x, to.y, heightMm);
         } else if (seg.kind === 'fallback-chord') {
           dashedRibbon(from.x, from.y, to.x, to.y,
             Math.max(halfWidth, 0.08), heightMm, color, 'fallback');
@@ -1878,6 +1898,7 @@ export function buildCopperPathOverlayMesh(
     const firstSeg = firstLeg.segments[0];
     const lastSeg = lastLeg.segments[lastLeg.segments.length - 1];
     if (firstSeg?.from && !isOpenRailSingle(firstSeg)
+      && firstSeg.kind !== 'virtual-jumper'
       && !planeHopOf(firstSeg.planeHop)) {
       const rangeStart = positions.length / 3;
       const base = routeSegmentColor(firstLeg, firstSeg, 0);
@@ -1890,6 +1911,7 @@ export function buildCopperPathOverlayMesh(
       recordRange(firstLeg.legId, -1, rangeStart, c);
     }
     if (lastSeg?.to && !isOpenRailSingle(lastSeg)
+      && lastSeg.kind !== 'virtual-jumper'
       && !planeHopOf(lastSeg.planeHop)) {
       const rangeStart = positions.length / 3;
       const base = routeSegmentColor(lastLeg, lastSeg, routeLegs.length - 1);

@@ -55,6 +55,7 @@ import { planeHopKey } from '../signals/planeFill';
 import { GraphTab, NetsTab, type SortKey } from './ConnectivitySubTabs';
 import { PowerTreeModal } from './PowerTreeModal';
 import { hasActivePowerTree, virtualDepopImpactSummary } from '../bom/virtualDepop';
+import type { VirtualJumper } from '../rework/reworkJumperSync';
 import {
   planRailSnapshotExport, railRouteSelectionKey, waitForRailRouteReady,
 } from './powerTreeRailActions';
@@ -110,6 +111,10 @@ export interface ConnectivityPanelProps {
   /** Virtually removed (what-if) component ids; banned on query. */
   removedComponentIds?: ReadonlySet<string>;
   removedRefDes?: readonly string[];
+  /** Resolved white-wire what-if jumpers (Stage 3B toggle ON in App);
+   *  empty/absent = as-built queries. Identity change re-derives
+   *  the active path/tree on the main thread like depop does. */
+  virtualJumpers?: readonly VirtualJumper[];
 }
 
 type TabId = 'nets' | 'graph' | 'path' | 'checks' | 'saved';
@@ -658,6 +663,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         depthMode: routeDepthMode,
         exportedAtIso,
         removedRefDes: props.removedRefDes ?? [],
+        jumperCount: props.virtualJumpers?.length ?? 0,
       });
       await exportRouteSnapshot({
         model,
@@ -1011,9 +1017,9 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     if (!pathFrom.trim() || !pathTo.trim()) return;
     clearRouteOverlay();
     if (pathMode === 'power') {
-      setPathResults(findPowerRailPaths(graph, pathFrom, pathTo, 3, { removedComponentIds: props.removedComponentIds }));
+      setPathResults(findPowerRailPaths(graph, pathFrom, pathTo, 3, { removedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers }));
     } else {
-      setPathResults(findAlternatePaths(graph, pathFrom, pathTo, 3, { avoidPowerGround: avoidRails, removedComponentIds: props.removedComponentIds }));
+      setPathResults(findAlternatePaths(graph, pathFrom, pathTo, 3, { avoidPowerGround: avoidRails, removedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers }));
     }
   };
 
@@ -1022,7 +1028,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     if (!root) return;
     clearRouteOverlay();
     if (rootOverride) setPathFrom(rootOverride);
-    setPowerTree(buildPowerTreeFromRail(graph, root, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds }));
+    setPowerTree(buildPowerTreeFromRail(graph, root, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers }));
   };
 
   const runAutoInputRail = () => {
@@ -1033,13 +1039,13 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       return;
     }
     setPathFrom(rail.name);
-    setPowerTree(buildPowerTreeFromRail(graph, rail.name, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds }));
+    setPowerTree(buildPowerTreeFromRail(graph, rail.name, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers }));
     onToast?.(`Auto-selected primary input rail: ${rail.name}`);
   };
 
   const runAllPowerTrees = () => {
     clearRouteOverlay();
-    const overview = buildAllPowerTrees(graph, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds });
+    const overview = buildAllPowerTrees(graph, treeDepth, { voltageRailsOnly, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers });
     setPowerTree(overview);
     if (overview.found) {
       setPowerTreeModalOpen(true);
@@ -1055,13 +1061,17 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   // is active.
   const depopSeqRef = useRef(0);
   const prevRemovedRef = useRef<ReadonlySet<string> | undefined>(props.removedComponentIds);
+  const prevJumpersRef = useRef<readonly VirtualJumper[] | undefined>(props.virtualJumpers);
   const pathStateRef = useRef({ pathResults, powerTree, pathFrom, pathTo, pathMode, avoidRails, treeDepth, voltageRailsOnly });
   pathStateRef.current = { pathResults, powerTree, pathFrom, pathTo, pathMode, avoidRails, treeDepth, voltageRailsOnly };
   useEffect(() => {
     const prev = prevRemovedRef.current;
     const next = props.removedComponentIds;
     prevRemovedRef.current = next;
-    if (prev === next) return;
+    const prevJumpers = prevJumpersRef.current;
+    const nextJumpers = props.virtualJumpers;
+    prevJumpersRef.current = nextJumpers;
+    if (prev === next && prevJumpers === nextJumpers) return;
     const seq = ++depopSeqRef.current;
     const st = pathStateRef.current;
     const hasPath = st.pathResults.length > 0 && st.pathFrom.trim() && st.pathTo.trim();
@@ -1075,9 +1085,10 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     let railsAfter: number | null = null;
     if (hasPath) {
       const results = st.pathMode === 'power'
-        ? findPowerRailPaths(graph, st.pathFrom, st.pathTo, 3, { removedComponentIds: next })
+        ? findPowerRailPaths(graph, st.pathFrom, st.pathTo, 3, { removedComponentIds: next, virtualJumpers: nextJumpers })
         : findAlternatePaths(graph, st.pathFrom, st.pathTo, 3, {
           avoidPowerGround: st.avoidRails, removedComponentIds: next,
+          virtualJumpers: nextJumpers,
         });
       if (depopSeqRef.current !== seq) return;
       pathAfter = results[0]?.found ?? false;
@@ -1088,9 +1099,11 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         || st.powerTree.rootLabel.startsWith('All Supply')
         ? buildAllPowerTrees(graph, st.treeDepth, {
           voltageRailsOnly: st.voltageRailsOnly, excludedComponentIds: next,
+          virtualJumpers: nextJumpers,
         })
         : buildPowerTreeFromRail(graph, st.powerTree.rootLabel, st.treeDepth, {
           voltageRailsOnly: st.voltageRailsOnly, excludedComponentIds: next,
+          virtualJumpers: nextJumpers,
         });
       if (depopSeqRef.current !== seq) return;
       railsAfter = tree.nodes.length;
@@ -1107,7 +1120,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.removedComponentIds, graph]);
+  }, [props.removedComponentIds, props.virtualJumpers, graph]);
 
   const highlightPathNets = (netIds: readonly string[], focusCompId?: string) => {
     if (netIds.length === 0) return;
@@ -1354,7 +1367,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               setVoltageRailsOnly(v);
               clearRouteOverlay();
               if (pathFrom.trim() && powerTree) {
-                setPowerTree(buildPowerTreeFromRail(graph, pathFrom.trim(), treeDepth, { voltageRailsOnly: v, excludedComponentIds: props.removedComponentIds }));
+                setPowerTree(buildPowerTreeFromRail(graph, pathFrom.trim(), treeDepth, { voltageRailsOnly: v, excludedComponentIds: props.removedComponentIds, virtualJumpers: props.virtualJumpers }));
               }
             }}
             powerTree={powerTree} redact={redact} onRunTree={runPowerTree}
@@ -1418,6 +1431,8 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             onRouteRail={handleRouteRail}
             onExportRailSnapshot={(netId, netName) => { void handleExportRailSnapshot(netId, netName); }}
             snapshotExporting={routeSnapshotExporting}
+            removedRefDes={props.removedRefDes ?? []}
+            jumperCount={props.virtualJumpers?.length ?? 0}
           />
         )}
         {tab === 'checks' && (

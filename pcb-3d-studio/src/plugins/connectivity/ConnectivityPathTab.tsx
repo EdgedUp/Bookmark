@@ -101,6 +101,7 @@ function RouteOverlayControls(p: PathTabProps) {
     ['plane', 'ring', PLANE_HOP_LEGEND_LABEL],
     ['fallback', 'bg-[repeating-linear-gradient(90deg,#94a3b8_0_5px,transparent_5px_11px)]', 'estimated chord'],
     ['arch', 'bg-violet-400', 'component hop (assumed)'],
+    ['jumper', 'bg-[repeating-linear-gradient(90deg,#e879f9_0_5px,transparent_5px_9px)]', 'what-if jumper (estimated)'],
     ['warning', 'bg-yellow-400', 'shortcut / capacitor warning'],
     ['ghost', 'bg-slate-500/60', 'ghosted = hidden layer'],
   ];
@@ -552,13 +553,14 @@ export function PathTab(p: PathTabProps) {
                             <path
                               d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`}
                               fill="none"
-                              stroke="#f59e0b"
+                              stroke={e.viaJumperLabel ? '#e879f9' : '#f59e0b'}
+                              strokeDasharray={e.viaJumperLabel ? '5 3' : undefined}
                               strokeOpacity={0.65}
                               strokeWidth={1.6}
                             />
                             {(() => {
                               const pill = powerTreePillSegments(e, 22);
-                              const truncated = pill.label !== e.viaComponents.map((c) => c.refDes).join(' → ');
+                              const truncated = pill.label !== [...e.viaComponents.map((c) => c.refDes), ...(e.viaJumperLabel ? [`${e.viaJumperLabel} (jumper)`] : [])].join(' → ');
                               return (
                                 <text
                                   x={mx}
@@ -572,7 +574,7 @@ export function PathTab(p: PathTabProps) {
                                   {truncated ? (
                                     <tspan
                                       className="cursor-pointer"
-                                      onClick={() => p.onStep('component', e.componentId, e.refDes)}
+                                      onClick={() => e.componentId && p.onStep('component', e.componentId, e.refDes)}
                                     >
                                       {pill.label}
                                     </tspan>
@@ -587,7 +589,10 @@ export function PathTab(p: PathTabProps) {
                                       </tspan>
                                     </tspan>
                                   ))}
-                                </text>
+                                  {!truncated && e.viaJumperLabel && (
+                                    <tspan fill="#f0abfc">{e.viaComponents.length > 0 ? ' → ' : ''}{e.viaJumperLabel} (jumper)</tspan>
+                                  )}
+                                  </text>
                               );
                             })()}
                           </g>
@@ -706,6 +711,13 @@ export function PathTab(p: PathTabProps) {
                       <span className="text-[10px] text-slate-400">
                         {node.pinCount}p · {node.viaCount}v{node.layers.length ? ` · ${node.layers.slice(0, 3).join('/')}` : ''}
                       </span>
+                      {node.estimated && (
+                        <span data-testid="power-tree-estimated-badge"
+                          className="rounded border border-fuchsia-600/70 bg-fuchsia-950/60 px-1 py-px font-mono text-[9px] text-fuchsia-200"
+                          title={`Estimated energization${node.viaJumperLabel ? ` via white-wire jumper ${node.viaJumperLabel}` : ''}${node.islandUnknown ? '; copper-island membership unknown' : ''} — not as-built`}>
+                          estimated{node.viaJumperLabel ? ` via ${node.viaJumperLabel}` : ''}{node.islandUnknown ? ' · island unknown' : ''}
+                        </span>
+                      )}
                     </div>
                     {node.loadComponents.length > 0 && (
                       <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-slate-400">
@@ -757,6 +769,13 @@ export function PathTab(p: PathTabProps) {
                       className="rounded border border-amber-600/70 bg-amber-950/70 px-1.5 py-0.5 font-medium text-amber-200"
                       title="Path crosses this multi-pin IC internally between rails; that internal connection is assumed, not proven copper">
                       ⚠ Dual-rail IC hop: {c} — verify internally connected
+                    </span>
+                  ))}
+                  {(result.virtualJumperLabels ?? []).map((label) => (
+                    <span key={label} data-testid="path-jumper-badge"
+                      className="rounded border border-fuchsia-600/70 bg-fuchsia-950/60 px-1 py-px font-mono text-[9px] text-fuchsia-200"
+                      title="White-wire what-if jumper hop — estimated, not as-built copper">
+                      ⤳ {label} what-if jumper (estimated)
                     </span>
                   ))}
                   {result.capacitorComponents.map((c) => (

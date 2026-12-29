@@ -84,13 +84,22 @@ export function virtualDepopForBoard(
  */
 export function whatIfBanner(
   removedRefDes: readonly string[],
+  jumperCount = 0,
 ): string | null {
-  if (removedRefDes.length === 0) return null;
-  const shown = removedRefDes.slice(0, 12).join(', ');
-  const more = removedRefDes.length > 12
-    ? `, +${removedRefDes.length - 12} more` : '';
-  return `WHAT-IF: ${removedRefDes.length} component(s) virtually removed `
-    + `(${shown}${more}) — not the as-built board`;
+  const jumpers = Math.max(0, Math.floor(jumperCount) || 0);
+  if (removedRefDes.length === 0 && jumpers === 0) return null;
+  const parts: string[] = [];
+  if (removedRefDes.length > 0) {
+    const shown = removedRefDes.slice(0, 12).join(', ');
+    const more = removedRefDes.length > 12
+      ? `, +${removedRefDes.length - 12} more` : '';
+    parts.push(`${removedRefDes.length} component(s) virtually removed `
+      + `(${shown}${more})`);
+  }
+  if (jumpers > 0) {
+    parts.push(`${jumpers} white-wire jumper(s) assumed (estimated)`);
+  }
+  return `WHAT-IF: ${parts.join(', ')} — not the as-built board`;
 }
 
 export interface GhostRect {

@@ -1,4 +1,7 @@
 import type { ConnComponent, ConnNet, ConnectivityGraph, NetClass } from './connectivity';
+import type { VirtualJumper } from '../rework/reworkJumperSync';
+
+export type { VirtualJumper } from '../rework/reworkJumperSync';
 
 export type PowerComponentRole =
   | 'inductor/choke'
@@ -34,6 +37,16 @@ export interface PowerTreeNode {
   removedLoadComponents?: Array<{ id: string; refDes: string; partNumber: string; pinCount: number }>;
   /** Removed series parts that would have expanded from this rail. */
   removedTerminators?: PowerTreeRemovedTerminator[];
+  /** True when this rail is reached only through a white-wire
+   *  what-if jumper (or downstream of one, or island membership was
+   *  unknown): the energization is estimated, not as-built. */
+  estimated?: boolean;
+  /** Jumper label that first fed this rail, when via a jumper. */
+  viaJumperLabel?: string | null;
+  /** Copper-island membership of the feeding pin was unknown
+   *  (no geometry / truncated island list): expansion assumed the
+   *  whole net, so downstream rails are estimated. */
+  islandUnknown?: boolean;
 }
 
 /** A virtually removed series element: expansion stops here and the
@@ -80,17 +93,28 @@ export interface PowerTreeEdge {
   collapsedNetNames: string[];
   /** True when the series chain exceeded POWER_TREE_CHAIN_CAP and was truncated. */
   chainTruncated: boolean;
+  /** White-wire jumper label in this hop's chain, when present.
+   *  A pure jumper hop has empty viaComponents and refDes = label. */
+  viaJumperLabel?: string | null;
+  /** Jumper endpoint pin keys (`REFDES.number`) for overlay/snapshot. */
+  viaJumperFromPinKey?: string | null;
+  viaJumperToPinKey?: string | null;
+  /** Hop includes a jumper or unknown-island expansion. */
+  estimated?: boolean;
 }
 
 /** Ordered chain label, e.g. `F1 → D2`; optionally truncated for display pills. */
 export function powerTreeChainLabel(
   viaComponents: readonly Pick<PowerTreeViaComponent, 'refDes'>[],
   maxChars?: number,
+  viaJumperLabel?: string | null,
 ): string {
-  const full = viaComponents.map((c) => c.refDes).join(' → ');
+  const parts = viaComponents.map((c) => c.refDes);
+  if (viaJumperLabel) parts.push(`${viaJumperLabel} (jumper)`);
+  const full = parts.join(' → ');
   if (maxChars === undefined || full.length <= maxChars) return full;
-  if (viaComponents.length > 2) {
-    const ends = `${viaComponents[0].refDes} → … → ${viaComponents[viaComponents.length - 1].refDes}`;
+  if (parts.length > 2) {
+    const ends = `${parts[0]} → … → ${parts[parts.length - 1]}`;
     if (ends.length <= maxChars) return ends;
   }
   return `${full.slice(0, Math.max(1, maxChars - 1))}…`;
@@ -131,6 +155,11 @@ export interface PowerTreeOptions {
    *  refDes: no expansion across them, terminator notes emitted,
    *  decap/load counts decrement; copper metrics unchanged. */
   excludedComponentIds?: ReadonlySet<string>;
+  /** White-wire what-if jumpers (Stage 3B): pin-to-pin estimated
+   *  bridges between rails. Enables pin-island-aware expansion:
+   *  a split net only expands from pins on the island actually
+   *  reached; unknown island membership marks hops estimated. */
+  virtualJumpers?: readonly VirtualJumper[];
 }
 
 export function classifyPowerComponentRole(comp: Pick<ConnComponent, 'refDes' | 'pinIds'>): PowerComponentRole {
@@ -240,8 +269,11 @@ export function formatPowerTreeReport(tree: PowerTreeResult): string {
     arr.push(e);
     incoming.set(e.toNetId, arr);
   }
-  const chainWithRoles = (e: PowerTreeEdge): string =>
-    e.viaComponents.map((c) => `${c.refDes} (${c.role})`).join(' → ');
+  const chainWithRoles = (e: PowerTreeEdge): string => [
+    ...e.viaComponents.map((c) => `${c.refDes} (${c.role})`),
+    ...(e.viaJumperLabel
+      ? [`${e.viaJumperLabel} (white-wire what-if jumper, estimated)`] : []),
+  ].join(' → ');
   const collapsedSuffix = (e: PowerTreeEdge): string =>
     e.collapsedNetNames.length ? ` (via ${e.collapsedNetNames.join(' → ')})` : '';
   const lines = [`Power Tree from ${tree.rootLabel} (${tree.nodes.length} rails, ${tree.edges.length} hops):`];
@@ -259,7 +291,11 @@ export function formatPowerTreeReport(tree: PowerTreeResult): string {
       ? `, ${n.decapCount ?? 0}/${n.decapTotal}C populated`
       : n.decapCount ? `, ${n.decapCount}C` : '';
     const loads = n.loadComponents.length ? ` | loads: ${n.loadComponents.map((l) => l.refDes).join(', ')}` : '';
-    lines.push(`${indent}- ${via}${n.netName} (${n.pinCount} pins, ${n.viaCount} vias${decap}, layers: ${n.layers.join('/') || '?'})${loads}`);
+    const estBadge = n.estimated
+      ? ` [estimated${n.viaJumperLabel ? ` via jumper ${n.viaJumperLabel}` : ''}`
+        + `${n.islandUnknown ? '; island unknown' : ''}]`
+      : '';
+    lines.push(`${indent}- ${via}${n.netName} (${n.pinCount} pins, ${n.viaCount} vias${decap}, layers: ${n.layers.join('/') || '?'})${estBadge}${loads}`);
     for (const t of n.removedTerminators ?? []) {
       lines.push(`${indent}  - ~~${t.refDes}~~ Removed (what-if) — downstream unpowered: ${t.downstreamNetNames.join(', ') || 'none'}`);
     }
@@ -268,7 +304,7 @@ export function formatPowerTreeReport(tree: PowerTreeResult): string {
     const from = nameById.get(e.fromNetId) ?? e.fromNetId;
     const to = nameById.get(e.toNetId) ?? e.toNetId;
     const truncated = e.chainTruncated ? ' [chain truncated]' : '';
-    lines.push(`  ${from} -[${powerTreeChainLabel(e.viaComponents)}]-> ${to}${collapsedSuffix(e)}${truncated}`);
+    lines.push(`  ${from} -[${powerTreeChainLabel(e.viaComponents, undefined, e.viaJumperLabel)}]-> ${to}${collapsedSuffix(e)}${truncated}${e.estimated ? ' [estimated]' : ''}`);
   }
   lines.push(tree.note);
   return lines.join('\n');

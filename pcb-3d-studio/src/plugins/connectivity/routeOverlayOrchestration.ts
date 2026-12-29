@@ -267,9 +267,11 @@ export function deriveRouteSteps(
     const pins = leg.fromPin && leg.toPin
       ? `${leg.fromPin} → ${leg.toPin}`
       : leg.fromPin ?? leg.toPin ?? '';
-    const label = leg.kind === 'component-hop'
-      ? `${leg.refDes ?? 'component'}${pins ? ` (${pins})` : ''}`
-      : `${leg.netName ?? 'net'}${pins ? ` (${pins})` : ''}`;
+    const label = leg.kind === 'virtual-jumper'
+      ? `${leg.jumperLabel ?? 'jumper'} what-if jumper${pins ? ` (${pins})` : ''}`
+      : leg.kind === 'component-hop'
+        ? `${leg.refDes ?? 'component'}${pins ? ` (${pins})` : ''}`
+        : `${leg.netName ?? 'net'}${pins ? ` (${pins})` : ''}`;
     return {
       index,
       legId: leg.legId,

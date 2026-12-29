@@ -64,6 +64,8 @@ export interface RouteSnapshotStepEntry {
   diagnostics: string[];
   /** Return-path summary for resolved legs; null when unresolved. */
   returnPath: RouteOverlayReturnPathSummary | null;
+  /** White-wire jumper label for virtual-jumper steps. */
+  virtualJumperLabel?: string | null;
 }
 
 export interface RouteSnapshotTotals {
@@ -111,6 +113,8 @@ export interface BuildRouteSnapshotModelArgs {
   exportedAtIso: string;
   /** Virtually removed refDes (what-if depopulate), if any. */
   removedRefDes?: readonly string[];
+  /** Resolved white-wire what-if jumpers assumed (toggle ON). */
+  jumperCount?: number;
 }
 
 function canonicalLegKey(leg: RouteOverlayLeg): string | null {
@@ -166,6 +170,10 @@ export function buildRouteSnapshotModel(
       && (!metrics || metrics.estimated || leg.estimated)) {
       partial = true;
     }
+    // A series jumper hop has no copper metrics: totals are partial.
+    if (!branching && !branch && leg.kind === 'virtual-jumper') {
+      partial = true;
+    }
     // Geometric chord length only for a single fallback/component
     // segment. Open-ended multi-hop copper legs have metrics: null by
     // design; reporting hop 0's length as the leg length would mislead.
@@ -197,6 +205,7 @@ export function buildRouteSnapshotModel(
       branch,
       countedInTotals,
       warnings: legWarnings(leg),
+      virtualJumperLabel: leg.jumperLabel ?? null,
       diagnostics: metrics
         ? [...metrics.diagnostics, ...(metrics.returnPath?.diagnostics ?? [])]
         : [],
@@ -237,7 +246,7 @@ export function buildRouteSnapshotModel(
       (l) => l.tintOverride === 'warning'
         && legWarnings(l).some(isCountedRouteWarning),
     ).length,
-    whatIfBanner: whatIfBanner(args.removedRefDes ?? []),
+    whatIfBanner: whatIfBanner(args.removedRefDes ?? [], args.jumperCount ?? 0),
     counts: {
       steps: steps.length,
       renderedHops: outcome.result.renderedHops,
@@ -308,9 +317,15 @@ export interface RouteSnapshotLegendItem {
   key: string;
   label: string;
   color: string;
-  /** 'ring' = entry/exit rings only (plane hop; no fill/chord). */
-  swatch: 'bar' | 'ring';
+  /** 'ring' = entry/exit rings only (plane hop; no fill/chord).
+   *  'dashed' = dashed chord (what-if jumper). */
+  swatch: 'bar' | 'ring' | 'dashed';
 }
+
+export const ROUTE_SNAPSHOT_JUMPER_LEGEND: RouteSnapshotLegendItem = {
+  key: 'jumper', label: 'what-if jumper (estimated)',
+  color: '#e879f9', swatch: 'dashed',
+};
 
 const LEGEND_ITEMS: RouteSnapshotLegendItem[] = [
   { key: 'copper', label: 'copper (start → end)', color: '#38bdf8', swatch: 'bar' },
@@ -320,6 +335,14 @@ const LEGEND_ITEMS: RouteSnapshotLegendItem[] = [
   { key: 'component', label: 'component hop (assumed)', color: '#a78bfa', swatch: 'bar' },
   { key: 'warning', label: 'shortcut / capacitor warning', color: '#facc15', swatch: 'bar' },
 ];
+
+/** Legend for a model: jumper item only when the route uses one. */
+export function routeSnapshotLegendItems(
+  model: RouteSnapshotModel,
+): RouteSnapshotLegendItem[] {
+  const hasJumper = model.steps.some((s) => s.kind === 'virtual-jumper');
+  return hasJumper ? [...LEGEND_ITEMS, ROUTE_SNAPSHOT_JUMPER_LEGEND] : LEGEND_ITEMS;
+}
 
 function mdCell(v: string): string {
   return v.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
@@ -379,7 +402,7 @@ export function serializeRouteSnapshotMarkdown(
     + 'enter delay/resistance totals.'
     + (model.totals.partial ? ' Totals are partial: some series legs are unresolved, estimated, or truncated.' : ''), '');
   lines.push('## Legend', '');
-  for (const item of LEGEND_ITEMS) lines.push(`- ${item.label}`);
+  for (const item of routeSnapshotLegendItems(model)) lines.push(`- ${item.label}`);
   lines.push('');
   if (opts.includeImages) {
     lines.push('## 3D view', '', '![Route snapshot 3D view](route-snapshot.png)', '');
@@ -412,6 +435,28 @@ export function serializeRouteSnapshotMarkdown(
     lines.push('## Diagnostics', '', ...diagnostics, '');
   }
   return lines.join('\n');
+}
+
+/**
+ * Redacted snapshot Markdown: jumper labels are mod identities the
+ * export gateway's board-token list does not know, so scrub them
+ * here (fail closed, counts/banner preserved) before the gateway
+ * scrubs refDes/net tokens. Endpoint pin refs ride the refDes
+ * tokens; the generic 'what-if jumper (estimated)' legend stays.
+ */
+export function redactRouteSnapshotJumperLabels(
+  model: RouteSnapshotModel,
+  markdown: string,
+): string {
+  const labels = [...new Set(model.steps
+    .map((s) => s.virtualJumperLabel)
+    .filter((l): l is string => Boolean(l)))]
+    .sort((a, b) => b.length - a.length);
+  let out = markdown;
+  for (const label of labels) {
+    out = out.split(label).join('what-if jumper');
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------- PDF */
@@ -499,7 +544,7 @@ export function buildRouteSnapshotPdfDeck(
         kind: 'bullets' as const,
         items: [
           ...(model.whatIfBanner ? [model.whatIfBanner] : []),
-          `Legend: ${LEGEND_ITEMS.map((i) => i.label).join(' · ')}`,
+          `Legend: ${routeSnapshotLegendItems(model).map((i) => i.label).join(' · ')}`,
           totalsSummary(model),
         ],
       },
@@ -638,7 +683,8 @@ export function planRouteSnapshotLegend(
   // Budget legend wrap rows: estimate each item at swatch + gaps +
   // ~0.55em/char label width against the padded image width.
   const availW = Math.max(160, w - paddingPx * 2);
-  const itemWidths = LEGEND_ITEMS.map(
+  const legendItems = routeSnapshotLegendItems(model);
+  const itemWidths = legendItems.map(
     (i) => fontPx * 1.6 + fontPx * 1.25 + i.label.length * fontPx * 0.55,
   );
   let legendRows = 1;
@@ -659,7 +705,7 @@ export function planRouteSnapshotLegend(
     moreText,
     summaryText: `${model.title} · ${totalsSummary(model)} · ${model.warningCount} warning(s)`
       + (model.whatIfBanner ? ` · ${model.whatIfBanner}` : ''),
-    legendItems: LEGEND_ITEMS.map((i) => ({ ...i })),
+    legendItems: legendItems.map((i) => ({ ...i })),
     legendRows,
   };
 }
@@ -758,7 +804,9 @@ export async function exportRouteSnapshot(
     };
 
     if (redacted) {
-      const md = serializeRouteSnapshotMarkdown(model, { includeImages: false });
+      const md = redactRouteSnapshotJumperLabels(
+        model, serializeRouteSnapshotMarkdown(model, { includeImages: false }),
+      );
       if (!identityMatches(identity, args.getLiveIdentity())) {
         throw new CrossBoardExportError(STALE_MESSAGE);
       }

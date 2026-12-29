@@ -24,7 +24,7 @@ export function PowerTreeChainButtons({
 }) {
   const collapsed = powerTreeCollapsedLabel(edge);
   const title = [
-    powerTreeChainLabel(edge.viaComponents),
+    powerTreeChainLabel(edge.viaComponents, undefined, edge.viaJumperLabel),
     collapsed,
   ].filter(Boolean).join(' · ');
   return (
@@ -46,6 +46,24 @@ export function PowerTreeChainButtons({
           <span className="text-[10px] text-slate-500">({c.role})</span>
         </span>
       ))}
+      {edge.viaJumperLabel && (
+        <span className="inline-flex items-center gap-1">
+          {edge.viaComponents.length > 0 && (
+            <span className="text-[10px] text-slate-500">→</span>
+          )}
+          <span
+            data-testid="power-tree-jumper-badge"
+            className="rounded border border-fuchsia-600/70 bg-fuchsia-950/60 px-1 py-0.5 font-mono text-[10px] text-fuchsia-200"
+            title={`White-wire what-if jumper ${edge.viaJumperLabel}`
+              + `${edge.viaJumperFromPinKey && edge.viaJumperToPinKey
+                ? ` (${edge.viaJumperFromPinKey} → ${edge.viaJumperToPinKey})` : ''}`
+              + ' — estimated, not as-built copper'}
+          >
+            ⤳ {edge.viaJumperLabel}
+          </span>
+          <span className="text-[10px] text-fuchsia-300/80">(what-if jumper, estimated)</span>
+        </span>
+      )}
       {edge.chainTruncated && (
         <span className="text-[10px] text-amber-400" title={collapsed}>… (chain truncated)</span>
       )}
@@ -65,11 +83,14 @@ export function powerTreePillSegments(edge: PowerTreeEdge, maxChars: number): {
   title: string;
 } {
   const collapsed = powerTreeCollapsedLabel(edge);
-  const full = edge.viaComponents
-    .map((c) => `${c.refDes} (${c.role})${c.partNumber ? ` — ${c.partNumber}` : ''}`)
-    .join(' → ');
+  const full = [
+    ...edge.viaComponents
+      .map((c) => `${c.refDes} (${c.role})${c.partNumber ? ` — ${c.partNumber}` : ''}`),
+    ...(edge.viaJumperLabel
+      ? [`${edge.viaJumperLabel} (white-wire what-if jumper, estimated)`] : []),
+  ].join(' → ');
   return {
-    label: powerTreeChainLabel(edge.viaComponents, maxChars),
+    label: powerTreeChainLabel(edge.viaComponents, maxChars, edge.viaJumperLabel),
     title: [full, collapsed].filter(Boolean).join(' · '),
   };
 }

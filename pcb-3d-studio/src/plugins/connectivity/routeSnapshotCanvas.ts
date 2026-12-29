@@ -263,6 +263,16 @@ export async function captureRouteSnapshotView(
           ctx.arc(cx, rowCenterY, r, 0, Math.PI * 2);
           ctx.stroke();
         }
+      } else if (item.swatch === 'dashed') {
+        // What-if jumper: dashed fuchsia chord, matching the 3D overlay.
+        ctx.fillStyle = item.color;
+        const dashW = Math.max(3, swatchWidth / 5);
+        for (let dx = 0; dx < swatchWidth; dx += dashW * 1.7) {
+          ctx.fillRect(
+            x + dx, rowCenterY - swatchHeight / 2,
+            Math.min(dashW, swatchWidth - dx), swatchHeight,
+          );
+        }
       } else {
         ctx.fillStyle = item.color;
         ctx.fillRect(x, rowCenterY - swatchHeight / 2, swatchWidth, swatchHeight);
