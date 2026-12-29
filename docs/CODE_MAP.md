@@ -318,12 +318,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### scripts/lessons-server.mjs (730 lines)
 - L40:writeFileAtomicSync, L59:readCurrentCatalog, L96:sendJson, L108:validateWriteRequest, L136:createRollingBackupSync, L168:listBackupsSync, L196:readJsonBody
 - L254:createLessonsServer, L678:getLanIpv4Addresses, L691:parseCliArgs
-### scripts/pack-boardui.mjs (323 lines)
+### scripts/pack-boardui.mjs (332 lines)
 - L31:run, L39:capture, L47:hasCommand, L57:ensureWasmTarget, L66:ensureWasmBindgen, L126:ensureWasmOpt, L153:copySampleFile
 - L163:verifyTarballContains, L174:main
-### scripts/patch-boardui-viewer.mjs (2711 lines)
-- L12:replaceExact, L194:XRAY_OPACITY, L196:XRAY_COPPER_OPACITY, L277:createFiberglassWeaveTexture, L342:hasAppearanceOverride, L354:appearanceKey, L367:BoardMaterials
-- L664:materialKey, L673:valueKey
+### scripts/patch-boardui-viewer.mjs (2783 lines)
+- L12:replaceExact, L197:XRAY_OPACITY, L199:XRAY_COPPER_OPACITY, L280:createFiberglassWeaveTexture, L345:hasAppearanceOverride, L357:appearanceKey, L370:BoardMaterials
+- L667:materialKey, L676:valueKey
 ### scripts/refresh-catalogs.mjs (471 lines)
 - L29:loadBrowserCatalog, L35:sanitizeCatalogText, L56:compileDlaJs, L113:compileJedecJs, L209:compileNasaJs, L243:updateHtmlSnapshotDate, L254:runCli
 - L386:computeCatalogDiffStats, L429:compareSnapshotDirs, L450:formatCatalogDiffMarkdown
@@ -384,7 +384,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3599 lines)
+### pcb-3d-studio/src/App.tsx (3602 lines)
 - L223:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -498,7 +498,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L90:warmBoardAnalyses, L146:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (162 lines)
 - L36:useCommandPaletteEntries
-### pcb-3d-studio/src/hooks/useExportActions.ts (190 lines)
+### pcb-3d-studio/src/hooks/useExportActions.ts (193 lines)
 - L34:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
@@ -669,9 +669,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L945:compareBenchmark, L982:compareBenchmarks
 ### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (307 lines)
 - L56:PerformancePanel
-### pcb-3d-studio/src/plugins/presentation/capture.ts (624 lines)
+### pcb-3d-studio/src/plugins/presentation/capture.ts (651 lines)
 - L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
-- L141:looksBlankJpeg, L168:collectSvgElements, L251:findViewerCanvas, L309:computeContentCropRect, L481:captureBoardViews, L558:rasterizeSvg, L603:rasterizeDeckSvgs
+- L141:looksBlankJpeg, L168:collectSvgElements, L256:findViewerCanvas, L314:computeContentCropRect, L506:captureBoardViews, L585:rasterizeSvg, L630:rasterizeDeckSvgs
 ### pcb-3d-studio/src/plugins/presentation/data.ts (764 lines)
 - L82:inferLayerFunction, L130:buildPresentationData
 ### pcb-3d-studio/src/plugins/presentation/deck.ts (932 lines)
@@ -681,7 +681,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1429:presentationFileName
 ### pcb-3d-studio/src/plugins/presentation/index.ts (36 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1058 lines)
+### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1061 lines)
 - L423:PresentationPanel
 ### pcb-3d-studio/src/plugins/presentation/PresentationTabView.tsx (179 lines)
 - L42:PresentationTabView
@@ -760,11 +760,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1588 lines)
 - L166:normalizePinRef, L330:buildCopperPathGraph, L1374:queryPinToPin, L1579:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1689 lines)
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1754 lines)
 - L56:COPPER_PATH_OVERLAY_HOP_CAP, L62:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L105:COPPER_PATH_PICK_FALLBACK_CSS_PX, L122:ROUTE_OVERLAY_WARNING_COLOR, L124:ROUTE_OVERLAY_FALLBACK_COLOR, L130:EMPTY_LEGS, L132:EMPTY_ROUTE_LEGS
-- L141:copperPathOverlayGeometryLegs, L153:buildRouteOverlayPlaceholderData, L175:buildRouteOverlayData, L203:buildCopperPathOverlayData, L250:copperPathLayerColor, L303:COPPER_PATH_OVERLAY_ID, L316:CopperPathOverlay
-- L602:disposeCopperPathOverlayMesh, L659:copperPathOverlayColorRanges, L666:copperPathOverlayPickSegments, L674:copperPathOverlayPickTargets, L703:lookupCopperPathRangeForFace, L732:COPPER_PATH_PICK_MAX_FALLBACK_CANDIDATES, L770:perspectiveCorrectPickSegmentT
-- L788:pickCopperPathOverlay, L1015:createCopperPathOverlayPickAttempt, L1096:applyCopperPathOverlayHover, L1128:applyCopperPathOverlayDepthMode, L1145:buildCopperPathBoardOccluder, L1170:buildCopperPathOverlayMesh
+- L141:copperPathOverlayGeometryLegs, L153:buildRouteOverlayPlaceholderData, L175:buildRouteOverlayData, L203:buildCopperPathOverlayData, L250:copperPathLayerColor, L303:COPPER_PATH_OVERLAY_ID, L307:isCopperPathPickDisabled
+- L322:resolveStableViewerHost, L343:detachCopperPathOverlayMesh, L361:CopperPathOverlay, L655:disposeCopperPathOverlayMesh, L712:copperPathOverlayColorRanges, L719:copperPathOverlayPickSegments, L727:copperPathOverlayPickTargets
+- L756:lookupCopperPathRangeForFace, L785:COPPER_PATH_PICK_MAX_FALLBACK_CANDIDATES, L823:perspectiveCorrectPickSegmentT, L841:pickCopperPathOverlay, L1071:createLegacyOcclusionPredicate, L1087:createCopperPathOverlayPickAttempt, L1161:applyCopperPathOverlayHover
+- L1193:applyCopperPathOverlayDepthMode, L1210:buildCopperPathBoardOccluder, L1235:buildCopperPathOverlayMesh
 ### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (747 lines)
 - L89:copperResistanceOhm, L102:propagationDelayPs, L112:isInternalLayer, L122:resolveLayerCopperOz, L152:resolveLayerDielectricEr, L191:resolveLayerElectrical, L225:estimateImpedanceOhm
 - L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
@@ -950,7 +951,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (1288 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (1299 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -1111,10 +1112,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L179: retains up to 4 boards across switches and evicts the least-recently-used ent…
 - L208: prepare -> analyzeConformance with prepared inputs matches direct analysis
 - L245: prepare carries drillPrimitiveRefsUnresolved into prepared conformance
-### pcb-3d-studio/src/__tests__/boarduiPatch.test.ts (63 lines, 3 cases)
-- L11: @boardui/viewer §11 overlay patch contract
-- L12: patch-boardui-viewer.mjs has valid syntax and avoids bare Three types in elem…
-- L25: committed tarball and installed dist contain matching clipping-aware overlay …
+### pcb-3d-studio/src/__tests__/boarduiPatch.test.ts (376 lines, 6 cases)
+- L161: @boardui/viewer §11 overlay patch contract
+- L162: patch-boardui-viewer.mjs has valid syntax and avoids bare Three types in elem…
+- L179: committed tarball and installed dist contain matching clipping-aware overlay …
+- L222: patch is idempotent: second run on the same tree is a no-op with no duplicate…
+- L266: patch refuses a stale §11 tree instead of producing an inconsistent API
+- L289: clipping occlusion sign: clipped-away hits do not occlude, kept-side hits do …
 ### pcb-3d-studio/src/__tests__/bomExtractor.test.ts (82 lines, 4 cases)
 - L52: bomExtractor & export
 - L53: expands comma-separated and range RefDes expressions
@@ -1275,42 +1279,43 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L504: miao single-net build+query
 - L509: LDO single-net build+query
 - L517: testcase10 bounded net query
-### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (968 lines, 35 cases)
-- L59: buildCopperPathOverlayData
-- L60: drops disconnected/missing legs and caps hops with truncation flag
-- L75: validates hover leg/hop
-- L86: returns null when nothing found
-- L93: copperPathLayerColor
-- L94: top cyan, bottom orange, inner distinct, unknown slate
-- L102: buildCopperPathOverlayMesh
-- L103: builds trace + via barrel + pour geometry with vertex colors
-- L135: diff P/N legs keep leg colors; hover dims other leg
-- L154: hover is color-only: positions/geometry untouched, clearing restores base
-- L190: built geometry is identical with and without hover
-- L209: depth mode defaults to xray; occluded depth-tests, toggle is material-only
-- L236: board occluder is a depth-only slab from bounds + thickness
-- L257: hidden viewer layers skip hops
-- L302: route overlay mesh (Milestone 2)
-- L303: component arch lifts toward body side: TOP above, BOTTOM below
-- L315: pour dashes denser than fallback sparse dashes; fallback slate
-- L334: warning tint overrides progress tint; chevrons add geometry on long trace
-- L357: parallel legs offset in Z only, XY identical
-- L378: route hover is color-only, geometry identity preserved
-- L392: buildRouteOverlayData validates hover and empty result
-- L400: hover/step/depth publishes keep geometry-legs identity (no rebuild)
-- L440: long narrow pour/fallback dashes scale period: full length, bounded
-- L466: endpoint rings respect warning/fallback tint of first/last leg
-- L516: reverse picking (lookup / raycast / fallback)
-- L539: ranges partition the vertex buffer; every triangle in one range
-- L598: exact raycast picks trace / via / arch / ring; miss returns null
-- L638: occluded mode rejects behind-slab geometry; xray picks through
-- L666: 6 CSS-px fallback picks near misses, respects slab, CSS-size based
-- L707: perspective-correct segment t: screen midpoint is not world midpoint
-- L723: fallback slab test uses candidate line of sight, not click-ray depth
-- L764: hidden layers emit no pick segments; disposed mesh never picks
-- L790: pick attempt: measure/pin guard, pose sync, onPick via deps
-- L828: uses toneMapped=false, renderOrder=11, and real scene occlusionDistance only …
-- L894: passes bounded maxDistance to getOcclusionDistanceAtPoint, caps fallback cand…
+### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (1091 lines, 39 cases)
+- L65: buildCopperPathOverlayData
+- L66: drops disconnected/missing legs and caps hops with truncation flag
+- L81: validates hover leg/hop
+- L92: returns null when nothing found
+- L99: copperPathLayerColor
+- L100: top cyan, bottom orange, inner distinct, unknown slate
+- L108: buildCopperPathOverlayMesh
+- L109: builds trace + via barrel + pour geometry with vertex colors
+- L141: diff P/N legs keep leg colors; hover dims other leg
+- L160: hover is color-only: positions/geometry untouched, clearing restores base
+- L196: built geometry is identical with and without hover
+- L215: depth mode defaults to xray; occluded depth-tests, toggle is material-only
+- L242: board occluder is a depth-only slab from bounds + thickness
+- L263: hidden viewer layers skip hops
+- L308: route overlay mesh (Milestone 2)
+- L309: component arch lifts toward body side: TOP above, BOTTOM below
+- L321: pour dashes denser than fallback sparse dashes; fallback slate
+- L340: warning tint overrides progress tint; chevrons add geometry on long trace
+- L363: parallel legs offset in Z only, XY identical
+- L384: route hover is color-only, geometry identity preserved
+- L398: buildRouteOverlayData validates hover and empty result
+- L406: hover/step/depth publishes keep geometry-legs identity (no rebuild)
+- L446: long narrow pour/fallback dashes scale period: full length, bounded
+- L472: endpoint rings respect warning/fallback tint of first/last leg
+- L522: reverse picking (lookup / raycast / fallback)
+- L545: ranges partition the vertex buffer; every triangle in one range
+- L604: exact raycast picks trace / via / arch / ring; miss returns null
+- L644: occluded mode rejects behind-slab geometry; xray picks through
+- L672: 6 CSS-px fallback picks near misses, respects slab, CSS-size based
+- L713: perspective-correct segment t: screen midpoint is not world midpoint
+- L729: fallback slab test uses candidate line of sight, not click-ray depth
+- L770: hidden layers emit no pick segments; disposed mesh never picks
+- L796: pick attempt: measure/pin guard, pose sync, onPick via deps
+- L834: uses toneMapped=false, renderOrder=11, and real scene occlusionDistance only …
+- L900: passes bounded maxDistance to getOcclusionDistanceAtPoint, caps fallback cand…
+- (+4 more)
 ### pcb-3d-studio/src/__tests__/devicePixelRatio.test.ts (24 lines, 3 cases)
 - L4: getDevicePixelRatio
 - L9: reads the live window DPR

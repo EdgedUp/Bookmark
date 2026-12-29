@@ -36,6 +36,7 @@ replaceExact(
   DirectionalLight,
   NeutralToneMapping,`,
   'renderer Color import',
+  'type Box3,\n  Color,',
 );
 
 replaceExact(
@@ -60,6 +61,7 @@ export interface CapturePngOptions {
 /** Rendering statistics of the last frame. */
 export interface RenderStats {`,
   'renderer CameraState/CapturePngOptions types',
+  'export interface CapturePngOptions {',
 );
 
 replaceExact(
@@ -142,6 +144,7 @@ replaceExact(
   /** Statistics of the last rendered frame. */
   stats(): RenderStats {`,
   'renderer camera/capture methods',
+  'getCameraState(): CameraState {',
 );
 
 // 2. materials.ts — MeshPhysicalNodeMaterial finish/mask/silkscreen presets, fiberglass weave bump, TSL clipping
@@ -713,6 +716,7 @@ replaceExact(
   XRAY_OPACITY,
 } from './materials.js';`,
   'element materials imports',
+  'type ClippingPlaneConfig,',
 );
 replaceExact(
   elementPath,
@@ -724,6 +728,7 @@ replaceExact(
   type RenderStats,
 } from './renderer.js';`,
   'element renderer imports',
+  'type CapturePngOptions,',
 );
 replaceExact(
   elementPath,
@@ -741,6 +746,7 @@ replaceExact(
   #silkscreenLabelsVisible = false;
   #labelGroup: Group | null = null;`,
   'element appearance/explode/clipping/pulse/labels fields',
+  '#silkscreenLabelsVisible = false;',
 );
 
 // Add Three.js imports needed for 3D silkscreen RefDes label decals cleanly regardless of formatting
@@ -783,6 +789,7 @@ export interface ExplodeLayerOffset {
 
 const ElementBase: typeof HTMLElement =`,
   'element WorldBounds/ExplodeLayerOffset types',
+  'export interface ExplodeLayerOffset {',
 );
 
 replaceExact(
@@ -818,6 +825,7 @@ replaceExact(
         const xray = copper ? XRAY_COPPER_OPACITY : XRAY_OPACITY;
         materials.layer(mesh, source, xray, mask ? MASK_DEPTH_BIAS : 0, role);`,
   'element load() role and appearance',
+  'materials.setAppearance(this.#appearance);',
 );
 replaceExact(
   elementPath,
@@ -831,6 +839,7 @@ replaceExact(
     this.#rebuildSilkscreenLabels(loaded);
     this.#showLoaded();`,
   'element load() apply explode/clipping/labels',
+  'this.#applyExplode(loaded);\n    this.#applyClipping(loaded);',
 );
 replaceExact(
   elementPath,
@@ -1088,6 +1097,7 @@ replaceExact(
   /** Statistics of the last rendered frame, or \`null\` before the first one. */
   stats(): RenderStats | null {`,
   'element public methods',
+  'setClippingPlane(plane: ClippingPlaneConfig | null): void {',
 );
 
 replaceExact(
@@ -1101,6 +1111,7 @@ replaceExact(
     this.#loaded.bvhs?.dispose();
     this.#widgetBoxes.clear();`,
   'element unload cleanup',
+  'this.#explodeAnim = null;\n    this.#disposeSilkscreenLabels();',
 );
 
 replaceExact(
@@ -1115,6 +1126,7 @@ replaceExact(
       this.#rebuildSilkscreenLabels(loaded);
     }`,
   'element modelsChanged rebuild silkscreen labels',
+  'if (this.#silkscreenLabelsVisible) {\n      this.#rebuildSilkscreenLabels(loaded);',
 );
 
 replaceExact(
@@ -1153,6 +1165,7 @@ replaceExact(
     }
     return Boolean(this.#explodeAnim) || this.#pulsing || (this.#widgets.size > 0 && now < this.#settleUntil);`,
   'element beforeRender explode lerp and pulse animation',
+  'materials.setPulseBoost(boost);',
 );
 
 // 4. index.ts — export new types
@@ -1171,6 +1184,7 @@ export type {
 } from './materials.js';
 export type { CameraState, CapturePngOptions, RenderStats } from './renderer.js';`,
   'index type re-exports',
+  'CapturePngOptions',
 );
 
 // 5. bodies.ts — in-place transform updates and incremental per-row attach/detach
@@ -1230,6 +1244,7 @@ replaceExact(
     }
   }`,
   'bodies InstancedBatch in-place matrix helpers',
+  'updateRowMatrices(matricesByRow',
 );
 
 replaceExact(
@@ -1243,6 +1258,7 @@ replaceExact(
     const geometry = mesh.geometry;
     if (!geometry.boundingBox) geometry.computeBoundingBox();`,
   'bodies InstancedBatch guard boundingBox recompute',
+  'const geometry = mesh.geometry;\n    if (!geometry.boundingBox) geometry.computeBoundingBox();',
 );
 
 replaceExact(
@@ -1251,6 +1267,7 @@ replaceExact(
   `  readonly #modelBatches = new Map<string, InstancedBatch[]>();
   readonly #modelParts = new Map<string, readonly { geometry: BufferGeometry; material: Material }[]>();`,
   'bodies ComponentBodies #modelParts map',
+  'readonly #modelParts = new Map',
 );
 
 replaceExact(
@@ -1505,6 +1522,7 @@ replaceExact(
     return batches;
   }`,
   'bodies ComponentBodies transform and partial refresh API',
+  'updateComponentTransforms(matricesByRow',
 );
 
 // 6. board-model.ts — componentRow lookup
@@ -1525,6 +1543,7 @@ replaceExact(
     return this.#attributes(row) ?? {};
   }`,
   'board-model componentRow helper',
+  'componentRow(id: string)',
 );
 
 // 7. runtime-models.ts — targeted row runs, skipRows, onFlush, onUnmatched, prune control
@@ -1560,6 +1579,7 @@ replaceExact(
   report: (status: ModelStatus) => void;
 }`,
   'runtime-models options extensions',
+  'onUnmatched?: (rows: readonly number[]) => void;',
 );
 
 replaceExact(
@@ -1601,6 +1621,7 @@ replaceExact(
       }
     }`,
   'runtime-models targeted rows constructor',
+  'readonly #unmatched: number[] = [];',
 );
 
 replaceExact(
@@ -1670,6 +1691,7 @@ replaceExact(
     this.#flushTimer = null;
   }`,
   'runtime-models skipRows and explicit rows run()',
+  'skipRows(rows: Iterable<number>): void {',
 );
 
 replaceExact(
@@ -1773,6 +1795,7 @@ replaceExact(
     }
   }`,
   'runtime-models skip guards and unmatched tracking',
+  'this.#unmatched.push(row);',
 );
 
 replaceExact(
@@ -1801,6 +1824,7 @@ replaceExact(
     if (complete && this.#options.prune !== false) this.#prune();
     this.#options.report(this.status);`,
   'runtime-models flush hooks and prune opt-out',
+  'this.#options.prune !== false',
 );
 
 // 8. element.ts — RefreshModelsResult, updateComponentModelTransform, refreshComponentModels, deferred filter
@@ -1809,6 +1833,7 @@ replaceExact(
   `import type { ModelSource } from './model-sources.js';`,
   `import { type ModelSource, type ModelTransform, transformMatrix } from './model-sources.js';`,
   'element ModelTransform/transformMatrix imports',
+  'type ModelTransform, transformMatrix',
 );
 
 replaceExact(
@@ -1817,6 +1842,7 @@ replaceExact(
   `import type { ComponentBatch } from './bodies.js';
 import type { LayerRole, Side } from './board-extension.js';`,
   'element ComponentBatch import',
+  'import type { ComponentBatch } from \'./bodies.js\';',
 );
 
 replaceExact(
@@ -1846,6 +1872,7 @@ export interface RefreshModelsResult {
   errors: Array<{ component: string; source: string; message: string }>;
 }`,
   'element RefreshModelsResult type',
+  'export interface RefreshModelsResult {',
 );
 
 replaceExact(
@@ -1856,6 +1883,7 @@ replaceExact(
   readonly #refreshRuns = new Set<{ rows: Set<number>; run: RuntimeModels }>();
   #modelCache: ModelCache | null = null;`,
   'element #refreshRuns set',
+  'readonly #refreshRuns = new Set',
 );
 
 replaceExact(
@@ -1869,6 +1897,7 @@ replaceExact(
     this.#refreshRuns.clear();
     this.#pulseDispose = null;`,
   'element unload abort refreshRuns',
+  'for (const entry of this.#refreshRuns) entry.run.abort();',
 );
 
 replaceExact(
@@ -2092,6 +2121,7 @@ replaceExact(
     };
   }`,
   'element #startModels deferred filter, updateComponentModelTransform, and refreshComponentModels',
+  'updateComponentModelTransform(',
 );
 
 // 9. renderer.ts, element.ts, index.ts — scene lighting & glare control APIs
@@ -2106,6 +2136,7 @@ replaceExact(
   HemisphereLight,
   NeutralToneMapping,`,
       'renderer HemisphereLight import',
+      '\n  HemisphereLight,\n',
     );
     replaceExact(
       rendererPath,
@@ -2127,6 +2158,7 @@ export interface BoardLightingOptions {
 /** Serialized camera pose for shareable URLs and bookmarks. */
 export interface CameraState {`,
       'renderer LightingPreset/BoardLightingOptions types',
+      'export type LightingPreset =',
     );
     replaceExact(
       rendererPath,
@@ -2169,6 +2201,7 @@ const clampRange = (v: unknown, min: number, max: number, fallback: number): num
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 };`,
       'renderer LIGHTING_PRESETS and clampRange',
+      'const LIGHTING_PRESETS',
     );
     replaceExact(
       rendererPath,
@@ -2182,6 +2215,7 @@ const clampRange = (v: unknown, min: number, max: number, fallback: number): num
     ...LIGHTING_PRESETS['studio-soft'],
   };`,
       'renderer lighting fields',
+      '#ambientLight: HemisphereLight;',
     );
     replaceExact(
       rendererPath,
@@ -2202,6 +2236,7 @@ const clampRange = (v: unknown, min: number, max: number, fallback: number): num
     this.scene.add(this.#keyLight, this.#underLight, this.#ambientLight);
     this.setLighting(this.#lighting);`,
       'renderer constructor lighting setup',
+      'this.#ambientLight = new HemisphereLight(',
     );
     replaceExact(
       rendererPath,
@@ -2242,6 +2277,7 @@ const clampRange = (v: unknown, min: number, max: number, fallback: number): num
 
   /** Current camera position and orbit target (world metres, Y up). */`,
       'renderer getLighting/setLighting methods',
+      'getLighting(): Required<BoardLightingOptions> {',
     );
   } else {
     console.log('Already patched (renderer lighting) in renderer.ts');
@@ -2259,6 +2295,7 @@ const clampRange = (v: unknown, min: number, max: number, fallback: number): num
   BoardRenderer,
   type CameraState,`,
       'element BoardLightingOptions import',
+      'type BoardLightingOptions,',
     );
     replaceExact(
       elementPath,
@@ -2266,6 +2303,7 @@ const clampRange = (v: unknown, min: number, max: number, fallback: number): num
       `  #appearance: BoardAppearanceOptions = {};
   #lighting: BoardLightingOptions = {};`,
       'element #lighting field',
+      '#lighting: BoardLightingOptions = {};',
     );
     replaceExact(
       elementPath,
@@ -2273,6 +2311,7 @@ const clampRange = (v: unknown, min: number, max: number, fallback: number): num
       `        renderer.autoRotate = this.#autoRotate;
         if (Object.keys(this.#lighting).length) renderer.setLighting(this.#lighting);`,
       'element connectedCallback lighting restore',
+      'renderer.setLighting(this.#lighting);',
     );
     replaceExact(
       elementPath,
@@ -2290,6 +2329,7 @@ const clampRange = (v: unknown, min: number, max: number, fallback: number): num
 
   /** Layer explode factor in 0..1. */`,
       'element lighting getter and setLighting()',
+      'setLighting(options: BoardLightingOptions): void {',
     );
   } else {
     console.log('Already patched (element lighting) in element.ts');
@@ -2308,6 +2348,7 @@ const clampRange = (v: unknown, min: number, max: number, fallback: number): num
   RenderStats,
 } from './renderer.js';`,
       'index lighting type re-exports',
+      'LightingPreset,',
     );
   } else {
     console.log('Already patched (index lighting exports) in index.ts');
@@ -2326,6 +2367,7 @@ const INTERACTION_PIXEL_RATIO = 1;
 const cappedPixelRatio = (interacting: boolean): number =>
   Math.min(globalThis.devicePixelRatio ?? 1, interacting ? INTERACTION_PIXEL_RATIO : MAX_PIXEL_RATIO);`,
   'renderer DPR cap constants',
+  'const MAX_PIXEL_RATIO = 1.5;',
 );
 replaceExact(
   rendererPath,
@@ -2334,6 +2376,7 @@ replaceExact(
   #interacting = false;
   #pixelRatioRestore: ReturnType<typeof setTimeout> | undefined;`,
   'renderer interaction state',
+  '#pixelRatioRestore: ReturnType<typeof setTimeout>',
 );
 replaceExact(
   rendererPath,
@@ -2342,12 +2385,14 @@ replaceExact(
     this.controls.addEventListener('start', () => this.#setInteracting(true));
     this.controls.addEventListener('end', () => this.#setInteracting(false));`,
   'renderer orbit start/end listeners',
+  'this.#setInteracting(true)',
 );
 replaceExact(
   rendererPath,
   `    renderer.setPixelRatio(globalThis.devicePixelRatio ?? 1);`,
   `    renderer.setPixelRatio(cappedPixelRatio(false));`,
   'renderer capped initial pixel ratio',
+  'renderer.setPixelRatio(cappedPixelRatio(false));',
 );
 replaceExact(
   rendererPath,
@@ -2379,6 +2424,7 @@ replaceExact(
 
   /** Matches the drawing buffer to the canvas's CSS size. */`,
   'renderer dynamic pixel ratio methods',
+  '#setInteracting(on: boolean): void {',
 );
 replaceExact(
   rendererPath,
@@ -2386,6 +2432,7 @@ replaceExact(
   `    again = this.controls.update() || this.controls.autoRotate || again;
     this.#applyPixelRatio();`,
   'renderer per-frame pixel ratio',
+  'again = this.controls.update() || this.controls.autoRotate || again;\n    this.#applyPixelRatio();',
 );
 replaceExact(
   rendererPath,
@@ -2393,24 +2440,46 @@ replaceExact(
   `    clearTimeout(this.#pixelRatioRestore);
     cancelAnimationFrame(this.#frame);`,
   'renderer clear pixel ratio timer in dispose',
+  'clearTimeout(this.#pixelRatioRestore);',
 );
 
 // 11. renderer.ts + element.ts — caller-owned #overlays group in main scene,
 // capturePng({ includeOverlays }), clipping-aware candidate-ray opaque occlusion
 // query (per-face material-array + opacity>0 + bounding-sphere pre-check + child
 // descent), and element pass-throughs with inline import('three') types.
+//
+// Upgrade trap guard: a clone patched by an older §11 (overlays without the
+// clipping-aware occlusion API) must never be re-patched in place — coarse
+// markers would skip the new renderer code while #applyClipping forwards to
+// the missing setOcclusionClippingPlane, producing an inconsistent API.
+// pack-boardui.mjs resets reused clones to pristine before patching; if this
+// script is run directly on a stale-patched tree, fail loudly instead.
+{
+  const rendererNow = fs.readFileSync(rendererPath, 'utf8');
+  const hasOverlays = rendererNow.includes('#overlays = new Group();');
+  const hasClippingOcclusion = rendererNow.includes('setOcclusionClippingPlane(normal: Vector3 | null');
+  if (hasOverlays && !hasClippingOcclusion) {
+    throw new Error(
+      'Stale @boardui/viewer §11 patch detected (overlays without clipping-aware occlusion). '
+      + 'Reset the clone to pristine (git reset --hard && git clean -fd packages/viewer/src) '
+      + 'and re-run; pack-boardui.mjs does this automatically for reused clones.',
+    );
+  }
+}
 replaceExact(
   rendererPath,
   `import {
   type Box3,
   Color,
   DirectionalLight,
+  HemisphereLight,
   NeutralToneMapping,`,
   `import {
   type Box3,
   Color,
   DirectionalLight,
   Group,
+  HemisphereLight,
   NeutralToneMapping,`,
   'renderer Group import for overlays',
   '\n  Group,\n',
@@ -2427,7 +2496,7 @@ replaceExact(
   #clipConstant = 0;
   #clipEnabled = false;`,
   'renderer #overlays and clipping fields',
-  '#overlays = new Group();',
+  '#clipEnabled = false;',
 );
 replaceExact(
   rendererPath,
@@ -2499,11 +2568,15 @@ replaceExact(
   }
 
   /**
+   * Returns the distance to the closest opaque depth-writing board/component
+   * hit along the ray through (clientX, clientY), or null if none is closer
+   * than maxDistance. Intended for stationary occluded clicks only.
+   */
+  /**
    * Checks whether any opaque depth-writing board/component mesh blocks the
    * line of sight from the camera to world point (x, y, z) within maxDistance.
-   * Pre-filters by bounding sphere (including InstancedMesh boundingSphere),
-   * checks per-face material opacity on material arrays, skips clipped-away
-   * hits, and descends mesh children.
+   * Pre-filters by bounding sphere (including InstancedMesh boundingSphere)
+   * and checks per-face material opacity on material arrays.
    */
   getOcclusionDistanceAtPoint(x: number, y: number, z: number, maxDistance = Infinity): number | null {
     if (this.#content.length === 0) return null;
@@ -2534,31 +2607,30 @@ replaceExact(
     const tmpSphere = new Sphere();
     const isMatOpaque = (m: import('three').Material | undefined) =>
       Boolean(m && m.visible !== false && !m.transparent && m.depthWrite !== false && m.opacity > 0);
-    const testObj = (obj: Object3D) => {
+    const testObj = (obj: Object3D & import('three').Mesh & import('three').InstancedMesh) => {
       if (!obj.visible) return;
-      const mesh = obj as import('three').Mesh & import('three').InstancedMesh;
-      if (mesh.isMesh || mesh.isInstancedMesh) {
-        const mat = mesh.material;
+      if (obj.isMesh || obj.isInstancedMesh) {
+        const mat = obj.material;
         const isArray = Array.isArray(mat);
         const canOcclude = isArray ? mat.some(isMatOpaque) : isMatOpaque(mat);
         if (canOcclude) {
           let cull = false;
-          if (mesh.isInstancedMesh) {
-            if (!mesh.boundingSphere && typeof mesh.computeBoundingSphere === 'function') {
-              mesh.computeBoundingSphere();
+          if (obj.isInstancedMesh) {
+            if (!obj.boundingSphere && typeof obj.computeBoundingSphere === 'function') {
+              obj.computeBoundingSphere();
             }
-            if (mesh.boundingSphere && !ray.intersectsSphere(
-              tmpSphere.copy(mesh.boundingSphere).applyMatrix4(mesh.matrixWorld),
+            if (obj.boundingSphere && !ray.intersectsSphere(
+              tmpSphere.copy(obj.boundingSphere).applyMatrix4(obj.matrixWorld),
             )) cull = true;
-          } else if (mesh.geometry) {
-            if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-            if (mesh.geometry.boundingSphere && !ray.intersectsSphere(
-              tmpSphere.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld),
+          } else if (obj.geometry) {
+            if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+            if (obj.geometry.boundingSphere && !ray.intersectsSphere(
+              tmpSphere.copy(obj.geometry.boundingSphere).applyMatrix4(obj.matrixWorld),
             )) cull = true;
           }
           if (!cull) {
             hits.length = 0;
-            mesh.raycast(this.#occlusionRaycaster, hits);
+            obj.raycast(this.#occlusionRaycaster, hits);
             for (let i = 0; i < hits.length; i++) {
               const hit = hits[i];
               if (isArray) {
@@ -2579,15 +2651,15 @@ replaceExact(
         }
       }
       const children = obj.children;
-      for (let i = 0; i < children.length; i++) testObj(children[i]);
+      for (let i = 0; i < children.length; i++) testObj(children[i] as typeof obj);
     };
-    for (let i = 0; i < this.#content.length; i++) testObj(this.#content[i]);
+    for (let i = 0; i < this.#content.length; i++) testObj(this.#content[i] as typeof obj);
     return hitAny ? closest : null;
   }
 
   /** Replaces what is shown (lights and environment stay). */`,
   'renderer overlay API methods',
-  'getOcclusionDistanceAtPoint(',
+  'setOcclusionClippingPlane(normal: Vector3 | null',
 );
 replaceExact(
   rendererPath,
@@ -2620,7 +2692,7 @@ replaceExact(
     this.#overlayMap.clear();
     this.controls.dispose();`,
   'renderer dispose detach overlays without disposing',
-  'this.#overlays.clear();',
+  'this.#overlayMap.clear();\n    this.controls.dispose();',
 );
 replaceExact(
   elementPath,
@@ -2669,7 +2741,7 @@ replaceExact(
     return this.#renderer?.getOcclusionDistance(clientX, clientY, maxDistance) ?? null;
   }`,
   'element overlay pass-through methods',
-  'getOcclusionDistanceAtPoint(',
+  'clearOverlay(id: string, expectedObject?: import',
 );
 replaceExact(
   elementPath,

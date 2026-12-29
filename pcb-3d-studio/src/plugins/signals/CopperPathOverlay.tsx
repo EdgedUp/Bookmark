@@ -302,6 +302,51 @@ export interface CopperPathOverlayProps {
 
 export const COPPER_PATH_OVERLAY_ID = 'copper-path';
 
+/** Picking is suppressed while measure/pin modes own the click or while
+ *  layers are exploded (overlay geometry stays in unexploded coords). */
+export function isCopperPathPickDisabled(
+  pickDisabled: boolean | undefined,
+  explodeActive: boolean | undefined,
+): boolean {
+  return Boolean(pickDisabled || explodeActive);
+}
+
+/**
+ * Stabilize viewer-host identity across renders. `getViewerHost` may return
+ * a fresh wrapper object per render; using it directly as an effect
+ * dependency would rebuild overlay geometry every render. The live overlay
+ * camera is unique per viewer instance, so wrappers reporting the same
+ * camera are the same host and the previous wrapper is retained. A wrapper
+ * reporting a different camera (viewer swap) is adopted immediately.
+ */
+export function resolveStableViewerHost(
+  prev: CopperPathViewerHost | null,
+  next: CopperPathViewerHost | null,
+): CopperPathViewerHost | null {
+  if (!next) return null;
+  if (!prev || prev === next) return next;
+  try {
+    const prevCamera = prev.getOverlayCamera();
+    const nextCamera = next.getOverlayCamera();
+    if (prevCamera && nextCamera && prevCamera === nextCamera) return prev;
+  } catch {
+    // Host not ready / disposed: adopt the fresh wrapper.
+  }
+  return next;
+}
+
+/**
+ * Detach exactly this mesh from exactly the host it was mounted on.
+ * Host-swap safe: cleanup of a superseded mount never clears a newer
+ * mesh/host pairing (clearOverlay also identity-checks the mesh).
+ */
+export function detachCopperPathOverlayMesh(
+  mountedHost: CopperPathViewerHost | null,
+  mesh: Mesh,
+): void {
+  mountedHost?.clearOverlay(COPPER_PATH_OVERLAY_ID, mesh);
+}
+
 /**
  * Renders the copper-path / sequential route overlay.
  *
@@ -343,8 +388,8 @@ export function CopperPathOverlay({
   getViewerHostRef.current = getViewerHost;
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
-  const pickDisabledRef = useRef(Boolean(pickDisabled || explodeActive));
-  pickDisabledRef.current = Boolean(pickDisabled || explodeActive);
+  const pickDisabledRef = useRef(isCopperPathPickDisabled(pickDisabled, explodeActive));
+  pickDisabledRef.current = isCopperPathPickDisabled(pickDisabled, explodeActive);
   const boardBoundsRef = useRef(boardBounds);
   boardBoundsRef.current = boardBounds;
   const boardThicknessRef = useRef(boardThicknessMm ?? null);
@@ -352,7 +397,11 @@ export function CopperPathOverlay({
   const registerPickAttemptRef = useRef(onRegisterPickAttempt);
   registerPickAttemptRef.current = onRegisterPickAttempt;
 
-  const activeHost = getViewerHost?.() ?? null;
+  const stableHostRef = useRef<CopperPathViewerHost | null>(null);
+  const activeHost = resolveStableViewerHost(
+    stableHostRef.current, getViewerHost?.() ?? null,
+  );
+  stableHostRef.current = activeHost;
   const hasHost = Boolean(activeHost);
   const show = visible && Boolean(data) && Boolean(boardBounds);
   const conductorKey = conductorLayers.join('|');
@@ -500,7 +549,7 @@ export function CopperPathOverlay({
       if (mesh) {
         if (mountedHost) {
           // Only detach if this exact mesh is still mounted on this host.
-          mountedHost.clearOverlay(COPPER_PATH_OVERLAY_ID, mesh);
+          detachCopperPathOverlayMesh(mountedHost, mesh);
         } else if (root) {
           root.remove(mesh);
         }
@@ -560,6 +609,7 @@ export function CopperPathOverlay({
 
   if (!show || !data) return null;
   return (
+    <>
     <div
       ref={containerRef}
       data-testid="copper-path-overlay"
@@ -579,18 +629,21 @@ export function CopperPathOverlay({
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
       aria-hidden="true"
     >
-      {explodeActive && (
-        <div
-          data-testid="copper-path-explode-note"
-          className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-amber-500/50 bg-slate-950/90 px-3 py-1 text-[11px] font-medium text-amber-200 shadow-lg"
-        >
-          Overlay picking paused while layers are exploded (unexploded board coordinates).
-        </div>
-      )}
       {!hasHost && (
         <canvas ref={canvasRef} data-testid="copper-path-canvas" className="block h-full w-full" />
       )}
     </div>
+    {explodeActive && (
+      <div
+        data-testid="copper-path-explode-note"
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border border-amber-500/50 bg-slate-950/90 px-3 py-1 text-[11px] font-medium text-amber-200 shadow-lg"
+      >
+        Overlay picking paused while layers are exploded (unexploded board coordinates).
+      </div>
+    )}
+    </>
   );
 }
 
@@ -1012,6 +1065,25 @@ export interface CopperPathPickAttemptDeps {
  * found (zero scene raycasts on misses). In X-ray mode skips occlusion
  * and picks through intentionally.
  */
+/** Legacy fixed-ray occlusion predicate with a depth-aware cache: a null
+ *  (miss) result is only valid up to the queried limit, so a deeper
+ *  candidate re-queries with its larger limit; a found hit is final. */
+export function createLegacyOcclusionPredicate(
+  query: (clientX: number, clientY: number, maxDistance?: number) => number | null,
+  clientX: number,
+  clientY: number,
+): (point: [number, number, number], depth: number) => boolean {
+  let cachedDist: number | null = null;
+  let cachedLimit = -1;
+  return (_point, depth) => {
+    if (cachedDist === null && depth > cachedLimit) {
+      cachedLimit = depth;
+      cachedDist = query(clientX, clientY, depth);
+    }
+    return cachedDist !== null && cachedDist < depth - OCCLUSION_LIFT_BIAS_M;
+  };
+}
+
 export function createCopperPathOverlayPickAttempt(
   deps: CopperPathPickAttemptDeps,
 ): (clientX: number, clientY: number) => boolean {
@@ -1050,16 +1122,9 @@ export function createCopperPathOverlayPickAttempt(
         return queryAt(point[0], point[1], point[2], limit) !== null;
       };
     } else if (useSceneOcclusion && deps.getOcclusionDistance) {
-      let cachedDist: number | null = null;
-      let cachedLimit = -1;
-      const query = deps.getOcclusionDistance;
-      isPointOccluded = (_point, depth) => {
-        if (cachedDist === null && depth > cachedLimit) {
-          cachedLimit = depth;
-          cachedDist = query(clientX, clientY, depth);
-        }
-        return cachedDist !== null && cachedDist < depth - OCCLUSION_LIFT_BIAS_M;
-      };
+      isPointOccluded = createLegacyOcclusionPredicate(
+        deps.getOcclusionDistance, clientX, clientY,
+      );
     } else if (isOccluded) {
       occluder = deps.getOccluder();
       if (!occluder) {

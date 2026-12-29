@@ -176,7 +176,16 @@ function main() {
     fs.rmSync(buildDir, { recursive: true, force: true });
     run('git', ['clone', '--depth=1', '--branch', BOARDUI_REF, BOARDUI_REPO, buildDir]);
   } else {
-    console.log(`Reusing existing clone at ${buildDir}`);
+    // Reused clone: reset to pristine BEFORE patching. Re-running the patch
+    // on a tree patched by an older patch version is the upgrade trap —
+    // coarse already-markers skip new code while later sections forward to
+    // APIs that were never added, yielding an inconsistent viewer build.
+    // Tracked modifications are discarded everywhere; untracked files are
+    // cleaned only under packages/viewer/src (the patched tree) so tool
+    // caches (target/tools, node_modules) survive for speed.
+    console.log(`Reusing existing clone at ${buildDir}; resetting to pristine before patching`);
+    run('git', ['-C', buildDir, 'reset', '--hard', 'HEAD']);
+    run('git', ['-C', buildDir, 'clean', '-fd', '--', 'packages/viewer/src']);
   }
 
   const patchScript = path.join(__dirname, 'patch-boardui-viewer.mjs');

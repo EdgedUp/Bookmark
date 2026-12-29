@@ -10,7 +10,12 @@ import {
   copperPathOverlayColorRanges,
   copperPathOverlayPickSegments,
   createCopperPathOverlayPickAttempt,
+  createLegacyOcclusionPredicate,
+  detachCopperPathOverlayMesh,
   disposeCopperPathOverlayMesh,
+  isCopperPathPickDisabled,
+  resolveStableViewerHost,
+  COPPER_PATH_OVERLAY_ID,
   lookupCopperPathRangeForFace,
   perspectiveCorrectPickSegmentT,
   pickCopperPathOverlay,
@@ -27,6 +32,7 @@ import type { CopperPathHop, PinToPinMetrics } from '../plugins/signals/copperPa
 import type {
   RouteOverlayLeg, RouteOverlayResult, RouteOverlaySegment,
 } from '../plugins/connectivity/routeOverlayBuilder';
+import type { CopperPathViewerHost } from '../plugins/signals/CopperPathOverlay';
 
 function hop(partial: Partial<CopperPathHop>): CopperPathHop {
   return {
@@ -962,6 +968,123 @@ describe('reverse picking (lookup / raycast / fallback)', () => {
     expect(legacyAttempt(clientX, clientY)).toBe(true);
     expect(queriedLimits.length).toBeGreaterThanOrEqual(1);
     disposeCopperPathOverlayMesh(mesh);
+
+    // Forced deeper second candidate: a shallow null (miss) is only valid
+    // up to its limit, so the deeper candidate must re-query with the
+    // larger limit and then see the occluder between the two depths.
+    const limits: number[] = [];
+    const occluded = createLegacyOcclusionPredicate(
+      (_cx, _cy, max) => {
+        limits.push(max ?? Infinity);
+        // Opaque body at 0.04: invisible to a 0.03-limited query.
+        return (max ?? Infinity) > 0.04 ? 0.04 : null;
+      },
+      clientX, clientY,
+    );
+    expect(occluded([0, 0, 0], 0.03)).toBe(false); // shallow candidate wins
+    expect(occluded([0, 0, 0], 0.05)).toBe(true); // deeper: re-query finds body
+    expect(limits).toEqual([0.03, 0.05]);
+    // A found hit is final: no further re-queries for deeper candidates.
+    expect(occluded([0, 0, 0], 0.09)).toBe(true);
+    expect(limits).toEqual([0.03, 0.05]);
   });
 });
 
+
+describe('explode guard, host identity, and host-swap cleanup', () => {
+  function fakeHost(camera: PerspectiveCamera | null) {
+    const cleared: Array<{ id: string; mesh: unknown }> = [];
+    const host: CopperPathViewerHost = {
+      setOverlay: () => {},
+      clearOverlay: (id, mesh) => { cleared.push({ id, mesh }); },
+      requestRender: () => {},
+      getOverlayCamera: () => camera,
+      getOcclusionDistanceAtPoint: () => null,
+      getOcclusionDistance: () => null,
+    };
+    return { host, cleared };
+  }
+
+  it('explodeActive disables picking even when measure/pin modes are off', () => {
+    expect(isCopperPathPickDisabled(false, true)).toBe(true);
+    expect(isCopperPathPickDisabled(true, false)).toBe(true);
+    expect(isCopperPathPickDisabled(false, false)).toBe(false);
+    expect(isCopperPathPickDisabled(undefined, undefined)).toBe(false);
+
+    // Through the production pick attempt: exploded => attempt declines
+    // and onPick never fires, even for a dead-on click.
+    const mesh = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({})]),
+    }])!, opts)!;
+    const camera = new PerspectiveCamera(35, 1, 1e-4, 10);
+    camera.up.set(0, 1, 0);
+    camera.position.set(0.005, 0.05, 0.008);
+    camera.lookAt(0.005, 0, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    const v = new Vector3(0.005, 0.00086, 0).project(camera);
+    const clientX = ((v.x + 1) / 2) * 1000;
+    const clientY = ((1 - v.y) / 2) * 1000;
+    let explodeActive = true;
+    const picks: unknown[] = [];
+    const attempt = createCopperPathOverlayPickAttempt({
+      getMesh: () => mesh,
+      getOccluder: () => null,
+      getDepthMode: () => 'xray',
+      isPickDisabled: () => isCopperPathPickDisabled(false, explodeActive),
+      getCameraPose: () => ({ position: [0.005, 0.05, 0.008], target: [0.005, 0, 0] }),
+      getContainerRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }),
+      getBoardBounds: () => null,
+      getBoardThicknessMm: () => 1.6,
+      onPick: (pick) => picks.push(pick),
+    });
+    expect(attempt(clientX, clientY)).toBe(false);
+    expect(picks).toEqual([]);
+    explodeActive = false;
+    expect(attempt(clientX, clientY)).toBe(true);
+    expect(picks).toHaveLength(1);
+    disposeCopperPathOverlayMesh(mesh);
+  });
+
+  it('host-swap cleanup clears only its own mesh on its own mounted host', () => {
+    const meshA = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'a', label: 'A', colorMode: 'leg', color: '#22d3ee',
+      path: path('A', [hop({})]),
+    }])!, opts)!;
+    const meshB = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'b', label: 'B', colorMode: 'leg', color: '#f472b6',
+      path: path('B', [hop({})]),
+    }])!, opts)!;
+    const camA = new PerspectiveCamera();
+    const camB = new PerspectiveCamera();
+    const a = fakeHost(camA);
+    const b = fakeHost(camB);
+    // Mount A on host A, swap to B on host B, then run A's stale cleanup:
+    // it must clear meshA on host A only, never touch host B / meshB.
+    detachCopperPathOverlayMesh(a.host, meshA);
+    expect(a.cleared).toEqual([{ id: COPPER_PATH_OVERLAY_ID, mesh: meshA }]);
+    expect(b.cleared).toEqual([]);
+    detachCopperPathOverlayMesh(b.host, meshB);
+    expect(b.cleared).toEqual([{ id: COPPER_PATH_OVERLAY_ID, mesh: meshB }]);
+    // No host (legacy canvas mode) is a safe no-op.
+    expect(() => detachCopperPathOverlayMesh(null, meshA)).not.toThrow();
+    disposeCopperPathOverlayMesh(meshA);
+    disposeCopperPathOverlayMesh(meshB);
+  });
+
+  it('wrapper-object hosts are stabilized by camera identity, viewer swaps adopted', () => {
+    const cam = new PerspectiveCamera();
+    const wrapper1 = fakeHost(cam).host;
+    const wrapper2 = fakeHost(cam).host; // fresh object, same viewer
+    expect(resolveStableViewerHost(wrapper1, wrapper2)).toBe(wrapper1);
+    const otherCam = new PerspectiveCamera();
+    const swapped = fakeHost(otherCam).host;
+    expect(resolveStableViewerHost(wrapper1, swapped)).toBe(swapped);
+    expect(resolveStableViewerHost(wrapper1, null)).toBeNull();
+    expect(resolveStableViewerHost(null, wrapper2)).toBe(wrapper2);
+    // Camera not ready yet: adopt fresh wrapper rather than pinning stale.
+    const notReady = fakeHost(null).host;
+    expect(resolveStableViewerHost(wrapper1, notReady)).toBe(notReady);
+  });
+});

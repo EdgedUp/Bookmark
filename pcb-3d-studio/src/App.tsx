@@ -2372,6 +2372,7 @@ export default function App() {
                     onClick={() => {
                       const viewer = viewerRef.current;
                       if (!viewer?.loaded) return;
+                      // Bare-board split compare: clean board, overlays excluded.
                       const bareShot = viewer.capturePng({ scale: 1, includeOverlays: false });
                       disableBareBoard();
                       setSplitCompareUrl(bareShot);
@@ -2712,7 +2713,7 @@ export default function App() {
                 getViewerHost={() => (viewerRef.current?.loaded ? viewerRef.current : null)}
                 onPick={handleOverlayPick}
                 pickDisabled={state.measureMode || state.pinMode}
-                explodeActive={state.explodeFactor > 0}
+                explodeActive={state.explodeFactor > 0.001}
                 onRegisterPickAttempt={registerOverlayPickAttempt}
               />
             </Suspense>
@@ -3376,6 +3377,7 @@ export default function App() {
                     onCapture3DView={async () => {
                       const viewer = viewerRef.current;
                       if (!viewer?.loaded) return null;
+                      // Rework snapshot composites its own canvas below; copper/route overlays excluded.
                       const boardDataUrl = await viewer.capturePng({ includeOverlays: false });
                       if (!boardDataUrl) return null;
                       try {
@@ -3442,6 +3444,7 @@ export default function App() {
                             );
                             await waitFrames();
                             reworkRenderNowRef.current?.();
+                            // Rework traveler snapshot composites its own canvas; overlays excluded.
                             const boardDataUrl = await viewer.capturePng({ includeOverlays: false });
                             if (!boardDataUrl) continue;
                             try {

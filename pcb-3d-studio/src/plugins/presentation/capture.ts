@@ -199,6 +199,7 @@ export interface CaptureViewer {
   setLayerVisible?(id: string, visible: boolean): void;
   getBoardBounds?(): CaptureBounds | null;
   capturePng?(options?: { transparent?: boolean; scale?: number; includeOverlays?: boolean }): string | null;
+  setOverlaysVisible?(visible: boolean): void;
 }
 
 export interface CaptureOptions {
@@ -211,6 +212,10 @@ export interface CaptureOptions {
   background?: string;
   /** Extra settle time per view after posing, ms (default 60). */
   settleMs?: number;
+  /** Include caller-mounted scene overlays (copper-path/route) in captures.
+   *  Default true: a review snapshot is WYSIWYG. Clean-board deck views
+   *  pass false explicitly (see PresentationPanel). */
+  includeOverlays?: boolean;
   /** Optional abort signal to stop capture and skip restoring state on board switch. */
   signal?: AbortSignal;
   onProgress?: (view: CaptureViewId, done: number, total: number) => void;
@@ -419,7 +424,27 @@ async function captureOneView(
   viewer: CaptureViewer,
   bounds: CaptureBounds,
   def: CaptureViewDef,
-  opts: Required<Pick<CaptureOptions, 'quality' | 'maxWidth' | 'background' | 'settleMs'>>,
+  opts: Required<Pick<CaptureOptions, 'quality' | 'maxWidth' | 'background' | 'settleMs' | 'includeOverlays'>>,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  if (signal?.aborted) return null;
+  // The primary canvas grab would otherwise include scene overlays while
+  // the capturePng fallback honoured includeOverlays — make both paths
+  // agree. Nothing else hides the overlay group, so restoring to visible
+  // after the view is exact.
+  viewer.setOverlaysVisible?.(opts.includeOverlays);
+  try {
+    return await captureOneViewInner(viewer, bounds, def, opts, signal);
+  } finally {
+    viewer.setOverlaysVisible?.(true);
+  }
+}
+
+async function captureOneViewInner(
+  viewer: CaptureViewer,
+  bounds: CaptureBounds,
+  def: CaptureViewDef,
+  opts: Required<Pick<CaptureOptions, 'quality' | 'maxWidth' | 'background' | 'settleMs' | 'includeOverlays'>>,
   signal?: AbortSignal,
 ): Promise<string | null> {
   if (signal?.aborted) return null;
@@ -453,7 +478,7 @@ async function captureOneView(
   // Fallback: the viewer's synchronous render-and-capture, re-encoded JPEG.
   if (signal?.aborted) return null;
   try {
-    const png = viewer.capturePng?.({ transparent: false, scale: 1, includeOverlays: false });
+    const png = viewer.capturePng?.({ transparent: false, scale: 1, includeOverlays: opts.includeOverlays });
     if (png) {
       const img = await loadImage(png);
       if (signal?.aborted) return null;
@@ -492,6 +517,8 @@ export async function captureBoardViews(
     maxWidth: opts.maxWidth ?? 1600,
     background: opts.background ?? '#0b1220',
     settleMs: opts.settleMs ?? 60,
+    // WYSIWYG review snapshot by default; clean-board callers opt out.
+    includeOverlays: opts.includeOverlays ?? true,
   };
   const effectiveBounds = normalizeBounds(bounds ?? viewer.getBoardBounds?.() ?? null);
 

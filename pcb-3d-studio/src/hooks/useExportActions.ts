@@ -49,6 +49,7 @@ export function useExportActions({
       // closed if the board changed while the export was prepared.
       const sourceSha256 = s.boardSha256 || null;
       if (kind === 'png-transparent') {
+        // Clean board export: scene overlays excluded.
         const dataUrl = viewerRef.current?.capturePng({ transparent: true, scale: 2, includeOverlays: false });
         if (!dataUrl) {
           showToast('Screenshot failed — viewer is not ready.');
@@ -59,6 +60,7 @@ export function useExportActions({
         return;
       }
       if (kind === 'png') {
+        // Clean board export: scene overlays excluded.
         const dataUrl = viewerRef.current?.capturePng({
           scale: 2,
           background: themeMode === 'dark' ? '#0f172a' : '#f1f5f9',
@@ -81,6 +83,7 @@ export function useExportActions({
         const bg = themeMode === 'dark' ? '#0f172a' : '#f1f5f9';
         const wasBare = bareBoard;
         if (wasBare) disableBareBoard();
+        // Populated/bare pair is a clean board comparison: overlays excluded from both.
         const populatedUrl = viewer.capturePng({ scale: 2, background: bg, includeOverlays: false });
         const hideForBare = viewer.hide({ ids: viewer.ids('component') });
         const bareUrl = viewer.capturePng({ scale: 2, background: bg, includeOverlays: false });

@@ -522,6 +522,9 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
           if (viewer?.loaded) {
             setBusy('Capturing 3D views…');
             images = await captureBoardViews(viewer, viewer.getBoardBounds(), {
+              // Deck views are clean standard board shots (hero/iso/exploded),
+              // not a WYSIWYG route snapshot: exclude scene overlays.
+              includeOverlays: false,
               background: DECK_THEMES[options.theme].bg,
               signal: abort.signal,
               onProgress: (view, done, total) => {
