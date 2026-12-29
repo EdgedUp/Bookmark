@@ -391,7 +391,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4623 lines)
+### pcb-3d-studio/src/App.tsx (4630 lines)
 - L296:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -513,7 +513,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13:useCinematicTour
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (181 lines)
 - L38:useCommandPaletteEntries
-### pcb-3d-studio/src/hooks/useExportActions.ts (216 lines)
+### pcb-3d-studio/src/hooks/useExportActions.ts (227 lines)
 - L41:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
@@ -533,8 +533,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:useShareStateRestore
 ### pcb-3d-studio/src/hooks/useSuperCommandDispatcher.ts (261 lines)
 - L35:useSuperCommandDispatcher
-### pcb-3d-studio/src/hooks/useUserAccessories.ts (709 lines)
-- L51:DEFAULT_WORKSPACE_EXPORT_OPTS, L71:useUserAccessories
+### pcb-3d-studio/src/hooks/useUserAccessories.ts (743 lines)
+- L54:DEFAULT_WORKSPACE_EXPORT_OPTS, L74:useUserAccessories
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
 ### pcb-3d-studio/src/hooks/useVirtualDepop.ts (155 lines)
@@ -676,10 +676,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L40:ESTIMATED_LOCAL_BOUNDS_MM, L68:accessoryWorldBoxMm, L107:geometryBoxToBoardMm, L119:boardMmBoxToGeometryBox, L175:FIT_CAVEAT, L311:boardEdgeClearanceMm, L414:buildFitComponentIndex
 - L420:evaluateAccessoryFit, L502:buildSnapTargets, L580:normalizeYawDeg, L591:snapAccessoryToTarget, L636:accessoryBoardXyMm, L658:measureAccessoryToBox, L698:seatAccessoryOnSurface
 - L764:evaluateAccessoryToAccessoryFit, L877:evaluateHeightEnvelope, L953:cameraPoseForAccessory
-### pcb-3d-studio/src/plugins/models/boardSnapshotBundle.ts (614 lines)
-- L37:ACCESSORIES_PACK_KIND, L38:BOARD_SNAPSHOT_KIND, L39:BUNDLE_SCHEMA_VERSION, L41:SUPPORTED_BUNDLE_SCHEMA_VERSION, L42:WORKSPACE_SCHEMA_VERSION, L44:ASYNC_HASH_THRESHOLD_BYTES, L56:crc32Bytes
-- L71:zipReadStore, L234:buildAccessoriesPackZip, L268:bundleCompatibilityWarnings, L332:verifyDeferredModelHashesAsync, L358:parseAccessoriesPackZip, L391:parseAccessoriesPackZipAsync, L401:buildBoardSnapshotZip
-- L493:isBoardSnapshotZip, L505:parseBoardSnapshotZip, L571:parseBoardSnapshotZipAsync, L585:gateBundleExport
+### pcb-3d-studio/src/plugins/models/boardSnapshotBundle.ts (794 lines)
+- L43:ACCESSORIES_PACK_KIND, L44:BOARD_SNAPSHOT_KIND, L45:BUNDLE_SCHEMA_VERSION, L47:SUPPORTED_BUNDLE_SCHEMA_VERSION, L48:WORKSPACE_SCHEMA_VERSION, L50:ASYNC_HASH_THRESHOLD_BYTES, L62:crc32Bytes
+- L77:zipReadStore, L265:normalizeSnapshotWorkspacePayload, L359:workspaceOptInSections, L406:buildAccessoriesPackZip, L440:bundleCompatibilityWarnings, L504:verifyDeferredModelHashesAsync, L530:parseAccessoriesPackZip
+- L563:parseAccessoriesPackZipAsync, L573:buildBoardSnapshotZip, L671:isBoardSnapshotZip, L683:parseBoardSnapshotZip, L751:parseBoardSnapshotZipAsync, L765:gateBundleExport
 ### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (432 lines)
 - L82:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
@@ -743,17 +743,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/stepMeshCache.ts (211 lines)
 - L3:STEP_MESH_CACHE_DB, L4:DEFAULT_STEP_CACHE_MAX_ENTRIES, L5:DEFAULT_STEP_CACHE_MAX_BYTES, L19:estimateStepMeshesBytes, L31:planStepMeshCacheEvictions, L100:getCachedStepMeshes, L124:putCachedStepMeshes
 - L183:clearStepMeshCache, L206:defaultStepMeshCache
-### pcb-3d-studio/src/plugins/models/userAccessories.ts (708 lines)
+### pcb-3d-studio/src/plugins/models/userAccessories.ts (769 lines)
 - L16:USER_ACCESSORIES_NAMESPACE, L17:ENCLOSURE_MAX_Z_NAMESPACE, L18:USER_ACCESSORIES_SCHEMA_VERSION, L37:ACCESSORY_MATERIAL_PRESETS, L49:normalizeAccessoryMaterial, L139:createAccessoryId, L144:clampFinite
 - L149:normalizeVec3, L158:normalizeUserAccessory, L227:loadEnclosureMaxZMm, L234:saveEnclosureMaxZMm, L242:loadUserAccessories, L254:saveUserAccessories, L264:rotateOffsetMm
 - L285:resolveAccessoryTransform, L352:duplicateAccessory, L388:nextAvailableRefDes, L405:validateUserAccessory, L435:USER_ACCESSORY_BOM_ID_PREFIX, L437:isUserAccessoryBomId, L441:userAccessoryIdFromBomId
 - L449:accessoryToBomRow, L479:mergeBomWithAccessories, L490:ACCESSORY_NUDGE_STEPS_MM, L493:resetAccessoryTransform, L501:nudgeAccessory, L524:arrayAccessory, L559:flipAccessoryZ
-- L578:createLinkedMirrorPair, L601:groupAccessories, L615:ungroupAccessory, L637:applyGroupVisibility, L646:applyGroupLock, L655:deleteAccessoryGroup, L662:moveAccessoryGroup
-- L675:syncLinkedMirror
-### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (642 lines)
-- L137:resolveAccessoryMaterialOverride, L152:accessoryMaterialState, L230:localBoundsMmFromGroup, L245:shouldShowAccessoryInstance, L257:UserAccessoriesOverlay
-### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1229 lines)
-- L117:buildAccessoriesFromModels, L157:UserAccessoriesSection
+- L578:createLinkedMirrorPair, L601:groupAccessories, L615:ungroupAccessory, L637:applyGroupVisibility, L646:applyGroupLock, L655:deleteAccessoryGroup, L673:createPendingAccessoryAnchor
+- L684:pendingAnchorForBoard, L697:rayIntersectsAabb, L723:moveAccessoryGroup, L736:syncLinkedMirror
+### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (725 lines)
+- L138:resolveAccessoryMaterialOverride, L153:accessoryMaterialState, L231:localBoundsMmFromGroup, L246:shouldShowAccessoryInstance, L258:UserAccessoriesOverlay
+### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1270 lines)
+- L122:buildAccessoriesFromModels, L163:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
@@ -767,10 +767,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L945:compareBenchmark, L982:compareBenchmarks
 ### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (307 lines)
 - L56:PerformancePanel
-### pcb-3d-studio/src/plugins/presentation/capture.ts (727 lines)
+### pcb-3d-studio/src/plugins/presentation/capture.ts (805 lines)
 - L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
-- L141:looksBlankJpeg, L168:collectSvgElements, L257:findViewerCanvas, L315:computeContentCropRect, L361:findAccessoriesCanvas, L368:shouldCompositeAccessoryCanvas, L383:compositeDataUrlWithCanvas
-- L413:drawToJpeg, L503:withCapturedOverlayVisibility, L582:captureBoardViews, L661:rasterizeSvg, L706:rasterizeDeckSvgs
+- L141:looksBlankJpeg, L168:collectSvgElements, L262:findViewerCanvas, L320:computeContentCropRect, L366:findAccessoriesCanvas, L373:shouldCompositeAccessoryCanvas, L384:resolveIncludeAccessories
+- L392:ACCESSORIES_CAPTURE_EVENT, L406:accessoryCaptureSize, L427:snapshotAccessoriesCanvasAtSize, L453:compositeDataUrlWithCanvas, L486:drawToJpeg, L580:withCapturedOverlayVisibility, L659:captureBoardViews
+- L739:rasterizeSvg, L784:rasterizeDeckSvgs
 ### pcb-3d-studio/src/plugins/presentation/data.ts (763 lines)
 - L83:inferLayerFunction, L131:buildPresentationData
 ### pcb-3d-studio/src/plugins/presentation/deck.ts (932 lines)
@@ -780,7 +781,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1409:deckTablesCsv, L1429:presentationFileName
 ### pcb-3d-studio/src/plugins/presentation/index.ts (36 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1061 lines)
+### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1064 lines)
 - L423:PresentationPanel
 ### pcb-3d-studio/src/plugins/presentation/PresentationTabView.tsx (179 lines)
 - L42:PresentationTabView
@@ -1232,6 +1233,32 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143: manages groups and linked mirror pairs cleanly
 - L183: normalizes and persists material presets + optional workspace state in v3 sna…
 - L233: verifies deferred hashes asynchronously via SHA-256 and formats BOM breakdown…
+### pcb-3d-studio/src/__tests__/accessoriesReviewFixes.test.ts (319 lines, 25 cases)
+- L67: workspace payload validation (malformed sections fail safe)
+- L68: drops non-array sections with warnings and keeps valid siblings
+- L91: normalizes entries inside sections instead of persisting garbage
+- L138: rejects a payload without a numeric schemaVersion and never throws on junk
+- L146: malformed workspace.json inside a snapshot zip opens with warnings, not a thr…
+- L164: enclosure max-Z workspace.json omission
+- L165: max-Z alone writes no workspace.json; manifest carries it for restore
+- L177: max-Z rides along when an opt-in section forces workspace.json
+- L190: workspaceOptInSections ignores enclosure-only payloads
+- L197: pending accessory anchor prefill
+- L203: next uploaded/selected model lands anchored to the pending component + side
+- L216: pending anchor is board-scoped (cleared by board swap) and validates input
+- L226: App context menu sets the pending anchor and the section consumes/cancels it
+- L238: capture compositing: presentation, PNG-pair, scale
+- L239: accessories follow includeOverlays by default but can be forced on for decks
+- L246: presentation deck capture composites accessories while excluding scene overla…
+- L252: PNG-pair composites accessories into populated only, bare stays bare
+- L259: accessory capture size matches board scale-2 pixels and caps runaway sizes
+- L267: overlay answers capture requests at target size; capture falls back to live c…
+- L276: Alt/Shift drag hit-test
+- L280: ray through the accessory box hits; ray elsewhere misses
+- L288: overlay only starts modifier drag on a hit inside the canvas
+- L296: group nudge XYZ
+- L297: moves every group member on X, Y, and Z; locked and non-members untouched
+- L313: group bar exposes X/Y/Z nudge buttons
 ### pcb-3d-studio/src/__tests__/accessoryFit.test.ts (248 lines, 8 cases)
 - L50: accessoryFit
 - L51: world AABB from local bounds + scale + yaw rotation

@@ -30,8 +30,14 @@ import {
   type UserAccessory,
 } from './userAccessories';
 
-import type { ReviewAnnotation } from '../annotations/annotationSchema';
-import type { ReworkMod } from '../rework/reworkData';
+import {
+  validateAnnotationsList,
+  type ReviewAnnotation,
+} from '../annotations/annotationSchema';
+import {
+  validateReworkModsArray,
+  type ReworkMod,
+} from '../rework/reworkData';
 import type { MeasurementResult } from '../measure/measureMath';
 
 export const ACCESSORIES_PACK_KIND = 'pcb3d-accessories-pack';
@@ -192,6 +198,172 @@ export interface SnapshotWorkspacePayload {
   reworkMods?: ReworkMod[];
   savedMeasurements?: MeasurementResult[];
   enclosureMaxZMm?: number | null;
+}
+
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function normalizeSavedMeasurements(raw: unknown, warnings: string[]): MeasurementResult[] | undefined {
+  if (!Array.isArray(raw)) {
+    warnings.push('Workspace section "savedMeasurements" was dropped: expected an array.');
+    return undefined;
+  }
+  const out: MeasurementResult[] = [];
+  let rejected = 0;
+  for (const item of raw) {
+    if (!isPlainRecord(item)) { rejected++; continue; }
+    const center = (v: unknown): [number, number, number] | null =>
+      Array.isArray(v) && v.length === 3 && v.every(isFiniteNumber)
+        ? [v[0], v[1], v[2]] as [number, number, number]
+        : null;
+    const fromCenterMm = center(item.fromCenterMm);
+    const toCenterMm = center(item.toCenterMm);
+    const numericKeys = ['dxMm', 'dyMm', 'dzMm', 'euclideanMm', 'xyDistanceMm', 'clearance3dMm', 'clearanceXyMm', 'clearanceZMm'] as const;
+    if (typeof item.id !== 'string' || !item.id.trim()
+      || typeof item.fromId !== 'string' || typeof item.toId !== 'string'
+      || !fromCenterMm || !toCenterMm
+      || !numericKeys.every((k) => isFiniteNumber(item[k]))) {
+      rejected++;
+      continue;
+    }
+    out.push({
+      id: item.id,
+      label: typeof item.label === 'string' ? item.label : '',
+      fromId: item.fromId,
+      toId: item.toId,
+      fromCenterMm,
+      toCenterMm,
+      dxMm: item.dxMm as number,
+      dyMm: item.dyMm as number,
+      dzMm: item.dzMm as number,
+      euclideanMm: item.euclideanMm as number,
+      xyDistanceMm: item.xyDistanceMm as number,
+      clearance3dMm: item.clearance3dMm as number,
+      clearanceXyMm: item.clearanceXyMm as number,
+      clearanceZMm: item.clearanceZMm as number,
+    });
+  }
+  if (rejected > 0) {
+    warnings.push(`Workspace section "savedMeasurements": dropped ${rejected} malformed measurement(s).`);
+  }
+  return out;
+}
+
+/**
+ * Validate/normalize an untrusted workspace.json payload section by section.
+ * Fail-safe contract: never throws; a malformed section is dropped (with a
+ * warning) while valid sibling sections survive, and unknown keys are
+ * stripped so a corrupt/hand-edited snapshot cannot throw mid-open or
+ * persist garbage into the store / rework storage. Mirrors the per-accessory
+ * normalization accessories already get via normalizeUserAccessory.
+ */
+export function normalizeSnapshotWorkspacePayload(raw: unknown): {
+  workspace: SnapshotWorkspacePayload | null;
+  warnings: string[];
+} {
+  const warnings: string[] = [];
+  if (!isPlainRecord(raw) || !isFiniteNumber(raw.schemaVersion)) {
+    return {
+      workspace: null,
+      warnings: ['Workspace payload was dropped: missing or invalid schemaVersion.'],
+    };
+  }
+  const workspace: SnapshotWorkspacePayload = { schemaVersion: raw.schemaVersion };
+
+  if (raw.externalBom !== undefined) {
+    const bom = raw.externalBom;
+    if (!isPlainRecord(bom) || !Array.isArray(bom.columns)) {
+      warnings.push('Workspace section "externalBom" was dropped: expected an object with a columns array.');
+    } else {
+      const columns = bom.columns.filter((c): c is string => typeof c === 'string' && c.length > 0);
+      if (columns.length !== bom.columns.length) {
+        warnings.push('Workspace section "externalBom": dropped non-string column name(s).');
+      }
+      const extrasByRowId: Record<string, Record<string, string>> = {};
+      if (bom.extrasByRowId !== undefined && !isPlainRecord(bom.extrasByRowId)) {
+        warnings.push('Workspace section "externalBom": extrasByRowId was dropped (expected an object).');
+      } else if (isPlainRecord(bom.extrasByRowId)) {
+        let droppedRows = 0;
+        let droppedCells = 0;
+        for (const [rowId, cells] of Object.entries(bom.extrasByRowId)) {
+          if (!isPlainRecord(cells)) { droppedRows++; continue; }
+          const clean: Record<string, string> = {};
+          for (const [col, val] of Object.entries(cells)) {
+            if (typeof val === 'string') clean[col] = val;
+            else droppedCells++;
+          }
+          extrasByRowId[rowId] = clean;
+        }
+        if (droppedRows > 0 || droppedCells > 0) {
+          warnings.push(`Workspace section "externalBom": dropped ${droppedRows} malformed row(s) and ${droppedCells} non-string cell(s).`);
+        }
+      }
+      if (columns.length > 0) {
+        workspace.externalBom = {
+          fileName: typeof bom.fileName === 'string' ? bom.fileName : null,
+          columns,
+          extrasByRowId,
+        };
+      } else {
+        warnings.push('Workspace section "externalBom" was dropped: no valid columns.');
+      }
+    }
+  }
+
+  if (raw.annotations !== undefined) {
+    if (!Array.isArray(raw.annotations)) {
+      warnings.push('Workspace section "annotations" was dropped: expected an array.');
+    } else {
+      const { annotations, rejected } = validateAnnotationsList(raw.annotations);
+      workspace.annotations = annotations;
+      if (rejected > 0) {
+        warnings.push(`Workspace section "annotations": dropped ${rejected} malformed annotation(s).`);
+      }
+    }
+  }
+
+  if (raw.reworkMods !== undefined) {
+    if (!Array.isArray(raw.reworkMods)) {
+      warnings.push('Workspace section "reworkMods" was dropped: expected an array.');
+    } else {
+      const { mods, rejected } = validateReworkModsArray(raw.reworkMods);
+      workspace.reworkMods = mods;
+      if (rejected > 0) {
+        warnings.push(`Workspace section "reworkMods": dropped ${rejected} malformed rework mod(s).`);
+      }
+    }
+  }
+
+  if (raw.savedMeasurements !== undefined) {
+    const measurements = normalizeSavedMeasurements(raw.savedMeasurements, warnings);
+    if (measurements) workspace.savedMeasurements = measurements;
+  }
+
+  if (raw.enclosureMaxZMm !== undefined && raw.enclosureMaxZMm !== null) {
+    if (isFiniteNumber(raw.enclosureMaxZMm) && raw.enclosureMaxZMm > 0) {
+      workspace.enclosureMaxZMm = raw.enclosureMaxZMm;
+    } else {
+      warnings.push('Workspace section "enclosureMaxZMm" was dropped: expected a positive number or null.');
+    }
+  }
+
+  return { workspace, warnings };
+}
+
+/** Opt-in workspace sections (enclosure max-Z is manifest metadata, not opt-in workspace state). */
+export function workspaceOptInSections(workspace: SnapshotWorkspacePayload | null | undefined): string[] {
+  if (!workspace) return [];
+  const sections: string[] = [];
+  if (workspace.externalBom) sections.push('externalBom');
+  if (workspace.annotations) sections.push('annotations');
+  if (workspace.reworkMods) sections.push('reworkMods');
+  if (workspace.savedMeasurements) sections.push('savedMeasurements');
+  return sections;
 }
 
 export interface BoardSnapshotManifest {
@@ -410,16 +582,22 @@ export function buildBoardSnapshotZip(args: {
   exportedAtIso: string;
 }): Uint8Array {
   const includesRawXml = Boolean(args.rawXmlText);
-  const workspaceSections: string[] = [];
-  if (args.workspace) {
-    if (args.workspace.externalBom) workspaceSections.push('externalBom');
-    if (args.workspace.annotations) workspaceSections.push('annotations');
-    if (args.workspace.reworkMods) workspaceSections.push('reworkMods');
-    if (args.workspace.savedMeasurements) workspaceSections.push('savedMeasurements');
-    if (args.workspace.enclosureMaxZMm !== undefined && args.workspace.enclosureMaxZMm !== null) {
-      workspaceSections.push('enclosureMaxZMm');
-    }
-  }
+  // Enclosure max-Z alone never forces a workspace.json: it is non-sensitive
+  // height-envelope metadata already carried on the manifest
+  // (manifest.enclosureMaxZMm, restored as a fallback), so workspace.json is
+  // written only when at least one opt-in workspace section is present. When
+  // opt-in sections are present, max-Z rides along inside workspace.json too.
+  const optInSections = workspaceOptInSections(args.workspace);
+  const hasWorkspaceFile = Boolean(args.workspace) && optInSections.length > 0;
+  const workspaceSections = hasWorkspaceFile
+    ? [...optInSections,
+      ...(args.workspace?.enclosureMaxZMm !== undefined && args.workspace.enclosureMaxZMm !== null
+        ? ['enclosureMaxZMm']
+        : [])]
+    : [];
+  const manifestEnclosureMaxZMm = args.enclosureMaxZMm !== undefined
+    ? args.enclosureMaxZMm
+    : args.workspace?.enclosureMaxZMm;
   const manifest: BoardSnapshotManifest = {
     kind: BOARD_SNAPSHOT_KIND,
     schemaVersion: BUNDLE_SCHEMA_VERSION,
@@ -432,7 +610,7 @@ export function buildBoardSnapshotZip(args: {
     modelCount: args.models.length,
     exportedAtIso: args.exportedAtIso,
     ...(workspaceSections.length > 0 ? { workspaceSections } : {}),
-    ...(args.enclosureMaxZMm !== undefined ? { enclosureMaxZMm: args.enclosureMaxZMm } : {}),
+    ...(manifestEnclosureMaxZMm !== undefined ? { enclosureMaxZMm: manifestEnclosureMaxZMm } : {}),
     compatibility: {
       boardSha256: args.board.boardSha256,
       accessorySchemaVersion: USER_ACCESSORIES_SCHEMA_VERSION,
@@ -464,7 +642,7 @@ export function buildBoardSnapshotZip(args: {
     { name: 'parsed-board.json', data: enc.encode(JSON.stringify(args.board)) },
     { name: 'accessories.json', data: enc.encode(JSON.stringify(accManifest, null, 2)) },
   ];
-  if (args.workspace && workspaceSections.length > 0) {
+  if (hasWorkspaceFile && args.workspace) {
     entries.push({ name: 'workspace.json', data: enc.encode(JSON.stringify(args.workspace)) });
   }
   if (args.glbBytes && args.glbBytes.length > 0) {
@@ -522,14 +700,15 @@ export function parseBoardSnapshotZip(
   const rawXmlText = rawXmlBytes ? dec.decode(rawXmlBytes) : null;
   const workspaceRaw = files.get('workspace.json');
   let workspace: SnapshotWorkspacePayload | null = null;
+  const workspaceWarnings: string[] = [];
   if (workspaceRaw) {
     try {
-      const parsedWs = JSON.parse(dec.decode(workspaceRaw)) as SnapshotWorkspacePayload;
-      if (parsedWs && typeof parsedWs === 'object' && typeof parsedWs.schemaVersion === 'number') {
-        workspace = parsedWs;
-      }
+      const normalized = normalizeSnapshotWorkspacePayload(JSON.parse(dec.decode(workspaceRaw)));
+      workspace = normalized.workspace;
+      workspaceWarnings.push(...normalized.warnings);
     } catch {
       workspace = null;
+      workspaceWarnings.push('Workspace payload was dropped: workspace.json is not valid JSON.');
     }
   }
 
@@ -562,6 +741,7 @@ export function parseBoardSnapshotZip(
   if (!manifest.compatibility) {
     compatibilityWarnings.push('Legacy snapshot manifest (no compatibility block); model hashes/transforms were not verified.');
   }
+  compatibilityWarnings.push(...workspaceWarnings);
   if (workspace && workspace.schemaVersion > WORKSPACE_SCHEMA_VERSION) {
     compatibilityWarnings.push(`Workspace payload v${workspace.schemaVersion} is newer than supported v${WORKSPACE_SCHEMA_VERSION}; some fields may be ignored.`);
   }

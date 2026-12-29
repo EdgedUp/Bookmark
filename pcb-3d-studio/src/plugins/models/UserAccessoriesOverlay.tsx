@@ -39,6 +39,7 @@ import { createFastStepLoader } from './fastStepLoader';
 import { loadVaultModelBytes, loadVaultSnapshot } from './modelVault';
 import {
   ACCESSORY_MATERIAL_PRESETS,
+  rayIntersectsAabb,
   resolveAccessoryTransform,
   type AccessoryMaterialOverride,
   type AccessorySide,
@@ -349,20 +350,68 @@ export function UserAccessoriesOverlay({
       }
     };
 
-    const renderFrame = () => {
-      rafId = requestAnimationFrame(renderFrame);
-      resize();
+    const renderOnce = () => {
       const pose = getCameraPose();
       if (!pose) {
         renderer.clear();
-        return;
+        return false;
       }
       camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       camera.updateMatrixWorld();
       renderer.render(scene, camera);
+      return true;
+    };
+    const renderFrame = () => {
+      rafId = requestAnimationFrame(renderFrame);
+      resize();
+      renderOnce();
     };
     rafId = requestAnimationFrame(renderFrame);
+
+    // Capture compositing (presentation/capture.ts) asks for a synchronous
+    // re-render at the board capture's pixel size so scale-2 PNG/deck shots
+    // don't stretch this live DPR canvas. Event name must match
+    // ACCESSORIES_CAPTURE_EVENT in capture.ts (string literal here to avoid
+    // pulling the presentation chunk into the overlay chunk).
+    const onCaptureRequest = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        targetWidth: number;
+        targetHeight: number;
+        result: HTMLCanvasElement | null;
+      }>).detail;
+      if (!detail || detail.result) return;
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const cssW = Math.max(1, parent.clientWidth);
+      const cssH = Math.max(1, parent.clientHeight);
+      const prevPixelRatio = renderer.getPixelRatio();
+      const prevAspect = camera.aspect;
+      try {
+        // Render at exact target pixels: CSS size = target, pixelRatio 1.
+        renderer.setPixelRatio(1);
+        renderer.setSize(detail.targetWidth, detail.targetHeight, false);
+        camera.aspect = detail.targetWidth / detail.targetHeight;
+        camera.updateProjectionMatrix();
+        if (!renderOnce()) return;
+        const snap = document.createElement('canvas');
+        snap.width = detail.targetWidth;
+        snap.height = detail.targetHeight;
+        const ctx = snap.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(canvas, 0, 0, snap.width, snap.height);
+        detail.result = snap;
+      } catch {
+        detail.result = null;
+      } finally {
+        renderer.setPixelRatio(prevPixelRatio);
+        renderer.setSize(cssW, cssH, false);
+        camera.aspect = prevAspect;
+        camera.updateProjectionMatrix();
+        renderOnce();
+      }
+    };
+    window.addEventListener('pcb3d:accessories-capture', onCaptureRequest);
 
     const projectBoardPlane = (e: PointerEvent, side: AccessorySide): Vector3 | null => {
       const rect = canvas.getBoundingClientRect();
@@ -392,7 +441,40 @@ export function UserAccessoriesOverlay({
       if (!target || target.closest('aside, header, nav, [role="dialog"], [role="menu"], [data-camera-nav-ignore]')) return;
       if (!placementRef.current?.active && (e.altKey || e.shiftKey) && selectedRef.current && onDragRef.current) {
         const sel = accessoriesRef.current.find((a) => a.id === selectedRef.current);
-        if (sel && !sel.locked) {
+        // Only hijack Alt/Shift+click when it actually lands on the selected
+        // accessory (ray vs its padded world AABB, inside the canvas).
+        // Modifier clicks elsewhere must reach selection/camera gestures.
+        const rect = canvas.getBoundingClientRect();
+        const insideCanvas = e.clientX >= rect.left && e.clientX <= rect.right
+          && e.clientY >= rect.top && e.clientY <= rect.bottom
+          && rect.width > 0 && rect.height > 0;
+        const inst = sel ? instancesRef.current.get(sel.id) : undefined;
+        let hitsSelected = false;
+        if (insideCanvas && inst) {
+          const pose = getCameraPose();
+          if (pose) {
+            camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+            camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+            camera.updateMatrixWorld();
+          }
+          const ndc = new Vector2(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            -((e.clientY - rect.top) / rect.height) * 2 + 1,
+          );
+          const ray = new Raycaster();
+          ray.setFromCamera(ndc, camera);
+          const box = new Box3().setFromObject(inst.group);
+          if (!box.isEmpty() && Number.isFinite(box.min.x)) {
+            box.expandByScalar(0.0005); // 0.5 mm grab padding
+            hitsSelected = rayIntersectsAabb(
+              [ray.ray.origin.x, ray.ray.origin.y, ray.ray.origin.z],
+              [ray.ray.direction.x, ray.ray.direction.y, ray.ray.direction.z],
+              [box.min.x, box.min.y, box.min.z],
+              [box.max.x, box.max.y, box.max.z],
+            );
+          }
+        }
+        if (sel && !sel.locked && hitsSelected) {
           e.preventDefault();
           e.stopPropagation();
           dragState = {
@@ -493,6 +575,7 @@ export function UserAccessoriesOverlay({
 
     return () => {
       cancelAnimationFrame(rafId);
+      window.removeEventListener('pcb3d:accessories-capture', onCaptureRequest);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('pointerup', onPointerUp, true);

@@ -28,8 +28,11 @@ import type {
   HeightEnvelopeReport,
 } from '../plugins/models/accessoryFit';
 import {
+  createPendingAccessoryAnchor,
   loadEnclosureMaxZMm,
   loadUserAccessories,
+  pendingAnchorForBoard,
+  type PendingAccessoryAnchor,
   mergeBomWithAccessories,
   saveEnclosureMaxZMm,
   saveUserAccessories,
@@ -91,6 +94,8 @@ export function useUserAccessories({
   const [placementMode, setPlacementMode] = useState<{ active: boolean; side: AccessorySide } | null>(null);
   const [includeRawXmlInSnapshot, setIncludeRawXmlInSnapshot] = useState(false);
   const [workspaceExportOpts, setWorkspaceExportOpts] = useState<WorkspaceSnapshotExportOptions>(DEFAULT_WORKSPACE_EXPORT_OPTS);
+  /** One-shot anchor intent from "Add Accessory anchored to J1…" (board-scoped). */
+  const [pendingAnchor, setPendingAnchor] = useState<PendingAccessoryAnchor | null>(null);
   /** Model-local bounds (mm) reported by the overlay once geometry loads. */
   const [modelBoundsMm, setModelBoundsMm] = useState<ReadonlyMap<string, AccessoryLocalBoundsMm>>(new Map());
   const undoStackRef = useRef<UserAccessory[][]>([]);
@@ -108,6 +113,7 @@ export function useUserAccessories({
     setSelectedAccessoryId(null);
     setIsolatedAccessoryId(null);
     setPlacementMode(null);
+    setPendingAnchor(null);
     dragStartRef.current = null;
     undoStackRef.current = [];
     setUndoDepth(0);
@@ -125,6 +131,13 @@ export function useUserAccessories({
     setEnclosureMaxZMmState(clean);
     if (boardSha256) saveEnclosureMaxZMm(boardSha256, clean);
   }, [boardSha256]);
+
+  const setPendingAccessoryAnchor = useCallback((refDes: string, side: AccessorySide) => {
+    setPendingAnchor(createPendingAccessoryAnchor(refDes, side, boardSha256 ?? ''));
+  }, [boardSha256]);
+  const clearPendingAccessoryAnchor = useCallback(() => setPendingAnchor(null), []);
+  /** Board-checked pending anchor (null after a board swap even before the reset effect runs). */
+  const activePendingAnchor = pendingAnchorForBoard(pendingAnchor, boardSha256);
 
   const handleChangeAccessories = useCallback((next: UserAccessory[], opts?: { recordUndo?: boolean }) => {
     if (opts?.recordUndo) {
@@ -500,7 +513,11 @@ export function useUserAccessories({
         workspace.savedMeasurements = [...s.savedMeasurements];
         workspaceSections.push('savedMeasurements');
       }
-      if (enclosureMaxZMm !== null) {
+      // Enclosure max-Z is manifest metadata, not opt-in workspace state:
+      // it only rides inside workspace.json when an opt-in section already
+      // forces the file; alone it must not write workspace.json (restore
+      // reads manifest.enclosureMaxZMm as the fallback).
+      if (enclosureMaxZMm !== null && workspaceSections.length > 0) {
         workspace.enclosureMaxZMm = enclosureMaxZMm;
         workspaceSections.push('enclosureMaxZMm');
       }
@@ -558,10 +575,21 @@ export function useUserAccessories({
       const parsed = await parseBoardSnapshotZipAsync(bytes);
       const { board, glbBytes, rawXmlText, workspace, accessories: snapAccs, modelBytesById } = parsed;
       // Restore optional external BOM extras into board rows before committing (non-destructive)
-      const hydratedBomRows = workspace?.externalBom
+      const externalBom = workspace?.externalBom
+        && Array.isArray(workspace.externalBom.columns)
+        && workspace.externalBom.extrasByRowId
+        && typeof workspace.externalBom.extrasByRowId === 'object'
+        ? workspace.externalBom
+        : null;
+      const restoredAnnotations = Array.isArray(workspace?.annotations) ? workspace.annotations : [];
+      const restoredReworkMods = Array.isArray(workspace?.reworkMods) ? workspace.reworkMods : null;
+      const restoredMeasurements = Array.isArray(workspace?.savedMeasurements)
+        ? workspace.savedMeasurements
+        : null;
+      const hydratedBomRows = externalBom
         ? board.bomRows.map((row) => {
-          const extra = workspace.externalBom!.extrasByRowId[row.id];
-          return extra ? { ...row, extras: { ...row.extras, ...extra } } : row;
+          const extra = externalBom.extrasByRowId[row.id];
+          return extra && typeof extra === 'object' ? { ...row, extras: { ...row.extras, ...extra } } : row;
         })
         : board.bomRows;
       // Load FIRST, persist only after the board commits
@@ -599,7 +627,7 @@ export function useUserAccessories({
         bomRows: hydratedBomRows,
         nets: board.nets,
         pins: board.pins,
-        annotations: workspace?.annotations ? [...workspace.annotations] : [],
+        annotations: [...restoredAnnotations],
         assemblyPlaced: {},
       });
       if (!committed) return;
@@ -621,23 +649,26 @@ export function useUserAccessories({
           void savePersistedConformanceReport(board.boardSha256, board.conformanceReport).catch(() => {});
         }
         saveUserAccessories(board.boardSha256, snapAccs);
-        const restoredMaxZ = workspace?.enclosureMaxZMm ?? parsed.manifest.enclosureMaxZMm ?? null;
+        const rawMaxZ = workspace?.enclosureMaxZMm ?? parsed.manifest.enclosureMaxZMm ?? null;
+        const restoredMaxZ = typeof rawMaxZ === 'number' && Number.isFinite(rawMaxZ) && rawMaxZ > 0
+          ? rawMaxZ
+          : null;
         if (restoredMaxZ !== null) {
           saveEnclosureMaxZMm(board.boardSha256, restoredMaxZ);
           setEnclosureMaxZMmState(restoredMaxZ);
         }
-        if (workspace?.reworkMods) {
-          saveReworkMods(board.boardSha256, workspace.reworkMods);
-          onRestoreReworkMods?.(workspace.reworkMods);
+        if (restoredReworkMods) {
+          saveReworkMods(board.boardSha256, restoredReworkMods);
+          onRestoreReworkMods?.(restoredReworkMods);
         }
       }
       useViewerStore.setState({
-        ...(workspace?.externalBom ? {
-          externalBomColumns: [...workspace.externalBom.columns],
-          externalBomFileName: workspace.externalBom.fileName,
+        ...(externalBom ? {
+          externalBomColumns: [...externalBom.columns],
+          externalBomFileName: externalBom.fileName,
         } : {}),
-        ...(workspace?.savedMeasurements ? {
-          savedMeasurements: [...workspace.savedMeasurements],
+        ...(restoredMeasurements ? {
+          savedMeasurements: [...restoredMeasurements],
         } : {}),
         snapshotSource: {
           fileName: file.name,
@@ -698,6 +729,9 @@ export function useUserAccessories({
     setIncludeRawXmlInSnapshot,
     workspaceExportOpts,
     setWorkspaceExportOpts,
+    pendingAnchor: activePendingAnchor,
+    setPendingAccessoryAnchor,
+    clearPendingAccessoryAnchor,
     handleChangeAccessories,
     handleUploadAccessoryModels,
     handleExportAccessoriesPack,

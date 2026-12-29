@@ -217,6 +217,11 @@ export interface CaptureOptions {
    *  Default true: a review snapshot is WYSIWYG. Clean-board deck views
    *  pass false explicitly (see PresentationPanel). */
   includeOverlays?: boolean;
+  /** Include user accessory models (physical hardware on their own overlay
+   *  canvas, distinct from scene route/copper overlays). Defaults to
+   *  includeOverlays; clean-board deck views pass includeOverlays:false with
+   *  includeAccessories:true so accessories still appear in decks. */
+  includeAccessories?: boolean;
   /** Optional abort signal to stop capture and skip restoring state on board switch. */
   signal?: AbortSignal;
   onProgress?: (view: CaptureViewId, done: number, total: number) => void;
@@ -375,6 +380,71 @@ export function shouldCompositeAccessoryCanvas(
   return true;
 }
 
+/** Accessories default to following includeOverlays unless explicitly set. */
+export function resolveIncludeAccessories(opts: {
+  includeOverlays?: boolean;
+  includeAccessories?: boolean;
+}): boolean {
+  return opts.includeAccessories ?? opts.includeOverlays ?? true;
+}
+
+/** Event the accessories overlay listens for to re-render at capture size. */
+export const ACCESSORIES_CAPTURE_EVENT = 'pcb3d:accessories-capture';
+
+export interface AccessoriesCaptureRequest {
+  targetWidth: number;
+  targetHeight: number;
+  /** Filled synchronously by the overlay with a same-aspect snapshot canvas. */
+  result: HTMLCanvasElement | null;
+}
+
+/**
+ * Capture pixel size for the accessory layer, capped so a scale-2 board
+ * capture re-renders accessories crisply at board resolution instead of
+ * stretching the 1x/DPR live canvas, without unbounded GPU allocations.
+ */
+export function accessoryCaptureSize(
+  targetWidth: number,
+  targetHeight: number,
+  maxEdge = 8192,
+  maxPixels = 33_554_432,
+): { width: number; height: number } {
+  const w = Math.max(1, Math.round(targetWidth) || 1);
+  const h = Math.max(1, Math.round(targetHeight) || 1);
+  const scale = Math.min(1, maxEdge / Math.max(w, h), Math.sqrt(maxPixels / (w * h)));
+  return {
+    width: Math.max(1, Math.round(w * scale)),
+    height: Math.max(1, Math.round(h * scale)),
+  };
+}
+
+/**
+ * Ask the live accessories overlay to re-render synchronously at the board
+ * capture's pixel size and return that snapshot (aligned, same aspect).
+ * Returns null when no overlay answers — callers fall back to drawing the
+ * live canvas stretched to the board size (aligned, just softer).
+ */
+export function snapshotAccessoriesCanvasAtSize(
+  canvas: HTMLCanvasElement | null | undefined,
+  targetWidth: number,
+  targetHeight: number,
+): HTMLCanvasElement | null {
+  if (!shouldCompositeAccessoryCanvas(canvas) || typeof window === 'undefined') return null;
+  if (canvas!.width === targetWidth && canvas!.height === targetHeight) return canvas!;
+  const size = accessoryCaptureSize(targetWidth, targetHeight);
+  const detail: AccessoriesCaptureRequest = {
+    targetWidth: size.width,
+    targetHeight: size.height,
+    result: null,
+  };
+  try {
+    window.dispatchEvent(new CustomEvent<AccessoriesCaptureRequest>(ACCESSORIES_CAPTURE_EVENT, { detail }));
+  } catch {
+    return null;
+  }
+  return detail.result && detail.result.width > 0 && detail.result.height > 0 ? detail.result : null;
+}
+
 /**
  * Draw board image + optional accessory overlay onto an opaque canvas of the
  * same pixel dimensions, returning a PNG data URL. Exported for standalone
@@ -401,7 +471,10 @@ export async function compositeDataUrlWithCanvas(
   ctx.fillRect(0, 0, w, h);
   ctx.drawImage(img, 0, 0, w, h);
   try {
-    ctx.drawImage(overlayCanvas!, 0, 0, w, h);
+    // Re-render accessories at board-capture resolution (scale-2 PNGs must
+    // not stretch the 1x live canvas); fall back to the live canvas.
+    const accSnapshot = snapshotAccessoriesCanvasAtSize(overlayCanvas, w, h) ?? overlayCanvas!;
+    ctx.drawImage(accSnapshot, 0, 0, w, h);
   } catch {
     return boardDataUrl;
   }
@@ -430,7 +503,11 @@ export function drawToJpeg(
   fullCtx.drawImage(source, 0, 0, srcW, srcH);
   if (overlaySource) {
     try {
-      fullCtx.drawImage(overlaySource, 0, 0, srcW, srcH);
+      const accSnapshot = (typeof HTMLCanvasElement !== 'undefined'
+        && overlaySource instanceof HTMLCanvasElement)
+        ? snapshotAccessoriesCanvasAtSize(overlaySource, srcW, srcH) ?? overlaySource
+        : overlaySource;
+      fullCtx.drawImage(accSnapshot, 0, 0, srcW, srcH);
     } catch {
       // ignore tainted or unready overlay canvas
     }
@@ -486,7 +563,7 @@ async function captureOneView(
   viewer: CaptureViewer,
   bounds: CaptureBounds,
   def: CaptureViewDef,
-  opts: Required<Pick<CaptureOptions, 'quality' | 'maxWidth' | 'background' | 'settleMs' | 'includeOverlays'>>,
+  opts: Required<Pick<CaptureOptions, 'quality' | 'maxWidth' | 'background' | 'settleMs' | 'includeOverlays' | 'includeAccessories'>>,
   signal?: AbortSignal,
 ): Promise<string | null> {
   if (signal?.aborted) return null;
@@ -518,7 +595,7 @@ async function captureOneViewInner(
   viewer: CaptureViewer,
   bounds: CaptureBounds,
   def: CaptureViewDef,
-  opts: Required<Pick<CaptureOptions, 'quality' | 'maxWidth' | 'background' | 'settleMs' | 'includeOverlays'>>,
+  opts: Required<Pick<CaptureOptions, 'quality' | 'maxWidth' | 'background' | 'settleMs' | 'includeOverlays' | 'includeAccessories'>>,
   signal?: AbortSignal,
 ): Promise<string | null> {
   if (signal?.aborted) return null;
@@ -529,7 +606,7 @@ async function captureOneViewInner(
   await sleep(opts.settleMs);
   if (signal?.aborted) return null;
 
-  const accOverlay = opts.includeOverlays ? findAccessoriesCanvas() : null;
+  const accOverlay = opts.includeAccessories ? findAccessoriesCanvas() : null;
   // Primary path: grab the viewer canvas synchronously in this task.
   const canvas = findViewerCanvas(viewer);
   if (canvas && canvas.width > 0 && canvas.height > 0) {
@@ -543,7 +620,7 @@ async function captureOneViewInner(
     await nextFrame();
     if (signal?.aborted) return null;
     try {
-      const jpeg = drawToJpeg(canvas, canvas.width, canvas.height, opts.maxWidth, opts.quality, opts.background, opts.includeOverlays ? findAccessoriesCanvas() : null);
+      const jpeg = drawToJpeg(canvas, canvas.width, canvas.height, opts.maxWidth, opts.quality, opts.background, opts.includeAccessories ? findAccessoriesCanvas() : null);
       if (jpeg) return jpeg;
     } catch {
       // fall through to capturePng
@@ -564,7 +641,7 @@ async function captureOneViewInner(
         opts.maxWidth,
         opts.quality,
         opts.background,
-        opts.includeOverlays ? findAccessoriesCanvas() : null,
+        opts.includeAccessories ? findAccessoriesCanvas() : null,
       );
     }
   } catch {
@@ -595,6 +672,7 @@ export async function captureBoardViews(
     settleMs: opts.settleMs ?? 60,
     // WYSIWYG review snapshot by default; clean-board callers opt out.
     includeOverlays: opts.includeOverlays ?? true,
+    includeAccessories: resolveIncludeAccessories(opts),
   };
   const effectiveBounds = normalizeBounds(bounds ?? viewer.getBoardBounds?.() ?? null);
 

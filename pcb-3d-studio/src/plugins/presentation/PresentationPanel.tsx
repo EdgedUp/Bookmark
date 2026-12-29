@@ -523,8 +523,11 @@ export function PresentationPanel({ boardName, boardKey, input, getViewer, onToa
             setBusy('Capturing 3D views…');
             images = await captureBoardViews(viewer, viewer.getBoardBounds(), {
               // Deck views are clean standard board shots (hero/iso/exploded),
-              // not a WYSIWYG route snapshot: exclude scene overlays.
+              // not a WYSIWYG route snapshot: exclude scene route/copper
+              // overlays, but accessories are physical hardware and belong
+              // in the deck.
               includeOverlays: false,
+              includeAccessories: true,
               background: DECK_THEMES[options.theme].bg,
               signal: abort.signal,
               onProgress: (view, done, total) => {

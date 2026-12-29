@@ -78,8 +78,13 @@ export interface UserAccessoriesSectionProps {
   vaultModels: readonly VaultModelMeta[];
   boardBomRows: readonly BomRow[];
   anchorLookup: AnchorLookup;
-  /** Optional pre-selected anchor RefDes (e.g., user picked J1 in 3D). */
-  suggestedAnchorRefDes?: string | null;
+  /** Explicit pending anchor from "Add Accessory anchored to J1…": the next
+   *  uploaded/selected model lands anchored to this component, then the
+   *  pending anchor is consumed. Null = next model lands at board origin. */
+  pendingAnchorRefDes?: string | null;
+  pendingAnchorSide?: AccessorySide;
+  onConsumePendingAnchor?: () => void;
+  onCancelPendingAnchor?: () => void;
   onChangeAccessories: (next: UserAccessory[], opts?: { recordUndo?: boolean }) => void;
   fitByAccessoryId?: ReadonlyMap<string, AccessoryFitReport>;
   accessoryPairFit?: AccessoryToAccessoryReport;
@@ -119,6 +124,7 @@ export function buildAccessoriesFromModels(
   args: {
     boardSha256: string;
     anchorRefDes?: string | null;
+    anchorSide?: AccessorySide;
     takenRefDes: ReadonlySet<string>;
     now?: number;
   },
@@ -134,7 +140,7 @@ export function buildAccessoriesFromModels(
       boardSha256: args.boardSha256,
       label: model.displayName || model.stem || model.name,
       modelId: model.id,
-      side: 'TOP' as const,
+      side: (anchorRef ? (args.anchorSide ?? 'TOP') : 'TOP') as AccessorySide,
       anchor: anchorRef
         ? { kind: 'component' as const, refDes: anchorRef, dxMm: 0, dyMm: 0, dzMm: 0, rotationDeg: [0, 0, 0] as [number, number, number] }
         : { kind: 'board' as const, xMm: 0, yMm: 0, zOffsetMm: 0, rotationDeg: [0, 0, 0] as [number, number, number] },
@@ -161,7 +167,10 @@ export function UserAccessoriesSection({
   vaultModels,
   boardBomRows,
   anchorLookup,
-  suggestedAnchorRefDes,
+  pendingAnchorRefDes,
+  pendingAnchorSide,
+  onConsumePendingAnchor,
+  onCancelPendingAnchor,
   onChangeAccessories,
   fitByAccessoryId,
   accessoryPairFit,
@@ -250,12 +259,15 @@ export function UserAccessoriesSection({
 
   const addModelsBatch = (models: readonly VaultModelMeta[]) => {
     if (models.length === 0) return;
-    const anchorRef = suggestedAnchorRefDes?.trim() || '';
+    const anchorRef = pendingAnchorRefDes?.trim() || '';
     const added = buildAccessoriesFromModels(models, {
-      boardSha256, anchorRefDes: anchorRef, takenRefDes: takenRefs,
+      boardSha256, anchorRefDes: anchorRef, anchorSide: pendingAnchorSide, takenRefDes: takenRefs,
     });
     // Single commit for the whole batch (see buildAccessoriesFromModels).
     onChangeAccessories([...accessories, ...added]);
+    // Pending anchor is one-shot: consumed by this batch (kept if the
+    // upload produced no models, so the user can retry).
+    if (anchorRef) onConsumePendingAnchor?.();
     onSelectAccessory(added[added.length - 1].id);
     onToast?.(added.length === 1
       ? (anchorRef
@@ -370,6 +382,27 @@ export function UserAccessoriesSection({
         </div>
       </div>
 
+      {pendingAnchorRefDes && (
+        <div
+          className="flex flex-wrap items-center gap-1.5 rounded border border-cyan-700/60 px-2 py-1"
+          data-testid="accessory-pending-anchor"
+        >
+          <MapPin className="h-3.5 w-3.5" />
+          <span>
+            Next accessory will anchor to <strong>{pendingAnchorRefDes}</strong>
+            {pendingAnchorSide ? ` (${pendingAnchorSide})` : ''} — upload a model or reuse a vault model below.
+          </span>
+          <button
+            type="button"
+            className={btnCls}
+            data-testid="accessory-pending-anchor-cancel"
+            onClick={() => onCancelPendingAnchor?.()}
+          >
+            Cancel anchor
+          </button>
+        </div>
+      )}
+
       {vaultModels.length > 0 && boardSha256 && (
         <div className="flex flex-wrap items-center gap-1">
           <span className="pcb-text-muted">Or reuse vault model:</span>
@@ -433,16 +466,24 @@ export function UserAccessoriesSection({
               <div key={grp.id} className="flex flex-wrap items-center gap-1 text-[11px]" data-testid="accessory-group-row">
                 <Link2 className="h-3.5 w-3.5 pcb-text-muted" />
                 <span className="pcb-text-primary font-medium">{grp.name} ({grp.members.length})</span>
-                <button
-                  type="button" className={btnCls}
-                  title="Nudge group X-"
-                  onClick={() => onChangeAccessories(moveAccessoryGroup(accessories, grp.id, 0, -nudgeStep))}
-                >X−</button>
-                <button
-                  type="button" className={btnCls}
-                  title="Nudge group X+"
-                  onClick={() => onChangeAccessories(moveAccessoryGroup(accessories, grp.id, 0, nudgeStep))}
-                >X+</button>
+                {(['X', 'Y', 'Z'] as const).map((axisLabel, axis) => (
+                  <span key={axisLabel} className="inline-flex items-center gap-0.5">
+                    <button
+                      type="button" className={btnCls}
+                      title={`Nudge group ${axisLabel}- by ${nudgeStep} mm`}
+                      aria-label={`Nudge group ${grp.name} ${axisLabel} by -${nudgeStep} mm`}
+                      data-testid={`accessory-group-nudge-${axisLabel.toLowerCase()}-minus`}
+                      onClick={() => onChangeAccessories(moveAccessoryGroup(accessories, grp.id, axis as 0 | 1 | 2, -nudgeStep))}
+                    >{axisLabel}−</button>
+                    <button
+                      type="button" className={btnCls}
+                      title={`Nudge group ${axisLabel}+ by ${nudgeStep} mm`}
+                      aria-label={`Nudge group ${grp.name} ${axisLabel} by +${nudgeStep} mm`}
+                      data-testid={`accessory-group-nudge-${axisLabel.toLowerCase()}-plus`}
+                      onClick={() => onChangeAccessories(moveAccessoryGroup(accessories, grp.id, axis as 0 | 1 | 2, nudgeStep))}
+                    >{axisLabel}+</button>
+                  </span>
+                ))}
                 <button
                   type="button" className={btnCls}
                   aria-label={allVisible ? `Hide group ${grp.name}` : `Show group ${grp.name}`}
@@ -685,7 +726,7 @@ export function UserAccessoriesSection({
                   const rot = selected.anchor.rotationDeg;
                   updateOne(selected.id, {
                     anchor: kind === 'component'
-                      ? { kind: 'component', refDes: suggestedAnchorRefDes || boardBomRows[0]?.refDes || '', dxMm: 0, dyMm: 0, dzMm: 0, rotationDeg: rot }
+                      ? { kind: 'component', refDes: pendingAnchorRefDes || boardBomRows[0]?.refDes || '', dxMm: 0, dyMm: 0, dzMm: 0, rotationDeg: rot }
                       : { kind: 'board', xMm: 0, yMm: 0, zOffsetMm: 0, rotationDeg: rot },
                   });
                 }}

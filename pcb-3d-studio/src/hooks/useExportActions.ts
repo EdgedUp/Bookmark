@@ -102,21 +102,32 @@ export function useExportActions({
           return;
         }
         const bg = themeMode === 'dark' ? '#0f172a' : '#f1f5f9';
+        // Load the compositor before toggling bare-board state so no await
+        // sits between disable/capture/restore.
+        const { compositeDataUrlWithCanvas, findAccessoriesCanvas } = await import('../plugins/presentation/capture');
+        const accCanvas = findAccessoriesCanvas();
         const wasBare = bareBoard;
         if (wasBare) disableBareBoard();
-        // Populated/bare pair is a clean board comparison: overlays excluded from both.
-        const populatedUrl = viewer.capturePng({ scale: 2, background: bg, includeOverlays: false });
+        // Scene overlays excluded from both; accessories are populated
+        // hardware, so they composite into the populated shot only — the
+        // bare shot stays a bare board (same camera throughout).
+        const populatedRawUrl = viewer.capturePng({ scale: 2, background: bg, includeOverlays: false });
         const hideForBare = viewer.hide({ ids: viewer.ids('component') });
         const bareUrl = viewer.capturePng({ scale: 2, background: bg, includeOverlays: false });
         hideForBare();
         if (wasBare) enableBareBoard(viewer);
-        if (!populatedUrl || !bareUrl) {
+        if (!populatedRawUrl || !bareUrl) {
           showToast('Screenshot pair failed — could not capture both views.');
           return;
         }
+        const populatedUrl = accCanvas
+          ? await compositeDataUrlWithCanvas(populatedRawUrl, accCanvas, { background: bg, format: 'image/png' })
+          : populatedRawUrl;
         downloadDataUrl(populatedUrl, `${stem}-populated.png`, { sourceSha256 });
         downloadDataUrl(bareUrl, `${stem}-bare.png`, { sourceSha256 });
-        showToast(`Exported ${stem}-populated.png & ${stem}-bare.png`);
+        showToast(accCanvas
+          ? `Exported ${stem}-populated.png (incl. visible accessories) & ${stem}-bare.png`
+          : `Exported ${stem}-populated.png & ${stem}-bare.png`);
         return;
       }
       if (kind === 'glb') {

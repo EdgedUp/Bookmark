@@ -659,6 +659,67 @@ export function deleteAccessoryGroup(
   return items.filter((a) => a.groupId !== groupId);
 }
 
+/**
+ * Explicit "next accessory anchors here" intent set from the component
+ * context menu ("Add Accessory anchored to J1…"). Scoped to one board: a
+ * pending anchor from another board must never apply after a board swap.
+ */
+export interface PendingAccessoryAnchor {
+  refDes: string;
+  side: AccessorySide;
+  boardSha256: string;
+}
+
+export function createPendingAccessoryAnchor(
+  refDes: string,
+  side: AccessorySide,
+  boardSha256: string,
+): PendingAccessoryAnchor | null {
+  const clean = refDes.trim();
+  if (!clean || !boardSha256) return null;
+  return { refDes: clean, side, boardSha256 };
+}
+
+/** Pending anchor for the currently loaded board, or null (board swapped / none set). */
+export function pendingAnchorForBoard(
+  pending: PendingAccessoryAnchor | null | undefined,
+  boardSha256: string | null | undefined,
+): PendingAccessoryAnchor | null {
+  if (!pending || !boardSha256 || pending.boardSha256 !== boardSha256) return null;
+  return pending;
+}
+
+/**
+ * Slab-method ray vs axis-aligned box test (world units, any consistent
+ * scale). Used to gate Alt/Shift accessory drags on actually hitting the
+ * selected accessory instead of hijacking every modifier click.
+ */
+export function rayIntersectsAabb(
+  origin: readonly [number, number, number],
+  direction: readonly [number, number, number],
+  min: readonly [number, number, number],
+  max: readonly [number, number, number],
+): boolean {
+  let tMin = 0;
+  let tMax = Number.POSITIVE_INFINITY;
+  for (let axis = 0; axis < 3; axis++) {
+    const o = origin[axis];
+    const d = direction[axis];
+    if (!Number.isFinite(o) || !Number.isFinite(d)) return false;
+    if (Math.abs(d) < 1e-12) {
+      if (o < min[axis] || o > max[axis]) return false;
+      continue;
+    }
+    let t1 = (min[axis] - o) / d;
+    let t2 = (max[axis] - o) / d;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return false;
+  }
+  return true;
+}
+
 export function moveAccessoryGroup(
   items: readonly UserAccessory[],
   groupId: string,

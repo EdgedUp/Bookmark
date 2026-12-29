@@ -2449,9 +2449,17 @@ export default function App() {
                 }}
                 onFocus={() => viewerRef.current?.focus(contextMenu.component.id)}
                 onAddAccessory={() => {
-                  selectAndFocus(contextMenu.component.id, false);
+                  const comp = contextMenu.component;
+                  const row = state.bomRows.find((r) => r.id === comp.id);
+                  const side = row?.side?.toUpperCase().includes('BOT') ? 'BOTTOM' : 'TOP';
+                  // Pre-fill a one-shot pending anchor: the next uploaded or
+                  // vault-selected model lands anchored to this component
+                  // (consumed after use, cancellable in Models, cleared on
+                  // board swap).
+                  userAccessories.setPendingAccessoryAnchor(comp.refDes, side);
+                  selectAndFocus(comp.id, false);
                   state.setActiveTab('models');
-                  showToast(`Upload or select a 3D model to anchor it to ${contextMenu.component.refDes}.`);
+                  showToast(`Next accessory will anchor to ${comp.refDes} (${side}) — upload or select a 3D model in Models, or cancel the anchor there.`);
                 }}
                 componentPolarityFlipped={Boolean(polarityOverrides[`cmp:${contextMenu.component.refDes}`])}
                 packagePolarityFlipped={Boolean(
@@ -3972,11 +3980,10 @@ export default function App() {
                         onFocusComponent={(id) => selectAndFocus(id, true)}
                         boardBomRows={state.bomRows}
                         anchorLookup={userAccessories.anchorLookup}
-                        suggestedAnchorRefDes={
-                          state.selectedComponentId
-                            ? (state.bomRows.find((r) => r.id === state.selectedComponentId)?.refDes ?? null)
-                            : null
-                        }
+                        pendingAnchorRefDes={userAccessories.pendingAnchor?.refDes ?? null}
+                        pendingAnchorSide={userAccessories.pendingAnchor?.side}
+                        onConsumePendingAnchor={userAccessories.clearPendingAccessoryAnchor}
+                        onCancelPendingAnchor={userAccessories.clearPendingAccessoryAnchor}
                         onChangeAccessories={userAccessories.handleChangeAccessories}
                         onSelectAccessory={userAccessories.setSelectedAccessoryId}
                         onUploadModelFiles={userAccessories.handleUploadAccessoryModels}
@@ -4017,7 +4024,7 @@ export default function App() {
                           <span>Include raw source IPC-2581 XML (off by default)</span>
                         </label>
                         <fieldset className="space-y-1 rounded border border-[var(--pcb-border)] p-1.5" data-testid="snapshot-workspace-opts">
-                          <legend className="px-1 text-[11px] pcb-text-muted">Optional workspace state (all off by default; blocked if redacted)</legend>
+                          <legend className="px-1 text-[11px] pcb-text-muted">Optional workspace state (all off by default; blocked if redacted). Enclosure Max Z is saved in the snapshot manifest, not workspace data.</legend>
                           {([
                             ['externalBom', 'External merged BOM columns', 'snapshot-opt-external-bom'],
                             ['annotations', 'Review annotations', 'snapshot-opt-annotations'],
