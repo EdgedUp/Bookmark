@@ -748,6 +748,7 @@ describe('returnPath wiring (route warning, snapshot, exports, redaction)', () =
         case 'missing-copper': return 'missing';
         case 'chain-truncated': return 'truncated';
         case 'return-path-gap': return 'return-path';
+        case 'open-rail': return 'open-rail';
         default: {
           const never: never = kind;
           return never;
@@ -755,6 +756,7 @@ describe('returnPath wiring (route warning, snapshot, exports, redaction)', () =
       }
     };
     expect(label('return-path-gap')).toBe('return-path');
+    expect(label('open-rail')).toBe('open-rail');
   });
 
   it('route overlay leg carries return-path-gap warning, tint and metrics', () => {

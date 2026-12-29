@@ -139,21 +139,86 @@ describe('route snapshot totals semantics', () => {
     expect(m.totals.partial).toBe(true);
   });
 
-  it('markdown carries every warning kind and step order', () => {
+  it('markdown carries every warning kind and step order; info excluded from counts', () => {
     const kinds: RouteOverlayWarningKind[] = [
       'shortcut-net', 'capacitor-component', 'disconnected-copper',
-      'dense-net', 'missing-copper', 'chain-truncated',
+      'dense-net', 'missing-copper', 'chain-truncated', 'return-path-gap',
+      'open-rail',
     ];
     const m = model(kinds.map((kind, i) => leg({
       legId: `w${i}`, netName: `N${i}`, fromPin: `U${i}.1`, toPin: `U${i}.2`,
-      warnings: [{ kind, subject: `N${i}`, message: `${kind} happened` }],
+      warnings: [{
+        kind, subject: `N${i}`, message: `${kind} happened`,
+        ...(kind === 'open-rail' ? { severity: 'info' as const } : {}),
+      }],
       tintOverride: 'warning',
     })));
     const md = serializeRouteSnapshotMarkdown(m, { includeImages: true });
     for (const kind of kinds) expect(md).toContain(kind);
     expect(md).toContain('route-snapshot.png');
-    expect(m.warningCount).toBe(6);
-    expect(m.steps.map((s) => s.index)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(md).toContain('ℹ open-rail');
+    expect(md).toContain('1 info note(s)');
+    // open-rail info is listed but excluded from both warning counts,
+    // even on a leg carrying a (stale) warning tint.
+    expect(m.warnings).toHaveLength(8);
+    expect(m.warningCount).toBe(7);
+    expect(m.warningLegCount).toBe(7);
+    expect(m.steps.map((s) => s.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    const deck = buildRouteSnapshotPdfDeck(m, null, { classification: 'PUBLIC' });
+    expect(JSON.stringify(deck)).toContain('open-rail');
+    const cover = deck.slides[0].elements.find(
+      (e) => e.kind === 'metrics',
+    );
+    expect(cover && cover.kind === 'metrics'
+      ? cover.metrics.find((x) => x.label === 'Warnings')?.value : null).toBe('7');
+  });
+
+  it('redaction: diagnostic snippet net/layer scrubbed in MD, PDF withheld', () => {
+    const snippet = 'pour on SECRET_LAYER: 2 attachment groups could not '
+      + 'be joined without crossing a cutout';
+    const m = model([leg({
+      legId: 'disc', netName: 'SECRET_NET', fromPin: 'U99.1', toPin: 'U98.1',
+      estimated: true,
+      warnings: [{
+        kind: 'disconnected-copper', subject: 'SECRET_NET',
+        message: `No continuous copper on SECRET_NET between U99.1 and `
+          + `U98.1; showing estimated chord. Diagnostic: ${snippet}`,
+      }],
+      tintOverride: 'warning',
+    })]);
+    const md = serializeRouteSnapshotMarkdown(m, { includeImages: false });
+    expect(md).toContain('SECRET_NET');
+    expect(md).toContain('SECRET_LAYER');
+    const policy = {
+      redacted: true, classification: 'PUBLIC',
+      forbiddenTokens: ['SECRET_BOARD', 'SECRET_NET', 'SECRET_LAYER', 'U99', 'U98', SHA],
+    };
+    const prepared = prepareTextExport(
+      {
+        format: 'md', label: 'route-snapshot', policy,
+        boardIdentity: { boardName: 'SECRET_BOARD', sourceSha256: SHA },
+      },
+      md,
+    );
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) {
+      expect(prepared.content).not.toContain('SECRET_NET');
+      expect(prepared.content).not.toContain('SECRET_LAYER');
+      expect(prepared.content).toContain('could not be joined');
+    }
+    // PDF carries the snippet unredacted, so the binary gateway must
+    // withhold it entirely under a redacted policy (fail closed).
+    const deck = buildRouteSnapshotPdfDeck(m, null, { classification: 'PUBLIC' });
+    expect(JSON.stringify(deck)).toContain('SECRET_LAYER');
+    const pdfBytes = deckToPdf(deck);
+    const gate = prepareBinaryExport(
+      {
+        format: 'pdf', label: 'route-snapshot', policy,
+        boardIdentity: { boardName: 'SECRET_BOARD', sourceSha256: SHA },
+      },
+      pdfBytes,
+    );
+    expect(gate.ok).toBe(false);
   });
 });
 

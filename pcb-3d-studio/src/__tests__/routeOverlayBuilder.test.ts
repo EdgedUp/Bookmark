@@ -10,6 +10,7 @@ import {
 import {
   buildLogicalRouteOverlay, buildPowerChainRouteOverlay,
   buildPowerEdgeRouteOverlay, buildPowerTreeRouteOverlay,
+  disconnectedDiagnosticSnippet,
   routeOverlayNetEdgeKey, ROUTE_OVERLAY_DEFAULT_MAX_HOPS,
   type ResolvedCopperHops,
 } from '../plugins/connectivity/routeOverlayBuilder';
@@ -178,14 +179,71 @@ describe('buildLogicalRouteOverlay', () => {
     expect(inLeg.segments[0].kind).toBe('fallback-chord');
     expect(inLeg.segments[0].estimated).toBe(true);
     expect(inLeg.segments[0].dashed).toBe(true);
-    expect(inLeg.warnings.map((w) => w.kind)).toContain('dense-net');
+    // Open-ended endpoint leg: info note, not a dense-net warning,
+    // even though +5V is dense (copper is not queried open-ended).
+    expect(inLeg.warnings.map((w) => w.kind)).toContain('open-rail');
+    expect(inLeg.warnings.map((w) => w.kind)).not.toContain('dense-net');
     expect(outLeg.segments[0].kind).toBe('fallback-chord');
     expect(outLeg.segments[0].estimated).toBe(true);
     expect(outLeg.warnings.map((w) => w.kind)).toContain('disconnected-copper');
 
     const missing = buildLogicalRouteOverlay(g, pathResult, new Map());
-    expect(missing.legs[0].warnings.map((w) => w.kind)).toContain('missing-copper');
+    expect(missing.legs[0].warnings.map((w) => w.kind)).toContain('open-rail');
     expect(missing.legs[0].segments[0].kind).toBe('fallback-chord');
+    // Two-pin leg without resolved copper keeps missing-copper.
+    expect(missing.legs[2].warnings.map((w) => w.kind)).toContain('missing-copper');
+  });
+
+  it('open-rail: info severity, exact wording, no warning tint', () => {
+    const g = ldoGraph();
+    const pathResult = findPath(g, '+5V', 'J2', { avoidPowerGround: true });
+    const result = buildLogicalRouteOverlay(g, pathResult, new Map());
+    const inLeg = result.legs[0];
+    expect(inLeg.fromPin).toBeNull();
+    const note = inLeg.warnings.find((w) => w.kind === 'open-rail')!;
+    expect(note.severity).toBe('info');
+    expect(note.message).toBe(
+      'Open-ended rail leg for +5V; copper is not queried without two '
+      + 'pin endpoints (showing estimated chord).',
+    );
+    expect(inLeg.tintOverride).toBeNull();
+    expect(inLeg.segments[0].tintOverride).toBeNull();
+    expect(inLeg.segments[0].warnings).toContain(note);
+  });
+
+  it('disconnected-copper appends prioritized diagnostic snippet (<=160 chars)', () => {
+    const long = `pour on SECRET_LAYER: 3 attachment groups could not be `
+      + `joined without crossing a cutout ${'x'.repeat(200)}`;
+    const diagnostics = [
+      'pour on SECRET_LAYER: grid routing at cell 0.597 mm found no walkable path',
+      'disconnected island note',
+      'pour on SECRET_LAYER: cutout waypoints capped at 768; pour hops remain estimated',
+      long,
+    ];
+    const snippet = disconnectedDiagnosticSnippet(diagnostics)!;
+    expect(snippet.length).toBeLessThanOrEqual(160);
+    expect(snippet).toContain('could not be joined');
+    // Priority: capped > grid > generic disconnected.
+    expect(disconnectedDiagnosticSnippet(diagnostics.slice(0, 3)))
+      .toContain('waypoints capped');
+    expect(disconnectedDiagnosticSnippet(diagnostics.slice(0, 2)))
+      .toContain('grid routing');
+    expect(disconnectedDiagnosticSnippet([diagnostics[1]]))
+      .toContain('disconnected island');
+    expect(disconnectedDiagnosticSnippet(['unrelated'])).toBeNull();
+
+    const g = ldoGraph();
+    const pathResult = findPath(g, '+5V', 'J2', { avoidPowerGround: true });
+    const disc = copper('+3V3', 'U1.5', 'J2.1', [], false);
+    disc.diagnostics = diagnostics;
+    const result = buildLogicalRouteOverlay(g, pathResult, new Map([
+      [routeOverlayNetEdgeKey('+3V3', 'U1.5', 'J2.1'), disc],
+    ]));
+    const outLeg = result.legs.find((l) => l.netName === '+3V3')!;
+    const warning = outLeg.warnings.find((w) => w.kind === 'disconnected-copper')!;
+    expect(warning.message).toContain('Diagnostic: pour on SECRET_LAYER');
+    expect(warning.message).toContain('could not be joined');
+    expect(warning.severity).not.toBe('info');
   });
 
   it('hop cap truncates in traversal order with flag (custom and 6000 default)', () => {

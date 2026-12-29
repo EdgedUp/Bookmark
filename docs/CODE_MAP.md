@@ -551,18 +551,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L41:compareTeamcenterBom
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2740 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2741 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
-- L1497:buildCopperIslandOverlay, L1710:buildConnectivity, L2157:articulationPoints, L2368:buildPowerTreeFromRail, L2648:buildAllPowerTrees, L2733:buildConnectivityMemo
+- L1498:buildCopperIslandOverlay, L1711:buildConnectivity, L2158:articulationPoints, L2369:buildPowerTreeFromRail, L2649:buildAllPowerTrees, L2734:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/connectivityChecks.ts (296 lines)
 - L37:findShortCandidates, L91:groundReturnDistances, L140:computeIntegrityChecks
-### pcb-3d-studio/src/plugins/connectivity/connectivityGeometry.ts (855 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivityGeometry.ts (857 lines)
 - L16:CONTACT_EPS_MM, L17:TRACE_CELL_MM, L37:padContactShape, L158:resolveSpanLayers, L303:distPointToRingBoundary, L322:pointToOrientedRectDist, L333:segmentToOrientedRectDist
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
-- L516:RADIUS_TIER_CAPS_MM, L517:radiusTier, L524:pointExcludedByHole, L557:pointInOrNearPolygon, L637:segIntersectT, L654:polygonsOverlapOutsideCutouts, L718:resolveLayerIndexForCompat
-- L775:layersCompatible, L801:walkSegmentGridCells
+- L518:RADIUS_TIER_CAPS_MM, L519:radiusTier, L526:pointExcludedByHole, L559:pointInOrNearPolygon, L639:segIntersectT, L656:polygonsOverlapOutsideCutouts, L720:resolveLayerIndexForCompat
+- L777:layersCompatible, L803:walkSegmentGridCells
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1452 lines)
 - L126:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (347 lines)
@@ -592,18 +592,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:PowerTreeModal
 ### pcb-3d-studio/src/plugins/connectivity/powerTreeRailActions.ts (121 lines)
 - L16:railRouteSelectionKey, L40:planRailSnapshotExport, L80:waitForRailRouteReady
-### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (932 lines)
-- L199:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L200:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L208:routeOverlayNetEdgeKey, L384:returnPathWarnings, L677:buildLogicalRouteOverlay, L827:buildPowerTreeRouteOverlay, L867:buildPowerEdgeRouteOverlay
-- L889:buildPowerChainRouteOverlay
+### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (981 lines)
+- L68:isCountedRouteWarning, L80:disconnectedDiagnosticSnippet, L238:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L239:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L247:routeOverlayNetEdgeKey, L423:returnPathWarnings, L726:buildLogicalRouteOverlay
+- L876:buildPowerTreeRouteOverlay, L916:buildPowerEdgeRouteOverlay, L938:buildPowerChainRouteOverlay
 ### pcb-3d-studio/src/plugins/connectivity/routeOverlayOrchestration.ts (326 lines)
 - L45:ROUTE_OVERLAY_DENSE_SEGMENT_THRESHOLD, L47:ROUTE_OVERLAY_MAX_QUERIES, L51:ROUTE_OVERLAY_MAX_POWER_EDGES, L106:buildRouteOverlayAsync, L236:deriveRouteSteps, L289:routeStepIndexForPathStep, L301:nextRouteStepIndex
 - L315:shouldHandleRouteEscape
 ### pcb-3d-studio/src/plugins/connectivity/routeSnapshotCanvas.ts (294 lines)
 - L136:captureRouteSnapshotView
-### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (797 lines)
-- L126:buildRouteSnapshotModel, L246:deriveRouteSnapshotTitle, L272:formatMm, L275:formatPs, L278:formatOhm, L307:formatReturnPath, L330:serializeRouteSnapshotMarkdown
-- L397:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L398:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L399:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L419:chunkRouteSnapshotPdfSteps, L438:buildRouteSnapshotPdfDeck, L564:buildRouteSnapshotBundle, L593:planRouteSnapshotLegend
-- L686:exportRouteSnapshot
+### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (805 lines)
+- L128:buildRouteSnapshotModel, L250:deriveRouteSnapshotTitle, L276:formatMm, L279:formatPs, L282:formatOhm, L311:formatReturnPath, L336:serializeRouteSnapshotMarkdown
+- L405:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L406:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L407:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L427:chunkRouteSnapshotPdfSteps, L446:buildRouteSnapshotPdfDeck, L572:buildRouteSnapshotBundle, L601:planRouteSnapshotLegend
+- L694:exportRouteSnapshot
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -802,14 +802,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L84:SUPER_QUERY_TEMPLATES, L112:parseSuperCommand, L220:fuzzyScore, L248:buildSuperCommandPreview
 ### pcb-3d-studio/src/plugins/search/MultiNetPanel.tsx (230 lines)
 - L16:MultiNetPanel
-### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1610 lines)
-- L178:normalizePinRef, L344:buildCopperPathGraph, L1394:queryPinToPin, L1601:findPinToPinPath
+### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1643 lines)
+- L182:normalizePinRef, L323:buildCopperPathGraph, L1427:queryPinToPin, L1634:findPinToPinPath
 ### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1754 lines)
 - L56:COPPER_PATH_OVERLAY_HOP_CAP, L62:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L105:COPPER_PATH_PICK_FALLBACK_CSS_PX, L122:ROUTE_OVERLAY_WARNING_COLOR, L124:ROUTE_OVERLAY_FALLBACK_COLOR, L130:EMPTY_LEGS, L132:EMPTY_ROUTE_LEGS
 - L141:copperPathOverlayGeometryLegs, L153:buildRouteOverlayPlaceholderData, L175:buildRouteOverlayData, L203:buildCopperPathOverlayData, L250:copperPathLayerColor, L303:COPPER_PATH_OVERLAY_ID, L307:isCopperPathPickDisabled
 - L322:resolveStableViewerHost, L343:detachCopperPathOverlayMesh, L361:CopperPathOverlay, L655:disposeCopperPathOverlayMesh, L712:copperPathOverlayColorRanges, L719:copperPathOverlayPickSegments, L727:copperPathOverlayPickTargets
 - L756:lookupCopperPathRangeForFace, L785:COPPER_PATH_PICK_MAX_FALLBACK_CANDIDATES, L823:perspectiveCorrectPickSegmentT, L841:pickCopperPathOverlay, L1071:createLegacyOcclusionPredicate, L1087:createCopperPathOverlayPickAttempt, L1161:applyCopperPathOverlayHover
 - L1193:applyCopperPathOverlayDepthMode, L1210:buildCopperPathBoardOccluder, L1235:buildCopperPathOverlayMesh
+### pcb-3d-studio/src/plugins/signals/pourGridRouter.ts (798 lines)
+- L62:POUR_GRID_MAX_CELLS, L64:POUR_GRID_MAX_PASSES, L66:POUR_GRID_TIME_BUDGET_MS, L68:POUR_GRID_SNAP_MAX_MM, L70:POUR_GRID_MIN_CELL_MM, L136:segmentCrossesCutout, L659:routePourGrid
 ### pcb-3d-studio/src/plugins/signals/returnPath.ts (1278 lines)
 - L71:RETURN_PATH_SAMPLE_STEP_MM, L73:RETURN_PATH_MAX_SAMPLES_PER_HOP, L75:RETURN_PATH_WARN_COVERAGE_PCT, L77:RETURN_PATH_SEVERE_COVERAGE_PCT, L79:RETURN_PATH_WARN_GAP_MM, L81:RETURN_PATH_MAX_REFERENCE_CANDIDATES, L106:computeReferencePolyBox
 - L136:isCoveredByReferencePlane, L163:normalizeReturnPathNet, L173:classifyReferenceNet, L239:selectReferenceVariant, L360:buildReferencePourIndex, L584:resolveReferenceOptions, L690:formatReferenceSides
@@ -1859,6 +1861,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L20: polarityOverrides
 - L21: toggles, persists, and restores per-package/component polarity overrides
 - L38: inverts procedural MELF cathode band when polarityFlipped is true
+### pcb-3d-studio/src/__tests__/pourGridRouter.test.ts (314 lines, 10 cases)
+- L111: pourGridRouter via buildCopperPathGraph (production path)
+- L112: swiss-cheese dense pour: >150 attachments, >100 anti-pads, grid joins
+- L146: true full-width split stays disconnected with grid diagnostic
+- L171: panelized: foreign-instance cutout does not split this pour
+- L208: sub-cell gaps in a dense pour stay disconnected (grid resolution)
+- L221: routePourGrid direct
+- L222: concave L pour: path stays inside the L and clear of the wall
+- L254: sub-cell gap: no path, grid-resolution diagnostic
+- L267: attachment inside an anti-pad cannot snap within 0.5 mm
+- L279: worst case 373x250 mm, 446 anti-pads, full split: bounded
 ### pcb-3d-studio/src/__tests__/powerTreeModal.test.ts (190 lines, 10 cases)
 - L64: PowerTreeModal quick actions wiring
 - L65: renders Peek, Show Route in 3D, and Export Snapshot for the selected rail
@@ -1958,7 +1971,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L528: (d) thick >25mm self-consistent board preserves exact 30.0mm overall and lami…
 - L566: (e) KiCad blind/buried vias sample exact snapshot
 - L587: (f) malformed/truncated input fails cleanly without corrupting prior loaded b…
-### pcb-3d-studio/src/__tests__/returnPath.test.ts (1124 lines, 39 cases)
+### pcb-3d-studio/src/__tests__/returnPath.test.ts (1126 lines, 39 cases)
 - L116: returnPath engine
 - L117: full coverage over a declared ground plane: 100%, ok, not estimated
 - L134: split crossing exact math: 2 mm void in a 10 mm hop
@@ -1989,11 +2002,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L661: worker production path: queryPinPath returns returnPath
 - L700: returnPath wiring (route warning, snapshot, exports, redaction)
 - L741: exhaustive warning-kind switch compiles incl. return-path-gap
-- L760: route overlay leg carries return-path-gap warning, tint and metrics
-- L794: snapshot MD/PDF carry warning + diagnostics; redacted scrub removes every ref…
-- L861: signalExport JSON/CSV/summary serialize returnPath and scrub clean
-- L902: returnPath stripline wiring (warning, snapshot label, exports, redaction)
-- L945: warning + leg summary carry per-side label; exports serialize and scrub it
+- L762: route overlay leg carries return-path-gap warning, tint and metrics
+- L796: snapshot MD/PDF carry warning + diagnostics; redacted scrub removes every ref…
+- L863: signalExport JSON/CSV/summary serialize returnPath and scrub clean
+- L904: returnPath stripline wiring (warning, snapshot label, exports, redaction)
+- L947: warning + leg summary carry per-side label; exports serialize and scrub it
 - (+4 more)
 ### pcb-3d-studio/src/__tests__/review.test.ts (582 lines, 40 cases)
 - L82: review session & checklist templates
@@ -2140,17 +2153,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L307: a new edit clears redo; empty stacks report disabled
 - L318: typing coalesces into one snapshot; distinct edits do not
 - L337: stack is capped
-### pcb-3d-studio/src/__tests__/routeOverlayBuilder.test.ts (358 lines, 10 cases)
-- L100: buildLogicalRouteOverlay
-- L101: LDO +5V -> J2: [+5V copper, U1 hop, +3V3 copper] in step order
-- L144: alternate through GND + C1 carries shortcut and capacitor warnings
-- L167: disconnected, dense and missing copper degrade to estimated dashed chords
-- L191: hop cap truncates in traversal order with flag (custom and 6000 default)
-- L246: power tree route overlay
-- L247: miao VBUS -> VCC: bridge, F1 hop, collapsed Net-(D2-A), D2 hop, VCC exit
-- L291: whole tree is BFS depth order; root-to-node chain follows parents
-- L315: parallel edges stay separate legs with Z-only offset, XY untouched
-- L348: edge cap truncates whole-tree output in BFS order with flag
+### pcb-3d-studio/src/__tests__/routeOverlayBuilder.test.ts (416 lines, 12 cases)
+- L101: buildLogicalRouteOverlay
+- L102: LDO +5V -> J2: [+5V copper, U1 hop, +3V3 copper] in step order
+- L145: alternate through GND + C1 carries shortcut and capacitor warnings
+- L168: disconnected, dense and missing copper degrade to estimated dashed chords
+- L197: open-rail: info severity, exact wording, no warning tint
+- L214: disconnected-copper appends prioritized diagnostic snippet (<=160 chars)
+- L249: hop cap truncates in traversal order with flag (custom and 6000 default)
+- L304: power tree route overlay
+- L305: miao VBUS -> VCC: bridge, F1 hop, collapsed Net-(D2-A), D2 hop, VCC exit
+- L349: whole tree is BFS depth order; root-to-node chain follows parents
+- L373: parallel edges stay separate legs with Z-only offset, XY untouched
+- L406: edge cap truncates whole-tree output in BFS order with flag
 ### pcb-3d-studio/src/__tests__/routeOverlayOrchestration.test.ts (328 lines, 16 cases)
 - L77: buildRouteOverlayAsync (logical LDO)
 - L78: queries distinct pin-to-pin segments, stamps result, derives steps
@@ -2168,39 +2183,40 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L275: shared signals worker client
 - L276: stampFor: stable geometryVersion per geometry identity
 - L289: local fallback reuses queryPinPath topology cache; accept drops stale
-### pcb-3d-studio/src/__tests__/routeSnapshotExport.test.ts (752 lines, 32 cases)
+### pcb-3d-studio/src/__tests__/routeSnapshotExport.test.ts (817 lines, 33 cases)
 - L76: route snapshot totals semantics
 - L77: logical: sums resolved series legs once, dedupes repeats, excludes fallback/c…
 - L111: power-tree: branching totals n/a, parallel legs labeled branch
 - L125: power-edge: chosen parallel edge still counts as the series path
 - L134: partial flag from truncation / query cap
-- L142: markdown carries every warning kind and step order
-- L160: builder metrics preservation (production path)
-- L161: resolved leg keeps delay/R/via/layers; endpoint and component legs null
-- L219: redaction, classification, binary gating
-- L220: zip format inferred and gated fail-closed when redacted
-- L238: classification monotonic: PUBLIC preserved, ITAR never lowered
-- L251: redacted export: MD only, no image refs, scrubbed clean, toast explains
-- L290: unredacted export downloads one gated zip with classification preserved
-- L318: PDF pagination and ZIP integrity
-- L319: many steps chunk across slides, PDF Count >= 2, no dropped rows
-- L338: zip deterministic, EOCD/central directory order, offsets, DOS time, CRC
-- L395: stale-state abort and atomicity
-- L433: PDF/ZIP/capture failure downloads zero files
-- L450: feedback fixes: chord length, titles, policy flip, PDF diagnostics
-- L459: open-ended multi-hop copper leg length n/a; single component chord kept
-- L477: titles: logical endpoints, power-edge chain, power-tree root rail
-- L489: redacted export scrubs identifiable title tokens, no leak
-- L524: redaction flipping on during capture aborts, zero downloads
-- L545: PDF diagnostics parity and long wrapped rows chunk without drops
-- L570: legend strip capping
-- L571: caps visible steps with +N more and scales fonts with width
-- L588: power-edge parallelIndex totals and capped titles
-- L589: power-edge with parallelIndex > 0 counts resolved legs in series totals
-- L605: caps long power-edge titles while keeping <= 6 chains intact
-- L620: routeSnapshotCanvas capture behavior
-- L691: clamps capture scale to [0.25, 2], downscales oversized image, and falls back…
-- L730: chooses readable footer text contrast for dark vs light backgrounds and resto…
+- L142: markdown carries every warning kind and step order; info excluded from counts
+- L176: redaction: diagnostic snippet net/layer scrubbed in MD, PDF withheld
+- L225: builder metrics preservation (production path)
+- L226: resolved leg keeps delay/R/via/layers; endpoint and component legs null
+- L284: redaction, classification, binary gating
+- L285: zip format inferred and gated fail-closed when redacted
+- L303: classification monotonic: PUBLIC preserved, ITAR never lowered
+- L316: redacted export: MD only, no image refs, scrubbed clean, toast explains
+- L355: unredacted export downloads one gated zip with classification preserved
+- L383: PDF pagination and ZIP integrity
+- L384: many steps chunk across slides, PDF Count >= 2, no dropped rows
+- L403: zip deterministic, EOCD/central directory order, offsets, DOS time, CRC
+- L460: stale-state abort and atomicity
+- L498: PDF/ZIP/capture failure downloads zero files
+- L515: feedback fixes: chord length, titles, policy flip, PDF diagnostics
+- L524: open-ended multi-hop copper leg length n/a; single component chord kept
+- L542: titles: logical endpoints, power-edge chain, power-tree root rail
+- L554: redacted export scrubs identifiable title tokens, no leak
+- L589: redaction flipping on during capture aborts, zero downloads
+- L610: PDF diagnostics parity and long wrapped rows chunk without drops
+- L635: legend strip capping
+- L636: caps visible steps with +N more and scales fonts with width
+- L653: power-edge parallelIndex totals and capped titles
+- L654: power-edge with parallelIndex > 0 counts resolved legs in series totals
+- L670: caps long power-edge titles while keeping <= 6 chains intact
+- L685: routeSnapshotCanvas capture behavior
+- L756: clamps capture scale to [0.25, 2], downscales oversized image, and falls back…
+- L795: chooses readable footer text contrast for dark vs light backgrounds and resto…
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

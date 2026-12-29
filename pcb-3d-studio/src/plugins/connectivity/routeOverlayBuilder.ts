@@ -48,13 +48,52 @@ export type RouteOverlayWarningKind =
   /** Power-tree series chain was truncated at the chain cap upstream. */
   | 'chain-truncated'
   /** Return-path discontinuity: reference coverage/gap/transition breach. */
-  | 'return-path-gap';
+  | 'return-path-gap'
+  /** Open-ended rail leg: copper is not queried without two pin
+   *  endpoints, so the chord is expected, not a defect. Info only:
+   *  no warning tint, excluded from warning counts. */
+  | 'open-rail';
 
 export interface RouteOverlayWarning {
   kind: RouteOverlayWarningKind;
   /** Net name or refDes the warning is about, when applicable. */
   subject: string | null;
   message: string;
+  /** Defaults to 'warning'; 'info' notes (open-rail) carry no tint
+   *  and are excluded from every warning count. */
+  severity?: 'info' | 'warning';
+}
+
+/** True when a warning counts toward warning totals/tints. */
+export function isCountedRouteWarning(w: RouteOverlayWarning): boolean {
+  return w.severity !== 'info';
+}
+
+/**
+ * Most actionable copper diagnostic for a disconnected leg, in
+ * priority order: groups that could not be joined, waypoint cap,
+ * grid-routing outcome, then any other disconnected note. The
+ * snippet may carry net/layer names from the diagnostic; redacted
+ * snapshot exports scrub them via the export gateway token list
+ * (nets + layers) like every other serialized field.
+ */
+export function disconnectedDiagnosticSnippet(
+  diagnostics: readonly string[],
+): string | null {
+  const priorities = [
+    /could not be joined/i,
+    /waypoints capped/i,
+    /grid routing/i,
+    /disconnected/i,
+  ];
+  for (const pattern of priorities) {
+    const hit = diagnostics.find((d) => pattern.test(d));
+    if (hit) {
+      const clean = hit.replace(/\s+/g, ' ').trim();
+      return clean.length <= 160 ? clean : `${clean.slice(0, 157)}...`;
+    }
+  }
+  return null;
 }
 
 export interface RouteOverlayPoint { x: number; y: number }
@@ -433,11 +472,20 @@ function buildNetLeg(
   } else {
     // Missing / disconnected / dense: straight dashed chord between the
     // known pin positions (either end may be open for endpoint segments).
-    const reason: RouteOverlayWarning = copper && !copper.found
+    const snippet = copper && !copper.found
+      ? disconnectedDiagnosticSnippet(copper.diagnostics) : null;
+    const reason: RouteOverlayWarning = !fromPin || !toPin
+      ? {
+        kind: 'open-rail', subject: spec.netName, severity: 'info',
+        message: `Open-ended rail leg for ${spec.netName}; copper is not `
+          + `queried without two pin endpoints (showing estimated chord).`,
+      }
+      : copper && !copper.found
       ? {
         kind: 'disconnected-copper', subject: spec.netName,
         message: `No continuous copper on ${spec.netName} between `
-          + `${fromPin ?? spec.netName} and ${toPin ?? spec.netName}; showing estimated chord.`,
+          + `${fromPin} and ${toPin}; showing estimated chord.`
+          + (snippet ? ` Diagnostic: ${snippet}` : ''),
       }
       : isDense(options, spec.netName)
         ? {
@@ -482,7 +530,8 @@ function buildNetLeg(
   if (tintOverride) {
     for (const seg of segments) {
       if (seg.warnings.length > 0
-        || warnings.some((w) => w.kind !== 'return-path-gap')) {
+        || warnings.some((w) => w.severity !== 'info'
+          && w.kind !== 'return-path-gap')) {
         seg.tintOverride = tintOverride;
       }
     }

@@ -477,6 +477,8 @@ export interface PolyBox {
   maxX: number;
   maxY: number;
   anchorKey: string;
+  /** StepRepeat instance of the source polygon (panelized boards). */
+  stepInstance?: string;
 }
 
 export interface TraceSegEntry {

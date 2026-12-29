@@ -630,6 +630,7 @@ function analyzePhysical(
         maxX,
         maxY,
         anchorKey: `poly|${poly.layerName || '*'}|${i}`,
+        ...(poly.stepInstance ? { stepInstance: poly.stepInstance } : {}),
       };
       if (poly.isHole) {
         allCutoutHoles.push(box);

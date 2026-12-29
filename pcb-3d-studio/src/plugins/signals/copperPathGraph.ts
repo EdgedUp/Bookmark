@@ -17,7 +17,10 @@
  * approximation: pour traversal is a straight-line hop between
  * attachment points in the same pour (outside cutouts, never crossing
  * an `isHole` cutout; cutout vertices act as waypoints so a hop can
- * route around an anti-pad). Pour hops are flagged `viaPour` and the
+ * route around an anti-pad). When those hops still leave attachment
+ * groups unjoined (dense pour, waypoint cap exhausted), a bounded
+ * grid BFS (pourGridRouter) routes through walkable copper cells as a
+ * last resort. Pour hops are flagged `viaPour` and the
  * result confidence drops to 'pour'; electrical estimation (fallback
  * stackup z, assumed span, default Er/copper, unknown drill) is the
  * separate `estimated` flag.
@@ -38,6 +41,7 @@ import {
 import {
   copperResistanceOhm, isInternalLayer, propagationDelayPs, resolveLayerElectrical,
 } from './signalAnalyzer';
+import { routePourGrid, segmentCrossesCutout } from './pourGridRouter';
 import type { ReturnPathAnalysis } from './returnPath';
 
 /* ------------------------------------------------------------------ types */
@@ -270,31 +274,6 @@ function strictlyInsideRing(
   return pointInRing(px, py, ring) && distPointToRingBoundary(px, py, ring) > 1e-9;
 }
 
-/** True when the open segment passes through a cutout interior. */
-function segmentCrossesCutout(
-  x1: number, y1: number, x2: number, y2: number, cutouts: readonly PolyBox[],
-): boolean {
-  const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
-  const minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
-  const rx = x2 - x1, ry = y2 - y1;
-  for (const h of cutouts) {
-    if (maxX < h.minX || minX > h.maxX || maxY < h.minY || minY > h.maxY) continue;
-    const ts = [0, 1];
-    const pts = h.points;
-    for (let k = 0, l = pts.length - 1; k < pts.length; l = k++) {
-      const t = segIntersectT(x1, y1, rx, ry, pts[l].x, pts[l].y, pts[k].x - pts[l].x, pts[k].y - pts[l].y);
-      if (t !== null) ts.push(t);
-    }
-    ts.sort((m, n) => m - n);
-    for (let k = 0; k + 1 < ts.length; k++) {
-      const tm = (ts[k] + ts[k + 1]) / 2;
-      if (strictlyInsideRing(x1 + rx * tm, y1 + ry * tm, pts)) return true;
-    }
-    if (strictlyInsideRing(x1, y1, pts) || strictlyInsideRing(x2, y2, pts)) return true;
-  }
-  return false;
-}
-
 /* ------------------------------------------------------------ graph build */
 
 interface BridgeFeature {
@@ -403,6 +382,7 @@ export function buildCopperPathGraph(
     const box: PolyBox = {
       id: i, layerName: poly.layerName, net: poly.net ?? '', points: poly.points,
       minX, minY, maxX, maxY, anchorKey: `poly|${poly.layerName}|${i}`,
+      ...(poly.stepInstance ? { stepInstance: poly.stepInstance } : {}),
     };
     if (poly.isHole) cutouts.push(box);
     else if (poly.net === net) pours.push(box);
@@ -415,8 +395,14 @@ export function buildCopperPathGraph(
     }
     return Math.abs(shoelace) / 2;
   });
-  const cutoutsForLayer = (layerName: string): PolyBox[] =>
-    cutouts.filter((h) => compatible(layerName, h.layerName));
+  // Cutouts excluding copper from this pour: layer-compatible, and on
+  // panelized boards a cutout from a different StepRepeat instance
+  // does not cut this instance's pour. Unlabelled cutouts and
+  // foreign-net anti-pads always apply; an unlabelled pour keeps all.
+  const cutoutsForLayer = (pour: PolyBox): PolyBox[] =>
+    cutouts.filter((h) => compatible(pour.layerName, h.layerName)
+      && (!pour.stepInstance || !h.stepInstance
+        || h.stepInstance === pour.stepInstance));
 
   /* Trace sub-segments (arcs expanded exactly as DRC expands them). */
   const subSegs: SubSeg[] = [];
@@ -739,7 +725,7 @@ export function buildCopperPathGraph(
    * exactly as connectivity's attachSegmentPolygons, attach at the
    * extreme qualifying probes outside cutouts. */
   pours.forEach((pour, pourIdx) => {
-    const pourCutouts = cutoutsForLayer(pour.layerName);
+    const pourCutouts = cutoutsForLayer(pour);
     for (const seg of subSegs) {
       if (!compatible(seg.layerName, pour.layerName)) continue;
       const tol = seg.halfW + CONTACT_EPS_MM;
@@ -763,7 +749,7 @@ export function buildCopperPathGraph(
       const probes = [...ts];
       for (let k = 0; k + 1 < ts.length; k++) probes.push((ts[k] + ts[k + 1]) / 2);
       const qualifying = probes.filter((t) => pointInOrNearPolygon(
-        seg.x1 + rx * t, seg.y1 + ry * t, pour, seg.halfW, cutouts, layerSides,
+        seg.x1 + rx * t, seg.y1 + ry * t, pour, seg.halfW, pourCutouts, layerSides,
         undefined, seg.halfW, conductorLayers,
       ));
       if (qualifying.length === 0) continue;
@@ -985,7 +971,7 @@ export function buildCopperPathGraph(
   ): { x: number; y: number } | null => {
     const { shape } = feature;
     if (!pointInOrNearPolygon(
-      feature.x, feature.y, pour, shape.contactRadiusMm, cutouts, layerSides,
+      feature.x, feature.y, pour, shape.contactRadiusMm, pourCutouts, layerSides,
       shape.rect, shape.searchRadiusMm, conductorLayers,
     )) return null;
     const samples: Array<{ x: number; y: number }> = [{ x: feature.x, y: feature.y }];
@@ -1034,7 +1020,7 @@ export function buildCopperPathGraph(
   };
 
   pours.forEach((pour, pourIdx) => {
-    const pourCutouts = cutoutsForLayer(pour.layerName);
+    const pourCutouts = cutoutsForLayer(pour);
     for (const feature of features) {
       if (feature.layers.length === 0 || feature.fragmentLeader) continue;
       if (!feature.layers.some((l) => compatible(l, pour.layerName))) continue;
@@ -1061,11 +1047,14 @@ export function buildCopperPathGraph(
 
   /* Pour vs pour overlap outside cutouts: shared witness point. */
   const pourOverlapWitness = (a: PolyBox, b: PolyBox): { x: number; y: number } | null => {
-    const aCutouts = cutoutsForLayer(a.layerName);
-    const bCutouts = cutoutsForLayer(b.layerName);
+    const aCutouts = cutoutsForLayer(a);
+    const bCutouts = cutoutsForLayer(b);
+    const overlapCutouts = [...new Map(
+      [...aCutouts, ...bCutouts].map((h) => [h.id, h]),
+    ).values()];
     const inBoth = (x: number, y: number): boolean =>
-      pointInOrNearPolygon(x, y, a, 0, cutouts, layerSides, undefined, 0, conductorLayers)
-      && pointInOrNearPolygon(x, y, b, 0, cutouts, layerSides, undefined, 0, conductorLayers)
+      pointInOrNearPolygon(x, y, a, 0, aCutouts, layerSides, undefined, 0, conductorLayers)
+      && pointInOrNearPolygon(x, y, b, 0, bCutouts, layerSides, undefined, 0, conductorLayers)
       && !aCutouts.some((h) => strictlyInsideRing(x, y, h.points))
       && !bCutouts.some((h) => strictlyInsideRing(x, y, h.points));
     for (const pt of a.points) if (inBoth(pt.x, pt.y)) return { x: pt.x, y: pt.y };
@@ -1083,7 +1072,7 @@ export function buildCopperPathGraph(
           }
         };
         collect(other.points);
-        for (const h of cutouts) collect(h.points);
+        for (const h of overlapCutouts) collect(h.points);
         ts.sort((m, n) => m - n);
         for (let k = 0; k + 1 < ts.length; k++) {
           const tm = (ts[k] + ts[k + 1]) / 2;
@@ -1106,7 +1095,10 @@ export function buildCopperPathGraph(
       if (!compatible(a.layerName, b.layerName)) continue;
       if (a.maxX + CONTACT_EPS_MM < b.minX || b.maxX + CONTACT_EPS_MM < a.minX
         || a.maxY + CONTACT_EPS_MM < b.minY || b.maxY + CONTACT_EPS_MM < a.minY) continue;
-      if (!polygonsOverlapOutsideCutouts(a, b, cutouts, layerSides, conductorLayers)) continue;
+      const pairCutouts = [...new Map(
+        [...cutoutsForLayer(a), ...cutoutsForLayer(b)].map((h) => [h.id, h]),
+      ).values()];
+      if (!polygonsOverlapOutsideCutouts(a, b, pairCutouts, layerSides, conductorLayers)) continue;
       const witness = pourOverlapWitness(a, b)
         ?? { x: (Math.max(a.minX, b.minX) + Math.min(a.maxX, b.maxX)) / 2,
              y: (Math.max(a.minY, b.minY) + Math.min(a.maxY, b.maxY)) / 2 };
@@ -1147,7 +1139,7 @@ export function buildCopperPathGraph(
   pours.forEach((pour, pourIdx) => {
     const attachments = pourAttachments.filter((a) => a.pourIdx === pourIdx && a.nodeId >= 0);
     if (attachments.length < 2) return;
-    const pourCutouts = cutoutsForLayer(pour.layerName);
+    const pourCutouts = cutoutsForLayer(pour);
     interface PourPoint { x: number; y: number; nodeId: number }
     const points: PourPoint[] = attachments.map((a) => ({ x: a.x, y: a.y, nodeId: a.nodeId }));
     // Waypoints around cutouts that could block a straight hop.
@@ -1206,6 +1198,7 @@ export function buildCopperPathGraph(
       addEdge({
         a: a.nodeId, b: b.nodeId, kind: 'pour', layerName: pour.layerName,
         lengthMm: Math.hypot(b.x - a.x, b.y - a.y), widthMm, estimated: true,
+        ...(pour.stepInstance ? { stepInstance: pour.stepInstance } : {}),
       });
       const ra = find(i);
       const rb = find(j);
@@ -1257,12 +1250,52 @@ export function buildCopperPathGraph(
         for (const pair of crossPairs) {
           if (tryAddPourEdge(pair.i, pair.j)) { merged = true; break; }
         }
-        if (!merged) {
-          diagnostics.push(
-            `pour on ${pour.layerName}: ${roots.size} attachment groups could not be joined without crossing a cutout`,
-          );
-          break;
+        if (!merged) break; // grid fallback below gets the last word
+      }
+    }
+
+    /* Dense-pour grid fallback: only when straight hops left
+     * attachment groups unjoined (small-set pairwise included).
+     * The router repeats coarse-to-fine BFS passes internally until
+     * one group remains or no pass makes progress; each emitted
+     * polyline becomes pour edges through intermediate nodes and
+     * unions its endpoint attachment groups here. */
+    const attachmentRoots = () => new Set(
+      attachments.map((_, i) => find(i)),
+    );
+    if (attachmentRoots().size > 1) {
+      const grid = routePourGrid(pour, pourCutouts, attachments.map((a, i) => ({
+        x: a.x, y: a.y, group: find(i),
+      })));
+      for (const path of grid.paths) {
+        let prevNode = attachments[path.fromIndex].nodeId;
+        let prevPoint = path.points[0];
+        for (let k = 1; k < path.points.length; k++) {
+          const pt = path.points[k];
+          const nodeId = k === path.points.length - 1
+            ? attachments[path.toIndex].nodeId
+            : addNode(pt.x, pt.y, pour.layerName);
+          addEdge({
+            a: prevNode, b: nodeId, kind: 'pour', layerName: pour.layerName,
+            lengthMm: Math.hypot(pt.x - prevPoint.x, pt.y - prevPoint.y),
+            widthMm, estimated: true,
+            ...(pour.stepInstance ? { stepInstance: pour.stepInstance } : {}),
+          });
+          prevNode = nodeId;
+          prevPoint = pt;
         }
+        const ra = find(path.fromIndex);
+        const rb = find(path.toIndex);
+        if (ra !== rb) parent[ra] = rb;
+      }
+      for (const d of grid.diagnostics) {
+        diagnostics.push(`pour on ${pour.layerName}: ${d}`);
+      }
+      const remaining = attachmentRoots().size;
+      if (remaining > 1) {
+        diagnostics.push(
+          `pour on ${pour.layerName}: ${remaining} attachment groups could not be joined without crossing a cutout`,
+        );
       }
     }
   });

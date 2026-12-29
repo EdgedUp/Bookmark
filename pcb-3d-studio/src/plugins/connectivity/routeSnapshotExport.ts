@@ -27,8 +27,10 @@ import {
 import {
   CrossBoardExportError, mergePolicy, type DownloadTextOptions,
 } from '../../utils/exportPipeline';
-import type {
-  RouteOverlayLeg, RouteOverlayReturnPathSummary, RouteOverlayWarning,
+import {
+  isCountedRouteWarning,
+  type RouteOverlayLeg, type RouteOverlayReturnPathSummary,
+  type RouteOverlayWarning,
 } from './routeOverlayBuilder';
 import type { RouteOverlayOutcome } from './routeOverlayOrchestration';
 
@@ -222,9 +224,11 @@ export function buildRouteSnapshotModel(
       resolvedUniqueSegments: resolvedKeys.size,
     },
     warnings,
-    warningCount: warnings.length,
+    // Info notes (open-rail) are listed but never counted as warnings.
+    warningCount: warnings.filter(isCountedRouteWarning).length,
     warningLegCount: outcome.result.legs.filter(
-      (l) => l.tintOverride === 'warning',
+      (l) => l.tintOverride === 'warning'
+        && legWarnings(l).some(isCountedRouteWarning),
     ).length,
     counts: {
       steps: steps.length,
@@ -323,7 +327,9 @@ function stepFlags(step: RouteSnapshotStepEntry): string {
   if (step.branch) flags.push('branch');
   if (step.estimated) flags.push('est.');
   if (step.confidence) flags.push(step.confidence);
-  for (const w of step.warnings) flags.push(`⚠ ${w.kind}`);
+  for (const w of step.warnings) {
+    flags.push(w.severity === 'info' ? `ℹ ${w.kind}` : `⚠ ${w.kind}`);
+  }
   return flags.join(', ');
 }
 
@@ -345,7 +351,9 @@ export function serializeRouteSnapshotMarkdown(
     lines.push(`- Segments past query cap: ${model.counts.queryTruncatedCount}`);
   }
   if (model.counts.truncated) lines.push('- Truncated at hop/edge cap');
-  lines.push(`- Warnings: ${model.warningCount} (${model.warningLegCount} warning leg(s))`, '');
+  const infoCount = model.warnings.length - model.warningCount;
+  lines.push(`- Warnings: ${model.warningCount} (${model.warningLegCount} warning leg(s))`
+    + (infoCount > 0 ? ` · ${infoCount} info note(s)` : ''), '');
   lines.push('## Totals', '', totalsSummary(model), '');
   lines.push('> Totals sum only resolved series net legs (deduplicated); '
     + 'parallel/branch legs are listed but excluded. Fallback chords, '
@@ -602,7 +610,7 @@ export function planRouteSnapshotLegend(
   const visible = model.steps.slice(0, maxSteps);
   const moreCount = model.steps.length - visible.length;
   const visibleSteps = visible.map((s) => {
-    const warn = s.warnings.length > 0 ? ' ⚠' : '';
+    const warn = s.warnings.some(isCountedRouteWarning) ? ' ⚠' : '';
     const branch = s.branch ? ' [branch]' : '';
     return `${s.index}. ${s.label} — ${formatMm(s.lengthMm)} / ${formatPs(s.delayPs)}${branch}${warn}`;
   });
