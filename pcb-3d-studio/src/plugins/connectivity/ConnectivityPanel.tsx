@@ -52,6 +52,9 @@ import {
 import { PathTab, type RouteOverlayUiState } from './ConnectivityPathTab';
 import { GraphTab, NetsTab, type SortKey } from './ConnectivitySubTabs';
 import { PowerTreeModal } from './PowerTreeModal';
+import {
+  planRailSnapshotExport, railRouteSelectionKey, waitForRailRouteReady,
+} from './powerTreeRailActions';
 
 export interface ConnectivityFindingDraft {
   title: string;
@@ -426,6 +429,15 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   routeSelectionKeyRef.current = routeSelectionKey;
   const routeOutcomeRef = useRef<RouteOverlayOutcome | null>(routeOutcome);
   routeOutcomeRef.current = routeOutcome;
+  const routeStatusRef = useRef(routeStatus);
+  routeStatusRef.current = routeStatus;
+  const routeErrorRef = useRef<string | null>(routeError);
+  routeErrorRef.current = routeError;
+  // Which selection the current outcome was built for; a same-key
+  // re-root must not let a stale outcome pass as the target rail's.
+  const routeOutcomeKeyRef = useRef<string | null>(null);
+  const powerTreeRef = useRef<PowerTreeResult | null>(powerTree);
+  powerTreeRef.current = powerTree;
   const boardKeyRef = useRef<string | undefined>(boardKey);
   boardKeyRef.current = boardKey;
   const routeSessionId = useViewerStore((st) => st.session.id);
@@ -443,6 +455,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     routeGenerationRef.current += 1;
     setRouteSelectionKey(null);
     setRouteOutcome(null);
+    routeOutcomeKeyRef.current = null;
     setRouteHoverStep(null);
     setRouteActiveStep(0);
   }, []);
@@ -487,6 +500,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     setRouteStatus('loading');
     setRouteError(null);
     setRouteOutcome(null);
+    routeOutcomeKeyRef.current = null;
     setRouteActiveStep(0);
     setRouteHoverStep(null);
     let firstQuery = true;
@@ -526,6 +540,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       },
     }).then((outcome) => {
       if (!outcome || !isCurrent()) return;
+      routeOutcomeKeyRef.current = routeSelectionKey;
       setRouteOutcome(outcome);
       setRouteStatus(outcome.errors.length > 0 && outcome.resolvedCount === 0
         && outcome.queriedCount > 0 ? 'error' : 'ready');
@@ -590,28 +605,31 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     props.onRouteStepFocus?.(step);
   }, [routeOutcome, props]);
 
-  const handleExportRouteSnapshot = useCallback(async () => {
-    if (routeSnapshotExportingRef.current) return;
-    if (!routeSelectionKey || !routeOutcome || routeOutcome.steps.length === 0) return;
-    // Snapshot identity, outcome, and model BEFORE any await so a board or
-    // selection change during capture cannot leak into this export; the
-    // live-identity callback below lets the exporter detect that change.
-    const outcome = routeOutcome;
+  // Core snapshot export for an explicit selection/outcome pair.
+  // Identity (sourceSha256, selectionKey, legIds, routeSessionId) is
+  // captured BEFORE any await; the live-identity callback lets the
+  // exporter abort if board/selection changes during capture. Busy
+  // state is managed by callers so rail export can stay busy while
+  // its route builds. Policy is live/monotonic inside
+  // exportRouteSnapshot (local redact can only enable; classification
+  // comes from the live ExportGateway context, never hardcoded).
+  const exportRouteSnapshotFor = useCallback(async (
+    selectionKey: string,
+    outcome: RouteOverlayOutcome,
+  ) => {
     const identity = {
       sourceSha256: boardKey || getActiveExportContext().boardIdentity.sourceSha256 || null,
-      selectionKey: routeSelectionKey,
+      selectionKey,
       legIds: outcome.result.legs.map((leg) => leg.legId),
       routeSessionId,
     };
-    const selectionKind: RouteSnapshotSelectionKind = routeSelectionKey.startsWith('power-tree')
+    const selectionKind: RouteSnapshotSelectionKind = selectionKey.startsWith('power-tree')
       ? 'power-tree'
-      : routeSelectionKey.startsWith('power-edge')
+      : selectionKey.startsWith('power-edge')
         ? 'power-edge'
         : 'logical';
     const title = deriveRouteSnapshotTitle(selectionKind, outcome);
     const exportedAtIso = new Date().toISOString();
-    routeSnapshotExportingRef.current = true;
-    setRouteSnapshotExporting(true);
     try {
       const model = buildRouteSnapshotModel({
         outcome,
@@ -654,14 +672,21 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       // exportRouteSnapshot toasts its own failures; this covers model
       // construction before it runs.
       onToast?.(err instanceof Error ? err.message : String(err));
+    }
+  }, [boardKey, boardName, onToast, props, redact, routeSessionId, routeDepthMode]);
+
+  const handleExportRouteSnapshot = useCallback(async () => {
+    if (routeSnapshotExportingRef.current) return;
+    if (!routeSelectionKey || !routeOutcome || routeOutcome.steps.length === 0) return;
+    routeSnapshotExportingRef.current = true;
+    setRouteSnapshotExporting(true);
+    try {
+      await exportRouteSnapshotFor(routeSelectionKey, routeOutcome);
     } finally {
       routeSnapshotExportingRef.current = false;
       setRouteSnapshotExporting(false);
     }
-  }, [
-    boardKey, boardName, onToast, props, redact, routeSessionId,
-    routeDepthMode, routeOutcome, routeSelectionKey,
-  ]);
+  }, [exportRouteSnapshotFor, routeOutcome, routeSelectionKey]);
 
   // Esc exits the route unless typing or a modal owns the key.
   useEffect(() => {
@@ -719,6 +744,100 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       });
     }
   }, [historyIdx]);
+
+  // PowerTreeModal quick actions. Show Route activates the selected
+  // rail's route (power-edge hop feeding it, power-tree for root).
+  const activateRailRoute = useCallback((netId: string): string | null => {
+    const selectionKey = railRouteSelectionKey(powerTree, netId);
+    if (!selectionKey) return null;
+    setCopperIslandOverlayOn(false);
+    if (routeSelectionKeyRef.current !== selectionKey) {
+      setRouteSelectionKey(selectionKey);
+    }
+    return selectionKey;
+  }, [powerTree]);
+
+  const handleRouteRail = useCallback((netId: string, netName: string) => {
+    const selectionKey = activateRailRoute(netId);
+    if (!selectionKey) {
+      onToast?.(`Route unavailable — ${netName} is not in the power tree.`);
+      return;
+    }
+    selectNet(netId, false);
+  }, [activateRailRoute, onToast, selectNet]);
+
+  // Export Snapshot for a rail: never export an unrelated active
+  // route. Activate/build the target rail's route, await readiness
+  // (busy/disabled in the modal meanwhile), capture identity, and
+  // refuse on any board/selection/leg mismatch. Errors toast.
+  const handleExportRailSnapshot = useCallback(async (netId: string, netName: string) => {
+    if (routeSnapshotExportingRef.current) return;
+    const plan = planRailSnapshotExport({
+      tree: powerTree,
+      netId,
+      activeSelectionKey: routeSelectionKeyRef.current,
+      activeOutcomeReady: Boolean(routeOutcomeRef.current?.steps.length)
+        && routeOutcomeKeyRef.current === routeSelectionKeyRef.current,
+    });
+    if (plan.action === 'refuse') {
+      onToast?.(plan.reason);
+      return;
+    }
+    const selectionKey = activateRailRoute(netId);
+    if (!selectionKey || selectionKey !== plan.selectionKey) {
+      onToast?.('Route snapshot canceled — board or active route changed.');
+      return;
+    }
+    selectNet(netId, false);
+    const boardKeyAtStart = boardKeyRef.current || null;
+    const sessionAtStart = routeSessionIdRef.current;
+    routeSnapshotExportingRef.current = true;
+    setRouteSnapshotExporting(true);
+    try {
+      const wait = await waitForRailRouteReady({
+        targetSelectionKey: selectionKey,
+        boardKey: boardKeyAtStart,
+        identityToken: powerTree,
+        getState: () => ({
+          selectionKey: routeSelectionKeyRef.current,
+          boardKey: boardKeyRef.current || null,
+          identityToken: powerTreeRef.current,
+          outcomeReady: Boolean(routeOutcomeRef.current?.steps.length)
+            && routeOutcomeKeyRef.current === selectionKey
+            && routeStatusRef.current !== 'loading',
+          error: routeStatusRef.current === 'error' ? routeErrorRef.current : null,
+        }),
+      });
+      if (wait.status !== 'ready') {
+        onToast?.(wait.reason);
+        return;
+      }
+      // Capture identity from live refs and re-verify before export:
+      // a change during the build wait refuses instead of exporting
+      // whatever route replaced the target.
+      const outcome = routeOutcomeRef.current;
+      if (
+        !outcome || outcome.steps.length === 0
+        || routeSelectionKeyRef.current !== selectionKey
+        || routeOutcomeKeyRef.current !== selectionKey
+        || powerTreeRef.current !== powerTree
+        || (boardKeyRef.current || null) !== boardKeyAtStart
+        || routeSessionIdRef.current !== sessionAtStart
+      ) {
+        onToast?.('Route snapshot canceled — board or active route changed.');
+        return;
+      }
+      await exportRouteSnapshotFor(selectionKey, outcome);
+    } catch (err) {
+      onToast?.(
+        `Route snapshot for ${netName} failed: `
+        + (err instanceof Error ? err.message : String(err)),
+      );
+    } finally {
+      routeSnapshotExportingRef.current = false;
+      setRouteSnapshotExporting(false);
+    }
+  }, [activateRailRoute, exportRouteSnapshotFor, onToast, powerTree, selectNet]);
 
   // Cross-probe in: external selection (pin/component/net) selects its net.
   const lastSelectionRef = useRef<string | null>(null);
@@ -852,7 +971,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       md: [`${stem}-connectivity.md`, serializeConnectivityMarkdown(graph, opts), 'text/markdown;charset=utf-8'],
     } as const;
     const [name, content, mime] = files[kind];
-    downloadTextFile(content, name, mime, { policy: { redacted: redact, classification: 'Internal' } });
+    downloadTextFile(content, name, mime, { policy: { redacted: redact, classification: '' } });
     onToast?.(`Exported ${name}${redact ? ' (redacted)' : ''}`);
   };
 
@@ -1156,7 +1275,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               if (kind === 'net') { const n = graph.netById.get(id); if (n) crossProbeNet(n); }
               else { onFocusElement(id); onSelectElement?.(id); onToast?.(label); }
             }}
-            onCopy={async (text) => { onToast?.(copyResultToast(await copyToClipboard(text, { policy: { redacted: redact, classification: 'Internal' } }), 'Report copied')); }}
+            onCopy={async (text) => { onToast?.(copyResultToast(await copyToClipboard(text, { policy: { redacted: redact, classification: '' } }), 'Report copied')); }}
             route={routeUiState}
             onToggleLogicalRoute={(i) => toggleRouteOverlay(`logical:${i}`)}
             onTogglePowerTreeRoute={() => toggleRouteOverlay('power-tree')}
@@ -1201,7 +1320,10 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               if (kind === 'net') { const n = graph.netById.get(id); if (n) crossProbeNet(n); }
               else { onFocusElement(id); onSelectElement?.(id); onToast?.(label); }
             }}
-            onCopy={async (text) => { onToast?.(copyResultToast(await copyToClipboard(text, { policy: { redacted: redact, classification: 'Internal' } }), 'Report copied')); }}
+            onCopy={async (text) => { onToast?.(copyResultToast(await copyToClipboard(text, { policy: { redacted: redact, classification: '' } }), 'Report copied')); }}
+            onRouteRail={handleRouteRail}
+            onExportRailSnapshot={(netId, netName) => { void handleExportRailSnapshot(netId, netName); }}
+            snapshotExporting={routeSnapshotExporting}
           />
         )}
         {tab === 'checks' && (

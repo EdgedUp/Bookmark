@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,27 @@ import { describe, expect, it } from 'vitest';
 
 const repoRoot = path.resolve(__dirname, '../../..');
 const patchScript = path.join(repoRoot, 'scripts/patch-boardui-viewer.mjs');
+const patchSectionsDir = path.join(repoRoot, 'scripts/boardui-patches');
+
+/** Section files in PATCH_SECTIONS declared order (explicit and
+ *  load-bearing, never alphabetical), parsed from the entrypoint. */
+function patchSectionFiles(): string[] {
+  const entry = fs.readFileSync(patchScript, 'utf8');
+  const block = entry.slice(entry.indexOf('const PATCH_SECTIONS'));
+  const files = [...block.matchAll(/file:\s*'([^']+)'/g)].map((m) => m[1]);
+  expect(files.length).toBeGreaterThan(0);
+  return files;
+}
+
+/** Entrypoint + section sources concatenated in PATCH_SECTIONS order,
+ *  so parsePatchCalls sees calls in exact execution order. */
+function readPatchSources(): string {
+  const parts = [fs.readFileSync(patchScript, 'utf8')];
+  for (const file of patchSectionFiles()) {
+    parts.push(fs.readFileSync(path.join(patchSectionsDir, file), 'utf8'));
+  }
+  return parts.join('\n');
+}
 const viewerTgz = path.join(repoRoot, 'pcb-3d-studio/vendor/boardui-viewer-1.2.0.tgz');
 const nmViewerDist = path.join(repoRoot, 'pcb-3d-studio/node_modules/@boardui/viewer/dist');
 const threeModule = path.join(
@@ -159,13 +180,47 @@ function readFixture(root: string): Map<string, string> {
 }
 
 function runPatch(root: string): string {
-  return execFileSync(process.execPath, [patchScript, root], { encoding: 'utf8' });
+  // stdio pipe capture: a passing run must be silent on stderr, and a
+  // failing run's stack trace is asserted from the captured stderr
+  // instead of leaking bogus traces into the test output.
+  const result = spawnSync(process.execPath, [patchScript, root], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  if (result.status !== 0) {
+    throw Object.assign(
+      new Error(`patch-boardui-viewer exited ${result.status}`),
+      { stderr: result.stderr, stdout: result.stdout, status: result.status },
+    );
+  }
+  expect(result.stderr).toBe('');
+  return result.stdout;
 }
 
 describe('@boardui/viewer §11 overlay patch contract', () => {
   it('patch-boardui-viewer.mjs has valid syntax and avoids bare Three types in element.ts', () => {
-    execFileSync(process.execPath, ['--check', patchScript]);
-    const src = fs.readFileSync(patchScript, 'utf8');
+    execFileSync(process.execPath, ['--check', patchScript], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    // Every section file (except the leaf patchUtils/README) must be
+    // declared in PATCH_SECTIONS, and every declared file must exist
+    // and parse. Order is the declared order, never alphabetical.
+    const declared = patchSectionFiles();
+    const onDisk = fs.readdirSync(patchSectionsDir)
+      .filter((f) => f.endsWith('.mjs') && f !== 'patchUtils.mjs')
+      .sort();
+    expect([...declared].sort()).toEqual(onDisk);
+    // One node process imports every section + patchUtils (syntax and
+    // link check; sections only define functions on import). Spawning
+    // node --check per file times out under parallel test load.
+    const sectionUrls = [...declared, 'patchUtils.mjs']
+      .map((file) => pathToFileURL(path.join(patchSectionsDir, file)).href);
+    execFileSync(process.execPath, [
+      '--input-type=module',
+      '-e',
+      `await Promise.all(${JSON.stringify(sectionUrls)}.map((u) => import(u)));`,
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const src = readPatchSources();
     expect(src).toContain('includeOverlays?: boolean;');
     expect(src).toContain('setOcclusionClippingPlane(');
     expect(src).toContain('getOcclusionDistanceAtPoint(');
@@ -224,7 +279,7 @@ describe('@boardui/viewer §11 overlay patch contract', () => {
   });
 
   it('patch is idempotent: second run on the same tree is a no-op with no duplicate methods', () => {
-    const calls = parsePatchCalls(fs.readFileSync(patchScript, 'utf8'));
+    const calls = parsePatchCalls(readPatchSources());
     expect(calls.length).toBeGreaterThan(50);
     // Every call carries an explicit stable already-marker; replacement-text
     // matching alone breaks when a later section edits inside an earlier
@@ -268,7 +323,7 @@ describe('@boardui/viewer §11 overlay patch contract', () => {
   });
 
   it('patch refuses a stale §11 tree instead of producing an inconsistent API', () => {
-    const calls = parsePatchCalls(fs.readFileSync(patchScript, 'utf8'));
+    const calls = parsePatchCalls(readPatchSources());
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bui-stale-'));
     try {
       writeFixture(tmp, synthesizeFixture(calls));
@@ -279,7 +334,14 @@ describe('@boardui/viewer §11 overlay patch contract', () => {
       const downgraded = fs.readFileSync(rendererPath, 'utf8')
         .replace('setOcclusionClippingPlane(normal: Vector3 | null', 'setOcclusionClippingPlaneOld(normal: Vector3 | null');
       fs.writeFileSync(rendererPath, downgraded, 'utf8');
-      expect(() => runPatch(tmp)).toThrow(/Stale @boardui\/viewer §11 patch/);
+      let caught: (Error & { stderr?: string }) | null = null;
+      try {
+        runPatch(tmp);
+      } catch (err) {
+        caught = err as Error & { stderr?: string };
+      }
+      expect(caught).not.toBeNull();
+      expect(caught?.stderr ?? '').toContain('Stale @boardui/viewer §11 patch');
       // And it must not have half-applied: element forwarding unchanged count.
       const element = fs.readFileSync(
         path.join(tmp, 'packages', 'viewer', 'src', 'element.ts'), 'utf8',
@@ -295,7 +357,7 @@ describe('@boardui/viewer §11 overlay patch contract', () => {
       console.warn('typescript/@types/three absent — skipping §11 typecheck (run npm ci)');
       return;
     }
-    const calls = parsePatchCalls(fs.readFileSync(patchScript, 'utf8'));
+    const calls = parsePatchCalls(readPatchSources());
     const replacementFor = (label: string): string => {
       const call = calls.find((c) => c.label === label);
       expect(call, `patch call ${label}`).toBeDefined();

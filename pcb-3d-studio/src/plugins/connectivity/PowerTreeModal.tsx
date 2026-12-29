@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Copy, Download, Eye, GitBranch, Highlighter, Image as ImageIcon,
-  Maximize2, RotateCcw, Search, X, Zap, ZoomIn, ZoomOut,
+  Camera, Copy, Download, Eye, GitBranch, Highlighter, Image as ImageIcon,
+  Loader2, Maximize2, RotateCcw, Route, Search, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { downloadDataUrl, downloadTextFile, safeFileStem } from '../../utils/exportPipeline';
+import { getActiveExportContext } from '../../utils/exportGateway';
 import {
   extractNominalVoltage,
   serializePowerTreeCsv,
@@ -24,6 +25,15 @@ export interface PowerTreeModalProps {
   onHighlightNets: (netIds: readonly string[], focusCompId?: string) => void;
   onStep: (kind: string, id: string, label: string) => void;
   onCopy: (text: string) => void;
+  /** Activate the 3D route for the selected rail (power-edge hop
+   *  feeding it, or the whole power tree for the root rail). */
+  onRouteRail?: (netId: string, netName: string) => void;
+  /** Export a route snapshot for the selected rail. The panel
+   *  activates/builds that rail's route first and refuses to export
+   *  an unrelated active route. */
+  onExportRailSnapshot?: (netId: string, netName: string) => void;
+  /** Snapshot export in flight: Export Snapshot is busy/disabled. */
+  snapshotExporting?: boolean;
 }
 
 function nodeColors(node: PowerTreeNode): { fill: string; stroke: string; badge: string } {
@@ -54,6 +64,9 @@ export function PowerTreeModal({
   onHighlightNets,
   onStep,
   onCopy,
+  onRouteRail,
+  onExportRailSnapshot,
+  snapshotExporting = false,
 }: PowerTreeModalProps) {
   const [zoom, setZoom] = useState(1);
   const [search, setSearch] = useState('');
@@ -160,8 +173,19 @@ export function PowerTreeModal({
     setZoom(Math.max(0.35, Math.min(1.5, Math.min(zx, zy))));
   };
 
-  const exportStem = redact ? 'power-tree' : safeFileStem(tree.rootLabel || 'power-tree');
-  const exportPolicy = { policy: { redacted: Boolean(redact), classification: 'Internal' as const } };
+  // Live ExportGateway policy, monotonic: the local redact toggle can
+  // only enable redaction, never disable the global policy, and the
+  // live classification is carried through (never hardcoded).
+  const livePolicy = getActiveExportContext().policy;
+  const effectiveRedact = Boolean(redact) || livePolicy.redacted;
+  const exportStem = effectiveRedact ? 'power-tree' : safeFileStem(tree.rootLabel || 'power-tree');
+  const exportPolicy = {
+    policy: {
+      redacted: effectiveRedact,
+      classification: livePolicy.classification,
+      forbiddenTokens: livePolicy.forbiddenTokens,
+    },
+  };
 
   const handleExportSvg = () => {
     const svg = svgRef.current;
@@ -205,7 +229,7 @@ export function PowerTreeModal({
 
   const handleExportCsv = () => {
     downloadTextFile(
-      serializePowerTreeCsv(graph, tree, { redact }),
+      serializePowerTreeCsv(graph, tree, { redact: effectiveRedact }),
       `${exportStem}-rails.csv`,
       'text/csv;charset=utf-8',
       exportPolicy,
@@ -214,7 +238,7 @@ export function PowerTreeModal({
 
   const handleExportJson = () => {
     downloadTextFile(
-      serializePowerTreeJson(graph, tree, { redact }),
+      serializePowerTreeJson(graph, tree, { redact: effectiveRedact }),
       `${exportStem}-tree.json`,
       'application/json',
       exportPolicy,
@@ -271,7 +295,7 @@ export function PowerTreeModal({
             </button>
             <button
               type="button"
-              onClick={() => onCopy(serializePowerTreeReport(graph, tree, { redact }))}
+              onClick={() => onCopy(serializePowerTreeReport(graph, tree, { redact: effectiveRedact }))}
               className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
             >
               <Copy className="h-3 w-3" /> Copy
@@ -623,6 +647,39 @@ export function PowerTreeModal({
                 title="Highlight rail and return to 3D viewport"
               >
                 <Eye className="h-3 w-3" /> Peek 3D
+              </button>
+              <button
+                type="button"
+                data-testid="power-tree-show-route"
+                disabled={!onRouteRail}
+                onClick={() => {
+                  onRouteRail?.(selectedNode.netId, selectedNode.netName);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1 rounded border border-violet-700/60 bg-violet-950/60 px-2 py-0.5 text-[10px] text-violet-200 hover:bg-violet-900/70 disabled:cursor-not-allowed disabled:opacity-40"
+                title={onRouteRail
+                  ? `Show the 3D route for ${selectedNode.netName}`
+                  : 'Show Route in 3D is unavailable'}
+              >
+                <Route className="h-3 w-3" /> Show Route in 3D
+              </button>
+              <button
+                type="button"
+                data-testid="power-tree-export-snapshot"
+                disabled={!onExportRailSnapshot || snapshotExporting}
+                aria-busy={snapshotExporting}
+                onClick={() => onExportRailSnapshot?.(selectedNode.netId, selectedNode.netName)}
+                className="inline-flex items-center gap-1 rounded border border-emerald-700/60 bg-emerald-950/60 px-2 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-900/70 disabled:cursor-not-allowed disabled:opacity-40"
+                title={!onExportRailSnapshot
+                  ? 'Export Snapshot is unavailable'
+                  : snapshotExporting
+                    ? 'Exporting route snapshot…'
+                    : `Build/activate the ${selectedNode.netName} route, then export its snapshot`}
+              >
+                {snapshotExporting
+                  ? <Loader2 className="h-3 w-3 animate-spin" />
+                  : <Camera className="h-3 w-3" />}
+                {snapshotExporting ? 'Exporting…' : 'Export Snapshot'}
               </button>
               <button
                 type="button"

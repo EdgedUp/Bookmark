@@ -1,7 +1,9 @@
 # Vendored package patches
 
-All `@boardui/viewer` patches applied to `boardui-viewer-1.2.0.tgz` are maintained in
-`scripts/patch-boardui-viewer.mjs` and reapplied by `scripts/pack-boardui.mjs` when
+All `@boardui/viewer` patches applied to `boardui-viewer-1.2.0.tgz` are maintained as
+§1–§11 section modules in `scripts/boardui-patches/` (see its README.md), applied in
+explicit `PATCH_SECTIONS` order by `scripts/patch-boardui-viewer.mjs`, and reapplied
+by `scripts/pack-boardui.mjs` when
 rebuilding the vendored tarballs:
 
 - `renderer.ts`: `getCameraState()`, `setCameraState()`, `renderSync()`, `capturePng({ includeOverlays?: false })`, `HemisphereLight` ambient fill, softened `RoomEnvironment` PMREM blur (`0.14`), `studio-soft` default preset, `getLighting()`, `setLighting()`, DPR cap `1.5` idle / dynamic `1.0` while orbiting, flying, or auto-rotating (restored 180 ms after orbit end, timer cleared in `dispose()`), caller-owned `#overlays` group (`setOverlay`, `clearOverlay(id, expectedObject?)`, `clearOverlays`, `setOverlaysVisible`, `getOverlayCamera`, `setOcclusionClippingPlane`, `getOcclusionDistanceAtPoint`, `getOcclusionDistance`; never cleared by `setContent()`, never disposed by `dispose()`, unclipped by section clipping plane; occlusion raycast skips clipped-away hits, `opacity <= 0`, and checks per-face material-array opacity, bounding-sphere pre-check including `InstancedMesh`, and descends mesh children)

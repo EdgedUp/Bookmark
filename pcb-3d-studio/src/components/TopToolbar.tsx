@@ -44,6 +44,10 @@ export interface TopToolbarProps {
   redactionEnabled?: boolean;
   redactionClassification?: string;
   onSetRedactionPolicy?: (enabled: boolean, classification?: string) => void;
+  /** Non-null when a refdes/net/route is selected; '' hides the target
+   *  name (redaction) while keeping the button. */
+  crossProbeLabel?: string | null;
+  onOpenCrossProbe?: () => void;
 }
 
 const EXPORT_ITEMS: Array<{ kind: ExportKind; label: string; group: string }> = [
@@ -83,6 +87,8 @@ export function TopToolbar({
   redactionEnabled = false,
   redactionClassification = 'Internal',
   onSetRedactionPolicy,
+  crossProbeLabel = null,
+  onOpenCrossProbe,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
@@ -135,6 +141,19 @@ export function TopToolbar({
           >
             ECAD
           </a>
+          {crossProbeLabel !== null && onOpenCrossProbe && (
+            <button
+              id="pcbOpenInEcadCrossProbeBtn"
+              type="button"
+              onClick={onOpenCrossProbe}
+              className="hidden sm:inline-block rounded px-1.5 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-800 transition-colors"
+              title={crossProbeLabel
+                ? `Open in ECAD Cross-Probe: ${crossProbeLabel}`
+                : 'Open in ECAD Cross-Probe'}
+            >
+              Open in ECAD Cross-Probe
+            </button>
+          )}
           <div className="flex items-center gap-1.5 pl-1 font-semibold tracking-tight text-slate-100">
             <Box className="h-4 w-4 text-cyan-400" />
             <span>PCB 3D</span>

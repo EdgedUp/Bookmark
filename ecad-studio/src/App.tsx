@@ -8,6 +8,13 @@ import { DnpVerifierModal } from './components/DnpVerifierModal';
 import { BomCompareModal } from './components/BomCompareModal';
 import { useCrossProbeStore } from './store/useCrossProbeStore';
 import { loadActiveProjectBom } from './utils/activeBomHandoff';
+import {
+  CROSS_PROBE_TTL_MS,
+  boardHashesForNames,
+  consumeCrossProbeHandoff,
+  evaluateCrossProbeInbound,
+  readCrossProbeInbound,
+} from './utils/crossProbeHandoff';
 import { applyEcadTheme } from './utils/themeSync';
 import {
   deriveEcadForbiddenTokens,
@@ -145,6 +152,89 @@ export function App() {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
     });
   }, [restoreFromIndexedDb]);
+
+  // Cross-probe deep-link inbound (from 3D PCB viewer): pending until a
+  // project is loaded, then consumed exactly once. Redaction, expiry,
+  // and malformed links clear/strip immediately; a different-board
+  // handoff never highlights a same-named net/refdes. Attempt runs on
+  // mount and on every store change (restore, file loads, redaction
+  // toggle), reading fresh state each time.
+  const crossProbeTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    const attempt = () => {
+      const st = useCrossProbeStore.getState();
+      const read = readCrossProbeInbound({
+        ownSource: 'ecad',
+        hash: window.location.hash,
+        redacted: st.redactionEnabled,
+      });
+      if (read.status === 'none' || read.status === 'own') return;
+      if (read.status !== 'pending') {
+        consumeCrossProbeHandoff();
+        st.setExportNotice({ tone: 'warning', message: read.toast });
+        return;
+      }
+      const record = read.record;
+      const ready = record.kind === 'refdes'
+        ? st.bomRows.length > 0 || st.schematicIndex !== null || st.pbaIndex !== null
+        : st.schematicIndex !== null;
+      const decision = evaluateCrossProbeInbound({
+        record,
+        ownSource: 'ecad',
+        redacted: st.redactionEnabled,
+        ready,
+        loadedBoardHashes: boardHashesForNames([
+          st.activeSessionName, st.bomFileName, st.schematicFileName, st.pbaFileName,
+        ]),
+        refDesExists: (refDes) => {
+          const up = refDes.toUpperCase();
+          return Boolean(
+            st.refDesToRowId[up]
+            || st.schematicIndex?.byParentRefDes[up]?.length
+            || st.pbaIndex?.byParentRefDes[up]?.length
+            || st.bomRows.some((row) => row.refDesList.some((rd) => rd.toUpperCase() === up)),
+          );
+        },
+        netExists: (netName) =>
+          Boolean(st.schematicIndex?.nets[netName.toUpperCase()]?.length),
+      });
+      if (!decision.consume) {
+        // Pending: keep hash + storage (reload inside TTL keeps it);
+        // re-attempt at expiry so a stale handoff is cleared + toasted.
+        if (crossProbeTimerRef.current !== null) {
+          window.clearTimeout(crossProbeTimerRef.current);
+        }
+        const remaining = record.updatedAtMs + CROSS_PROBE_TTL_MS - Date.now();
+        crossProbeTimerRef.current = window.setTimeout(attempt, Math.max(0, remaining) + 50);
+        return;
+      }
+      consumeCrossProbeHandoff();
+      if (decision.action === 'select-refdes') {
+        st.selectRefDes(decision.refDes, { pushHistory: true });
+      } else if (decision.action === 'highlight-net') {
+        // Only reached when the net exists in schematicIndex.nets;
+        // absent nets leave activeNet untouched.
+        st.setActiveNet(decision.netName.toUpperCase());
+      }
+      st.setExportNotice({
+        tone: decision.action === 'select-refdes' || decision.action === 'highlight-net'
+          ? 'info'
+          : 'warning',
+        message: decision.toast,
+      });
+    };
+    attempt();
+    const unsubscribe = useCrossProbeStore.subscribe(attempt);
+    window.addEventListener('hashchange', attempt);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('hashchange', attempt);
+      if (crossProbeTimerRef.current !== null) {
+        window.clearTimeout(crossProbeTimerRef.current);
+        crossProbeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Global keyboard shortcuts: Ctrl+F (only when BomTable visible), Esc, [ / ], Alt+Left / Alt+Right
   useEffect(() => {

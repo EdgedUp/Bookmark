@@ -27,6 +27,7 @@ import {
 import { selectAuditReport, selectDnpAudit, useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { LayoutPreset } from '../types/ecad';
 import { applyEcadTheme, subscribeToThemeSync, toggleEcadTheme, type EcadThemeMode } from '../utils/themeSync';
+import { buildCrossProbeNavigation } from '../utils/crossProbeHandoff';
 import {
   CLASSIFICATION_OPTIONS,
   downloadTextFile,
@@ -79,6 +80,8 @@ export const TopToolbar: React.FC = () => {
   const redactionClassification = useCrossProbeStore((s) => s.redactionClassification);
   const setRedactionPolicy = useCrossProbeStore((s) => s.setRedactionPolicy);
   const setExportNotice = useCrossProbeStore((s) => s.setExportNotice);
+  const activeRefDes = useCrossProbeStore((s) => s.activeRefDes);
+  const activeNet = useCrossProbeStore((s) => s.activeNet);
 
   const [projectsMenuOpen, setProjectsMenuOpen] = useState(false);
   const [appsMenuOpen, setAppsMenuOpen] = useState(false);
@@ -143,6 +146,34 @@ export const TopToolbar: React.FC = () => {
       tone: res.ok ? 'info' : 'error',
       message: exportResultMessage(res, `Exported ${res.ok ? res.fileName : 'workspace JSON'}`),
     });
+  };
+
+  // Cross-probe outbound: active net wins over refdes (selectRefDes
+  // clears activeNet, so a set activeNet is the later selection).
+  // Synchronous policy check + storage write + same-tab navigation in
+  // the click handler; redaction refuses with a toast, no navigation.
+  const crossProbeTarget = activeNet
+    ? { kind: 'net' as const, netName: activeNet }
+    : activeRefDes
+      ? { kind: 'refdes' as const, refDes: activeRefDes }
+      : null;
+  const handleOpenIn3dViewer = () => {
+    if (!crossProbeTarget) return;
+    const st = useCrossProbeStore.getState();
+    const res = buildCrossProbeNavigation({
+      baseHref: '../pcb-3d-viewer/index.html',
+      input: {
+        source: 'ecad',
+        ...crossProbeTarget,
+        boardName: st.activeSessionName || st.schematicFileName || st.bomFileName || st.pbaFileName,
+      },
+      redacted: st.redactionEnabled,
+    });
+    if (res.ok) {
+      window.location.href = res.url;
+    } else {
+      setExportNotice({ tone: 'error', message: res.toast });
+    }
   };
 
   const layouts: Array<{ id: LayoutPreset; label: string; icon: React.ReactNode }> = [
@@ -210,6 +241,19 @@ export const TopToolbar: React.FC = () => {
         >
           {themeMode === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
         </button>
+        {crossProbeTarget && (
+          <button
+            id="ecadOpenIn3dViewerBtn"
+            type="button"
+            onClick={handleOpenIn3dViewer}
+            className="text-xs font-medium text-cyan-300 hover:text-cyan-200 transition-colors flex items-center gap-1 px-2 py-1 rounded bg-cyan-950/60 border border-cyan-700/60"
+            title={redactionEnabled
+              ? 'Open in 3D PCB Viewer'
+              : `Open in 3D PCB Viewer: ${activeNet ?? activeRefDes}`}
+          >
+            Open in 3D PCB Viewer
+          </button>
+        )}
         <div className="flex items-center gap-2 ml-1">
           <div className="w-7 h-7 rounded-md bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
             <Cpu className="w-4 h-4" />

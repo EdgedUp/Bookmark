@@ -157,6 +157,15 @@ import {
 } from './utils/exportPipeline';
 import { applyPcbTheme, subscribeToThemeSync, togglePcbTheme, type PcbThemeMode } from './utils/themeSync';
 import { decodeViewStateHash, type ShareableViewState } from './utils/urlState';
+import {
+  CROSS_PROBE_TTL_MS,
+  boardHashesForNames,
+  buildCrossProbeNavigation,
+  consumeCrossProbeHandoff,
+  evaluateCrossProbeInbound,
+  readCrossProbeInbound,
+  type CrossProbeOutboundInput,
+} from './utils/crossProbeHandoff';
 
 // Lazy-loaded secondary tabs, popovers, and modals to keep initial bundle lean.
 const StackupCrossSection = lazy(() =>
@@ -599,6 +608,143 @@ export default function App() {
       }, 75);
     }
   }, []);
+
+  // Cross-probe deep-link inbound (from ECAD Cross-Probe): pending
+  // until board + nets/BOM are ready, then consumed exactly once.
+  // Redaction, expiry, and malformed links clear/strip immediately; a
+  // different-board handoff never highlights a same-named net/refdes.
+  const crossProbeTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    const attempt = () => {
+      const st = useViewerStore.getState();
+      const read = readCrossProbeInbound({
+        ownSource: 'pcb-3d',
+        hash: window.location.hash,
+        redacted: st.redactionEnabled,
+      });
+      if (read.status === 'none' || read.status === 'own') return;
+      if (read.status !== 'pending') {
+        consumeCrossProbeHandoff();
+        showToast(read.toast);
+        return;
+      }
+      const record = read.record;
+      const viewerReady = Boolean(viewerRef.current?.loaded);
+      const ready = Boolean(st.boardName) && viewerReady && (record.kind === 'refdes'
+        ? st.bomRows.length > 0 || st.pins.length > 0
+        : st.nets.length > 0);
+      const decision = evaluateCrossProbeInbound({
+        record,
+        ownSource: 'pcb-3d',
+        redacted: st.redactionEnabled,
+        ready,
+        loadedBoardHashes: boardHashesForNames([st.boardName, st.rawXmlName, st.sampleId]),
+        refDesExists: (refDes) => {
+          const up = refDes.toUpperCase();
+          return st.bomRows.some((row) => row.refDes.toUpperCase() === up)
+            || st.pins.some((pin) => pin.refDes.toUpperCase() === up);
+        },
+        netExists: (netName) =>
+          st.nets.some((net) => net.name.toUpperCase() === netName.toUpperCase()),
+      });
+      if (!decision.consume) {
+        // Pending: keep hash + storage (reload inside TTL keeps it);
+        // re-attempt at expiry so a stale handoff is cleared + toasted.
+        if (crossProbeTimerRef.current !== null) {
+          window.clearTimeout(crossProbeTimerRef.current);
+        }
+        const remaining = record.updatedAtMs + CROSS_PROBE_TTL_MS - Date.now();
+        crossProbeTimerRef.current = window.setTimeout(attempt, Math.max(0, remaining) + 50);
+        return;
+      }
+      consumeCrossProbeHandoff();
+      if (decision.action === 'select-refdes') {
+        const up = decision.refDes.toUpperCase();
+        const row = st.bomRows.find((r) => r.refDes.toUpperCase() === up);
+        const pin = row ? null : st.pins.find((pn) => pn.refDes.toUpperCase() === up);
+        const targetId = row?.id ?? pin?.componentId ?? null;
+        if (targetId) selectAndFocus(targetId, true);
+      } else if (decision.action === 'highlight-net') {
+        const net = st.nets.find(
+          (n) => n.name.toUpperCase() === decision.netName.toUpperCase(),
+        );
+        if (net) highlightNet(net.id, net.name);
+      }
+      showToast(decision.toast);
+    };
+    attempt();
+    const unsubscribe = useViewerStore.subscribe(attempt);
+    window.addEventListener('hashchange', attempt);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('hashchange', attempt);
+      if (crossProbeTimerRef.current !== null) {
+        window.clearTimeout(crossProbeTimerRef.current);
+        crossProbeTimerRef.current = null;
+      }
+    };
+  }, [highlightNet, selectAndFocus, showToast]);
+
+  // Cross-probe outbound target: active route chain wins, then
+  // highlighted nets (multiple = route-chain), then selected refdes.
+  const crossProbeOutbound = useMemo<
+    { input: Omit<CrossProbeOutboundInput, 'source' | 'boardName'>; label: string } | null
+  >(() => {
+    const routeNames = [...new Set(
+      (routeOverlay?.routeLegs ?? [])
+        .map((leg) => leg.netName)
+        .filter((name): name is string => Boolean(name)),
+    )];
+    if (routeNames.length > 1) {
+      return {
+        input: { kind: 'route-chain', netName: routeNames[0], routeNetNames: routeNames },
+        label: `route (${routeNames.length} nets)`,
+      };
+    }
+    if (routeNames.length === 1) {
+      return { input: { kind: 'net', netName: routeNames[0] }, label: routeNames[0] };
+    }
+    const highlighted = state.highlightedNets.map((h) => h.netName).filter(Boolean);
+    if (highlighted.length > 1) {
+      return {
+        input: { kind: 'route-chain', netName: highlighted[0], routeNetNames: highlighted },
+        label: `route (${highlighted.length} nets)`,
+      };
+    }
+    if (highlighted.length === 1) {
+      return { input: { kind: 'net', netName: highlighted[0] }, label: highlighted[0] };
+    }
+    const selectedRow = state.selectedComponentId
+      ? state.bomRows.find((row) => row.id === state.selectedComponentId)
+      : undefined;
+    const refDes = selectedRow?.refDes
+      || (typeof state.selection?.properties?.refDes === 'string'
+        ? state.selection.properties.refDes
+        : null);
+    if (refDes) return { input: { kind: 'refdes', refDes }, label: refDes };
+    return null;
+  }, [routeOverlay, state.bomRows, state.highlightedNets, state.selectedComponentId, state.selection]);
+
+  // Synchronous policy check + storage write + same-tab navigation in
+  // the click handler; redaction refuses with a toast, no navigation.
+  const handleOpenInEcadCrossProbe = useCallback(() => {
+    if (!crossProbeOutbound) return;
+    const st = useViewerStore.getState();
+    const res = buildCrossProbeNavigation({
+      baseHref: '../ecad-cross-probe/index.html',
+      input: {
+        source: 'pcb-3d',
+        ...crossProbeOutbound.input,
+        boardName: st.rawXmlName || st.boardName || st.sampleId,
+      },
+      redacted: st.redactionEnabled,
+    });
+    if (res.ok) {
+      window.location.href = res.url;
+    } else {
+      showToast(res.toast);
+    }
+  }, [crossProbeOutbound, showToast]);
 
   // Resolve every package once from its name, IPC package/pin geometry,
   // placement, attributes, and placeholder bounds. KiCad alias matching and
@@ -1335,6 +1481,10 @@ export default function App() {
         redactionEnabled={state.redactionEnabled}
         redactionClassification={state.redactionClassification}
         onSetRedactionPolicy={state.setRedactionPolicy}
+        crossProbeLabel={crossProbeOutbound
+          ? (state.redactionEnabled ? '' : crossProbeOutbound.label)
+          : null}
+        onOpenCrossProbe={crossProbeOutbound ? handleOpenInEcadCrossProbe : undefined}
       />
 
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
