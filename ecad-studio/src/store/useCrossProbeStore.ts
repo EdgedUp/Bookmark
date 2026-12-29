@@ -98,6 +98,9 @@ export interface CrossProbeState {
   mappingDrawerOpen: boolean;
   statusMessage: string | null;
   storageWarning: string | null;
+  redactionEnabled: boolean;
+  redactionClassification: string;
+  exportNotice: { tone: 'info' | 'warning' | 'error'; message: string } | null;
   savedSessions: NamedSessionMeta[];
   activeSessionId: string | null;
   activeSessionName: string | null;
@@ -149,6 +152,8 @@ export interface CrossProbeState {
   setAuditModalOpen: (open: boolean) => void;
   setMappingDrawerOpen: (open: boolean) => void;
   setStatusMessage: (msg: string | null) => void;
+  setRedactionPolicy: (enabled: boolean, classification?: string) => void;
+  setExportNotice: (notice: { tone: 'info' | 'warning' | 'error'; message: string } | null) => void;
   dismissStorageWarning: () => void;
   refreshSavedSessions: () => Promise<void>;
   saveCurrentAsNamedSession: (name: string) => Promise<void>;
@@ -431,6 +436,9 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
   mappingDrawerOpen: false,
   statusMessage: null,
   storageWarning: null,
+  redactionEnabled: false,
+  redactionClassification: 'Internal',
+  exportNotice: null,
   savedSessions: [],
   activeSessionId: null,
   activeSessionName: null,
@@ -976,6 +984,15 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
   setAuditModalOpen: (open) => set({ auditModalOpen: open }),
   setMappingDrawerOpen: (open) => set({ mappingDrawerOpen: open }),
   setStatusMessage: (msg) => set({ statusMessage: msg }),
+  setRedactionPolicy: (redactionEnabled, redactionClassification) =>
+    set((st) => ({
+      redactionEnabled,
+      redactionClassification:
+        redactionClassification !== undefined && redactionClassification.trim() !== ''
+          ? redactionClassification.trim()
+          : st.redactionClassification,
+    })),
+  setExportNotice: (exportNotice) => set({ exportNotice }),
 
   mergeOcrMatches: (docType, newMatches) => {
     const st = get();

@@ -17,7 +17,7 @@
     "bench:pcb3d": "npm --prefix pcb-3d-studio exec -- vitest run src/__tests__/ipc2581Benchmark.test.ts src/__tests__/connectivity.test.ts src/__tests__/performance.test.ts --reporter=verbose",
     "test:quiet": "npm run test:unit:quiet && npm --prefix ecad-studio test -- --reporter=dot && npm --prefix pcb-3d-studio test -- --reporter=dot",
     "build:ecad": "npm --prefix ecad-studio run build",
-    "build:pcb3d": "npm --prefix pcb-3d-studio run build",
+    "build:pcb3d": "npm --prefix pcb-3d-studio run build && npm run assets:check",
     "build": "npm run build:ecad && npm run build:pcb3d && npm run sw:sync",
     "sw:sync": "node scripts/sync-sw.mjs",
     "sw:check": "node scripts/sync-sw.mjs --check",
@@ -28,6 +28,7 @@
     "catalog:fetch-nasa": "node scripts/refresh-catalogs.mjs --fetch-nasa",
     "catalog:diff": "node scripts/refresh-catalogs.mjs --snapshot-summary",
     "verify": "npm run sw:check && npm run assets:check && npm run test && npm run test:e2e",
+    "hooks:install": "git config core.hooksPath .githooks",
     "serve": "node scripts/lessons-server.mjs",
     "serve:static": "npx --yes http-server . -p 8080 -c-1"
   }

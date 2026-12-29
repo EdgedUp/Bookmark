@@ -4,6 +4,12 @@ import { selectAuditReport, useCrossProbeStore } from '../store/useCrossProbeSto
 import type { PbaBalloonStatus } from '../types/ecad';
 import { diagnoseMissingRefDes, type MissingRefDesDiagnostic } from '../utils/matchDiagnostics';
 import { DEFAULT_EXCLUSION_ZONES } from '../utils/pdfIndexer';
+import {
+  copyToClipboard,
+  downloadTextFile,
+  exportResultMessage,
+  getActiveExportContext,
+} from '../utils/exportGateway';
 
 type AuditTab = 'coverage' | 'reconciliation';
 
@@ -105,13 +111,16 @@ export const AuditReportModal: React.FC = () => {
         `PBA Balloon (${b.status}),#${b.findNumber},"${b.partNumber}","${b.pages.join(' ')}","Expected=${b.expectedQty}; PBA Balloons=${b.pbaBalloonCount}; PBA Refs=${b.pbaRefMatchCount}"`
       )
     );
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'ecad-qa-audit-discrepancies.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    const res = downloadTextFile(
+      lines.join('\n'),
+      'ecad-qa-audit-discrepancies.csv',
+      'text/csv;charset=utf-8',
+      { sourceSha256: getActiveExportContext().projectIdentity.sourceSha256 },
+    );
+    useCrossProbeStore.getState().setExportNotice({
+      tone: res.ok ? 'info' : 'error',
+      message: exportResultMessage(res, `Exported ${res.ok ? res.fileName : 'audit CSV'}`),
+    });
   };
 
   const copyMd = () => {
@@ -126,9 +135,17 @@ export const AuditReportModal: React.FC = () => {
       `- **Duplicate RefDes (${rec.duplicateRefDes.length})**: ${rec.duplicateRefDes.map((d) => d.refDes).join(', ') || 'None'}`,
       `- **PBA Balloon Mismatches (${rec.pbaBalloonMismatches.length})**: ${rec.pbaBalloonMismatches.map((b) => `#${b.findNumber} [${b.status}: ${b.pbaBalloonCount}/${b.expectedQty}]`).join('; ') || 'None'}`,
     ].join('\n');
-    void navigator.clipboard?.writeText(md);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1400);
+    const sourceSha256 = getActiveExportContext().projectIdentity.sourceSha256;
+    void copyToClipboard(md, { format: 'md', sourceSha256 }).then((res) => {
+      useCrossProbeStore.getState().setExportNotice({
+        tone: res.ok ? 'info' : 'error',
+        message: exportResultMessage(res, 'Audit Markdown copied to clipboard'),
+      });
+      if (res.ok) {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1400);
+      }
+    });
   };
 
   return (

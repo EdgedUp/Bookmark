@@ -9,6 +9,11 @@ import { BomCompareModal } from './components/BomCompareModal';
 import { useCrossProbeStore } from './store/useCrossProbeStore';
 import { loadActiveProjectBom } from './utils/activeBomHandoff';
 import { applyEcadTheme } from './utils/themeSync';
+import {
+  deriveEcadForbiddenTokens,
+  fnv1a32Hex,
+  registerActiveExportContextProvider,
+} from './utils/exportGateway';
 
 export function App() {
   const layoutPreset = useCrossProbeStore((s) => s.layoutPreset);
@@ -34,8 +39,68 @@ export function App() {
 
   const storageWarning = useCrossProbeStore((s) => s.storageWarning);
   const dismissStorageWarning = useCrossProbeStore((s) => s.dismissStorageWarning);
+  const exportNotice = useCrossProbeStore((s) => s.exportNotice);
+  const setExportNotice = useCrossProbeStore((s) => s.setExportNotice);
 
-  // Sync theme on initial boot and register parent SW when served over HTTP/HTTPS
+  // Sync theme on initial boot, register live ExportGateway context provider, and register parent SW
+  useEffect(() => {
+    registerActiveExportContextProvider(() => {
+      const s = useCrossProbeStore.getState();
+      const fingerprintSource = JSON.stringify([
+        s.activeSessionId ?? '',
+        s.activeSessionName ?? '',
+        s.bomFileName ?? '',
+        s.bomRows.length,
+        s.schematicFileName ?? '',
+        s.schematicPdfBytes?.length ?? 0,
+        s.pbaFileName ?? '',
+        s.pbaPdfBytes?.length ?? 0,
+        s.baselineBomFileName ?? '',
+        s.compareRevisedBomFileName ?? '',
+      ]);
+      const sourceSha256 =
+        s.bomFileName || s.schematicFileName || s.pbaFileName || s.activeSessionId
+          ? fnv1a32Hex(fingerprintSource)
+          : null;
+      const projectName =
+        s.activeSessionName ||
+        (s.bomFileName ? s.bomFileName.replace(/\.[^.]+$/, '') : '') ||
+        (s.schematicFileName ? s.schematicFileName.replace(/\.[^.]+$/, '') : '') ||
+        'ecad-cross-probe';
+      return {
+        policy: {
+          redacted: s.redactionEnabled,
+          classification: s.redactionClassification,
+          forbiddenTokens: deriveEcadForbiddenTokens({
+            activeSessionName: s.activeSessionName,
+            bomFileName: s.bomFileName,
+            schematicFileName: s.schematicFileName,
+            pbaFileName: s.pbaFileName,
+            baselineBomFileName: s.baselineBomFileName,
+            compareRevisedBomFileName: s.compareRevisedBomFileName,
+            compareFileNames: [s.compareFileName.schematic, s.compareFileName.pba],
+            sourceSha256,
+            bomRows: s.bomRows,
+            baselineBomRows: s.baselineBomRows,
+            compareRevisedBomRows: s.compareRevisedBomRows,
+            ecoDiff: s.ecoDiff,
+          }),
+        },
+        projectIdentity: {
+          projectName,
+          sourceSha256,
+        },
+      };
+    });
+    return () => registerActiveExportContextProvider(null);
+  }, []);
+
+  useEffect(() => {
+    if (!exportNotice || exportNotice.tone !== 'info') return;
+    const t = window.setTimeout(() => setExportNotice(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [exportNotice, setExportNotice]);
+
   useEffect(() => {
     applyEcadTheme();
     if (
@@ -366,6 +431,30 @@ export function App() {
       <ColumnMappingDrawer />
       <DnpVerifierModal />
       <BomCompareModal />
+
+      {exportNotice && (
+        <div
+          id="ecadExportNotice"
+          role="alert"
+          className={`fixed bottom-3 right-3 z-[60] max-w-md rounded-lg border px-3 py-2 text-xs shadow-2xl flex items-start gap-2 ${
+            exportNotice.tone === 'error'
+              ? 'bg-rose-950/95 border-rose-500/60 text-rose-100'
+              : exportNotice.tone === 'warning'
+                ? 'bg-amber-950/95 border-amber-500/60 text-amber-100'
+                : 'bg-slate-900/95 border-cyan-500/50 text-cyan-100'
+          }`}
+        >
+          <span className="flex-1 break-words">{exportNotice.message}</span>
+          <button
+            type="button"
+            onClick={() => setExportNotice(null)}
+            aria-label="Dismiss export notice"
+            className="text-[11px] px-1.5 py-0.5 rounded bg-black/25 hover:bg-black/40 shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -15,7 +15,9 @@ jobs:
         with:
           node-version: 22
           cache: 'npm'
-          cache-dependency-path: ecad-studio/package-lock.json
+          cache-dependency-path: |
+            ecad-studio/package-lock.json
+            pcb-3d-studio/package-lock.json
       - name: Verify Service Worker manifest is in sync
         run: npm run sw:check
       - name: Verify pcb-3d-viewer/assets has no orphaned chunks

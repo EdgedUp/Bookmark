@@ -16,6 +16,7 @@ import {
   Moon,
   Route,
   Save,
+  Shield,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -26,6 +27,12 @@ import {
 import { selectAuditReport, selectDnpAudit, useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { LayoutPreset } from '../types/ecad';
 import { applyEcadTheme, subscribeToThemeSync, toggleEcadTheme, type EcadThemeMode } from '../utils/themeSync';
+import {
+  CLASSIFICATION_OPTIONS,
+  downloadTextFile,
+  exportResultMessage,
+  getActiveExportContext,
+} from '../utils/exportGateway';
 
 const SIBLING_APPS = [
   { label: 'Lessons Learned', href: '../lessons-learned.html', sub: 'Search .pptx/.pdf/.docx lessons' },
@@ -68,6 +75,10 @@ export const TopToolbar: React.FC = () => {
   const saveCurrentAsNamedSession = useCrossProbeStore((s) => s.saveCurrentAsNamedSession);
   const loadNamedProjectSession = useCrossProbeStore((s) => s.loadNamedProjectSession);
   const deleteNamedProjectSession = useCrossProbeStore((s) => s.deleteNamedProjectSession);
+  const redactionEnabled = useCrossProbeStore((s) => s.redactionEnabled);
+  const redactionClassification = useCrossProbeStore((s) => s.redactionClassification);
+  const setRedactionPolicy = useCrossProbeStore((s) => s.setRedactionPolicy);
+  const setExportNotice = useCrossProbeStore((s) => s.setExportNotice);
 
   const [projectsMenuOpen, setProjectsMenuOpen] = useState(false);
   const [appsMenuOpen, setAppsMenuOpen] = useState(false);
@@ -115,14 +126,23 @@ export const TopToolbar: React.FC = () => {
     audit.reconciliation.totalIssues;
 
   const handleExportJson = () => {
+    const st = useCrossProbeStore.getState();
     const raw = exportWorkspaceJson();
-    const blob = new Blob([raw], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'ecad-cross-probe-workspace.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    const containsEmbeddedBinary = Boolean(st.schematicPdfBytes || st.pbaPdfBytes);
+    const res = downloadTextFile(
+      raw,
+      'ecad-cross-probe-workspace.json',
+      'application/json;charset=utf-8',
+      {
+        format: 'json',
+        containsEmbeddedBinary,
+        sourceSha256: getActiveExportContext().projectIdentity.sourceSha256,
+      },
+    );
+    setExportNotice({
+      tone: res.ok ? 'info' : 'error',
+      message: exportResultMessage(res, `Exported ${res.ok ? res.fileName : 'workspace JSON'}`),
+    });
   };
 
   const layouts: Array<{ id: LayoutPreset; label: string; icon: React.ReactNode }> = [
@@ -515,8 +535,47 @@ export const TopToolbar: React.FC = () => {
           )}
         </div>
 
+        {/* Export Redaction Policy */}
+        <div className="flex items-center gap-1" title="Fail-closed ExportGateway redaction policy">
+          <button
+            id="ecadRedactionToggleBtn"
+            data-testid="ecad-redaction-toggle"
+            type="button"
+            aria-pressed={redactionEnabled}
+            onClick={() => setRedactionPolicy(!redactionEnabled)}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-xs border transition-colors ${
+              redactionEnabled
+                ? 'bg-amber-950/80 border-amber-500/60 text-amber-200 hover:bg-amber-900/70'
+                : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+            }`}
+            title={
+              redactionEnabled
+                ? 'Redaction ON: text exports are scrubbed & leak-scanned; PDF-bearing workspace/binary exports are blocked'
+                : 'Enable fail-closed redaction policy for all exports and clipboard copies'
+            }
+          >
+            <Shield className="w-3.5 h-3.5" />
+            <span>{redactionEnabled ? 'Redact ON' : 'Redact'}</span>
+          </button>
+          <select
+            id="ecadClassificationSelect"
+            data-testid="ecad-classification-select"
+            aria-label="Export classification"
+            value={redactionClassification}
+            onChange={(e) => setRedactionPolicy(redactionEnabled, e.target.value)}
+            className="px-1.5 py-1 rounded text-[11px] bg-slate-900 border border-slate-700 text-slate-200 focus:border-cyan-500 focus:outline-none"
+          >
+            {CLASSIFICATION_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {/* Export / Import Workspace */}
         <button
+          id="ecadExportWorkspaceBtn"
           type="button"
           onClick={handleExportJson}
           disabled={!bomFileName && !schematicPdfBytesPresent()}

@@ -1,0 +1,22 @@
+#!/usr/bin/env sh
+# Opt-in pre-commit guard (enable with: npm run hooks:install).
+# Catches orphaned pcb-3d-viewer/assets chunks, unstaged asset deletions
+# (partial `git add`), and stale sw.js / docs/CODE_MAP.md before commit.
+set -eu
+
+unstaged_deletions="$(git diff --name-only --diff-filter=D -- pcb-3d-viewer/assets/)"
+if [ -n "$unstaged_deletions" ]; then
+  echo "pre-commit: unstaged deletions detected under pcb-3d-viewer/assets/:" >&2
+  echo "$unstaged_deletions" | head -n 20 >&2
+  echo "Stage them with: git add -A pcb-3d-viewer/assets" >&2
+  exit 1
+fi
+
+staged="$(git diff --cached --name-only)"
+case "$staged" in
+  *pcb-3d-viewer/*|*pcb-3d-studio/src/*|*ecad-cross-probe/*|*ecad-studio/src/*|*sw.js*|*docs/CODE_MAP.md*)
+    npm run assets:check
+    npm run sw:check
+    npm run index:check
+    ;;
+esac

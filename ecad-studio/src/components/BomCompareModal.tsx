@@ -14,6 +14,11 @@ import {
 import { useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { BomPartRollupStatus, EcoChange, EcoStatus } from '../types/ecad';
 import { buildBomDiffCsv, buildBomDiffMarkdown } from '../utils/bomDiff';
+import {
+  downloadTextFile,
+  exportResultMessage,
+  getActiveExportContext,
+} from '../utils/exportGateway';
 
 type CompareTab = 'refdes' | 'partNumber' | 'category';
 type RefFilter = 'all-deltas' | 'added' | 'removed' | 'pn-changed' | 'other' | 'unchanged';
@@ -131,13 +136,13 @@ export const BomCompareModal: React.FC = () => {
   };
 
   const downloadText = (filename: string, mime: string, content: string) => {
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    const res = downloadTextFile(content, filename, mime, {
+      sourceSha256: getActiveExportContext().projectIdentity.sourceSha256,
+    });
+    useCrossProbeStore.getState().setExportNotice({
+      tone: res.ok ? 'info' : 'error',
+      message: exportResultMessage(res, `Exported ${res.ok ? res.fileName : filename}`),
+    });
   };
 
   const getPages = (rd: string) => {

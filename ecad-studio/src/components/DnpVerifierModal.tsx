@@ -2,6 +2,11 @@ import React from 'react';
 import { AlertTriangle, Ban, CheckCircle2, Download, Sparkles, X } from 'lucide-react';
 import { selectDnpAudit, useCrossProbeStore } from '../store/useCrossProbeStore';
 import type { DnpMatchStatus } from '../types/ecad';
+import {
+  downloadTextFile,
+  exportResultMessage,
+  getActiveExportContext,
+} from '../utils/exportGateway';
 
 const STATUS_BADGE: Record<DnpMatchStatus, { label: string; cls: string }> = {
   'matched-dnp': {
@@ -73,13 +78,16 @@ export const DnpVerifierModal: React.FC = () => {
         `${it.refDes},${it.status},${it.inSchematicDnpInput},${it.inBomAsDnp},${it.inBomAsPopulated},"${it.onSchematicPages.join(' ')}","${it.onPbaPages.join(' ')}","${it.partNumber}"`
       );
     });
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'ecad-dnp-3way-verification.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    const res = downloadTextFile(
+      lines.join('\n'),
+      'ecad-dnp-3way-verification.csv',
+      'text/csv;charset=utf-8',
+      { sourceSha256: getActiveExportContext().projectIdentity.sourceSha256 },
+    );
+    useCrossProbeStore.getState().setExportNotice({
+      tone: res.ok ? 'info' : 'error',
+      message: exportResultMessage(res, `Exported ${res.ok ? res.fileName : 'DNP verification CSV'}`),
+    });
   };
 
   return (

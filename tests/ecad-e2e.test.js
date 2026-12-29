@@ -144,6 +144,21 @@ test('Headless Chrome E2E: ECAD Cross-Probe Studio (Demo Package, BOM Compare, D
     await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await waitFor(`!document.getElementById('dropZoneBom')`);
 
+    // 10b. ExportGateway redaction policy blocks PDF-bearing workspace JSON fail-closed
+    await evalJs(`document.getElementById('ecadRedactionToggleBtn').click()`);
+    await waitFor(`document.getElementById('ecadRedactionToggleBtn').getAttribute('aria-pressed') === 'true'`);
+    await evalJs(`(() => {
+      const sel = document.getElementById('ecadClassificationSelect');
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+      setter.call(sel, 'ITAR');
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitFor(`document.getElementById('ecadClassificationSelect').value === 'ITAR'`);
+    await evalJs(`document.getElementById('ecadExportWorkspaceBtn').click()`);
+    await waitFor(`(document.getElementById('ecadExportNotice')?.textContent || '').includes('blocked in fail-closed mode')`);
+    await evalJs(`document.getElementById('ecadRedactionToggleBtn').click()`);
+    await waitFor(`document.getElementById('ecadRedactionToggleBtn').getAttribute('aria-pressed') === 'false'`);
+
     // 11. #importBom=1 hash handoff imports Active Project BOM on launch
     await evalJs(`
       localStorage.setItem('dla-milspec-active-bom-v1', JSON.stringify({
