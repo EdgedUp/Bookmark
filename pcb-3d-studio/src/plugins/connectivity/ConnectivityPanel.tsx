@@ -16,6 +16,7 @@ import {
   buildRouteOverlayData, buildRouteOverlayPlaceholderData,
   COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
   type CopperPathOverlayData, type CopperPathOverlayDepthMode,
+  type CopperPathOverlayPickRequest,
 } from '../signals/CopperPathOverlay';
 import { sharedSignalsWorkerClient } from '../signals/signalsWorkerClient';
 import { stampsEqual } from '../signals/signalsWorkerCore';
@@ -82,6 +83,8 @@ export interface ConnectivityPanelProps {
   onRouteOverlayChange?: (data: CopperPathOverlayData | null) => void;
   /** Camera-focus one route step from its TOP/BOTTOM side. */
   onRouteStepFocus?: (step: RouteOverlayStep) => void;
+  /** Reverse 3D pick of a route leg (App token); activates its step. */
+  overlayPick?: CopperPathOverlayPickRequest | null;
   onCreateFinding?: (draft: ConnectivityFindingDraft) => void;
   onToast?: (msg: string) => void;
   focusNetName?: string | null;
@@ -673,6 +676,58 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     onFocusElement(net.id);
     onSelectElement?.(net.id);
   }, [selectNet, highlight, onFocusElement, onSelectElement]);
+
+  // Reverse 3D pick: a stationary click on a route leg activates the
+  // owning step (no camera move — the user is already looking at it),
+  // clears hover so the active-step highlight shows, scrolls the step
+  // chip into view, and cross-probes the leg's net/pin/component.
+  const overlayPick = props.overlayPick;
+  const handledPickTokenRef = useRef(0);
+  useEffect(() => {
+    if (!overlayPick || overlayPick.kind !== 'route') return;
+    if (overlayPick.token === handledPickTokenRef.current) return;
+    if (!routeOutcome) return; // legs still resolving; retry on arrival
+    const stepIndex = routeOutcome.steps.findIndex(
+      (s) => s.legId === overlayPick.legId,
+    );
+    handledPickTokenRef.current = overlayPick.token;
+    if (stepIndex < 0) return; // stale leg from a replaced route
+    const step = routeOutcome.steps[stepIndex];
+    const leg = routeOutcome.result.legs[stepIndex];
+    setTab('path');
+    setPathMode(routeSelectionKey?.startsWith('power') ? 'power' : 'logical');
+    setRouteHoverStep(null);
+    setRouteActiveStep(stepIndex);
+    if (leg?.kind === 'component-hop') {
+      const compId = leg.componentId ?? leg.refDes;
+      if (compId) onSelectElement?.(compId);
+    } else if (leg) {
+      const net = (leg.netId ? graph.netById.get(leg.netId) : undefined)
+        ?? (leg.netName
+          ? graph.nets.find((n) => n.name === leg.netName) : undefined);
+      if (net) {
+        selectNet(net.id, false);
+        highlight(net);
+      }
+      const seg = overlayPick.hopIndex !== null
+        ? leg.segments[overlayPick.hopIndex] : undefined;
+      const pinKey = seg?.fromPin ?? leg.fromPin;
+      const pin = pinKey
+        ? graph.pins.find((p) => p.key === pinKey) : undefined;
+      if (pin) onSelectElement?.(pin.id);
+      else if (net) onSelectElement?.(net.id);
+    }
+    onToast?.(`Route step ${stepIndex + 1}/${routeOutcome.steps.length}: ${step.label}`);
+    // Scroll after the Path tab + chip row render.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.querySelector(
+        `[data-testid="route-step-chip"][data-step-index="${stepIndex}"]`,
+      )?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }));
+  }, [
+    overlayPick, routeOutcome, routeSelectionKey, graph,
+    selectNet, highlight, onSelectElement, onToast,
+  ]);
 
   const isolateNet = (net: ConnNet) => {
     onClearHighlights?.();

@@ -384,8 +384,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3543 lines)
-- L220:App
+### pcb-3d-studio/src/App.tsx (3595 lines)
+- L223:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -435,9 +435,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/boardParseHandler.ts (289 lines)
 - L168:handleBoardParseRequest
-### pcb-3d-studio/src/core/cameraNavigation.ts (565 lines)
+### pcb-3d-studio/src/core/cameraNavigation.ts (590 lines)
 - L36:VIEWER_CAMERA_FOV_DEG, L70:orbitFromPose, L80:poseFromOrbit, L93:rotateOrbit, L114:cameraBasis, L123:boardDiagonal, L128:clampTargetToBoard
-- L140:panPose, L162:zoomPose, L194:rollPose, L212:poseForBoardBboxMm, L254:SYNTHETIC_PICK_EVENT, L272:attachCameraNavigation, L562:CAMERA_NAV_HELP
+- L140:panPose, L162:zoomPose, L194:rollPose, L212:poseForBoardBboxMm, L266:SYNTHETIC_PICK_EVENT, L284:attachCameraNavigation, L587:CAMERA_NAV_HELP
 ### pcb-3d-studio/src/core/conformance.ts (1087 lines)
 - L179:detectVendorProfile, L375:CONFORMANCE_RAW_STREAM_MAX_CHARS, L377:analyzeIpc2581Conformance, L1080:applyConformanceRepairs
 ### pcb-3d-studio/src/core/conformanceRepair.ts (299 lines)
@@ -510,8 +510,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17:useOverlaySlot
 ### pcb-3d-studio/src/hooks/useShareStateRestore.ts (118 lines)
 - L26:useShareStateRestore
-### pcb-3d-studio/src/hooks/useViewportNavigation.ts (130 lines)
-- L29:useViewportNavigation
+### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
+- L31:useViewportNavigation
 ### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
@@ -547,8 +547,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
 - L516:RADIUS_TIER_CAPS_MM, L517:radiusTier, L524:pointExcludedByHole, L557:pointInOrNearPolygon, L637:segIntersectT, L654:polygonsOverlapOutsideCutouts, L718:resolveLayerIndexForCompat
 - L775:layersCompatible, L801:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1178 lines)
-- L110:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1233 lines)
+- L113:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (347 lines)
 - L45:resolveEndpoint, L64:POWER_SHORTCUT_PENALTY, L65:GROUND_SHORTCUT_PENALTY, L66:CAPACITOR_HOP_PENALTY, L151:toNode, L154:findPath, L276:findAlternatePaths
 - L297:formatPathReport, L316:findPowerRailPaths
@@ -760,10 +760,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1588 lines)
 - L166:normalizePinRef, L330:buildCopperPathGraph, L1374:queryPinToPin, L1579:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (944 lines)
-- L47:COPPER_PATH_OVERLAY_HOP_CAP, L53:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L94:ROUTE_OVERLAY_WARNING_COLOR, L96:ROUTE_OVERLAY_FALLBACK_COLOR, L102:EMPTY_LEGS, L104:EMPTY_ROUTE_LEGS, L113:copperPathOverlayGeometryLegs
-- L125:buildRouteOverlayPlaceholderData, L147:buildRouteOverlayData, L175:buildCopperPathOverlayData, L222:copperPathLayerColor, L246:CopperPathOverlay, L478:applyCopperPathOverlayHover, L510:applyCopperPathOverlayDepthMode
-- L527:buildCopperPathBoardOccluder, L552:buildCopperPathOverlayMesh
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1436 lines)
+- L56:COPPER_PATH_OVERLAY_HOP_CAP, L62:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L105:COPPER_PATH_PICK_FALLBACK_CSS_PX, L122:ROUTE_OVERLAY_WARNING_COLOR, L124:ROUTE_OVERLAY_FALLBACK_COLOR, L130:EMPTY_LEGS, L132:EMPTY_ROUTE_LEGS
+- L141:copperPathOverlayGeometryLegs, L153:buildRouteOverlayPlaceholderData, L175:buildRouteOverlayData, L203:buildCopperPathOverlayData, L250:copperPathLayerColor, L288:CopperPathOverlay, L527:disposeCopperPathOverlayMesh
+- L584:copperPathOverlayColorRanges, L591:copperPathOverlayPickSegments, L599:copperPathOverlayPickTargets, L628:lookupCopperPathRangeForFace, L682:pickCopperPathOverlay, L835:createCopperPathOverlayPickAttempt, L894:applyCopperPathOverlayHover
+- L926:applyCopperPathOverlayDepthMode, L943:buildCopperPathBoardOccluder, L968:buildCopperPathOverlayMesh
 ### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (747 lines)
 - L89:copperResistanceOhm, L102:propagationDelayPs, L112:isInternalLayer, L122:resolveLayerCopperOz, L152:resolveLayerDielectricEr, L191:resolveLayerElectrical, L225:estimateImpedanceOhm
 - L273:compareNetPair, L291:detectDiffPairs, L368:detectPlaneSplitCrossings, L497:analyzeSignals, L681:formatResistance, L687:serializeSignalReportCsv, L727:serializePlaneCrossingsCsv
@@ -772,8 +773,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/signals/signalExport.ts (321 lines)
 - L30:pinRefLabel, L34:pathViaCount, L39:pathLayers, L49:confidenceLabel, L57:electricalLabel, L83:serializeSignalReportCsvExtended, L201:serializeSignalReportJson
 - L267:serializePinPathSummary, L292:serializeDiffPairSummary
-### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1634 lines)
-- L266:SignalPathPanel
+### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1709 lines)
+- L272:SignalPathPanel
 ### pcb-3d-studio/src/plugins/signals/signals.worker.ts (35 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/signals/signalsWorkerClient.ts (207 lines)
@@ -949,7 +950,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-e2e.test.js (1200 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (1265 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
@@ -1115,7 +1116,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L53: expands comma-separated and range RefDes expressions
 - L57: parses RFC-4180 quoted CSV fields and merges extra columns by RefDes or Part …
 - L71: serializes BOM to CSV and Excel SpreadsheetML
-### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (270 lines, 16 cases)
+### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (322 lines, 18 cases)
 - L18: camera navigation math
 - L19: exposes the shared viewer FOV constant overlays must match
 - L23: rotates smoothly to the underside without pole flip
@@ -1125,13 +1126,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L91: frames a board bbox (copper island zoom): centre, side, fit distance
 - L114: pose/orbit round-trips
 - L122: attachCameraNavigation (standard controls, no drift)
-- L171: azimuth full revolutions; polar clamps shy of poles
-- L178: left-drag rotates from the first pixel, stops events, and never moves after r…
-- L198: missed release: move with buttons=0 ends drag without rotating
-- L213: plain click restores the pose and forwards a pick
-- L224: right-drag pans, wheel zooms, double-click does not reset
-- L244: right-click (minimal travel) fires context pick without panning
-- L255: two-finger pinch zooms and the remaining finger does not jump-orbit
+- L179: azimuth full revolutions; polar clamps shy of poles
+- L186: left-drag rotates from the first pixel, stops events, and never moves after r…
+- L206: missed release: move with buttons=0 ends drag without rotating
+- L221: plain click restores the pose and forwards a pick
+- L232: overlay intercept hit suppresses viewer pick, releases capture, next click wo…
+- L256: orbit drag >= 5px is never intercepted and still rotates
+- L276: right-drag pans, wheel zooms, double-click does not reset
+- L296: right-click (minimal travel) fires context pick without panning
+- L307: two-finger pinch zooms and the remaining finger does not jump-orbit
 ### pcb-3d-studio/src/__tests__/commandIndex.test.ts (68 lines, 3 cases)
 - L8: commandIndex
 - L9: ranks exact RefDes/Net/Pin matches ahead of partial matches
@@ -1268,31 +1271,38 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L504: miao single-net build+query
 - L509: LDO single-net build+query
 - L517: testcase10 bounded net query
-### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (508 lines, 24 cases)
-- L52: buildCopperPathOverlayData
-- L53: drops disconnected/missing legs and caps hops with truncation flag
-- L68: validates hover leg/hop
-- L79: returns null when nothing found
-- L86: copperPathLayerColor
-- L87: top cyan, bottom orange, inner distinct, unknown slate
-- L95: buildCopperPathOverlayMesh
-- L96: builds trace + via barrel + pour geometry with vertex colors
-- L128: diff P/N legs keep leg colors; hover dims other leg
-- L147: hover is color-only: positions/geometry untouched, clearing restores base
-- L183: built geometry is identical with and without hover
-- L202: depth mode defaults to xray; occluded depth-tests, toggle is material-only
-- L229: board occluder is a depth-only slab from bounds + thickness
-- L250: hidden viewer layers skip hops
-- L295: route overlay mesh (Milestone 2)
-- L296: component arch lifts toward body side: TOP above, BOTTOM below
-- L308: pour dashes denser than fallback sparse dashes; fallback slate
-- L327: warning tint overrides progress tint; chevrons add geometry on long trace
-- L350: parallel legs offset in Z only, XY identical
-- L371: route hover is color-only, geometry identity preserved
-- L385: buildRouteOverlayData validates hover and empty result
-- L393: hover/step/depth publishes keep geometry-legs identity (no rebuild)
-- L433: long narrow pour/fallback dashes scale period: full length, bounded
-- L459: endpoint rings respect warning/fallback tint of first/last leg
+### pcb-3d-studio/src/__tests__/copperPathOverlay.test.ts (770 lines, 31 cases)
+- L58: buildCopperPathOverlayData
+- L59: drops disconnected/missing legs and caps hops with truncation flag
+- L74: validates hover leg/hop
+- L85: returns null when nothing found
+- L92: copperPathLayerColor
+- L93: top cyan, bottom orange, inner distinct, unknown slate
+- L101: buildCopperPathOverlayMesh
+- L102: builds trace + via barrel + pour geometry with vertex colors
+- L134: diff P/N legs keep leg colors; hover dims other leg
+- L153: hover is color-only: positions/geometry untouched, clearing restores base
+- L189: built geometry is identical with and without hover
+- L208: depth mode defaults to xray; occluded depth-tests, toggle is material-only
+- L235: board occluder is a depth-only slab from bounds + thickness
+- L256: hidden viewer layers skip hops
+- L301: route overlay mesh (Milestone 2)
+- L302: component arch lifts toward body side: TOP above, BOTTOM below
+- L314: pour dashes denser than fallback sparse dashes; fallback slate
+- L333: warning tint overrides progress tint; chevrons add geometry on long trace
+- L356: parallel legs offset in Z only, XY identical
+- L377: route hover is color-only, geometry identity preserved
+- L391: buildRouteOverlayData validates hover and empty result
+- L399: hover/step/depth publishes keep geometry-legs identity (no rebuild)
+- L439: long narrow pour/fallback dashes scale period: full length, bounded
+- L465: endpoint rings respect warning/fallback tint of first/last leg
+- L515: reverse picking (lookup / raycast / fallback)
+- L538: ranges partition the vertex buffer; every triangle in one range
+- L597: exact raycast picks trace / via / arch / ring; miss returns null
+- L637: occluded mode rejects behind-slab geometry; xray picks through
+- L665: 6 CSS-px fallback picks near misses, respects slab, CSS-size based
+- L706: hidden layers emit no pick segments; disposed mesh never picks
+- L732: pick attempt: measure/pin guard, pose sync, onPick via deps
 ### pcb-3d-studio/src/__tests__/devicePixelRatio.test.ts (24 lines, 3 cases)
 - L4: getDevicePixelRatio
 - L9: reads the live window DPR

@@ -33,6 +33,9 @@ import {
   Upload,
 } from 'lucide-react';
 import type { PendingFindingDraft } from './plugins/review/ReviewPanel';
+import type {
+  CopperPathOverlayPick, CopperPathOverlayPickRequest,
+} from './plugins/signals/CopperPathOverlay';
 import type { RouteOverlayStep } from './plugins/connectivity/routeOverlayOrchestration';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { AppGlobalOverlays } from './components/AppGlobalOverlays';
@@ -221,7 +224,31 @@ export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
   const viewportRef = useRef<HTMLElement>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuPayload | null>(null);
-  useViewportNavigation({ viewportRef, viewerRef, onContextMenu: setContextMenu });
+  // Reverse 3D picking: the overlay registers its stationary-click
+  // attempt here; viewport navigation offers it each stationary
+  // primary click before the viewer's own pick. The shared pick
+  // request (kind + leg/hop + token) is handed to the owning panel.
+  const overlayPickAttemptRef = useRef<
+    ((clientX: number, clientY: number) => boolean) | null
+  >(null);
+  const interceptOverlayPick = useCallback(
+    (clientX: number, clientY: number) =>
+      overlayPickAttemptRef.current?.(clientX, clientY) ?? false,
+    [],
+  );
+  const registerOverlayPickAttempt = useCallback(
+    (attempt: ((clientX: number, clientY: number) => boolean) | null) => {
+      overlayPickAttemptRef.current = attempt;
+    },
+    [],
+  );
+  const [overlayPick, setOverlayPick] =
+    useState<CopperPathOverlayPickRequest | null>(null);
+  const overlayPickTokenRef = useRef(0);
+  useViewportNavigation({
+    viewportRef, viewerRef, onContextMenu: setContextMenu,
+    interceptPick: interceptOverlayPick,
+  });
   const netHighlightDisposersRef = useRef<Map<string, () => void>>(new Map());
   const pendingXmlRef = useRef<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -259,6 +286,24 @@ export default function App() {
     handleRouteOverlayChange,
     handleCopperIslandOverlayChange,
   } = useOverlaySlot();
+  const overlaySlotKindRef = useRef(overlaySlot?.kind ?? null);
+  overlaySlotKindRef.current = overlaySlot?.kind ?? null;
+  /** Overlay reverse pick: publish the shared token and switch to the
+   *  owning panel (setActiveTab also opens the inspector drawer). */
+  const handleOverlayPick = useCallback((pick: CopperPathOverlayPick) => {
+    const kind = overlaySlotKindRef.current;
+    if (kind !== 'route' && kind !== 'copper-path') return;
+    overlayPickTokenRef.current += 1;
+    setOverlayPick({ kind, ...pick, token: overlayPickTokenRef.current });
+    useViewerStore.getState().setActiveTab(
+      kind === 'route' ? 'connectivity' : 'signals',
+    );
+  }, []);
+  // A cleared/replaced overlay invalidates the last pick, so a panel
+  // remounting later cannot re-fire a stale token on a new route/path.
+  useEffect(() => {
+    if (!overlaySlot) setOverlayPick(null);
+  }, [overlaySlot]);
   const [drcPinsHidden, setDrcPinsHidden] = useState(false);
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
@@ -2662,6 +2707,9 @@ export default function App() {
                   const pose = v.getCameraState();
                   return pose ? { position: pose.position, target: pose.target } : null;
                 }}
+                onPick={handleOverlayPick}
+                pickDisabled={state.measureMode || state.pinMode}
+                onRegisterPickAttempt={registerOverlayPickAttempt}
               />
             </Suspense>
           )}
@@ -2837,6 +2885,9 @@ export default function App() {
                     onToast={showToast}
                     onCopperPathOverlayChange={handleCopperPathOverlayChange}
                     activeOverlayKind={overlaySlot?.kind ?? null}
+                    overlayPick={overlayPick}
+                    onHighlightNet={highlightNet}
+                    onSelectElement={(id) => selectAndFocus(id, false)}
                   />
                 )}
 
@@ -3257,6 +3308,7 @@ export default function App() {
                     onCopperIslandOverlayChange={handleCopperIslandOverlayChange}
                     onRouteOverlayChange={handleRouteOverlayChange}
                     onRouteStepFocus={handleRouteStepFocus}
+                    overlayPick={overlayPick}
                     onCreateFinding={(draft) => {
                       setPendingFindingDraft({
                         ...draft,

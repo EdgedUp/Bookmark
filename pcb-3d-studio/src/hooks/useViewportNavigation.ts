@@ -19,6 +19,8 @@ export interface UseViewportNavigationOptions {
   viewportRef: RefObject<HTMLElement | null>;
   viewerRef: RefObject<BoardViewerElement | null>;
   onContextMenu: (menu: ContextMenuPayload | null) => void;
+  /** Stationary-click overlay reverse pick; true consumes the click. */
+  interceptPick?: (clientX: number, clientY: number) => boolean;
 }
 
 /**
@@ -30,6 +32,7 @@ export function useViewportNavigation({
   viewportRef,
   viewerRef,
   onContextMenu,
+  interceptPick,
 }: UseViewportNavigationOptions): void {
   useEffect(() => {
     const element = viewportRef.current;
@@ -76,6 +79,7 @@ export function useViewportNavigation({
       },
       isLoaded: () => Boolean(viewerRef.current?.loaded),
       pickAt: firePick,
+      interceptPick,
       onContextPick: (clientX, clientY, pointerId, pointerType) => {
         firePick(clientX, clientY, pointerId, pointerType);
         const store = useViewerStore.getState();
@@ -125,5 +129,5 @@ export function useViewportNavigation({
         });
       },
     });
-  }, [viewportRef, viewerRef, onContextMenu]);
+  }, [viewportRef, viewerRef, onContextMenu, interceptPick]);
 }

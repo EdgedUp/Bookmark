@@ -121,8 +121,10 @@ describe('camera navigation math', () => {
 
 describe('attachCameraNavigation (standard controls, no drift)', () => {
   type Handler = (event: never) => void;
-  function harness() {
+  function harness(interceptPick?: (x: number, y: number) => boolean) {
     const handlers = new Map<string, Handler[]>();
+    let captured = false;
+    let captureReleases = 0;
     const element = {
       addEventListener: (type: string, fn: Handler) => {
         handlers.set(type, [...(handlers.get(type) ?? []), fn]);
@@ -130,9 +132,9 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
       removeEventListener: () => {},
       focus: () => {},
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 1200, height: 800 }),
-      setPointerCapture: () => {},
-      hasPointerCapture: () => true,
-      releasePointerCapture: () => {},
+      setPointerCapture: () => { captured = true; },
+      hasPointerCapture: () => captured,
+      releasePointerCapture: () => { captured = false; captureReleases++; },
     };
     (globalThis as Record<string, unknown>).window = {
       addEventListener: () => {},
@@ -150,6 +152,7 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
       resetView: () => { resets++; },
       isLoaded: () => true,
       pickAt: (x, y) => { picks.push([x, y]); },
+      interceptPick,
       onContextPick: (x, y) => { contextPicks.push([x, y]); },
     });
     const fire = (type: string, props: Record<string, unknown> = {}) => {
@@ -165,7 +168,12 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
       for (const fn of handlers.get(type) ?? []) fn(event as never);
       return event;
     };
-    return { fire, detach, picks, contextPicks, setPoseCalls, get pose() { return pose; }, get resets() { return resets; } };
+    return {
+      fire, detach, picks, contextPicks, setPoseCalls,
+      get pose() { return pose; }, get resets() { return resets; },
+      get captured() { return captured; },
+      get captureReleases() { return captureReleases; },
+    };
   }
 
   it('azimuth full revolutions; polar clamps shy of poles', () => {
@@ -218,6 +226,50 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
     h.fire('pointerup', { clientX: 602, clientY: 401, buttons: 0 });
     expect(h.pose).toEqual(start);
     expect(h.picks).toEqual([[602, 401]]);
+    h.detach();
+  });
+
+  it('overlay intercept hit suppresses viewer pick, releases capture, next click works', () => {
+    const offered: Array<[number, number]> = [];
+    let consume = true;
+    const h = harness((x, y) => { offered.push([x, y]); return consume; });
+    const start = h.pose;
+    h.fire('pointerdown');
+    expect(h.captured).toBe(true);
+    h.fire('pointermove', { clientX: 602, clientY: 401 });
+    h.fire('pointerup', { clientX: 602, clientY: 401, buttons: 0 });
+    expect(offered).toEqual([[602, 401]]);
+    expect(h.picks).toEqual([]); // viewer pick suppressed: overlay wins
+    expect(h.pose).toEqual(start); // pre-click pose restored for raycast
+    expect(h.captured).toBe(false); // suppression does not dangle capture
+    expect(h.captureReleases).toBeGreaterThan(0);
+    // Next stationary click is not dead: miss falls through to viewer.
+    consume = false;
+    h.fire('pointerdown');
+    h.fire('pointerup', { buttons: 0 });
+    expect(offered).toHaveLength(2);
+    expect(h.picks).toEqual([[600, 400]]);
+    expect(h.captured).toBe(false);
+    h.detach();
+  });
+
+  it('orbit drag >= 5px is never intercepted and still rotates', () => {
+    const offered: Array<[number, number]> = [];
+    const h = harness((x, y) => { offered.push([x, y]); return true; });
+    const start = h.pose;
+    h.fire('pointerdown');
+    h.fire('pointermove', { clientX: 640, clientY: 400 });
+    h.fire('pointerup', { clientX: 640, clientY: 400, buttons: 0 });
+    expect(offered).toEqual([]);
+    expect(h.picks).toEqual([]);
+    expect(h.pose.position).not.toEqual(start.position);
+    // Out-and-back drag: max travel >= 5px even though release is home.
+    h.fire('pointerdown');
+    h.fire('pointermove', { clientX: 640, clientY: 400 });
+    h.fire('pointermove', { clientX: 601, clientY: 400 });
+    h.fire('pointerup', { clientX: 601, clientY: 400, buttons: 0 });
+    expect(offered).toEqual([]);
+    expect(h.picks).toEqual([]);
     h.detach();
   });
 

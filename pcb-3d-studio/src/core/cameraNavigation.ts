@@ -241,6 +241,18 @@ export interface CameraNavigationHost {
    * pose, so selection happens exactly where the user clicked.
    */
   pickAt?(clientX: number, clientY: number, pointerId: number, pointerType: string): void;
+  /**
+   * Reverse-pick intercept for overlay geometry (copper path / route):
+   * offered a stationary primary click (max travel and release offset
+   * both < 5px) after the pre-click pose is restored, before the
+   * viewer's own pick. Return true when the overlay consumed the
+   * click (viewer pick suppressed; drag state and pointer capture
+   * are already released by then, so nothing dangles). Return false
+   * on a miss and the click proceeds exactly as before. Orbit drags
+   * (>= 5px), pans, right/middle clicks and UI-control targets never
+   * reach this hook.
+   */
+  interceptPick?(clientX: number, clientY: number): boolean;
   /** Right-click (press+release, minimal travel; right-drag still pans). */
   onContextPick?(clientX: number, clientY: number, pointerId: number, pointerType: string): void;
 }
@@ -436,12 +448,25 @@ export function attachCameraNavigation(
     drag = null;
     release(event.pointerId);
     stop(event);
+    const releaseOffsetPx = Math.hypot(
+      event.clientX - state.startX, event.clientY - state.startY,
+    );
     if (!cancelled && state.button === 0 && state.mode === 'rotate' &&
-        state.movedPx <= clickSlop &&
-        Math.hypot(event.clientX - state.startX, event.clientY - state.startY) <= clickSlop) {
-      // Plain click: undo the sub-slop rotation, then pick exactly here.
+        state.movedPx < 5 && releaseOffsetPx < 5) {
+      // Stationary click: undo the sub-slop rotation first so both
+      // the overlay intercept and the viewer pick raycast from the
+      // exact pose the user clicked in. Capture/drag state are
+      // already released above, so a consumed click cannot dangle.
       host.setPose(state.startPose);
-      host.pickAt?.(event.clientX, event.clientY, event.pointerId, event.pointerType);
+      if (host.interceptPick?.(event.clientX, event.clientY)) return;
+      if (state.movedPx <= clickSlop && releaseOffsetPx <= clickSlop) {
+        host.pickAt?.(event.clientX, event.clientY, event.pointerId, event.pointerType);
+      } else if (!cancelled) {
+        // Between viewer click slop and the 5px intercept bound, a
+        // miss keeps the pre-existing behaviour: land on the
+        // release point.
+        applyDrag(state, event.clientX, event.clientY);
+      }
       return;
     }
     if (!cancelled && state.button === 2 && state.movedPx <= clickSlop &&

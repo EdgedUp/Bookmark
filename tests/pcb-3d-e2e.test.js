@@ -725,6 +725,93 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.notEqual(poseAfter, poseBefore, 'Next step should move the camera');
     await evalJs(`document.querySelector('[data-testid="route-step-prev"]').click()`);
     await waitFor(`document.querySelector('[data-testid="route-step-label"]')?.textContent.includes('Step 1/')`, 5000);
+    // Reverse 3D picking: click the projected centre of leg 3's
+    // longest segment -> active step jumps to 3, chip aria-current,
+    // and the following stationary click still works (no dangled
+    // pointer capture / dead click after suppression).
+    await waitFor(`Boolean(document.querySelector('[data-testid="copper-path-overlay"]')?.getAttribute('data-pick-targets'))`, 10000);
+    // Frame the whole board (Prev framed step 1's leg bbox, which can
+    // push leg 3 off-screen) so every leg centre projects in-viewport.
+    await evalJs(`(() => {
+      const v = document.querySelector('board-viewer');
+      const b = v.getBoardBounds();
+      const cx = (b.min[0] + b.max[0]) / 2;
+      const cz = (b.min[2] + b.max[2]) / 2;
+      const span = Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]);
+      v.setCameraState({ target: [cx, 0, cz], position: [cx, span * 1.4, cz + span * 0.7] }, false);
+    })()`);
+    const pickPointForLeg = async (legIndex) => evalJs(`(() => {
+      const overlay = document.querySelector('[data-testid="copper-path-overlay"]');
+      const targets = JSON.parse(overlay.getAttribute('data-pick-targets'));
+      const chips = [...document.querySelectorAll('[data-testid="route-step-chip"]')];
+      // Targets are per legId in leg order; chips are in step order.
+      const target = targets[${legIndex}];
+      if (!target || !chips[${legIndex}]) return null;
+      const viewer = document.querySelector('board-viewer');
+      const pose = viewer.getCameraState();
+      const rect = overlay.getBoundingClientRect();
+      const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+      const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      const norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
+      const fwd = norm(sub(pose.target, pose.position));
+      const right = norm(cross(fwd, [0, 1, 0]));
+      const up = cross(right, fwd);
+      const d = sub(target.point, pose.position);
+      const z = d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2];
+      if (z <= 0) return null;
+      const t = Math.tan((35 * Math.PI / 180) / 2);
+      const aspect = rect.width / rect.height;
+      const ndcX = ((d[0] * right[0] + d[1] * right[1] + d[2] * right[2]) / (z * t * aspect));
+      const ndcY = ((d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) / (z * t));
+      return {
+        x: rect.left + ((ndcX + 1) / 2) * rect.width,
+        y: rect.top + ((1 - ndcY) / 2) * rect.height,
+        legId: target.legId,
+      };
+    })()`);
+    const dispatchViewportPointer = async (type, x, y, buttons) => evalJs(`(() => {
+      const viewer = document.querySelector('board-viewer');
+      viewer.dispatchEvent(new PointerEvent('${type}', {
+        bubbles: true, composed: true, cancelable: true,
+        pointerId: 7, pointerType: 'mouse', isPrimary: true,
+        button: 0, buttons: ${buttons}, clientX: ${x}, clientY: ${y},
+      }));
+    })()`);
+    const leg3Point = await pickPointForLeg(2);
+    assert.ok(leg3Point, 'expected a projectable pick target for route leg 3');
+    await dispatchViewportPointer('pointerdown', leg3Point.x, leg3Point.y, 1);
+    await dispatchViewportPointer('pointerup', leg3Point.x, leg3Point.y, 0);
+    await waitFor(`document.querySelector('[data-testid="route-step-label"]')?.textContent.includes('Step 3/')`, 5000);
+    assert.equal(
+      await evalJs(`document.querySelector('[data-testid="route-step-chip"][data-step-index="2"]')?.getAttribute('aria-current')`),
+      'step', 'picked leg chip should become aria-current',
+    );
+    // Orbit drag starting on the leg must not pick (step stays 3) and
+    // the next stationary click must still pick (capture not dangled).
+    await dispatchViewportPointer('pointerdown', leg3Point.x, leg3Point.y, 1);
+    await dispatchViewportPointer('pointermove', leg3Point.x + 60, leg3Point.y + 20, 1);
+    await dispatchViewportPointer('pointerup', leg3Point.x + 60, leg3Point.y + 20, 0);
+    assert.match(
+      await evalJs(`document.querySelector('[data-testid="route-step-label"]').textContent`),
+      /Step 3\//, 'orbit drag must not change the active step',
+    );
+    // Reframe instantly (the orbit drag moved the pose; leg centres
+    // cluster within a few px at board scale from some angles).
+    await evalJs(`(() => {
+      const v = document.querySelector('board-viewer');
+      const b = v.getBoardBounds();
+      const cx = (b.min[0] + b.max[0]) / 2;
+      const cz = (b.min[2] + b.max[2]) / 2;
+      const span = Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]);
+      v.setCameraState({ target: [cx, 0, cz], position: [cx, span * 1.4, cz + span * 0.7] }, false);
+    })()`);
+    // Leg 2 is the U1 component arch (leg 1's centre sits under it at
+    // this pose, so the arch is the unambiguous second pick).
+    const leg2Point = await pickPointForLeg(1);
+    assert.ok(leg2Point, 'expected a projectable pick target for route leg 2');
+    await dispatchViewportPointer('pointerdown', leg2Point.x, leg2Point.y, 1);
+    await dispatchViewportPointer('pointerup', leg2Point.x, leg2Point.y, 0);
+    await waitFor(`document.querySelector('[data-testid="route-step-label"]')?.textContent.includes('Step 2/')`, 5000);
     // Esc while typing in the path input must NOT exit the route.
     await evalJs(`(() => {
       const input = document.querySelector('[data-testid="connectivity-path-from"]');

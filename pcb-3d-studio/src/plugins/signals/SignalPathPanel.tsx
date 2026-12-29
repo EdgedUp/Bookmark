@@ -36,7 +36,7 @@ import {
   buildCopperPathOverlayData, copperPathLayerColor,
   COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
   type CopperPathOverlayData, type CopperPathOverlayDepthMode,
-  type CopperPathOverlayHover,
+  type CopperPathOverlayHover, type CopperPathOverlayPickRequest,
 } from './CopperPathOverlay';
 import { sharedSignalsWorkerClient } from './signalsWorkerClient';
 import {
@@ -68,6 +68,12 @@ export interface SignalPathPanelProps {
   onSliceAtCrossing?: (crossing: PlaneSplitCrossing) => void;
   onToast: (msg: string) => void;
   onCopperPathOverlayChange?: (data: CopperPathOverlayData | null) => void;
+  /** Reverse 3D pick of a copper-path leg/hop (App token). */
+  overlayPick?: CopperPathOverlayPickRequest | null;
+  /** Highlight a net without moving the camera (reverse-pick cross-probe). */
+  onHighlightNet?: (netId: string, netName: string) => void;
+  /** Select a pin/component without moving the camera. */
+  onSelectElement?: (id: string) => void;
   /** App overlay slot occupant at mount: when another overlay (route /
    *  copper island) owns the slot, the pin overlay starts off instead
    *  of silently replacing it; toggling it on takes the slot. */
@@ -281,6 +287,9 @@ export function SignalPathPanel({
   onToast,
   onCopperPathOverlayChange,
   activeOverlayKind = null,
+  overlayPick = null,
+  onHighlightNet,
+  onSelectElement,
 }: SignalPathPanelProps) {
   const [defaultCopperOz, setDefaultCopperOz] = useState(1);
   const [defaultEr, setDefaultEr] = useState(4.2);
@@ -700,6 +709,62 @@ export function SignalPathPanel({
     });
   }, [onCopperPathOverlayChange, overlayBase, overlayDepthMode, overlayHover]);
 
+  // Reverse 3D pick: a stationary click on a leg/hop highlights it in
+  // 3D (same hover machinery as the rows), scrolls its hop/leg row
+  // into view, and cross-probes its net (and endpoint pin for the
+  // single pin path) without moving the camera.
+  const handledPickTokenRef = useRef(0);
+  useEffect(() => {
+    if (!overlayPick || overlayPick.kind !== 'copper-path') return;
+    if (overlayPick.token === handledPickTokenRef.current) return;
+    if (!overlayBase) return; // path still resolving; retry on arrival
+    handledPickTokenRef.current = overlayPick.token;
+    const leg = overlayBase.legs.find((l) => l.id === overlayPick.legId);
+    if (!leg) return; // stale leg from a replaced overlay
+    setOverlayHover({ legId: leg.id, hopIndex: overlayPick.hopIndex });
+    const net = nets.find(
+      (n) => n.name.toLowerCase() === leg.netName.toLowerCase(),
+    );
+    if (net) {
+      if (onHighlightNet) onHighlightNet(net.id, net.name);
+      else onHighlightAndFocusNet(net.id, net.name);
+    }
+    if (leg.id === 'pin' && pinPath && onSelectElement) {
+      // Endpoint pins are the only pin identities a hop carries:
+      // first hop -> from pin, last hop -> to pin.
+      const ref = overlayPick.hopIndex === 0
+        ? pinPath.from
+        : overlayPick.hopIndex === pinPath.hops.length - 1
+          ? pinPath.to : null;
+      const pin = ref ? pins.find(
+        (p) => p.refDes === ref.componentRef && p.number === ref.pin,
+      ) : undefined;
+      if (pin) onSelectElement(pin.id);
+    }
+    onToast(
+      overlayPick.hopIndex !== null
+        ? `Picked ${leg.netName} hop ${overlayPick.hopIndex + 1}/${leg.hops.length}`
+        : `Picked ${leg.label}`,
+    );
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (leg.id === 'pin' && overlayPick.hopIndex !== null) {
+        const row = document.querySelector(
+          `[data-testid="signal-pin-hop"][data-hop-index="${overlayPick.hopIndex}"]`,
+        );
+        const details = row?.closest('details');
+        if (details) details.open = true;
+        (row ?? document.querySelector('[data-testid="signal-pin-hops"]'))
+          ?.scrollIntoView({ block: 'nearest' });
+      } else if (leg.id === 'P' || leg.id === 'N') {
+        document.querySelector(`[data-testid="signal-diff-leg-${leg.id}"]`)
+          ?.scrollIntoView({ block: 'nearest' });
+      }
+    }));
+  }, [
+    overlayPick, overlayBase, nets, pins, pinPath,
+    onHighlightNet, onHighlightAndFocusNet, onSelectElement, onToast,
+  ]);
+
   const draftFor = (pair: DiffPairSkew): DiffPairEndpoints => {
     const existing = diffDrafts.get(pair.pairKey) ?? diffOverrides.get(pair.pairKey);
     if (existing) return existing;
@@ -757,9 +822,14 @@ export function SignalPathPanel({
     ) => leg && (
       <div
         data-testid={`signal-diff-leg-${label}`}
+        data-picked={overlayHover?.legId === label
+          && diffOverlayPairKey === pair.pairKey ? 'true' : undefined}
         onMouseEnter={() => setOverlayHover({ legId: label, hopIndex: null })}
         onMouseLeave={() => setOverlayHover(null)}
-        className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded font-mono text-[10px] text-slate-300 hover:bg-slate-800/60"
+        className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded font-mono text-[10px] text-slate-300 hover:bg-slate-800/60 ${
+          overlayHover?.legId === label && diffOverlayPairKey === pair.pairKey
+            ? 'bg-cyan-900/40 outline outline-1 outline-cyan-700/60' : ''
+        }`}
       >
         <span className="text-slate-500">{label}</span>
         <span>{pinRefLabel(leg.from)} → {pinRefLabel(leg.to)}</span>
@@ -1353,9 +1423,14 @@ export function SignalPathPanel({
                             key={i}
                             data-testid="signal-pin-hop"
                             data-hop-index={i}
+                            data-picked={overlayHover?.legId === 'pin'
+                              && overlayHover.hopIndex === i ? 'true' : undefined}
                             onMouseEnter={() => setOverlayHover({ legId: 'pin', hopIndex: i })}
                             onMouseLeave={() => setOverlayHover(null)}
-                            className="flex flex-wrap gap-x-2 rounded hover:bg-cyan-900/40"
+                            className={`flex flex-wrap gap-x-2 rounded hover:bg-cyan-900/40 ${
+                              overlayHover?.legId === 'pin' && overlayHover.hopIndex === i
+                                ? 'bg-cyan-900/40 outline outline-1 outline-cyan-700/60' : ''
+                            }`}
                           >
                             <span className="text-slate-500">{i + 1}.</span>
                             <span className="font-semibold text-slate-100">{hop.kind}</span>

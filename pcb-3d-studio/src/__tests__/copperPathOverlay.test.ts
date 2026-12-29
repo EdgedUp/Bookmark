@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Color as ThreeColor } from 'three';
+import { Color as ThreeColor, PerspectiveCamera, Vector3 } from 'three';
 import {
   applyCopperPathOverlayDepthMode,
   applyCopperPathOverlayHover,
@@ -7,6 +7,12 @@ import {
   buildCopperPathOverlayData,
   buildCopperPathOverlayMesh,
   copperPathLayerColor,
+  copperPathOverlayColorRanges,
+  copperPathOverlayPickSegments,
+  createCopperPathOverlayPickAttempt,
+  disposeCopperPathOverlayMesh,
+  lookupCopperPathRangeForFace,
+  pickCopperPathOverlay,
   COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
   buildRouteOverlayData,
   buildRouteOverlayPlaceholderData,
@@ -503,5 +509,261 @@ describe('route overlay mesh (Milestone 2)', () => {
       expect(Math.abs(b - warn.b)).toBeLessThan(0.01);
     }
     mesh.geometry.dispose();
+  });
+});
+
+describe('reverse picking (lookup / raycast / fallback)', () => {
+  /** Camera above the board centre, slightly offset in +Z (world). */
+  function topCamera(): PerspectiveCamera {
+    const camera = new PerspectiveCamera(35, 1, 1e-4, 10);
+    camera.up.set(0, 1, 0);
+    camera.position.set(0.005, 0.05, 0.008);
+    camera.lookAt(0.005, 0, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    return camera;
+  }
+  /** NDC of a board-mm point at a world height in mm. */
+  function ndcOf(
+    camera: PerspectiveCamera, xMm: number, yMm: number, heightMm: number,
+  ): [number, number] {
+    const v = new Vector3(xMm / 1000, heightMm / 1000, -yMm / 1000)
+      .project(camera);
+    return [v.x, v.y];
+  }
+  const slab = () => buildCopperPathBoardOccluder(
+    { min: [-0.02, -0.001, -0.02], max: [0.03, 0.001, 0.02] }, 1.6,
+  )!;
+
+  it('ranges partition the vertex buffer; every triangle in one range', () => {
+    const mesh = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({
+        legId: 'a',
+        segments: [
+          seg({ segmentIndex: 0 }),
+          seg({
+            segmentIndex: 1, kind: 'via', layerName: 'F.Cu', toLayerName: 'B.Cu',
+            from: { x: 10, y: 0 }, to: { x: 10, y: 0 },
+          }),
+          seg({
+            segmentIndex: 2, kind: 'pour', viaPour: true, layerName: 'B.Cu',
+            from: { x: 10, y: 0 }, to: { x: 20, y: 5 },
+          }),
+        ],
+      }),
+      leg({
+        legId: 'b', legIndex: 1, kind: 'component-hop', refDes: 'U1',
+        side: 'TOP', bodyHeightMm: 1,
+        segments: [seg({
+          segmentIndex: 0, kind: 'component-hop',
+          from: { x: 20, y: 5 }, to: { x: 26, y: 5 },
+        })],
+      }),
+    ]))!, opts)!;
+    const ranges = copperPathOverlayColorRanges(mesh);
+    const vertexCount = mesh.geometry.getAttribute('position').count;
+    let expected = 0;
+    for (const range of ranges) {
+      expect(range.start).toBe(expected); // monotonic, no gaps/overlaps
+      expect(range.count).toBeGreaterThan(0);
+      expected += range.count;
+    }
+    expect(expected).toBe(vertexCount);
+    const index = mesh.geometry.getIndex()!;
+    const rangeOfVertex = (v: number) => ranges.findIndex(
+      (r) => v >= r.start && v < r.start + r.count,
+    );
+    for (let face = 0; face * 3 < index.count; face++) {
+      const r0 = rangeOfVertex(index.getX(face * 3));
+      expect(r0).toBeGreaterThanOrEqual(0);
+      expect(rangeOfVertex(index.getX(face * 3 + 1))).toBe(r0);
+      expect(rangeOfVertex(index.getX(face * 3 + 2))).toBe(r0);
+      // Lookup agrees with the containing range (rings -> null hop).
+      const range = ranges[r0];
+      expect(lookupCopperPathRangeForFace(mesh, face)).toEqual({
+        legId: range.legId,
+        hopIndex: range.hopIndex < 0 ? null : range.hopIndex,
+      });
+    }
+    // Trace, via, pour, arch and both endpoint rings are represented.
+    const keys = new Set(ranges.map((r) => `${r.legId}:${r.hopIndex}`));
+    expect(keys).toEqual(new Set(['a:0', 'a:1', 'a:2', 'b:0', 'a:-1', 'b:-1']));
+    expect(lookupCopperPathRangeForFace(mesh, null)).toBeNull();
+    expect(lookupCopperPathRangeForFace(mesh, -1)).toBeNull();
+    expect(lookupCopperPathRangeForFace(mesh, 999999)).toBeNull();
+    disposeCopperPathOverlayMesh(mesh);
+  });
+
+  it('exact raycast picks trace / via / arch / ring; miss returns null', () => {
+    const camera = topCamera();
+    const mesh = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [
+        hop({}),
+        hop({
+          kind: 'via', from: { x: 10, y: 0 }, to: { x: 10, y: 0 },
+          layerName: 'F.Cu', toLayerName: 'B.Cu', lengthMm: 1.6,
+        }),
+        hop({ layerName: 'B.Cu', from: { x: 10, y: 0 }, to: { x: 20, y: 0 } }),
+      ]),
+    }])!, opts)!;
+    const at = (x: number, y: number, h: number) => {
+      const [nx, ny] = ndcOf(camera, x, y, h);
+      return pickCopperPathOverlay(mesh, camera, nx, ny);
+    };
+    expect(at(5, 0, 0.86)).toEqual({ legId: 'pin', hopIndex: 0 });
+    // Via barrel top disc (wider than the trace end disc it overlaps).
+    expect(at(10, 0.27, 0.86)).toEqual({ legId: 'pin', hopIndex: 1 });
+    // Endpoint ring at the path start (annulus, off-centre point).
+    expect(at(0.35, 0, 0.89)).toEqual({ legId: 'pin', hopIndex: null });
+    // Far from any geometry: miss.
+    expect(at(5, 15, 0.86)).toBeNull();
+    disposeCopperPathOverlayMesh(mesh);
+
+    const arch = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({
+        kind: 'component-hop', refDes: 'U1', side: 'TOP', bodyHeightMm: 1,
+        segments: [seg({
+          kind: 'component-hop', from: { x: 0, y: 0 }, to: { x: 10, y: 0 },
+        })],
+      }),
+    ]))!, opts)!;
+    const [ax, ay] = ndcOf(camera, 5, 0, 0.8 + 0.12 + 1);
+    expect(pickCopperPathOverlay(arch, camera, ax, ay))
+      .toEqual({ legId: 'route:0', hopIndex: 0 });
+    disposeCopperPathOverlayMesh(arch);
+  });
+
+  it('occluded mode rejects behind-slab geometry; xray picks through', () => {
+    const camera = topCamera();
+    // Bottom-layer trace: behind the slab from this camera.
+    const mesh = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({ layerName: 'B.Cu' })]),
+    }])!, opts)!;
+    const [nx, ny] = ndcOf(camera, 5, 0, -0.86);
+    const occluder = slab();
+    expect(pickCopperPathOverlay(mesh, camera, nx, ny, occluder)).toBeNull();
+    expect(pickCopperPathOverlay(mesh, camera, nx, ny, null))
+      .toEqual({ legId: 'pin', hopIndex: 0 });
+    disposeCopperPathOverlayMesh(mesh);
+    disposeCopperPathOverlayMesh(occluder);
+
+    // Top-layer trace stays pickable in occluded mode.
+    const top = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({})]),
+    }])!, opts)!;
+    const [tx, ty] = ndcOf(camera, 5, 0, 0.86);
+    const occluder2 = slab();
+    expect(pickCopperPathOverlay(top, camera, tx, ty, occluder2))
+      .toEqual({ legId: 'pin', hopIndex: 0 });
+    disposeCopperPathOverlayMesh(top);
+    disposeCopperPathOverlayMesh(occluder2);
+  });
+
+  it('6 CSS-px fallback picks near misses, respects slab, CSS-size based', () => {
+    const camera = topCamera();
+    const mesh = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({ widthMm: 0.1 })]),
+    }])!, opts)!;
+    const [nx, ny] = ndcOf(camera, 5, 0, 0.86);
+    const css = { cssWidth: 1000, cssHeight: 1000 };
+    // 4 CSS px above the centreline: exact ribbon missed, fallback hits.
+    expect(pickCopperPathOverlay(mesh, camera, nx, ny + (4 / 1000) * 2, null, css))
+      .toEqual({ legId: 'pin', hopIndex: 0 });
+    // 10 CSS px away: outside the fallback radius.
+    expect(pickCopperPathOverlay(mesh, camera, nx, ny + (10 / 1000) * 2, null, css))
+      .toBeNull();
+    // Same NDC offset at half the CSS size is 2 CSS px: still hits —
+    // the radius is CSS pixels, never device pixels.
+    expect(pickCopperPathOverlay(mesh, camera, nx, ny + (4 / 1000) * 2, null, {
+      cssWidth: 500, cssHeight: 500,
+    })).toEqual({ legId: 'pin', hopIndex: 0 });
+    // Without a CSS size there is no fallback.
+    expect(pickCopperPathOverlay(mesh, camera, nx, ny + (4 / 1000) * 2))
+      .toBeNull();
+    disposeCopperPathOverlayMesh(mesh);
+
+    // Behind-slab fallback candidate rejected in occluded mode.
+    const bottom = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({ layerName: 'B.Cu', widthMm: 0.1 })]),
+    }])!, opts)!;
+    const [bx, by] = ndcOf(camera, 5, 0, -0.86);
+    const occluder = slab();
+    expect(pickCopperPathOverlay(
+      bottom, camera, bx, by + (4 / 1000) * 2, occluder, css,
+    )).toBeNull();
+    expect(pickCopperPathOverlay(
+      bottom, camera, bx, by + (4 / 1000) * 2, null, css,
+    )).toEqual({ legId: 'pin', hopIndex: 0 });
+    disposeCopperPathOverlayMesh(bottom);
+    disposeCopperPathOverlayMesh(occluder);
+  });
+
+  it('hidden layers emit no pick segments; disposed mesh never picks', () => {
+    const data = buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [
+        hop({}),
+        hop({ layerName: 'B.Cu', from: { x: 0, y: 8 }, to: { x: 10, y: 8 } }),
+      ]),
+    }])!;
+    const mesh = buildCopperPathOverlayMesh(data, {
+      ...opts,
+      viewerLayers: [{ id: 'b.cu', name: 'B.Cu', visible: false }],
+    })!;
+    const segs = copperPathOverlayPickSegments(mesh);
+    expect(segs.some((s) => s.hopIndex === 1)).toBe(false);
+    expect(segs.some((s) => s.hopIndex === 0)).toBe(true);
+    const camera = topCamera();
+    const [nx, ny] = ndcOf(camera, 5, 8, -0.86);
+    expect(pickCopperPathOverlay(mesh, camera, nx, ny, null, {
+      cssWidth: 1000, cssHeight: 1000,
+    })).toBeNull();
+    disposeCopperPathOverlayMesh(mesh);
+    const [tx, ty] = ndcOf(camera, 5, 0, 0.86);
+    expect(pickCopperPathOverlay(mesh, camera, tx, ty)).toBeNull();
+    expect(pickCopperPathOverlay(null, camera, tx, ty)).toBeNull();
+  });
+
+  it('pick attempt: measure/pin guard, pose sync, onPick via deps', () => {
+    const mesh = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({})]),
+    }])!, opts)!;
+    const picks: unknown[] = [];
+    let disabled = true;
+    const attempt = createCopperPathOverlayPickAttempt({
+      getMesh: () => mesh,
+      getOccluder: () => null,
+      getDepthMode: () => 'xray',
+      isPickDisabled: () => disabled,
+      getCameraPose: () => ({
+        position: [0.005, 0.05, 0.008], target: [0.005, 0, 0],
+      }),
+      getContainerRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }),
+      getBoardBounds: () => null,
+      getBoardThicknessMm: () => 1.6,
+      onPick: (pick) => picks.push(pick),
+    });
+    // Centre of the viewport is the trace midpoint projection-ish;
+    // compute the exact client point from the same camera math.
+    const camera = topCamera();
+    const [nx, ny] = ndcOf(camera, 5, 0, 0.86);
+    const clientX = ((nx + 1) / 2) * 1000;
+    const clientY = ((1 - ny) / 2) * 1000;
+    expect(attempt(clientX, clientY)).toBe(false); // measure/pin guard
+    expect(picks).toEqual([]);
+    disabled = false;
+    expect(attempt(clientX, clientY)).toBe(true);
+    expect(picks).toEqual([{ legId: 'pin', hopIndex: 0 }]);
+    // Miss: attempt declines so the viewer pick proceeds.
+    expect(attempt(10, 10)).toBe(false);
+    expect(picks).toHaveLength(1);
+    disposeCopperPathOverlayMesh(mesh);
+    expect(attempt(clientX, clientY)).toBe(false); // stale/disposed guard
   });
 });
