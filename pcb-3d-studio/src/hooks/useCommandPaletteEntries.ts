@@ -28,6 +28,8 @@ export interface UseCommandPaletteEntriesOptions {
   selectAndFocus: (id: string | null, focus?: boolean) => void;
   toggleLayer: (layerId: string, visible: boolean) => void;
   showToast: (msg: string) => void;
+  /** Batch 1A What-If/mode actions built by App (live state). */
+  whatIfEntries?: CommandEntry[];
 }
 
 /**
@@ -52,10 +54,12 @@ export function useCommandPaletteEntries({
   selectAndFocus,
   toggleLayer,
   showToast,
+  whatIfEntries = [],
 }: UseCommandPaletteEntriesOptions): CommandEntry[] {
   return useMemo<CommandEntry[]>(() => {
     if (!open) return [];
     const extraActions: CommandEntry[] = [
+      ...whatIfEntries,
       { id: 'act:top', kind: 'action', title: 'Camera: Top View', subtitle: 'Shortcut: T', badge: 'VIEW', searchText: 'camera top view', execute: () => viewerRef.current?.setView('top') },
       { id: 'act:bottom', kind: 'action', title: 'Camera: Bottom View', subtitle: 'Shortcut: B', badge: 'VIEW', searchText: 'camera bottom view', execute: () => viewerRef.current?.setView('bottom') },
       { id: 'act:iso', kind: 'action', title: 'Camera: Isometric View', subtitle: 'Shortcut: I', badge: 'VIEW', searchText: 'camera iso isometric', execute: () => viewerRef.current?.setView('iso') },
@@ -156,6 +160,7 @@ export function useCommandPaletteEntries({
     selectAndFocus,
     showToast,
     toggleLayer,
+    whatIfEntries,
     viewerRef,
   ]);
 }

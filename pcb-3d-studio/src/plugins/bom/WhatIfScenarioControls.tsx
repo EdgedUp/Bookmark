@@ -15,11 +15,16 @@ export function WhatIfScenarioControls({
   activeNote,
   onSave,
   onLoadFile,
+  onRequestLoad,
 }: {
   activeName?: string | null;
   activeNote?: string | null;
   onSave?: (name: string, note: string) => void;
   onLoadFile?: (file: File) => void;
+  /** Preferred: App owns the single shared hidden scenario file
+   *  input (also used by Ctrl+K / toolbar overflow); when set, no
+   *  local input is rendered. */
+  onRequestLoad?: () => void;
 }) {
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
@@ -34,7 +39,7 @@ export function WhatIfScenarioControls({
     }
   }, [activeName, activeNote]);
 
-  if (!onSave && !onLoadFile) return null;
+  if (!onSave && !onLoadFile && !onRequestLoad) return null;
   const inputCls = 'min-w-0 flex-1 rounded border border-slate-700 bg-slate-950/70 '
     + 'px-1.5 py-0.5 text-[11px] text-slate-100 placeholder:text-slate-500';
   const btnCls = 'rounded border border-slate-700 bg-slate-800 px-2 py-0.5 '
@@ -89,7 +94,7 @@ export function WhatIfScenarioControls({
             Save scenario
           </button>
         )}
-        {onLoadFile && (
+        {(onRequestLoad || onLoadFile) && (
           <>
             <button
               type="button"
@@ -98,24 +103,26 @@ export function WhatIfScenarioControls({
               title={'Load a What-If scenario JSON: replaces manual removals '
                 + '(one Ctrl+Z undoes) and applies the Rework sync toggles. '
                 + 'Rework mods are not embedded — they must already exist.'}
-              onClick={() => fileRef.current?.click()}
+              onClick={() => (onRequestLoad ? onRequestLoad() : fileRef.current?.click())}
             >
               Load scenario
             </button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".json,application/json"
-              aria-label="Load What-If scenario JSON file"
-              data-testid="whatif-scenario-file-input"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                // Reset so re-selecting the same file fires again.
-                e.target.value = '';
-                if (file) onLoadFile(file);
-              }}
-            />
+            {!onRequestLoad && onLoadFile && (
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".json,application/json"
+                aria-label="Load What-If scenario JSON file"
+                data-testid="whatif-scenario-file-input"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  // Reset so re-selecting the same file fires again.
+                  e.target.value = '';
+                  if (file) onLoadFile(file);
+                }}
+              />
+            )}
           </>
         )}
       </div>

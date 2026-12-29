@@ -117,6 +117,24 @@ export interface ConnectivityPanelProps {
   virtualJumpers?: readonly VirtualJumper[];
   /** Active what-if scenario name for snapshot/serializer banners. */
   scenarioName?: string | null;
+  /** Batch 1A inline What-If bar: shown when removals, DNP mods or
+   *  jumpers exist. Toggles are App-owned sync switches. */
+  whatIf?: {
+    removedCount: number;
+    dnpModCount: number;
+    jumperModCount: number;
+    dnpSyncOn: boolean;
+    jumperSyncOn: boolean;
+    onToggleDnpSync: (on: boolean) => void;
+    onToggleJumperSync: (on: boolean) => void;
+    onOpenRework: () => void;
+  } | null;
+  /** Register the route-snapshot exporter for Ctrl+K (App-owned);
+   *  called with null on unmount / no active route. */
+  onRegisterRouteSnapshotExporter?: (
+    fn: (() => void) | null,
+    hasRoute: boolean,
+  ) => void;
 }
 
 type TabId = 'nets' | 'graph' | 'path' | 'checks' | 'saved';
@@ -717,6 +735,19 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     }
   }, [exportRouteSnapshotFor, routeOutcome, routeSelectionKey]);
 
+  const registerExporter = props.onRegisterRouteSnapshotExporter;
+  const hasActiveRoute = Boolean(
+    routeSelectionKey && routeOutcome && routeOutcome.steps.length > 0,
+  );
+  useEffect(() => {
+    if (!registerExporter) return;
+    registerExporter(
+      hasActiveRoute ? () => { void handleExportRouteSnapshot(); } : null,
+      hasActiveRoute,
+    );
+    return () => registerExporter(null, false);
+  }, [registerExporter, hasActiveRoute, handleExportRouteSnapshot]);
+
   // Esc exits the route unless typing or a modal owns the key.
   useEffect(() => {
     if (!routeSelectionKey) return;
@@ -1272,6 +1303,56 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             </div>
           ))}
         </div>
+        {props.whatIf && (props.whatIf.removedCount > 0
+          || props.whatIf.dnpModCount > 0
+          || props.whatIf.jumperModCount > 0) && (
+          <div
+            data-testid="connectivity-whatif-bar"
+            className="flex flex-wrap items-center gap-1.5 rounded border border-rose-800/70 bg-rose-950/40 px-2 py-1 text-[11px]"
+          >
+            <span className="font-semibold text-rose-200">
+              What-If: {props.whatIf.removedCount} removed
+            </span>
+            <button
+              type="button"
+              aria-pressed={props.whatIf.dnpSyncOn}
+              data-testid="connectivity-dnp-sync-toggle"
+              onClick={() => props.whatIf?.onToggleDnpSync(!props.whatIf.dnpSyncOn)}
+              className={`rounded-full border px-2 py-0.5 font-medium ${
+                props.whatIf.dnpSyncOn
+                  ? 'border-amber-600 bg-amber-950/80 text-amber-100'
+                  : 'border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+              title="Apply Rework remove-component (DNP) mods to connectivity"
+            >
+              DNP sync {props.whatIf.dnpSyncOn ? 'on' : 'off'}
+              {props.whatIf.dnpModCount > 0 ? ` (${props.whatIf.dnpModCount})` : ''}
+            </button>
+            <button
+              type="button"
+              aria-pressed={props.whatIf.jumperSyncOn}
+              data-testid="connectivity-jumper-sync-toggle"
+              onClick={() => props.whatIf?.onToggleJumperSync(!props.whatIf.jumperSyncOn)}
+              className={`rounded-full border px-2 py-0.5 font-medium ${
+                props.whatIf.jumperSyncOn
+                  ? 'border-amber-600 bg-amber-950/80 text-amber-100'
+                  : 'border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+              title="Apply white-wire jumper mods to connectivity"
+            >
+              Jumpers {props.whatIf.jumperSyncOn ? 'on' : 'off'}
+              {props.whatIf.jumperModCount > 0 ? ` (${props.whatIf.jumperModCount})` : ''}
+            </button>
+            <button
+              type="button"
+              data-testid="connectivity-open-rework"
+              onClick={() => props.whatIf?.onOpenRework()}
+              className="ml-auto font-medium text-cyan-300 underline hover:text-cyan-200"
+            >
+              Open Rework
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Connectivity views">
           {([['nets', 'Nets'], ['graph', 'Graph'], ['path', 'Path'], ['checks', `Checks (${graph.checks.length})`], ['saved', 'Saved']] as Array<[TabId, string]>).map(([id, label]) => (
             <button

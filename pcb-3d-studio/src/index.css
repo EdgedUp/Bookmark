@@ -205,6 +205,82 @@ board-viewer {
   color: #be123c !important;
 }
 
+
+/* Batch 1B targeted light-theme contrast (WCAG AA): Rework controls,
+   Review approval-gate banner, toast queue, redaction pill, dock
+   chips. Dark pairs already pass; these map the pale-on-dark text
+   and translucent dark fills those surfaces use to light pairs
+   verified >= 4.5:1 (text) / >= 3:1 (UI borders). */
+:root[data-theme='light'] .bg-amber-950\/40,
+:root[data-theme='light'] .bg-amber-950\/50,
+:root[data-theme='light'] .bg-amber-950\/70,
+:root[data-theme='light'] .bg-amber-950\/80 {
+  background-color: #fef3c7 !important;
+}
+
+:root[data-theme='light'] .bg-rose-950\/40,
+:root[data-theme='light'] .bg-rose-950\/50,
+:root[data-theme='light'] .bg-rose-950\/70,
+:root[data-theme='light'] .bg-rose-950\/75,
+:root[data-theme='light'] .bg-rose-950\/80 {
+  background-color: #ffe4e6 !important;
+}
+
+:root[data-theme='light'] .bg-emerald-950\/40,
+:root[data-theme='light'] .bg-emerald-950\/50,
+:root[data-theme='light'] .bg-emerald-950\/70 {
+  background-color: #d1fae5 !important;
+}
+
+:root[data-theme='light'] .bg-red-950\/50 {
+  background-color: #fee2e2 !important;
+}
+
+:root[data-theme='light'] .bg-fuchsia-950\/50 {
+  background-color: #fae8ff !important;
+}
+
+:root[data-theme='light'] .text-amber-100,
+:root[data-theme='light'] .text-amber-200 {
+  color: #92400e !important;
+}
+
+:root[data-theme='light'] .text-rose-100,
+:root[data-theme='light'] .text-rose-200 {
+  color: #9f1239 !important;
+}
+
+:root[data-theme='light'] .text-cyan-100 {
+  color: #075985 !important;
+}
+
+:root[data-theme='light'] .text-red-200,
+:root[data-theme='light'] .text-red-300 {
+  color: #991b1b !important;
+}
+
+:root[data-theme='light'] .text-emerald-200 {
+  color: #065f46 !important;
+}
+
+:root[data-theme='light'] .text-fuchsia-200,
+:root[data-theme='light'] .text-fuchsia-300 {
+  color: #86198f !important;
+}
+
+/* Essential control borders >= 3:1 on white (was #94a3b8, 2.56:1). */
+:root[data-theme='light'] .border-slate-700,
+:root[data-theme='light'] .border-slate-700\/80,
+:root[data-theme='light'] .border-slate-700\/70,
+:root[data-theme='light'] .border-slate-600 {
+  border-color: #64748b !important;
+}
+
+:root[data-theme='light'] .placeholder-slate-400::placeholder,
+:root[data-theme='light'] .placeholder-slate-500::placeholder {
+  color: #475569 !important;
+}
+
 /* Anchored 3D widget styles */
 .pcb-widget-pin {
   display: inline-flex;

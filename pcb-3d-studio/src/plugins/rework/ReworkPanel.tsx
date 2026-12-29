@@ -116,7 +116,7 @@ export interface ReworkPanelProps {
 
 type SubTab = 'editor' | 'reference' | 'export';
 
-const inputCls = 'w-full rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
+const inputCls = 'w-full rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] text-slate-100 placeholder-slate-400 focus:border-cyan-500 focus:outline-none';
 const btnCls = 'inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40';
 
 export function ReworkPanel({
@@ -1033,7 +1033,7 @@ export function ReworkPanel({
                             onChange={(e) => handleSelectPinForEnd(which, e.target.value)} />
                           <input
                             type="search"
-                            className="w-full rounded border border-slate-700/80 bg-slate-900/90 px-1.5 py-0.5 text-[10px] text-cyan-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                            className="w-full rounded border border-slate-700/80 bg-slate-900/90 px-1.5 py-0.5 text-[10px] text-cyan-100 placeholder-slate-400 focus:border-cyan-500 focus:outline-none"
                             placeholder="Search by net name, RefDes, or pin…"
                             value={searchQuery[which]}
                             onChange={(e) => setSearchQuery((prev) => ({ ...prev, [which]: e.target.value }))}
@@ -1053,7 +1053,7 @@ export function ReworkPanel({
                             return (
                               <div className="max-h-28 overflow-y-auto rounded border border-cyan-800/60 bg-slate-950/95 divide-y divide-slate-800/70">
                                 {matches.length === 0 ? (
-                                  <div className="px-2 py-1 text-[9px] text-slate-500">No pins or nets match &ldquo;{searchQuery[which]}&rdquo;</div>
+                                  <div className="px-2 py-1 text-[9px] text-slate-400">No pins or nets match &ldquo;{searchQuery[which]}&rdquo;</div>
                                 ) : (
                                   matches.map((mp) => (
                                     <button
@@ -1464,7 +1464,7 @@ export function ReworkPanel({
                               onChange={(e) => updateActive({ waypoints: activeMod.waypoints.map((x, j) => (j === wi ? { ...x, xMm: Number(e.target.value) || 0 } : x)) })} />
                             <input type="number" step="0.5" className={`${inputCls} py-0.5 font-mono text-[10px]`} value={wp.yMm}
                               onChange={(e) => updateActive({ waypoints: activeMod.waypoints.map((x, j) => (j === wi ? { ...x, yMm: Number(e.target.value) || 0 } : x)) })} />
-                            <button type="button" onClick={() => updateActive({ waypoints: activeMod.waypoints.filter((_, j) => j !== wi) })} className="p-0.5 text-slate-500 hover:text-rose-300"><Trash2 className="h-3 w-3" /></button>
+                            <button type="button" onClick={() => updateActive({ waypoints: activeMod.waypoints.filter((_, j) => j !== wi) })} className="p-0.5 text-slate-400 hover:text-rose-300"><Trash2 className="h-3 w-3" /></button>
                           </div>
                         ))}
                       </div>
@@ -1589,7 +1589,7 @@ export function ReworkPanel({
                               Auto-spaced stakes. Adding, dragging, editing or deleting one keeps the rest as custom stakes.
                             </div>
                           )}
-                          <div className="text-[9px] text-slate-500">
+                          <div className="text-[9px] text-slate-400">
                             New stakes within 1 mm of an existing stake are rejected as duplicates.
                           </div>
                           {stakeHint && (
@@ -1610,7 +1610,7 @@ export function ReworkPanel({
                                 <span className="rounded bg-slate-800 px-1 font-mono text-[8px] text-slate-300" title="Board side at this stake">
                                   {entry.side}
                                 </span>
-                                <span className={`font-mono text-[9px] ${entry.gapExceeds ? 'font-semibold text-rose-300' : 'text-slate-500'}`}
+                                <span className={`font-mono text-[9px] ${entry.gapExceeds ? 'font-semibold text-rose-300' : 'text-slate-400'}`}
                                   title={`Gap from previous stake/A (max ${analysis.maxSpacingMm} mm)`}>
                                   gap {entry.gapFromPrevMm.toFixed(1)}mm{entry.gapExceeds ? ' ⚠' : ''}
                                 </span>
@@ -1629,14 +1629,14 @@ export function ReworkPanel({
                                   type="button" aria-label={`Delete stake S${si + 1}`}
                                   title="Delete stake"
                                   onClick={() => commitBondPoints(effPoints.filter((_, j) => j !== entry.index))}
-                                  className="p-0.5 text-slate-500 hover:text-rose-300"
+                                  className="p-0.5 text-slate-400 hover:text-rose-300"
                                 >
                                   <Trash2 className="h-3 w-3" />
                                 </button>
                               </div>
                               <div className="mt-0.5 grid grid-cols-2 items-center gap-1">
                                 {(['xMm', 'yMm'] as const).map((axis) => (
-                                  <label key={axis} className="flex items-center gap-1 text-[9px] text-slate-500">
+                                  <label key={axis} className="flex items-center gap-1 text-[9px] text-slate-400">
                                     {axis === 'xMm' ? 'X' : 'Y'}
                                     <input
                                       type="number" step="0.5" aria-label={`Stake S${si + 1} ${axis === 'xMm' ? 'X' : 'Y'} mm`}

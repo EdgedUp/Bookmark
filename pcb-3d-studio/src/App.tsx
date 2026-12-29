@@ -98,6 +98,16 @@ import {
 } from './plugins/rework/reworkBondPoints';
 import type { ReworkObstacle, ReworkTravelerSnapshot } from './plugins/rework/reworkRouting';
 import { WorkspaceInspector } from './components/WorkspaceInspector';
+import {
+  dismissToast, enqueueToast, makeToast,
+  type ShowToast, type ToastItem,
+} from './utils/toastQueue';
+import {
+  buildModeChips, resolveWorkspaceTab, workspaceForDigit,
+  type ModeChipId,
+} from './utils/toolNavigation';
+import { buildWhatIfCommandEntries } from './hooks/whatIfCommandEntries';
+import { isPopulatedValue } from './plugins/bom/bomUtils';
 import { WORKSPACES } from './config/workspaces';
 import {
   buildConversionDiagnosticBundle,
@@ -297,7 +307,10 @@ export default function App() {
     interceptPick: interceptOverlayPick,
   });
   const pendingXmlRef = useRef<string | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
+  const toastTimersRef = useRef(new Map<number, number>());
+  const toastSeqRef = useRef(0);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const scenarioFileInputRef = useRef<HTMLInputElement>(null);
   const handledMeasureSelectRef = useRef(false);
   const clickPointRef = useRef<{ x: number; y: number } | null>(null);
   const [measureOverlay, setMeasureOverlay] = useState<{
@@ -448,13 +461,43 @@ export default function App() {
     return out;
   }, [state.bomRows, state.geometryIndex, state.ipcGeometry]);
 
-  const showToast = useCallback((msg: string) => {
+  const dismissToastById = useCallback((id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((q) => dismissToast(q, id));
+  }, []);
+  // Backwards compatible: showToast(msg) everywhere; optional
+  // {kind, action, durationMs} for warn/error + inline Undo.
+  const showToast = useCallback<ShowToast>((msg, opts) => {
+    toastSeqRef.current += 1;
+    const item = makeToast(toastSeqRef.current, msg, opts);
+    setToasts((q) => {
+      const { queue, removedIds } = enqueueToast(q, item);
+      for (const id of removedIds) {
+        const timer = toastTimersRef.current.get(id);
+        if (timer !== undefined) {
+          window.clearTimeout(timer);
+          toastTimersRef.current.delete(id);
+        }
+      }
+      return queue;
+    });
+    const timer = window.setTimeout(
+      () => dismissToastById(item.id),
+      item.durationMs,
+    );
+    toastTimersRef.current.set(item.id, timer);
+    // Keep the legacy single-message store field in sync.
     useViewerStore.getState().setToast(msg);
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => {
-      toastTimerRef.current = null;
-      useViewerStore.getState().setToast(null);
-    }, 3600);
+  }, [dismissToastById]);
+  useEffect(() => () => {
+    for (const timer of toastTimersRef.current.values()) {
+      window.clearTimeout(timer);
+    }
+    toastTimersRef.current.clear();
   }, []);
 
   const { clearCinematicTimers, handleStartCinematicTour } = useCinematicTour({
@@ -583,7 +626,6 @@ export default function App() {
 
   useEffect(() => {
     return () => {
-      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       if (modelDiagnosticsTimerRef.current !== null) window.clearTimeout(modelDiagnosticsTimerRef.current);
       clearCinematicTimers();
     };
@@ -1039,6 +1081,8 @@ export default function App() {
     viewerRef, state.boardSha256, state.modelsShown, reworkDnpExtraIds,
   );
   const depopRemovedIds = virtualDepop.removedIds;
+  const depopRemovedRef = useRef(depopRemovedIds);
+  depopRemovedRef.current = depopRemovedIds;
   const effectiveRemovedIds = virtualDepop.effectiveRemovedIds;
   const depopItems = useMemo(() => state.bomRows
     .filter((r) => effectiveRemovedIds.has(r.id))
@@ -1056,6 +1100,9 @@ export default function App() {
   // are unverified); refreshed whenever a part is newly removed.
   const [depopGhosts, setDepopGhosts] = useState<DepopGhost[]>([]);
   useEffect(() => { setDepopGhosts([]); }, [state.boardSha256]);
+  useEffect(() => {
+    useViewerStore.getState().clearToolHistory();
+  }, [state.boardSha256]);
   const captureDepopGhosts = useCallback((ids: readonly string[]) => {
     setDepopGhosts((prev) => {
       const byId = new Map(prev.map((g) => [g.componentId, g]));
@@ -1188,9 +1235,12 @@ export default function App() {
         { sourceSha256: state.boardSha256 || null },
       ),
     });
-    showToast(result.ok
-      ? `Saved What-If scenario ${result.filename} (manual removals + sync toggles; Rework mods not embedded).`
-      : result.error);
+    showToast(
+      result.ok
+        ? `Saved What-If scenario ${result.filename} (manual removals + sync toggles; Rework mods not embedded).`
+        : result.error,
+      result.ok ? undefined : { kind: 'error' },
+    );
   }, [state.bomRows, state.boardName, state.boardSha256,
     virtualDepop.state.removedIds, reworkDnpSyncOn, reworkJumperSyncOn,
     showToast]);
@@ -1199,14 +1249,14 @@ export default function App() {
     const boardKeyAtStart = state.boardSha256;
     void (async () => {
       if (file.size > WHATIF_SCENARIO_MAX_BYTES) {
-        showToast('Scenario load rejected: file exceeds 256 KiB limit — nothing changed.');
+        showToast('Scenario load rejected: file exceeds 256 KiB limit — nothing changed.', { kind: 'error' });
         return;
       }
       let rawText: string;
       try {
         rawText = await file.text();
       } catch {
-        showToast('Scenario load failed: file could not be read — nothing changed.');
+        showToast('Scenario load failed: file could not be read — nothing changed.', { kind: 'error' });
         return;
       }
       // Board swapped while reading: never apply to the new board.
@@ -1216,7 +1266,7 @@ export default function App() {
       }
       const parsed = parseWhatIfScenario(rawText);
       if (!parsed.ok) {
-        showToast(`Scenario load rejected: ${parsed.error} Nothing changed.`);
+        showToast(`Scenario load rejected: ${parsed.error} Nothing changed.`, { kind: 'error' });
         return;
       }
       const { scenario } = parsed;
@@ -1228,7 +1278,7 @@ export default function App() {
           && window.confirm(message),
       });
       if (!gate.ok) {
-        showToast(gate.error);
+        showToast(gate.error, { kind: 'error' });
         return;
       }
       const resolution = resolveScenarioComponents(scenario, state.bomRows);
@@ -1276,6 +1326,20 @@ export default function App() {
     jumperCount: virtualJumpers.length,
     onSaveScenario: handleSaveScenario,
     onLoadScenarioFile: handleLoadScenarioFile,
+    onRequestLoadScenario: () => scenarioFileInputRef.current?.click(),
+    onRemovalToast: (msg: string, componentId: string) => {
+      const boardShaAtRemoval = useViewerStore.getState().boardSha256;
+      showToast(msg, {
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            if (useViewerStore.getState().boardSha256 !== boardShaAtRemoval) return;
+            if (!depopRemovedRef.current.has(componentId)) return;
+            virtualDepop.controls.toggle(componentId);
+          },
+        },
+      });
+    },
     toggle: (id: string) => {
       if (!depopRemovedIds.has(id)) captureDepopGhosts([id]);
       virtualDepop.controls.toggle(id);
@@ -1295,7 +1359,36 @@ export default function App() {
   }), [virtualDepop.controls, depopRemovedIds, captureDepopGhosts,
     effectiveRemovedIds, reworkDnpIds, reworkDnpSyncOn,
     promoteDepopToRework, activeScenarioName, activeScenarioNote,
-    virtualJumpers.length, handleSaveScenario, handleLoadScenarioFile]);
+    virtualJumpers.length, handleSaveScenario, handleLoadScenarioFile,
+    showToast]);
+  // Single shared hidden scenario file input: Ctrl+K, toolbar
+  // overflow, BOM bar and dock popover all trigger this one input
+  // (load reachable on a fresh board with zero removals).
+  const requestLoadScenario = useCallback(() => {
+    scenarioFileInputRef.current?.click();
+  }, []);
+  // Manual-removal toast with inline Undo: captures removal id +
+  // board SHA; stale board or already-restored part = no-op.
+  const showRemovalToast = useCallback((msg: string, componentId: string) => {
+    const boardShaAtRemoval = useViewerStore.getState().boardSha256;
+    showToast(msg, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          if (useViewerStore.getState().boardSha256 !== boardShaAtRemoval) return;
+          if (!depopRemovedRef.current.has(componentId)) return;
+          depopControls.toggle(componentId);
+        },
+      },
+    });
+  }, [depopControls, showToast]);
+  const routeSnapshotExporterRef = useRef<(() => void) | null>(null);
+  const registerRouteSnapshotExporter = useCallback(
+    (fn: (() => void) | null) => {
+      routeSnapshotExporterRef.current = fn;
+    },
+    [],
+  );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!shouldHandleVirtualDepopUndo(e, e.target as HTMLElement | null)) return;
@@ -1731,6 +1824,106 @@ export default function App() {
     }
   }, [showToast]);
 
+  // Mode chips above the dock. Clear visuals (below) clears these
+  // viewport modes/highlights/selection only — NEVER manual
+  // virtual removals; the What-If chip has no ✕ for that reason.
+  const modeChips = useMemo(() => buildModeChips({
+    xray: state.xray,
+    bareBoard,
+    measureMode: state.measureMode,
+    peekLayer: planePeek.activeKey
+      ? planePeek.activeKey.split('|')[0] || 'plane'
+      : null,
+    removedCount: effectiveRemovedIds.size,
+    dnpSyncOn: reworkDnpSyncOn,
+    dnpCount: reworkDnpIds.size,
+    jumperSyncOn: reworkJumperSyncOn,
+    jumperCount: virtualJumpers.length,
+  }), [state.xray, bareBoard, state.measureMode, planePeek.activeKey,
+    effectiveRemovedIds.size, reworkDnpSyncOn, reworkDnpIds.size,
+    reworkJumperSyncOn, virtualJumpers.length]);
+  const handleModeChipDismiss = useCallback((id: ModeChipId) => {
+    const st = useViewerStore.getState();
+    if (id === 'xray') st.setXray(false);
+    else if (id === 'bare') handleToggleBareBoard();
+    else if (id === 'measure') st.setMeasureMode(false);
+    else if (id === 'peek') clearPlanePeek();
+    else if (id === 'dnp-sync') handleToggleReworkDnpSync(false);
+    else if (id === 'jumper-sync') handleToggleReworkJumperSync(false);
+    // 'whatif' is not dismissible by design.
+  }, [handleToggleBareBoard, clearPlanePeek,
+    handleToggleReworkDnpSync, handleToggleReworkJumperSync]);
+
+  const dnpCandidates = useMemo(
+    () => state.bomRows.filter(
+      (r) => !isPopulatedValue(r.populate) && !effectiveRemovedIds.has(r.id),
+    ),
+    [state.bomRows, effectiveRemovedIds],
+  );
+  const whatIfEntries = useMemo(() => buildWhatIfCommandEntries(
+    {
+      canUndoRemoval: virtualDepop.controls.canUndo,
+      manualRemovedCount: depopRemovedIds.size,
+      dnpCandidateCount: dnpCandidates.length,
+      dnpSyncOn: reworkDnpSyncOn,
+      jumperSyncOn: reworkJumperSyncOn,
+      peekActive: planePeek.activeKey !== null,
+      hasRoute: Boolean(routeOverlay),
+    },
+    {
+      undoRemoval: () => {
+        virtualDepop.controls.undo();
+        showToast('Undid virtual depopulate change.');
+      },
+      restoreAllRemoved: () => {
+        depopControls.restoreAll();
+        showToast(reworkDnpSyncOn && reworkDnpIds.size > 0
+          ? 'Restored all manual removals — Rework DNP parts stay removed while sync is on.'
+          : 'Restored all virtually removed parts.');
+      },
+      hideAllDnp: () => {
+        const boardShaAtHide = useViewerStore.getState().boardSha256;
+        depopControls.removeMany(dnpCandidates.map((r) => r.id));
+        showToast(
+          `WHAT-IF: virtually removed ${dnpCandidates.length} DNP part(s); bare pads remain.`,
+          {
+            action: {
+              label: 'Undo',
+              onClick: () => {
+                if (useViewerStore.getState().boardSha256 !== boardShaAtHide) return;
+                virtualDepop.controls.undo();
+              },
+            },
+          },
+        );
+      },
+      // Fail-closed redaction gate lives in handleSaveScenario.
+      saveScenario: () => handleSaveScenario(
+        activeScenarioName ?? '', activeScenarioNote ?? '',
+      ),
+      loadScenario: requestLoadScenario,
+      toggleDnpSync: () => handleToggleReworkDnpSync(!reworkDnpSyncOn),
+      toggleJumperSync: () => handleToggleReworkJumperSync(!reworkJumperSyncOn),
+      clearPlanePeek,
+      exportRouteSnapshot: () => {
+        if (routeSnapshotExporterRef.current) {
+          routeSnapshotExporterRef.current();
+        } else {
+          showToast(
+            'No active route to snapshot — open Connectivity and run a route first.',
+            { kind: 'warn' },
+          );
+        }
+      },
+      toast: showToast,
+    },
+  ), [virtualDepop.controls, depopRemovedIds.size, dnpCandidates,
+    reworkDnpSyncOn, reworkJumperSyncOn, planePeek.activeKey,
+    routeOverlay, depopControls, reworkDnpIds.size, handleSaveScenario,
+    activeScenarioName, activeScenarioNote, requestLoadScenario,
+    handleToggleReworkDnpSync, handleToggleReworkJumperSync,
+    clearPlanePeek, showToast]);
+
   // Unified Ctrl+K commands index (built lazily only while palette is open).
   const commandEntries = useCommandPaletteEntries({
     open: state.commandPaletteOpen,
@@ -1751,6 +1944,7 @@ export default function App() {
     selectAndFocus,
     toggleLayer,
     showToast,
+    whatIfEntries,
   });
 
   const handleToggleAppearance = useCallback(() => {
@@ -1768,9 +1962,10 @@ export default function App() {
   }, []);
 
   const handleSelectWorkspace = useCallback((index: number) => {
-    const ws = WORKSPACES[index];
+    const ws = workspaceForDigit(index + 1) ?? WORKSPACES[index];
     if (!ws) return;
-    useViewerStore.getState().setActiveTab(ws.defaultTab);
+    const st = useViewerStore.getState();
+    st.setActiveTab(resolveWorkspaceTab(st.lastTabByWorkspace, ws));
   }, []);
 
   const handleExportStandalone = useCallback(() => {
@@ -1889,6 +2084,24 @@ export default function App() {
           ? (state.redactionEnabled ? '' : crossProbeOutbound.label)
           : null}
         onOpenCrossProbe={crossProbeOutbound ? handleOpenInEcadCrossProbe : undefined}
+        onLoadWhatIfScenario={requestLoadScenario}
+      />
+      {/* Single shared What-If scenario file input (Ctrl+K, toolbar
+          overflow, BOM bar, dock popover). Value reset after load
+          so re-selecting the same file fires again. */}
+      <input
+        ref={scenarioFileInputRef}
+        id="whatIfScenarioFileInput"
+        type="file"
+        accept=".json,application/json"
+        aria-label="Load What-If scenario JSON file"
+        data-testid="whatif-scenario-file-input"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) handleLoadScenarioFile(file);
+        }}
       />
 
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -2003,9 +2216,14 @@ export default function App() {
                   const comp = contextMenu.component;
                   const wasRemoved = depopRemovedIds.has(comp.id);
                   depopControls.toggle(comp.id);
-                  showToast(wasRemoved
-                    ? `${comp.refDes} restored.`
-                    : `${comp.refDes} virtually removed (what-if); bare pads remain visible.`);
+                  if (wasRemoved) {
+                    showToast(`${comp.refDes} restored.`);
+                  } else {
+                    showRemovalToast(
+                      `${comp.refDes} virtually removed (what-if); bare pads remain visible.`,
+                      comp.id,
+                    );
+                  }
                 }}
                 onFocus={() => viewerRef.current?.focus(contextMenu.component.id)}
                 componentPolarityFlipped={Boolean(polarityOverrides[`cmp:${contextMenu.component.refDes}`])}
@@ -2780,6 +2998,9 @@ export default function App() {
                 depopScenarioNote={activeScenarioNote}
                 onDepopSaveScenario={handleSaveScenario}
                 onDepopLoadScenarioFile={handleLoadScenarioFile}
+                onDepopRequestLoadScenario={requestLoadScenario}
+                modeChips={modeChips}
+                onModeChipDismiss={handleModeChipDismiss}
                 onDepopRestoreAll={() => {
                   depopControls.restoreAll();
                   showToast(reworkDnpSyncOn && reworkDnpIds.size > 0
@@ -3048,6 +3269,18 @@ export default function App() {
             drcWarnings: state.drcReport?.warningCount ?? 0,
             highlightedNets: state.highlightedNets.length,
             openPins: state.annotations.filter((a) => a.status === 'open').length,
+            exploreRemovals: effectiveRemovedIds.size,
+            reworkMods: reworkMods.length,
+            reworkDnpSyncOn,
+            reworkJumperSyncOn,
+            toolDots: {
+              connectivity: [
+                ...(routeOverlay ? ['route'] : []),
+                ...(planePeek.activeKey ? ['peek'] : []),
+              ],
+              bom: effectiveRemovedIds.size > 0 ? ['removals'] : [],
+              rework: reworkMods.length > 0 ? ['rework'] : [],
+            },
           }}
         >
               {state.activeTab === 'bom' && (
@@ -3541,6 +3774,17 @@ export default function App() {
                     removedRefDes={depopRemovedRefDes}
                     virtualJumpers={virtualJumpers}
                     scenarioName={activeScenarioName}
+                    whatIf={{
+                      removedCount: effectiveRemovedIds.size,
+                      dnpModCount: reworkDnpIds.size,
+                      jumperModCount: jumperResolution.jumpers.length,
+                      dnpSyncOn: reworkDnpSyncOn,
+                      jumperSyncOn: reworkJumperSyncOn,
+                      onToggleDnpSync: handleToggleReworkDnpSync,
+                      onToggleJumperSync: handleToggleReworkJumperSync,
+                      onOpenRework: () => state.setActiveTab('rework'),
+                    }}
+                    onRegisterRouteSnapshotExporter={registerRouteSnapshotExporter}
                     onShowPlanes={() => {
                       applyLayerPreset('planes');
                       showToast('Plane layers enabled for X-Ray inspection.');
@@ -3869,6 +4113,8 @@ export default function App() {
         vaultExportConfirm={vaultExportConfirm}
         onClearVaultExportConfirm={() => setVaultExportConfirm(null)}
         toastMessage={state.toastMessage}
+        toasts={toasts}
+        onDismissToast={dismissToastById}
         onToast={showToast}
       />
     </div>

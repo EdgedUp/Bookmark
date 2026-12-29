@@ -40,6 +40,10 @@ export interface VirtualDepopControls {
   onSaveScenario?: (name: string, note: string) => void;
   /** Load a scenario JSON file (allowed with zero removals). */
   onLoadScenarioFile?: (file: File) => void;
+  /** Open App's single shared scenario file input. */
+  onRequestLoadScenario?: () => void;
+  /** Manual-removal toast with inline Undo (board-stale guarded). */
+  onRemovalToast?: (msg: string, componentId: string) => void;
 }
 
 /**

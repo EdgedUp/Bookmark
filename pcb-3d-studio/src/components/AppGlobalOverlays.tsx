@@ -3,6 +3,7 @@ import type { ConversionDiagnosticBundle } from '../core/conversionDiagnostics';
 import { exportVaultBundle, type VaultSnapshot } from '../plugins/models/modelVault';
 import { downloadTextFile } from '../utils/exportPipeline';
 import type { CommandPaletteProps } from '../plugins/search/CommandPalette';
+import type { ToastItem } from '../utils/toastQueue';
 
 const WarningsDebugPanel = lazy(() =>
   import('./WarningsDebugPanel').then((m) => ({ default: m.WarningsDebugPanel })),
@@ -41,6 +42,9 @@ export interface AppGlobalOverlaysProps {
   vaultExportConfirm: VaultExportConfirmState | null;
   onClearVaultExportConfirm: () => void;
   toastMessage: string | null;
+  /** Toast queue (Batch 1B); falls back to toastMessage if absent. */
+  toasts?: ToastItem[];
+  onDismissToast?: (id: number) => void;
   onToast: (msg: string) => void;
 }
 
@@ -58,6 +62,8 @@ export function AppGlobalOverlays({
   vaultExportConfirm,
   onClearVaultExportConfirm,
   toastMessage,
+  toasts,
+  onDismissToast,
   onToast,
 }: AppGlobalOverlaysProps) {
   return (
@@ -147,7 +153,7 @@ export function AppGlobalOverlays({
               </button>
               <button
                 type="button"
-                className="rounded border border-cyan-500/60 bg-cyan-600/80 px-3 py-1.5 font-medium text-white hover:bg-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                className="rounded border border-cyan-600 bg-cyan-600/80 px-3 py-1.5 font-medium text-white hover:bg-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
                 onClick={() => {
                   const snap = vaultExportConfirm.snapshot;
                   onClearVaultExportConfirm();
@@ -170,7 +176,51 @@ export function AppGlobalOverlays({
         </div>
       )}
 
-      {toastMessage && (
+      {toasts && toasts.length > 0 ? (
+        <div
+          id="pcbToast" data-testid="pcb-toast-queue"
+          className="fixed bottom-4 right-4 z-50 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-1.5"
+        >
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              data-toast-kind={toast.kind}
+              role={toast.kind === 'error' ? 'alert' : 'status'}
+              aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+              className={`flex items-start gap-2 rounded-lg border px-3.5 py-2 text-xs shadow-2xl ${
+                toast.kind === 'error'
+                  ? 'border-rose-600 bg-rose-950/95 text-rose-100'
+                  : toast.kind === 'warn'
+                    ? 'border-amber-600 bg-amber-950/95 text-amber-100'
+                    : 'border-cyan-500/50 bg-slate-900/95 text-slate-100'
+              }`}
+            >
+              <span className="min-w-0 flex-1">{toast.msg}</span>
+              {toast.action && (
+                <button
+                  type="button"
+                  data-testid="toast-action-btn"
+                  className="shrink-0 rounded border border-current px-1.5 py-0.5 font-semibold hover:bg-slate-700/60"
+                  onClick={() => {
+                    toast.action?.onClick();
+                    onDismissToast?.(toast.id);
+                  }}
+                >
+                  {toast.action.label}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                className="shrink-0 rounded px-1 leading-none hover:bg-slate-700/60"
+                onClick={() => onDismissToast?.(toast.id)}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : toastMessage ? (
         <div
           id="pcbToast"
           role="status"
@@ -179,7 +229,7 @@ export function AppGlobalOverlays({
         >
           {toastMessage}
         </div>
-      )}
+      ) : null}
     </>
   );
 }

@@ -1,6 +1,8 @@
 import { useEffect, type RefObject } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
 import { useViewerStore } from '../state/viewerStore';
+import { WORKSPACES } from '../config/workspaces';
+import { isEditableTarget } from '../utils/toolNavigation';
 
 export interface UseBoardKeyboardShortcutsOptions {
   viewerRef: RefObject<BoardViewerElement | null>;
@@ -16,7 +18,9 @@ export interface UseBoardKeyboardShortcutsOptions {
 /**
  * Global keyboard shortcut handler for the 3D PCB viewer:
  * Ctrl/Cmd+K (search), Escape (dismiss modals/selection), T/B/I/F (views),
- * Shift+B (Bare Board), X (X-Ray), M (Measure), and 1-5 (Workspaces).
+ * Shift+B (Bare Board), X (X-Ray), M (Measure), and 1-6 (Workspaces).
+ * Editable fields (incl. contenteditable) never trigger shortcuts;
+ * popovers own Escape via capture + stopPropagation before this runs.
  */
 export function useBoardKeyboardShortcuts({
   viewerRef,
@@ -38,8 +42,7 @@ export function useBoardKeyboardShortcuts({
         return;
       }
       const target = e.target as HTMLElement | null;
-      const inField =
-        typeof target?.closest === 'function' && Boolean(target.closest('input, select, textarea'));
+      const inField = isEditableTarget(target);
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const s = useViewerStore.getState();
@@ -68,7 +71,7 @@ export function useBoardKeyboardShortcuts({
       else if (k === 'm') {
         s.setMeasureMode(!s.measureMode);
         if (!s.measureMode) s.setActiveTab('measure');
-      } else if (onSelectWorkspace && k >= '1' && k <= '5') {
+      } else if (onSelectWorkspace && k >= '1' && k <= String(WORKSPACES.length)) {
         onSelectWorkspace(Number(k) - 1);
       }
     };

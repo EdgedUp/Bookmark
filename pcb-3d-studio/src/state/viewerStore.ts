@@ -20,6 +20,12 @@ import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
 import type { DrcReport, DrcViolation } from '../plugins/drc/drcEngine';
 import type { MeasureUnit, MeasurementResult, SnapKind } from '../plugins/measure/measureMath';
 import { HoverCoalescer, isSameHover } from './hoverCoalesce';
+import {
+  popToolHistory,
+  pushToolHistory,
+  rememberLastTab,
+  type LastTabByWorkspace,
+} from '../utils/toolNavigation';
 
 /** Branded 64-char lowercase hex SHA-256 board identity key. */
 export type BoardKey = string & { readonly __brand: 'BoardKey' };
@@ -97,6 +103,11 @@ export interface PcbViewerState {
 
   // Interactive UI
   activeTab: PluginTabId;
+  /** Shared last-tool memory per workspace: digit keys and rail
+   *  clicks restore the same tool (Batch 1A). */
+  lastTabByWorkspace: LastTabByWorkspace;
+  /** Back stack of previously active tools (deduped, capped 20). */
+  toolHistory: PluginTabId[];
   sidebarOpen: boolean;
   xray: boolean;
   selection: ElementInfo | null;
@@ -223,6 +234,9 @@ export interface PcbViewerState {
   setLayers: (layers: LayerState[]) => void;
   setXray: (xray: boolean) => void;
   setActiveTab: (tab: PluginTabId) => void;
+  /** Return to the previous tool without pushing history. */
+  goBackTool: () => void;
+  clearToolHistory: () => void;
   setSidebarOpen: (open: boolean) => void;
   setSelection: (info: ElementInfo | null, resolvedCompId?: string | null) => void;
   setHovered: (info: ElementInfo | null) => void;
@@ -361,6 +375,8 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   pins: [],
 
   activeTab: 'bom',
+  lastTabByWorkspace: { explore: 'bom' },
+  toolHistory: [],
   sidebarOpen: true,
   xray: false,
   selection: null,
@@ -547,7 +563,30 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   },
   setLayers: (layers) => set({ layers }),
   setXray: (xray) => set({ xray }),
-  setActiveTab: (activeTab) => set({ activeTab, sidebarOpen: true }),
+  setActiveTab: (activeTab) =>
+    set((s) => ({
+      activeTab,
+      sidebarOpen: true,
+      lastTabByWorkspace: rememberLastTab(s.lastTabByWorkspace, activeTab),
+      toolHistory:
+        s.activeTab === activeTab
+          ? s.toolHistory
+          : pushToolHistory(s.toolHistory, s.activeTab),
+    })),
+  goBackTool: () =>
+    set((s) => {
+      const { target, stack } = popToolHistory(s.toolHistory);
+      if (!target || target === s.activeTab) {
+        return { toolHistory: stack };
+      }
+      return {
+        activeTab: target,
+        sidebarOpen: true,
+        toolHistory: stack,
+        lastTabByWorkspace: rememberLastTab(s.lastTabByWorkspace, target),
+      };
+    }),
+  clearToolHistory: () => set({ toolHistory: [] }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   setSelection: (selection, resolvedCompId = null) => {
     // Selection is click-critical and stays synchronous; flush any pending

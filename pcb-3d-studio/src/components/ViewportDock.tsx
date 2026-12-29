@@ -13,6 +13,11 @@ import {
 } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { WhatIfScenarioControls } from '../plugins/bom/WhatIfScenarioControls';
+import {
+  capModeChips,
+  type ModeChip,
+  type ModeChipId,
+} from '../utils/toolNavigation';
 
 export interface ViewportDockProps {
   xray: boolean;
@@ -55,6 +60,13 @@ export interface ViewportDockProps {
   depopScenarioNote?: string | null;
   onDepopSaveScenario?: (name: string, note: string) => void;
   onDepopLoadScenarioFile?: (file: File) => void;
+  /** Open App's single shared scenario file input. */
+  onDepopRequestLoadScenario?: () => void;
+  /** Active-mode chips strip above the dock (Batch 1A). What-If
+   *  chip click opens the depop popover and has no ✕; DNP/Jumper
+   *  ✕ toggles that sync off; Clear never restores removals. */
+  modeChips?: ModeChip[];
+  onModeChipDismiss?: (id: ModeChipId) => void;
 }
 
 const MOUSE_CONTROLS: Array<[string, string]> = [
@@ -63,6 +75,8 @@ const MOUSE_CONTROLS: Array<[string, string]> = [
   ['Wheel', 'Zoom in / out'],
   ['Click', 'Select part, pin, or net'],
   ['Right-click', 'Part model & polarity menu'],
+  ['Right-click ghost', 'Restore a virtually removed part'],
+  ['Right-click part', 'Rework actions (wire, DNP, deadbug)'],
 ];
 
 const SHORTCUTS: Array<[string, string]> = [
@@ -72,8 +86,10 @@ const SHORTCUTS: Array<[string, string]> = [
   ['X', 'Toggle X-Ray mode'],
   ['Shift+B', 'Toggle Bare Board view'],
   ['M', 'Toggle Measure mode'],
-  ['1–5', 'Switch inspector workspace'],
-  ['Esc', 'Close popover or clear'],
+  ['1–6', 'Switch inspector workspace'],
+  ['Ctrl+Z', 'Undo virtual removal'],
+  ['Alt+←', 'Back to previous tool (in drawer)'],
+  ['Esc', 'Close popover, then clear selection'],
 ];
 
 export function ViewportDock({
@@ -104,24 +120,42 @@ export function ViewportDock({
   depopScenarioNote = null,
   onDepopSaveScenario,
   onDepopLoadScenarioFile,
+  onDepopRequestLoadScenario,
+  modeChips = [],
+  onModeChipDismiss,
 }: ViewportDockProps) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [depopOpen, setDepopOpen] = useState(false);
   const helpRef = useRef<HTMLDivElement>(null);
   const helpBtnRef = useRef<HTMLButtonElement>(null);
+  const depopRef = useRef<HTMLDivElement>(null);
+  const depopBtnRef = useRef<HTMLButtonElement>(null);
 
+  // Help and What-If popovers are mutually exclusive; both trap
+  // focus, close on click-outside, and own Escape in capture phase
+  // (stopPropagation) so Esc closes the popover, not the selection.
   useFocusTrap(helpRef, helpOpen);
+  useFocusTrap(depopRef, depopOpen);
 
   useEffect(() => {
-    if (!helpOpen) return;
+    if (!helpOpen && !depopOpen) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
+        helpOpen &&
         helpRef.current &&
         !helpRef.current.contains(target) &&
         (!helpBtnRef.current || !helpBtnRef.current.contains(target))
       ) {
         setHelpOpen(false);
+      }
+      if (
+        depopOpen &&
+        depopRef.current &&
+        !depopRef.current.contains(target) &&
+        (!depopBtnRef.current || !depopBtnRef.current.contains(target))
+      ) {
+        setDepopOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
@@ -129,6 +163,7 @@ export function ViewportDock({
         e.preventDefault();
         e.stopPropagation();
         setHelpOpen(false);
+        setDepopOpen(false);
       }
     };
     window.addEventListener('mousedown', onDown);
@@ -137,13 +172,85 @@ export function ViewportDock({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [helpOpen]);
+  }, [helpOpen, depopOpen]);
+
+  const toggleHelp = () => {
+    setDepopOpen(false);
+    setHelpOpen((v) => !v);
+  };
+  const toggleDepop = () => {
+    setHelpOpen(false);
+    setDepopOpen((v) => !v);
+  };
+  const openDepop = () => {
+    setHelpOpen(false);
+    setDepopOpen(true);
+  };
+  const { visible: visibleChips, overflow: overflowChips } =
+    capModeChips(modeChips);
 
   const baseBtn =
     'inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors';
   const inactiveBtn = 'text-slate-200 hover:bg-slate-800 hover:text-white';
 
   return (
+    <div className="flex flex-col items-center gap-1">
+      {modeChips.length > 0 && (
+        <div
+          id="viewportModeChips"
+          role="group"
+          aria-label="Active viewport modes"
+          className="pointer-events-auto flex max-w-[92vw] flex-wrap items-center justify-center gap-1"
+        >
+          {visibleChips.map((chip) => (
+            <span
+              key={chip.id}
+              data-mode-chip={chip.id}
+              title={chip.title}
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium shadow ${
+                chip.id === 'whatif'
+                  ? 'border-rose-600 bg-rose-950/90 text-rose-100'
+                  : chip.id === 'dnp-sync' || chip.id === 'jumper-sync'
+                    ? 'border-amber-600 bg-amber-950/90 text-amber-100'
+                    : 'border-cyan-600 bg-slate-900/95 text-cyan-100'
+              }`}
+            >
+              {chip.id === 'whatif' ? (
+                <button
+                  type="button"
+                  className="font-medium"
+                  title={chip.title}
+                  onClick={openDepop}
+                >
+                  {chip.label}
+                </button>
+              ) : (
+                <span>{chip.label}</span>
+              )}
+              {chip.dismissible && onModeChipDismiss && (
+                <button
+                  type="button"
+                  aria-label={`Turn off ${chip.label}`}
+                  title={chip.title}
+                  className="rounded-full px-0.5 leading-none hover:bg-slate-700/70"
+                  onClick={() => onModeChipDismiss(chip.id)}
+                >
+                  ✕
+                </button>
+              )}
+            </span>
+          ))}
+          {overflowChips.length > 0 && (
+            <span
+              data-mode-chip="overflow"
+              title={overflowChips.map((c) => c.label).join(', ')}
+              className="inline-flex items-center rounded-full border border-slate-600 bg-slate-900/95 px-2 py-0.5 text-[10px] font-medium text-slate-100 shadow"
+            >
+              +{overflowChips.length} more
+            </span>
+          )}
+        </div>
+      )}
     <div
       id="viewportDock"
       role="toolbar"
@@ -280,11 +387,12 @@ export function ViewportDock({
         <>
           <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
           <button
+            ref={depopBtnRef}
             id="virtualDepopBadgeBtn"
             type="button"
             aria-expanded={depopOpen}
             aria-haspopup="dialog"
-            onClick={() => setDepopOpen((v) => !v)}
+            onClick={toggleDepop}
             className={`${baseBtn} bg-rose-950/75 font-semibold text-rose-200 ring-1 ring-inset ring-rose-500/70 hover:bg-rose-900/80`}
             title="What-if: virtually removed parts (Clear does not restore these)"
           >
@@ -336,7 +444,7 @@ export function ViewportDock({
         aria-expanded={helpOpen}
         aria-haspopup="dialog"
         aria-label="Controls and shortcuts"
-        onClick={() => setHelpOpen((v) => !v)}
+        onClick={toggleHelp}
         className={`${baseBtn} ${
           helpOpen ? 'bg-slate-800 text-cyan-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
         }`}
@@ -347,6 +455,7 @@ export function ViewportDock({
 
       {depopOpen && (depopItems.length > 0 || depopScenarioName) && (
         <div
+          ref={depopRef}
           id="virtualDepopPopover"
           role="dialog"
           aria-label="Virtually removed components (what-if)"
@@ -419,6 +528,7 @@ export function ViewportDock({
               activeNote={depopScenarioNote}
               onSave={onDepopSaveScenario}
               onLoadFile={onDepopLoadScenarioFile}
+              onRequestLoad={onDepopRequestLoadScenario}
             />
           </div>
         </div>
@@ -476,6 +586,7 @@ export function ViewportDock({
           </div>
         </div>
       )}
+    </div>
     </div>
   );
 }

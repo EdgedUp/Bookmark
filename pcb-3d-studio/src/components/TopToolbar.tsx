@@ -18,6 +18,7 @@ import { BUNDLED_SAMPLES, type BundledSample } from '../core/samples';
 import type { ExportKind } from '../plugins/search/commandParser';
 import { formatCompactCount } from '../core/conversionDiagnostics';
 import type { PcbThemeMode } from '../utils/themeSync';
+import { redactionPillLabel } from '../utils/toolNavigation';
 
 export interface TopToolbarProps {
   boardName: string;
@@ -48,6 +49,9 @@ export interface TopToolbarProps {
    *  name (redaction) while keeping the button. */
   crossProbeLabel?: string | null;
   onOpenCrossProbe?: () => void;
+  /** Load a What-If scenario via App's shared file input;
+   *  reachable on a fresh board with zero removals. */
+  onLoadWhatIfScenario?: () => void;
 }
 
 const EXPORT_ITEMS: Array<{ kind: ExportKind; label: string; group: string }> = [
@@ -89,6 +93,7 @@ export function TopToolbar({
   onSetRedactionPolicy,
   crossProbeLabel = null,
   onOpenCrossProbe,
+  onLoadWhatIfScenario,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
@@ -264,6 +269,26 @@ export function TopToolbar({
 
       {/* Right Zone: Share, Export, Theme & More */}
       <div className="flex shrink-0 items-center gap-1.5">
+        {redactionPillLabel(redactionEnabled, redactionClassification) && (
+          <button
+            id="redactionPillBtn"
+            type="button"
+            data-testid="redaction-pill"
+            onClick={() => {
+              setOverflowOpen(false);
+              setExportOpen(true);
+              // Focus the stable-id redaction toggle once rendered.
+              window.setTimeout(() => {
+                document.getElementById('globalRedactionToggle')?.focus();
+              }, 0);
+            }}
+            className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-amber-600 bg-amber-950/90 px-2 py-0.5 text-[10px] font-bold tracking-wide text-amber-100 hover:bg-amber-900/90 transition-colors"
+            title="Redaction / classification marking is active — click to open Export redaction settings"
+            aria-label={`Redaction marking: ${redactionPillLabel(redactionEnabled, redactionClassification)}. Open export redaction settings`}
+          >
+            {redactionPillLabel(redactionEnabled, redactionClassification)}
+          </button>
+        )}
         <button
           id="shareViewBtn"
           type="button"
@@ -444,6 +469,23 @@ export function TopToolbar({
                 <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
                 <span>{featuresOpen ? 'Hide Quick Utilities' : 'Quick Utilities (Scratchpad)'}</span>
               </button>
+              {onLoadWhatIfScenario && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="toolbar-load-whatif-scenario"
+                  disabled={!hasBoard}
+                  onClick={() => {
+                    setOverflowOpen(false);
+                    onLoadWhatIfScenario();
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                  title="Load a What-If scenario JSON (works with zero removals)"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-slate-400" />
+                  <span>Load What-If Scenario…</span>
+                </button>
+              )}
               <div className="my-1 border-t border-slate-800" />
               <button
                 id="pcbAboutBtn"

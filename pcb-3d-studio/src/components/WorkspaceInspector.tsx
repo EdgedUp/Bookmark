@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   MapPin,
   Network,
+  ArrowLeft,
   PanelRightClose,
   PanelRightOpen,
   Presentation,
@@ -25,18 +26,33 @@ import {
 } from 'lucide-react';
 import type { PluginTabId } from '../core/pluginTypes';
 import {
+  ALL_WORKSPACE_TOOLS,
   WORKSPACES,
   getToolMeta,
   getWorkspaceForTab,
   type WorkspaceId,
 } from '../config/workspaces';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useViewerStore } from '../state/viewerStore';
+import {
+  resolveWorkspaceTab,
+  shouldHandleToolBack,
+} from '../utils/toolNavigation';
 
 export interface WorkspaceBadges {
   drcErrors?: number;
   drcWarnings?: number;
   highlightedNets?: number;
   openPins?: number;
+  /** Effective virtually-removed count (Explore rail, rose). */
+  exploreRemovals?: number;
+  /** Active Rework mod count (Rework rail, amber). */
+  reworkMods?: number;
+  reworkDnpSyncOn?: boolean;
+  reworkJumperSyncOn?: boolean;
+  /** All Tools active-state dots per tool: short labels, e.g.
+   *  connectivity: ['route','peek'], bom: ['removals']. */
+  toolDots?: Partial<Record<PluginTabId, string[]>>;
 }
 
 export interface WorkspaceInspectorProps {
@@ -122,14 +138,42 @@ export function WorkspaceInspector({
   drawerWidthRef.current = drawerWidth;
   const popoverRef = useRef<HTMLDivElement>(null);
   const allToolsBtnRef = useRef<HTMLButtonElement>(null);
-  const lastTabByWorkspaceRef = useRef<Partial<Record<WorkspaceId, PluginTabId>>>({});
+  const drawerRef = useRef<HTMLElement>(null);
+  // Shared with digit shortcuts via the store: rail clicks and
+  // 1-6 restore the same last tool per workspace.
+  const lastTabByWorkspace = useViewerStore((st) => st.lastTabByWorkspace);
+  const toolHistory = useViewerStore((st) => st.toolHistory);
+  const goBackTool = useViewerStore((st) => st.goBackTool);
+  const prevTool = toolHistory.length > 0
+    ? getToolMeta(toolHistory[toolHistory.length - 1])
+    : null;
 
   const activeWorkspace = getWorkspaceForTab(activeTab);
   const activeTool = getToolMeta(activeTab);
 
+  // Alt+← Back: only with history + drawer focus, never while typing.
   useEffect(() => {
-    lastTabByWorkspaceRef.current[activeWorkspace.id] = activeTab;
-  }, [activeTab, activeWorkspace.id]);
+    if (!sidebarOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      const drawerFocus = Boolean(
+        drawerRef.current?.contains(document.activeElement),
+      );
+      if (!shouldHandleToolBack({
+        key: e.key,
+        altKey: e.altKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        shiftKey: e.shiftKey,
+        target: e.target as HTMLElement | null,
+        stackLength: useViewerStore.getState().toolHistory.length,
+        drawerFocus,
+      })) return;
+      e.preventDefault();
+      useViewerStore.getState().goBackTool();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sidebarOpen]);
 
   useFocusTrap(popoverRef, allToolsOpen);
 
@@ -160,17 +204,46 @@ export function WorkspaceInspector({
     };
   }, [allToolsOpen]);
 
-  const handleWorkspaceClick = (wsId: WorkspaceId, defaultTab: PluginTabId) => {
+  const handleWorkspaceClick = (wsId: WorkspaceId) => {
     if (sidebarOpen && activeWorkspace.id === wsId) {
       onToggleSidebar(false);
       return;
     }
-    const target = lastTabByWorkspaceRef.current[wsId] ?? defaultTab;
-    onSelectTab(target);
+    const ws = WORKSPACES.find((w) => w.id === wsId) ?? activeWorkspace;
+    onSelectTab(resolveWorkspaceTab(lastTabByWorkspace, ws));
   };
 
   const renderBadge = (wsId: WorkspaceId) => {
     if (!badges) return null;
+    if (wsId === 'explore' && badges.exploreRemovals && badges.exploreRemovals > 0) {
+      return (
+        <span
+          data-testid="rail-explore-removals-badge"
+          className="absolute right-1 top-1 min-w-[16px] rounded-full bg-rose-600 px-1 text-center font-mono text-[9px] font-semibold leading-4 text-white"
+          title={`${badges.exploreRemovals} virtually removed part${badges.exploreRemovals === 1 ? '' : 's'} (what-if)`}
+        >
+          {formatBadgeCount(badges.exploreRemovals)}
+        </span>
+      );
+    }
+    if (wsId === 'rework' && ((badges.reworkMods ?? 0) > 0
+      || badges.reworkDnpSyncOn || badges.reworkJumperSyncOn)) {
+      const syncNote = [
+        badges.reworkDnpSyncOn ? 'DNP sync on' : null,
+        badges.reworkJumperSyncOn ? 'jumper sync on' : null,
+      ].filter(Boolean).join(', ');
+      return (
+        <span
+          data-testid="rail-rework-badge"
+          className={`absolute right-1 top-1 min-w-[16px] rounded-full bg-amber-700 px-1 text-center font-mono text-[9px] font-semibold leading-4 text-white ${
+            syncNote ? 'ring-2 ring-amber-300/80' : ''
+          }`}
+          title={`${badges.reworkMods ?? 0} active Rework mod${(badges.reworkMods ?? 0) === 1 ? '' : 's'}${syncNote ? ` · ${syncNote}` : ''}`}
+        >
+          {formatBadgeCount(badges.reworkMods ?? 0)}
+        </span>
+      );
+    }
     if (wsId === 'verify') {
       if (badges.drcErrors && badges.drcErrors > 0) {
         return (
@@ -185,7 +258,7 @@ export function WorkspaceInspector({
       if (badges.drcWarnings && badges.drcWarnings > 0) {
         return (
           <span
-            className="absolute right-1 top-1 min-w-[16px] rounded-full bg-amber-600 px-1 text-center font-mono text-[9px] font-semibold leading-4 text-white"
+            className="absolute right-1 top-1 min-w-[16px] rounded-full bg-amber-700 px-1 text-center font-mono text-[9px] font-semibold leading-4 text-white"
             title={`${badges.drcWarnings} DRC warning${badges.drcWarnings === 1 ? '' : 's'}`}
           >
             {formatBadgeCount(badges.drcWarnings)}
@@ -241,6 +314,7 @@ export function WorkspaceInspector({
       {/* Contextual Inspector Drawer */}
       {sidebarOpen && (
         <aside
+          ref={drawerRef}
           aria-label={`${activeWorkspace.label} inspector panel`}
           style={{ width: `${drawerWidth}px` }}
           className="relative flex max-w-[calc(100vw-60px)] shrink-0 flex-col border-l border-slate-800 bg-slate-950 sm:max-w-[58vw]"
@@ -293,6 +367,19 @@ export function WorkspaceInspector({
             </div>
             <div className="flex shrink-0 items-center gap-1">
               <button
+                id="toolBackBtn"
+                type="button"
+                disabled={!prevTool}
+                onClick={goBackTool}
+                className="inline-flex items-center rounded border border-slate-700 bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-slate-100 disabled:opacity-35 transition-colors"
+                title={prevTool
+                  ? `Back to ${prevTool.label} (Alt+← in drawer)`
+                  : 'No previous tool'}
+                aria-label={prevTool ? `Back to ${prevTool.label}` : 'Back to previous tool'}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
                 ref={allToolsBtnRef}
                 id="allToolsMenuBtn"
                 type="button"
@@ -304,7 +391,7 @@ export function WorkspaceInspector({
                     ? 'border-cyan-500 bg-cyan-950/60 text-cyan-200'
                     : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-slate-100'
                 }`}
-                title="Browse all 17 tools grouped by workflow"
+                title={`Browse all ${ALL_WORKSPACE_TOOLS.length} tools grouped by workflow`}
               >
                 <LayoutGrid className="h-3 w-3" />
                 <span>All Tools</span>
@@ -334,7 +421,7 @@ export function WorkspaceInspector({
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
                   All Tools
                 </span>
-                <span className="text-[10px] text-slate-400">Keys 1–5 switch workspaces</span>
+                <span className="text-[10px] text-slate-400">Keys 1–{WORKSPACES.length} switch workspaces</span>
               </div>
               <div className="space-y-2.5">
                 {WORKSPACES.map((ws) => (
@@ -367,7 +454,24 @@ export function WorkspaceInspector({
                           >
                             <Icon className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${isActive ? 'text-cyan-300' : 'text-slate-400'}`} />
                             <div className="min-w-0 flex-1">
-                              <div className="text-[11px] font-medium leading-tight">{tool.label}</div>
+                              <div className="flex items-center gap-1.5 text-[11px] font-medium leading-tight">
+                                <span>{tool.label}</span>
+                                {(badges?.toolDots?.[tool.id] ?? []).map((dot) => (
+                                  <span
+                                    key={dot}
+                                    data-tool-dot={dot}
+                                    title={`Active: ${dot}`}
+                                    aria-label={`Active: ${dot}`}
+                                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                      dot === 'removals'
+                                        ? 'bg-rose-400'
+                                        : dot === 'rework'
+                                          ? 'bg-amber-400'
+                                          : 'bg-cyan-400'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
                               <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
                                 {tool.description}
                               </div>
@@ -382,7 +486,8 @@ export function WorkspaceInspector({
             </div>
           )}
 
-          {/* Contextual Sub-Tabs (2–4 per workspace) */}
+          {/* Contextual Sub-Tabs (hidden for single-tool workspaces) */}
+          {activeWorkspace.tools.length > 1 && (
           <div
             role="tablist"
             aria-label={`${activeWorkspace.label} tools`}
@@ -412,6 +517,7 @@ export function WorkspaceInspector({
               );
             })}
           </div>
+          )}
 
           {/* Active Tool Body */}
           <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
@@ -433,7 +539,7 @@ export function WorkspaceInspector({
               type="button"
               data-workspace={ws.id}
               aria-pressed={isCurrent}
-              onClick={() => handleWorkspaceClick(ws.id, ws.defaultTab)}
+              onClick={() => handleWorkspaceClick(ws.id)}
               title={`${ws.label}: ${ws.subtitle} (${ws.shortcutDigit})`}
               className={`relative flex w-full flex-col items-center gap-1 px-1 py-2 text-[10px] font-medium transition-colors ${
                 isCurrent
@@ -465,7 +571,7 @@ export function WorkspaceInspector({
                 type="button"
                 data-workspace={ws.id}
                 aria-pressed={isCurrent}
-                onClick={() => handleWorkspaceClick(ws.id, ws.defaultTab)}
+                onClick={() => handleWorkspaceClick(ws.id)}
                 title={`${ws.label}: ${ws.subtitle} (${ws.shortcutDigit})`}
                 className={`relative flex w-full flex-col items-center gap-1 px-1 py-2 text-[10px] font-medium transition-colors ${
                   isCurrent

@@ -15,6 +15,7 @@ import { compareTeamcenterBom, type TeamcenterCompare } from './teamcenterBom';
 import { useViewerStore } from '../../state/viewerStore';
 import { isPopulatedValue } from './bomUtils';
 import type { VirtualDepopControls } from '../../hooks/useVirtualDepop';
+import type { ShowToast } from '../../utils/toastQueue';
 import { WhatIfScenarioControls } from './WhatIfScenarioControls';
 
 export interface BomCrossProbePanelProps {
@@ -25,7 +26,7 @@ export interface BomCrossProbePanelProps {
   selectedComponentId: string | null;
   onSelectComponent: (id: string) => void;
   onMergeResult: (rows: BomRow[], extraCols: string[], fileName: string | null) => void;
-  onToast: (msg: string) => void;
+  onToast: ShowToast;
   /** Virtual depopulate (what-if) controls; absent = feature off. */
   depop?: VirtualDepopControls | null;
 }
@@ -363,7 +364,10 @@ export function BomCrossProbePanel({
                 title="Virtually remove every DNP/unpopulated part (what-if; copper stays)"
                 onClick={() => {
                   depop.removeMany(dnp.map((r) => r.id));
-                  onToast(`WHAT-IF: virtually removed ${dnp.length} DNP part(s); bare pads remain.`);
+                  onToast(
+                    `WHAT-IF: virtually removed ${dnp.length} DNP part(s); bare pads remain.`,
+                    { action: { label: 'Undo', onClick: () => depop.undo() } },
+                  );
                 }}
               >
                 Hide all DNP ({dnp.length})
@@ -397,6 +401,7 @@ export function BomCrossProbePanel({
             activeNote={depop.scenarioNote}
             onSave={depop.onSaveScenario}
             onLoadFile={depop.onLoadScenarioFile}
+            onRequestLoad={depop.onRequestLoadScenario}
           />
         </div>
       )}
@@ -500,11 +505,18 @@ export function BomCrossProbePanel({
                           onClick={(e) => {
                             e.stopPropagation();
                             depop.toggle(row.id);
-                            onToast(manualRemoved
-                              ? (depop.reworkDnpSyncOn && inRework
+                            if (manualRemoved) {
+                              onToast(depop.reworkDnpSyncOn && inRework
                                 ? `${row.refDes} manual removal restored — still removed via Rework DNP sync.`
-                                : `${row.refDes} restored.`)
-                              : `${row.refDes} virtually removed (what-if); bare pads remain visible.`);
+                                : `${row.refDes} restored.`);
+                            } else if (depop.onRemovalToast) {
+                              depop.onRemovalToast(
+                                `${row.refDes} virtually removed (what-if); bare pads remain visible.`,
+                                row.id,
+                              );
+                            } else {
+                              onToast(`${row.refDes} virtually removed (what-if); bare pads remain visible.`);
+                            }
                           }}
                         >
                           {manualRemoved ? 'Restore' : 'Remove'}
