@@ -115,7 +115,7 @@ export const AuditReportModal: React.FC = () => {
       lines.join('\n'),
       'ecad-qa-audit-discrepancies.csv',
       'text/csv;charset=utf-8',
-      { sourceSha256: getActiveExportContext().projectIdentity.sourceSha256 },
+      { sourceFingerprint: getActiveExportContext().projectIdentity.sourceFingerprint },
     );
     useCrossProbeStore.getState().setExportNotice({
       tone: res.ok ? 'info' : 'error',
@@ -135,8 +135,8 @@ export const AuditReportModal: React.FC = () => {
       `- **Duplicate RefDes (${rec.duplicateRefDes.length})**: ${rec.duplicateRefDes.map((d) => d.refDes).join(', ') || 'None'}`,
       `- **PBA Balloon Mismatches (${rec.pbaBalloonMismatches.length})**: ${rec.pbaBalloonMismatches.map((b) => `#${b.findNumber} [${b.status}: ${b.pbaBalloonCount}/${b.expectedQty}]`).join('; ') || 'None'}`,
     ].join('\n');
-    const sourceSha256 = getActiveExportContext().projectIdentity.sourceSha256;
-    void copyToClipboard(md, { format: 'md', sourceSha256 }).then((res) => {
+    const sourceFingerprint = getActiveExportContext().projectIdentity.sourceFingerprint;
+    void copyToClipboard(md, { format: 'md', sourceFingerprint }).then((res) => {
       useCrossProbeStore.getState().setExportNotice({
         tone: res.ok ? 'info' : 'error',
         message: exportResultMessage(res, 'Audit Markdown copied to clipboard'),

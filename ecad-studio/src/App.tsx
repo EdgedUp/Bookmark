@@ -11,9 +11,21 @@ import { loadActiveProjectBom } from './utils/activeBomHandoff';
 import { applyEcadTheme } from './utils/themeSync';
 import {
   deriveEcadForbiddenTokens,
+  fnv1a32BytesHex,
   fnv1a32Hex,
   registerActiveExportContextProvider,
 } from './utils/exportGateway';
+
+const pdfHashCache = new WeakMap<Uint8Array, string>();
+function cachedBytesHash(bytes: Uint8Array | null): string {
+  if (!bytes || bytes.length === 0) return '';
+  let cached = pdfHashCache.get(bytes);
+  if (!cached) {
+    cached = fnv1a32BytesHex(bytes);
+    pdfHashCache.set(bytes, cached);
+  }
+  return cached;
+}
 
 export function App() {
   const layoutPreset = useCrossProbeStore((s) => s.layoutPreset);
@@ -50,15 +62,17 @@ export function App() {
         s.activeSessionId ?? '',
         s.activeSessionName ?? '',
         s.bomFileName ?? '',
-        s.bomRows.length,
+        s.rawBomMatrix.length > 0 ? fnv1a32Hex(JSON.stringify(s.rawBomMatrix)) : '',
         s.schematicFileName ?? '',
-        s.schematicPdfBytes?.length ?? 0,
+        cachedBytesHash(s.schematicPdfBytes),
         s.pbaFileName ?? '',
-        s.pbaPdfBytes?.length ?? 0,
+        cachedBytesHash(s.pbaPdfBytes),
         s.baselineBomFileName ?? '',
+        s.baselineBomRows.length > 0 ? fnv1a32Hex(JSON.stringify(s.baselineBomRows)) : '',
         s.compareRevisedBomFileName ?? '',
+        s.compareRevisedBomRows.length > 0 ? fnv1a32Hex(JSON.stringify(s.compareRevisedBomRows)) : '',
       ]);
-      const sourceSha256 =
+      const sourceFingerprint =
         s.bomFileName || s.schematicFileName || s.pbaFileName || s.activeSessionId
           ? fnv1a32Hex(fingerprintSource)
           : null;
@@ -79,16 +93,20 @@ export function App() {
             baselineBomFileName: s.baselineBomFileName,
             compareRevisedBomFileName: s.compareRevisedBomFileName,
             compareFileNames: [s.compareFileName.schematic, s.compareFileName.pba],
-            sourceSha256,
+            sourceFingerprint,
             bomRows: s.bomRows,
             baselineBomRows: s.baselineBomRows,
             compareRevisedBomRows: s.compareRevisedBomRows,
             ecoDiff: s.ecoDiff,
+            orphanTokens: [
+              ...(s.schematicIndex?.orphanTokens ?? []),
+              ...(s.pbaIndex?.orphanTokens ?? []),
+            ],
           }),
         },
         projectIdentity: {
           projectName,
-          sourceSha256,
+          sourceFingerprint,
         },
       };
     });

@@ -332,8 +332,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## ECAD Studio (ecad-studio/src/)
 
-### ecad-studio/src/App.tsx (463 lines)
-- L18:App
+### ecad-studio/src/App.tsx (481 lines)
+- L30:App
 ### ecad-studio/src/components/AuditReportModal.tsx (603 lines)
 - L35:AuditReportModal
 ### ecad-studio/src/components/BomCompareModal.tsx (785 lines)
@@ -350,7 +350,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L46:TopToolbar
 ### ecad-studio/src/main.tsx (11 lines)
 - (no top-level named functions/exports)
-### ecad-studio/src/store/useCrossProbeStore.ts (1240 lines)
+### ecad-studio/src/store/useCrossProbeStore.ts (1271 lines)
 - L178:buildAuditReport, L224:selectAuditReport, L251:selectDnpAudit, L374:useCrossProbeStore
 ### ecad-studio/src/types/ecad.ts (306 lines)
 - (no top-level named functions/exports)
@@ -366,10 +366,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L187:generateDemoPackage, L206:buildDemoComparePdf
 ### ecad-studio/src/utils/dnpVerifier.ts (135 lines)
 - L6:isBomRowMarkedDnp, L59:computeDnpAudit
-### ecad-studio/src/utils/exportGateway.ts (738 lines)
-- L85:CLASSIFICATION_OPTIONS, L97:registerActiveExportContextProvider, L103:getActiveExportContext, L115:deriveEcadForbiddenTokens, L175:fnv1a32Hex, L184:fnv1a32BytesHex, L252:scanExportForLeaks
-- L279:sanitizeExportStem, L288:scrubExportTokens, L376:prepareTextExport, L438:prepareBinaryExport, L490:stricterClassification, L514:CrossProjectExportError, L521:inferExportFormat
-- L534:mergePolicy, L575:downloadTextFile, L622:downloadBlobFile, L660:copyToClipboard, L725:exportResultMessage
+### ecad-studio/src/utils/exportGateway.ts (709 lines)
+- L87:CLASSIFICATION_OPTIONS, L99:registerActiveExportContextProvider, L105:getActiveExportContext, L118:deriveEcadForbiddenTokens, L182:fnv1a32Hex, L191:fnv1a32BytesHex, L259:scanExportForLeaks
+- L286:sanitizeExportStem, L295:scrubExportTokens, L383:prepareTextExport, L445:prepareBinaryExport, L497:stricterClassification, L521:CrossProjectExportError, L528:inferExportFormat
+- L541:mergePolicy, L582:downloadTextFile, L631:copyToClipboard, L696:exportResultMessage
 ### ecad-studio/src/utils/matchDiagnostics.ts (174 lines)
 - L25:diagnoseMissingRefDes
 ### ecad-studio/src/utils/milSpecDecoder.ts (20 lines)
@@ -888,7 +888,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11: Headless Chrome E2E: navigation menus, Active BOM handoff, PSDA, Radiation, U…
 ### tests/e2e.test.js (1727 lines, 1 cases)
 - L11: Headless Chrome E2E: full UI, command palette, filters, fuzzy search, sidebar…
-### tests/ecad-e2e.test.js (169 lines, 1 cases)
+### tests/ecad-e2e.test.js (184 lines, 1 cases)
 - L11: Headless Chrome E2E: ECAD Cross-Probe Studio (Demo Package, BOM Compare, DNP …
 ### tests/engineering-tools.test.js (801 lines, 19 cases)
 - L10: extractStandardCallouts extracts and deduplicates callouts across ecosystems
@@ -1028,19 +1028,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L453: memoizes selectAuditReport and selectDnpAudit across unrelated store updates
 - L486: decodes RHA 5962R, 32535, CWR, M123, M39014, and M83513 PINs via shared pin-d…
 - L499: serializes BOM rows to CSV, parses delimited text and single-col PIN lists, a…
-### ecad-studio/src/utils/__tests__/exportGateway.test.ts (301 lines, 12 cases)
+### ecad-studio/src/utils/__tests__/exportGateway.test.ts (326 lines, 13 cases)
 - L80: deriveEcadForbiddenTokens
-- L81: collects session, drawing/BOM filenames (with and without ext), SHA prefix, B…
-- L127: scrubExportTokens & scanExportForLeaks
-- L128: deterministically aliases longest-first, respects short-token boundaries, and…
-- L148: catches percent-encoded, double-encoded, and HTML-entity separator leaks
-- L161: prepareTextExport & prepareBinaryExport
-- L162: redacted CSV/MD/JSON embed manifests, anonymize filenames, and avoid key fals…
-- L204: infers zip format and blocks binary formats fail-closed when redacted
-- L223: classification monotonicity, cross-project abort, and download/clipboard help…
-- L224: merges classification and redaction monotonically and fails closed on unknown…
-- L239: blocks redacted workspace JSON containing embedded PDFs and allows BOM-only r…
-- L279: scrubs clipboard copies under redaction and aborts on workspace mismatch
+- L81: collects session, filenames, fingerprint, BOM/ECO descriptions, and orphan to…
+- L139: scrubs orphan net/drawing tokens and BOM descriptions from redacted audit CSV…
+- L160: scrubExportTokens & scanExportForLeaks
+- L161: deterministically aliases longest-first, respects short-token boundaries, and…
+- L181: catches percent-encoded, double-encoded, and HTML-entity separator leaks
+- L194: prepareTextExport & prepareBinaryExport
+- L195: redacted CSV/MD/JSON embed manifests, anonymize filenames, and avoid key fals…
+- L237: infers zip format and blocks binary formats fail-closed when redacted
+- L256: classification monotonicity, cross-project abort, and download/clipboard help…
+- L257: merges classification and redaction monotonically and fails closed on unknown…
+- L272: blocks redacted workspace JSON when blockWhenRedacted is set and scrubs ordin…
+- L304: scrubs clipboard copies under redaction and aborts on workspace fingerprint m…
 ### ecad-studio/src/utils/__tests__/themeSync.test.ts (24 lines, 4 cases)
 - L4: ECAD themeSync
 - L5: maps Finder light and parchment presets to light mode

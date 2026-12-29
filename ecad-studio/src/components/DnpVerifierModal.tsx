@@ -82,7 +82,7 @@ export const DnpVerifierModal: React.FC = () => {
       lines.join('\n'),
       'ecad-dnp-3way-verification.csv',
       'text/csv;charset=utf-8',
-      { sourceSha256: getActiveExportContext().projectIdentity.sourceSha256 },
+      { sourceFingerprint: getActiveExportContext().projectIdentity.sourceFingerprint },
     );
     useCrossProbeStore.getState().setExportNotice({
       tone: res.ok ? 'info' : 'error',

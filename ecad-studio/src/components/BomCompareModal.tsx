@@ -137,7 +137,7 @@ export const BomCompareModal: React.FC = () => {
 
   const downloadText = (filename: string, mime: string, content: string) => {
     const res = downloadTextFile(content, filename, mime, {
-      sourceSha256: getActiveExportContext().projectIdentity.sourceSha256,
+      sourceFingerprint: getActiveExportContext().projectIdentity.sourceFingerprint,
     });
     useCrossProbeStore.getState().setExportNotice({
       tone: res.ok ? 'info' : 'error',

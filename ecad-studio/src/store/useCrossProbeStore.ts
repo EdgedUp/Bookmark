@@ -436,8 +436,26 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
   mappingDrawerOpen: false,
   statusMessage: null,
   storageWarning: null,
-  redactionEnabled: false,
-  redactionClassification: 'Internal',
+  ...(() => {
+    try {
+      const raw = typeof localStorage !== 'undefined'
+        ? localStorage.getItem('ecad-cross-probe-export-policy-v1')
+        : null;
+      if (raw) {
+        const parsed = JSON.parse(raw) as { redacted?: unknown; classification?: unknown };
+        return {
+          redactionEnabled: Boolean(parsed.redacted),
+          redactionClassification:
+            typeof parsed.classification === 'string' && parsed.classification.trim()
+              ? parsed.classification.trim()
+              : 'Internal',
+        };
+      }
+    } catch {
+      /* ignore unavailable/corrupt localStorage */
+    }
+    return { redactionEnabled: false, redactionClassification: 'Internal' };
+  })(),
   exportNotice: null,
   savedSessions: [],
   activeSessionId: null,
@@ -985,13 +1003,26 @@ export const useCrossProbeStore = create<CrossProbeState>((set, get) => ({
   setMappingDrawerOpen: (open) => set({ mappingDrawerOpen: open }),
   setStatusMessage: (msg) => set({ statusMessage: msg }),
   setRedactionPolicy: (redactionEnabled, redactionClassification) =>
-    set((st) => ({
-      redactionEnabled,
-      redactionClassification:
+    set((st) => {
+      const nextClassification =
         redactionClassification !== undefined && redactionClassification.trim() !== ''
           ? redactionClassification.trim()
-          : st.redactionClassification,
-    })),
+          : st.redactionClassification;
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(
+            'ecad-cross-probe-export-policy-v1',
+            JSON.stringify({ redacted: redactionEnabled, classification: nextClassification }),
+          );
+        }
+      } catch {
+        /* ignore unavailable/quota localStorage */
+      }
+      return {
+        redactionEnabled,
+        redactionClassification: nextClassification,
+      };
+    }),
   setExportNotice: (exportNotice) => set({ exportNotice }),
 
   mergeOcrMatches: (docType, newMatches) => {

@@ -1,12 +1,14 @@
 /**
- * Fail-closed export gateway for ECAD Cross-Probe Studio.
+ * Export gateway for ECAD Cross-Probe Studio.
  *
  * Parity with pcb-3d-studio's ExportGateway: owns export filenames, policy
- * manifests (source identity, FNV-1a content hash, classification), workspace-
- * derived forbidden tokens, deterministic TOK-001 aliasing, bounded-decode
- * leak scanning, monotonic classification merging, and fail-closed binary
- * blocking so redacted exports cannot leave the app if any forbidden token
- * or raw SHA leaks through.
+ * manifests (content fingerprint, FNV-1a content hash, classification),
+ * workspace-derived forbidden tokens, deterministic TOK-001 aliasing,
+ * bounded-decode leak scanning, monotonic classification merging, and
+ * fail-closed binary blocking. Redaction defaults to `false` (opt-in,
+ * persisted in localStorage); once enabled, every export fails closed if
+ * any forbidden token, raw SHA, or opaque/binary payload cannot be proven
+ * clean.
  */
 import type { BomDiffResult, BomRow } from '../types/ecad';
 
@@ -32,8 +34,8 @@ export interface ExportPolicy {
 
 export interface ExportProjectIdentity {
   projectName: string;
-  /** Optional fingerprint / workspace hash captured before any async step. */
-  sourceSha256: string | null;
+  /** Content-derived workspace fingerprint captured before any async step. */
+  sourceFingerprint: string | null;
 }
 
 export interface ExportRequest {
@@ -48,7 +50,7 @@ export interface ExportManifest {
   fileName: string;
   classification: string;
   redacted: boolean;
-  sourceSha256: string | null;
+  sourceFingerprint: string | null;
   contentHashFnv1a: string;
   exportedAtIso: string;
 }
@@ -66,16 +68,16 @@ export interface ActiveExportContext {
 export interface DownloadOptions {
   policy?: Partial<ExportPolicy>;
   projectName?: string;
-  sourceSha256?: string | null;
+  sourceFingerprint?: string | null;
   format?: ExportFormat;
-  /** Real binary bytes for embedded-text leak scanning and FNV-1a hashing. */
-  rawBytes?: Uint8Array;
   /**
-   * Mark text payloads that embed opaque/binary data (e.g. workspace JSON
-   * containing base64-encoded Schematic/PBA PDFs) so redacted exports fail
-   * closed instead of attempting to scrub base64 PDF streams.
+   * Block export when redaction is enabled because the payload contains
+   * opaque/binary data (e.g. embedded PDFs) or untokenizable raw user
+   * matrices (e.g. rawBomMatrix supplier/notes columns).
    */
-  containsEmbeddedBinary?: boolean;
+  blockWhenRedacted?: boolean;
+  /** Optional policy block message override when blockWhenRedacted triggers. */
+  blockReason?: string;
 }
 
 export type ExportActionResult =
@@ -104,13 +106,14 @@ export function getActiveExportContext(): ActiveExportContext {
   if (activeContextProvider) return activeContextProvider();
   return {
     policy: { redacted: false, classification: 'Internal', forbiddenTokens: [] },
-    projectIdentity: { projectName: '', sourceSha256: null },
+    projectIdentity: { projectName: '', sourceFingerprint: null },
   };
 }
 
 /**
- * Derive forbidden tokens from active ECAD workspace metadata, BOM rows,
- * compare BOM rows, ECO diff items, and drawing filenames.
+ * Derive forbidden tokens from active ECAD workspace metadata, BOM rows
+ * (including descriptions), compare BOM rows, ECO diff items (including
+ * descriptions), drawing filenames, and schematic/PBA orphan tokens.
  */
 export function deriveEcadForbiddenTokens(input: {
   activeSessionName?: string | null;
@@ -120,11 +123,12 @@ export function deriveEcadForbiddenTokens(input: {
   baselineBomFileName?: string | null;
   compareRevisedBomFileName?: string | null;
   compareFileNames?: ReadonlyArray<string | null | undefined>;
-  sourceSha256?: string | null;
-  bomRows?: ReadonlyArray<Pick<BomRow, 'refDesList' | 'partNumber' | 'manufacturer'>>;
-  baselineBomRows?: ReadonlyArray<Pick<BomRow, 'refDesList' | 'partNumber' | 'manufacturer'>>;
-  compareRevisedBomRows?: ReadonlyArray<Pick<BomRow, 'refDesList' | 'partNumber' | 'manufacturer'>>;
+  sourceFingerprint?: string | null;
+  bomRows?: ReadonlyArray<Pick<BomRow, 'refDesList' | 'partNumber' | 'manufacturer' | 'description'>>;
+  baselineBomRows?: ReadonlyArray<Pick<BomRow, 'refDesList' | 'partNumber' | 'manufacturer' | 'description'>>;
+  compareRevisedBomRows?: ReadonlyArray<Pick<BomRow, 'refDesList' | 'partNumber' | 'manufacturer' | 'description'>>;
   ecoDiff?: Pick<BomDiffResult, 'changes'> | null;
+  orphanTokens?: ReadonlyArray<{ token?: string | null }>;
   extraTokens?: ReadonlyArray<string | null | undefined>;
 }): string[] {
   const out = new Set<string>();
@@ -148,15 +152,13 @@ export function deriveEcadForbiddenTokens(input: {
   addFileName(input.compareRevisedBomFileName);
   for (const name of input.compareFileNames ?? []) addFileName(name);
 
-  if (input.sourceSha256) {
-    add(input.sourceSha256);
-    if (input.sourceSha256.length >= 16) add(input.sourceSha256.slice(0, 16));
-  }
+  add(input.sourceFingerprint);
 
   for (const rows of [input.bomRows, input.baselineBomRows, input.compareRevisedBomRows]) {
     for (const r of rows ?? []) {
       add(r.partNumber);
       add(r.manufacturer);
+      add(r.description);
       for (const rd of r.refDesList ?? []) add(rd);
     }
   }
@@ -166,6 +168,11 @@ export function deriveEcadForbiddenTokens(input: {
     add(change.newPn);
     add(change.oldMfr);
     add(change.newMfr);
+    add(change.oldDesc);
+    add(change.newDesc);
+  }
+  for (const orphan of input.orphanTokens ?? []) {
+    add(orphan.token);
   }
   for (const extra of input.extraTokens ?? []) add(extra);
 
@@ -324,13 +331,13 @@ function embedManifest(
     classification: manifest.classification,
     redacted: manifest.redacted,
     hash: manifest.contentHashFnv1a,
-    sourceSha256: manifest.sourceSha256,
+    sourceFingerprint: manifest.sourceFingerprint,
     exportedAt: manifest.exportedAtIso,
   };
   const summaryValues = [
     summary.classification,
     summary.hash,
-    summary.sourceSha256 ?? '',
+    summary.sourceFingerprint ?? '',
     summary.exportedAt,
   ];
   const tag = `export-manifest:${JSON.stringify(summary)}`;
@@ -350,7 +357,7 @@ function embedManifest(
         manifest.format,
         manifest.fileName,
         manifest.classification,
-        manifest.sourceSha256 ?? '',
+        manifest.sourceFingerprint ?? '',
         manifest.contentHashFnv1a,
         manifest.exportedAtIso,
       ];
@@ -391,7 +398,7 @@ export function prepareTextExport(
         fileName,
         classification: req.policy.classification,
         redacted: false,
-        sourceSha256: req.projectIdentity.sourceSha256,
+        sourceFingerprint: req.projectIdentity.sourceFingerprint,
         contentHashFnv1a: contentHash,
         exportedAtIso: new Date().toISOString(),
       },
@@ -413,7 +420,7 @@ export function prepareTextExport(
     fileName,
     classification: scrubExportTokens(req.policy.classification, req.policy).text,
     redacted: true,
-    sourceSha256: null,
+    sourceFingerprint: null,
     contentHashFnv1a: scrubbedHash,
     exportedAtIso: new Date().toISOString(),
   };
@@ -465,7 +472,7 @@ export function prepareBinaryExport(
       fileName,
       classification: req.policy.classification,
       redacted: false,
-      sourceSha256: req.projectIdentity.sourceSha256,
+      sourceFingerprint: req.projectIdentity.sourceFingerprint,
       contentHashFnv1a: hash,
       exportedAtIso: new Date().toISOString(),
     },
@@ -536,9 +543,9 @@ export function mergePolicy(opts?: DownloadOptions): {
   projectIdentity: ExportProjectIdentity;
 } {
   const active = getActiveExportContext();
-  if (opts && 'sourceSha256' in opts) {
-    const captured = opts.sourceSha256 || null;
-    const current = active.projectIdentity.sourceSha256 || null;
+  if (opts && 'sourceFingerprint' in opts) {
+    const captured = opts.sourceFingerprint || null;
+    const current = active.projectIdentity.sourceFingerprint || null;
     if (captured !== current) {
       throw new CrossProjectExportError();
     }
@@ -558,7 +565,7 @@ export function mergePolicy(opts?: DownloadOptions): {
     },
     projectIdentity: {
       projectName: opts?.projectName ?? active.projectIdentity.projectName,
-      sourceSha256: opts?.sourceSha256 ?? active.projectIdentity.sourceSha256,
+      sourceFingerprint: opts?.sourceFingerprint ?? active.projectIdentity.sourceFingerprint,
     },
   };
 }
@@ -588,12 +595,14 @@ export function downloadTextFile(
     throw err;
   }
   const format = inferExportFormat(filename, opts?.format);
-  if (ctx.policy.redacted && opts?.containsEmbeddedBinary) {
+  if (ctx.policy.redacted && opts?.blockWhenRedacted) {
     return {
       ok: false,
       kind: 'policy',
-      reason: `Redacted ${format.toUpperCase()} workspace export is blocked in fail-closed mode because embedded PDF binaries cannot be proven free of drawing markings.`,
-      hits: [`embedded-binary:${format}`],
+      reason:
+        opts.blockReason ??
+        `Redacted ${format.toUpperCase()} export is blocked in fail-closed mode because the payload contains opaque binary or unmapped raw data that cannot be proven free of drawing markings.`,
+      hits: [`blocked-when-redacted:${format}`],
     };
   }
   const prepared = prepareTextExport(
@@ -616,44 +625,6 @@ export function downloadTextFile(
     redacted: ctx.policy.redacted,
     scrubbedCount: prepared.scrubbedCount,
     manifest: prepared.manifest,
-  };
-}
-
-export function downloadBlobFile(
-  blob: Blob,
-  filename: string,
-  opts?: DownloadOptions,
-): ExportActionResult {
-  let ctx: ReturnType<typeof mergePolicy>;
-  try {
-    ctx = mergePolicy(opts);
-  } catch (err) {
-    if (err instanceof CrossProjectExportError) {
-      return { ok: false, kind: 'cross-project', reason: err.message };
-    }
-    throw err;
-  }
-  const format = inferExportFormat(filename, opts?.format);
-  const bytes = opts?.rawBytes ?? new Uint8Array(0);
-  const gate = prepareBinaryExport(
-    {
-      format,
-      label: filename.replace(/\.[^.]+$/, ''),
-      policy: ctx.policy,
-      projectIdentity: ctx.projectIdentity,
-    },
-    bytes,
-  );
-  if (!gate.ok) {
-    return { ok: false, kind: 'policy', reason: gate.reason, hits: gate.hits };
-  }
-  const finalFilename = ctx.policy.redacted ? gate.fileName : filename;
-  triggerBrowserDownload(blob, finalFilename);
-  return {
-    ok: true,
-    fileName: finalFilename,
-    redacted: ctx.policy.redacted,
-    manifest: gate.manifest,
   };
 }
 

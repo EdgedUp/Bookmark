@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Opt-in pre-commit guard (enable with: npm run hooks:install).
-# Catches orphaned pcb-3d-viewer/assets chunks, unstaged asset deletions
-# (partial `git add`), and stale sw.js / docs/CODE_MAP.md before commit.
+# Verifies the STAGED index directly (not just the working tree) for orphaned
+# pcb-3d-viewer/assets chunks, plus checks sw.js and docs/CODE_MAP.md sync.
 set -eu
 
 unstaged_deletions="$(git diff --name-only --diff-filter=D -- pcb-3d-viewer/assets/)"
@@ -15,6 +15,23 @@ fi
 staged="$(git diff --cached --name-only)"
 case "$staged" in
   *pcb-3d-viewer/*|*pcb-3d-studio/src/*|*ecad-cross-probe/*|*ecad-studio/src/*|*sw.js*|*docs/CODE_MAP.md*)
+    # Check staged index specifically for orphaned pcb-3d-viewer/assets files
+    # so partial `git add` cannot hide unreferenced chunks behind a clean disk.
+    node -e '
+      const { execFileSync } = require("node:child_process");
+      const files = execFileSync("git", ["ls-files", "--", "pcb-3d-viewer/assets"], { encoding: "utf8" })
+        .split(/\r?\n/).filter(Boolean).map((p) => p.split("/").pop());
+      if (files.length === 0) process.exit(0);
+      const html = execFileSync("git", ["show", ":pcb-3d-viewer/index.html"], { encoding: "utf8" });
+      const sw = execFileSync("git", ["show", ":sw.js"], { encoding: "utf8" });
+      const orphans = files.filter((name) => !html.includes(name) && !sw.includes(name));
+      if (orphans.length > 0) {
+        console.error("pre-commit: staged pcb-3d-viewer/assets contains " + orphans.length + " unreferenced file(s):");
+        orphans.slice(0, 20).forEach((f) => console.error("  " + f));
+        console.error("Stage deletions with: git add -A pcb-3d-viewer/assets && npm run sw:sync");
+        process.exit(1);
+      }
+    '
     npm run assets:check
     npm run sw:check
     npm run index:check

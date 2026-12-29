@@ -126,17 +126,17 @@ export const TopToolbar: React.FC = () => {
     audit.reconciliation.totalIssues;
 
   const handleExportJson = () => {
-    const st = useCrossProbeStore.getState();
     const raw = exportWorkspaceJson();
-    const containsEmbeddedBinary = Boolean(st.schematicPdfBytes || st.pbaPdfBytes);
     const res = downloadTextFile(
       raw,
       'ecad-cross-probe-workspace.json',
       'application/json;charset=utf-8',
       {
         format: 'json',
-        containsEmbeddedBinary,
-        sourceSha256: getActiveExportContext().projectIdentity.sourceSha256,
+        blockWhenRedacted: true,
+        blockReason:
+          'Redacted JSON workspace export is blocked in fail-closed mode because embedded PDFs and unmapped rawBomMatrix columns cannot be proven free of drawing/supplier markings.',
+        sourceFingerprint: getActiveExportContext().projectIdentity.sourceFingerprint,
       },
     );
     setExportNotice({
