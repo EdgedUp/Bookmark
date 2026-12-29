@@ -2828,35 +2828,35 @@ export default function App() {
             </Suspense>
           )}
 
-          {/* Batch 2B: dismissible first-run hint */}
-          {hasBoard && !firstRunHintDismissed && (
-            <div
-              data-testid="first-run-hint"
-              data-camera-nav-ignore
-              role="note"
-              className="pointer-events-auto absolute bottom-20 left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/95 px-3 py-1 text-[11px] text-slate-200 shadow-2xl backdrop-blur"
-            >
-              <span className="whitespace-nowrap">
-                Drag orbit · Right-drag pan · Click inspect · Ctrl+K
-              </span>
-              <button
-                type="button"
-                aria-label="Dismiss first-run hint"
-                title="Dismiss hint"
-                onClick={dismissFirstRunHint}
-                className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-
           {/* Bottom-center Viewport Dock & Bare Board preset bar */}
           {hasBoard && (
             <div
               className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col items-center gap-1.5"
               data-camera-nav-ignore
             >
+            {/* Batch 2B: dismissible first-run hint */}
+            {hasBoard && !firstRunHintDismissed && (
+              <div
+                data-testid="first-run-hint"
+                data-camera-nav-ignore
+                role="note"
+                className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/95 px-3 py-1 text-[11px] text-slate-200 shadow-2xl backdrop-blur"
+              >
+                <span className="whitespace-nowrap">
+                  Drag orbit · Right-drag pan · Click inspect · Ctrl+K
+                </span>
+                <button
+                  type="button"
+                  aria-label="Dismiss first-run hint"
+                  title="Dismiss hint"
+                  onClick={dismissFirstRunHint}
+                  className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
               {bareBoard && (
                 <div
                   id="bareBoardPresetBar"

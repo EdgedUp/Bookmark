@@ -270,6 +270,11 @@ describe('Batch 2B chrome / empty / a11y / mobile', () => {
     expect(app).toContain('data-testid="first-run-hint"');
     expect(app).toContain('Drag orbit · Right-drag pan · Click inspect · Ctrl+K');
     expect(app).toContain('dla-pcb3d-first-run-hint-v1');
+    // Hint stacks inside the dock flex-col (no absolute bottom-20
+    // collision with the mode-chip strip above the dock).
+    expect(app).not.toContain('bottom-20 left-1/2');
+    expect(app.indexOf('data-testid="first-run-hint"'))
+      .toBeGreaterThan(app.indexOf('Bottom-center Viewport Dock'));
     const css = src('../index.css');
     expect(css).toContain('prefers-reduced-motion');
     expect(css).toContain(':focus-visible');
@@ -335,6 +340,7 @@ describe('Batch 2C minimap footprints', () => {
     const hud = src('../components/BoardMiniMapHud.tsx');
     expect(hud).toContain('+X→');
     expect(hud).toContain('+Y↑');
+    expect(hud).toContain('x={SVG_W - 3} y={12} textAnchor="end"');
     expect(hud).toContain('mm');
     expect(hud).toContain("themeMode === 'light'");
     expect(hud).toContain('data-testid="minimap-footprint"');
@@ -396,6 +402,7 @@ describe('Batch 2C tall dark connectors', () => {
     expect(text).toContain('new EdgesGeometry(box, 30)');
     expect(text).toContain('edges.dispose()');
     expect(text).toContain('box.dispose()');
+    expect(text).toContain('for (const seg of segments) seg.dispose();');
   });
 
   it('silkscreen labels surfaced once in Ctrl+K', () => {

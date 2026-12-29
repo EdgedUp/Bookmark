@@ -700,10 +700,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:POLARITY_OVERRIDES_STORAGE_KEY, L15:loadPolarityOverrides, L33:savePolarityOverrides, L40:togglePolarityOverride
 ### pcb-3d-studio/src/plugins/models/procedural.worker.ts (101 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1657 lines)
-- L41:resolveModelQuality, L65:sampleArrayPoints, L136:classifyPackage, L507:isTallConnector, L514:hasConnectorPortFace, L528:buildConnectorEdgeGeometry, L623:buildProceduralPackageGeometry
-- L1355:buildFarSimplifiedPackageGeometry, L1386:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1387:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1388:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1440:getProceduralCacheStats, L1445:setProceduralGeometryCacheLimits, L1453:clearProceduralCaches
-- L1463:getOrBuildProceduralGeometry, L1593:registerProceduralModelLoader, L1612:createProceduralModelSource, L1652:yieldToMain
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1659 lines)
+- L41:resolveModelQuality, L65:sampleArrayPoints, L136:classifyPackage, L507:isTallConnector, L514:hasConnectorPortFace, L528:buildConnectorEdgeGeometry, L625:buildProceduralPackageGeometry
+- L1357:buildFarSimplifiedPackageGeometry, L1388:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1389:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1390:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1442:getProceduralCacheStats, L1447:setProceduralGeometryCacheLimits, L1455:clearProceduralCaches
+- L1465:getOrBuildProceduralGeometry, L1595:registerProceduralModelLoader, L1614:createProceduralModelSource, L1654:yieldToMain
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (675 lines)
 - L74:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
@@ -2431,7 +2431,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L293: dismissed queue never resurfaces the legacy banner
 - L303: light-theme selector coverage
 - L304: every used bg-amber/rose-950 opacity has a light override
-### pcb-3d-studio/src/__tests__/uiBatch2.test.ts (408 lines, 28 cases)
+### pcb-3d-studio/src/__tests__/uiBatch2.test.ts (415 lines, 28 cases)
 - L24: Batch 2A BOM display formatters (display only)
 - L25: strips KiCad/ECAD library prefixes to scannable values
 - L43: strips library prefixes to scannable footprints
@@ -2452,14 +2452,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L228: review unstarted: fresh/persisted-empty vs existing state
 - L255: dock single-row, help inside right end, chips overflow
 - L264: mobile inspector bottom sheet + first-run hint + reduced motion
-- L278: touched components have no sub-11px text
-- L302: Batch 2C minimap footprints
-- L322: top 120 largest, sorted by area, rotation applied
-- L334: minimap: axes, dims, theme palettes, throttle, collapse kept
-- L348: Batch 2C tall dark connectors
-- L349: gunmetal matte body, edge lines, recess + indicator, X-Ray safe
-- L383: edge geometry built from EdgesGeometry and disposed properly
-- L401: silkscreen labels surfaced once in Ctrl+K
+- L283: touched components have no sub-11px text
+- L307: Batch 2C minimap footprints
+- L327: top 120 largest, sorted by area, rotation applied
+- L339: minimap: axes, dims, theme palettes, throttle, collapse kept
+- L354: Batch 2C tall dark connectors
+- L355: gunmetal matte body, edge lines, recess + indicator, X-Ray safe
+- L389: edge geometry built from EdgesGeometry and disposed properly
+- L408: silkscreen labels surfaced once in Ctrl+K
 ### pcb-3d-studio/src/__tests__/urlState.test.ts (155 lines, 7 cases)
 - L9: urlState
 - L10: round-trips full shareable view state through URL hash

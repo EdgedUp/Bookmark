@@ -396,7 +396,7 @@ export function BoardMiniMapHud({
         <text x={3} y={SVG_H - 3} fill={palette.axis} fontSize="11" fontFamily="monospace">
           +X→
         </text>
-        <text x={SVG_W - 22} y={12} fill={palette.axis} fontSize="11" fontFamily="monospace">
+        <text x={SVG_W - 3} y={12} textAnchor="end" fill={palette.axis} fontSize="11" fontFamily="monospace">
           +Y↑
         </text>
       </svg>

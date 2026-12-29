@@ -558,7 +558,9 @@ export function buildConnectorEdgeGeometry(
   edges.dispose();
   box.dispose();
   if (!segments.length) return null;
-  return mergeGeometries(segments);
+  const merged = mergeGeometries(segments);
+  for (const seg of segments) seg.dispose();
+  return merged;
 }
 
 function bodyMaterial(spec: PackageSpec): MeshStandardMaterial {
