@@ -150,6 +150,24 @@ board-viewer {
   color: #1e293b !important;
 }
 
+/* Saturated badge/button fills keep true white text in light theme
+   (the blanket .text-white remap above would drop rose-600 to ~3.8:1).
+   Cyan/emerald 600 + white is <4.5:1, so darken those fills a step. */
+:root[data-theme='light'] .bg-rose-600.text-white,
+:root[data-theme='light'] .bg-amber-700.text-white {
+  color: #ffffff !important;
+}
+
+:root[data-theme='light'] .bg-cyan-600.text-white {
+  background-color: #0e7490 !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme='light'] .bg-emerald-600.text-white {
+  background-color: #047857 !important;
+  color: #ffffff !important;
+}
+
 :root[data-theme='light'] .text-slate-400,
 :root[data-theme='light'] .text-slate-500 {
   color: #475569 !important;

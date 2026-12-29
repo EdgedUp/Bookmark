@@ -273,7 +273,6 @@ export function WorkspaceInspector({
       >
         <button
           type="button"
-          role="menuitem"
           data-all-tools-item={tool.id}
           onClick={() => {
             setAllToolsOpen(false);
@@ -516,7 +515,7 @@ export function WorkspaceInspector({
                 ref={allToolsBtnRef}
                 id="allToolsMenuBtn"
                 type="button"
-                aria-haspopup="menu"
+                aria-haspopup="dialog"
                 aria-expanded={allToolsOpen}
                 onClick={() => setAllToolsOpen((v) => !v)}
                 className={`inline-flex min-h-[28px] items-center gap-1 rounded border px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
@@ -569,7 +568,7 @@ export function WorkspaceInspector({
             <div
               ref={popoverRef}
               id="allToolsPopover"
-              role="menu"
+              role="dialog"
               aria-label="All PCB viewer tools"
               className="absolute right-2 top-12 z-40 max-h-[75vh] w-[360px] max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl border border-slate-700 bg-slate-900/95 p-2.5 shadow-2xl backdrop-blur"
             >

@@ -246,3 +246,48 @@ describe('Batch 3A dock popovers + mobile grouping + minimap labels', () => {
     expect(app).toContain('onToggleSilkscreenLabels={handleToggleSilkscreenLabels}');
   });
 });
+
+describe('Batch 3A P1/P2 review fixes', () => {
+  it('moved dock popovers + mobile menus opt back into pointer events', () => {
+    const dock = src('../components/ViewportDock.tsx');
+    // Ancestor in App.tsx is pointer-events-none; every surface moved
+    // out of #viewportDock must re-enable hit-testing or clicks inside
+    // pass through to the viewport (click-outside dismissal).
+    for (const id of ['id="virtualDepopPopover"', 'id="viewportHelpPopover"']) {
+      const idx = dock.indexOf(id);
+      expect(idx).toBeGreaterThan(-1);
+      expect(dock.slice(idx, idx + 400)).toContain('pointer-events-auto');
+    }
+    const menuIdx = dock.indexOf('dock-mobile-${mobileMenu}-menu');
+    expect(menuIdx).toBeGreaterThan(-1);
+    expect(dock.slice(menuIdx, menuIdx + 400)).toContain('pointer-events-auto');
+  });
+
+  it('light theme keeps white text on saturated badge fills', () => {
+    const css = src('../index.css');
+    for (const sel of [
+      ".bg-rose-600.text-white",
+      ".bg-amber-700.text-white",
+      ".bg-cyan-600.text-white",
+      ".bg-emerald-600.text-white",
+    ]) {
+      expect(css).toContain(`:root[data-theme='light'] ${sel}`);
+    }
+    // Cyan/emerald 600 + white is <4.5:1; fills darken one step.
+    expect(css).toContain('background-color: #0e7490 !important');
+    expect(css).toContain('background-color: #047857 !important');
+  });
+
+  it('All Tools is a dialog (filter input + pin toggles), not a menu', () => {
+    const inspector = src('../components/WorkspaceInspector.tsx');
+    const idx = inspector.indexOf('id="allToolsPopover"');
+    expect(inspector.slice(idx, idx + 200)).toContain('role="dialog"');
+    expect(inspector).toContain('aria-haspopup="dialog"');
+    expect(inspector).not.toContain('role="menuitem"');
+  });
+
+  it('toast history marks read for entries arriving while open', () => {
+    const toolbar = src('../components/TopToolbar.tsx');
+    expect(toolbar).toContain('if (historyOpen && unreadHistory > 0) onToastHistoryOpen?.();');
+  });
+});

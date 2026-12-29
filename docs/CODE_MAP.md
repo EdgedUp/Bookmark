@@ -419,7 +419,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L44:SectionPanel
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
-### pcb-3d-studio/src/components/TopToolbar.tsx (695 lines)
+### pcb-3d-studio/src/components/TopToolbar.tsx (700 lines)
 - L83:TopToolbar
 ### pcb-3d-studio/src/components/ViewportDock.tsx (718 lines)
 - L96:ViewportDock
@@ -427,7 +427,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
-### pcb-3d-studio/src/components/WorkspaceInspector.tsx (763 lines)
+### pcb-3d-studio/src/components/WorkspaceInspector.tsx (762 lines)
 - L124:WorkspaceInspector
 ### pcb-3d-studio/src/config/workspaces.ts (250 lines)
 - L24:WORKSPACES, L231:ALL_WORKSPACE_TOOLS, L243:getWorkspaceForTab, L247:getToolMeta
@@ -944,9 +944,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1:"Shared cross-site navigation shell, skip link, and st…", L181:"Standalone Ctrl+K quick switcher", L338:@media print
 ### ecad-studio/src/index.css (147 lines)
 - L32:"Light-mode Aerospace Slate theme override synced with…"
-### pcb-3d-studio/src/index.css (328 lines)
-- L45:"Light-mode Aerospace Slate theme override synced with…", L280:"Essential control borders >= 3:1 on white (was #94a3b…", L293:"Anchored 3D widget styles", L304:"Batch 2B a11y: visible keyboard focus + reduced motio…"
-- L321:"Batch 2B dock: single-row overflow without a visible …"
+### pcb-3d-studio/src/index.css (346 lines)
+- L45:"Light-mode Aerospace Slate theme override synced with…", L298:"Essential control borders >= 3:1 on white (was #94a3b…", L311:"Anchored 3D widget styles", L322:"Batch 2B a11y: visible keyboard focus + reduced motio…"
+- L339:"Batch 2B dock: single-row overflow without a visible …"
 
 ## Test Suites Map
 
@@ -2466,7 +2466,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L355: gunmetal matte body, edge lines, recess + indicator, X-Ray safe
 - L389: edge geometry built from EdgesGeometry and disposed properly
 - L408: silkscreen labels surfaced once in Ctrl+K
-### pcb-3d-studio/src/__tests__/uiBatch3.test.ts (249 lines, 19 cases)
+### pcb-3d-studio/src/__tests__/uiBatch3.test.ts (294 lines, 24 cases)
 - L30: Batch 3A All Tools prefs (recent/pinned/filter)
 - L31: validates stored prefs against known tools, dedupes, caps recent
 - L43: records recent most-first capped at 5 and toggles pins
@@ -2486,6 +2486,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L209: popovers live outside the overflow-x-auto dock
 - L225: mobile View/Display/Tools menus; Clear + What-If stay on bar
 - L240: minimap Labels toggles existing silkscreen state
+- L250: Batch 3A P1/P2 review fixes
+- L251: moved dock popovers + mobile menus opt back into pointer events
+- L266: light theme keeps white text on saturated badge fills
+- L281: All Tools is a dialog (filter input + pin toggles), not a menu
+- L289: toast history marks read for entries arriving while open
 ### pcb-3d-studio/src/__tests__/urlState.test.ts (155 lines, 7 cases)
 - L9: urlState
 - L10: round-trips full shareable view state through URL hash

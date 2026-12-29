@@ -125,6 +125,11 @@ export function TopToolbar({
   const unreadHistory = unreadToastHistoryCount(toastHistory);
   const visibleHistory = filterToastHistory(toastHistory, historyFilter);
   useFocusTrap(historyRef, historyOpen);
+  // Entries arriving while the popover is open are already visible,
+  // so they must not stay unread behind the open panel.
+  useEffect(() => {
+    if (historyOpen && unreadHistory > 0) onToastHistoryOpen?.();
+  }, [historyOpen, unreadHistory, onToastHistoryOpen]);
   const closeHistory = (returnFocus = true) => {
     setHistoryOpen(false);
     if (returnFocus) historyBtnRef.current?.focus();

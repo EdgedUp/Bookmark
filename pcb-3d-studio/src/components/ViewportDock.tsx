@@ -532,7 +532,7 @@ export function ViewportDock({
           id="virtualDepopPopover"
           role="dialog"
           aria-label="Virtually removed components (what-if)"
-          className="absolute bottom-full left-1/2 mb-2 w-72 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-xl border border-rose-800/70 bg-slate-900/95 p-3 text-left text-xs text-slate-200 shadow-2xl backdrop-blur"
+          className="pointer-events-auto absolute bottom-full left-1/2 mb-2 w-72 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-xl border border-rose-800/70 bg-slate-900/95 p-3 text-left text-xs text-slate-200 shadow-2xl backdrop-blur"
         >
           <div className="mb-1 flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-300">
@@ -612,7 +612,7 @@ export function ViewportDock({
           id="viewportHelpPopover"
           role="dialog"
           aria-label="Viewport controls and keyboard shortcuts"
-          className="absolute bottom-full right-0 mb-2 w-72 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-left text-xs text-slate-200 shadow-2xl backdrop-blur"
+          className="pointer-events-auto absolute bottom-full right-0 mb-2 w-72 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-left text-xs text-slate-200 shadow-2xl backdrop-blur"
         >
           <div className="mb-2 flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
@@ -666,7 +666,7 @@ export function ViewportDock({
           role="menu"
           aria-label={`Viewport ${mobileMenu} menu`}
           data-testid={`dock-mobile-${mobileMenu}-menu`}
-          className={`absolute bottom-full z-30 mb-2 w-52 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 text-left shadow-2xl backdrop-blur sm:hidden ${
+          className={`pointer-events-auto absolute bottom-full z-30 mb-2 w-52 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 text-left shadow-2xl backdrop-blur sm:hidden ${
             mobileMenu === 'view' ? 'left-0' : mobileMenu === 'display' ? 'left-1/2 -translate-x-1/2' : 'right-0'
           }`}
         >
