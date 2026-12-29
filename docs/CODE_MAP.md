@@ -391,35 +391,35 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4126 lines)
-- L280:App
+### pcb-3d-studio/src/App.tsx (4200 lines)
+- L281:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
 - L62:AppearancePanel
 ### pcb-3d-studio/src/components/AppGlobalOverlays.tsx (236 lines)
 - L51:AppGlobalOverlays
-### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (264 lines)
-- L29:BoardMiniMapHud
+### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (406 lines)
+- L24:selectTopFootprints, L125:BoardMiniMapHud
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
 - L39:BoardStatsPanel
 ### pcb-3d-studio/src/components/ConformancePanel.tsx (328 lines)
 - L29:ConformancePanel
-### pcb-3d-studio/src/components/ElementDetailsCard.tsx (155 lines)
-- L17:ElementDetailsCard
+### pcb-3d-studio/src/components/ElementDetailsCard.tsx (220 lines)
+- L29:ElementDetailsCard
 ### pcb-3d-studio/src/components/FeaturesPanel.tsx (141 lines)
 - L15:FeaturesPanel
 ### pcb-3d-studio/src/components/FileProtocolNotice.tsx (30 lines)
 - L3:FileProtocolNotice
-### pcb-3d-studio/src/components/HoverIsolatedViews.tsx (139 lines)
-- L17:PanelFallback, L34:MeasurePinBanner, L78:HoverSelectionCard, L135:MeasurePanelWithHover
+### pcb-3d-studio/src/components/HoverIsolatedViews.tsx (161 lines)
+- L17:PanelFallback, L34:MeasurePinBanner, L78:HoverSelectionCard, L157:MeasurePanelWithHover
 ### pcb-3d-studio/src/components/LayerVisibilityPanel.tsx (151 lines)
 - L23:LayerVisibilityPanel
 ### pcb-3d-studio/src/components/SectionPanel.tsx (300 lines)
 - L44:SectionPanel
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
-### pcb-3d-studio/src/components/TopToolbar.tsx (510 lines)
+### pcb-3d-studio/src/components/TopToolbar.tsx (535 lines)
 - L69:TopToolbar
 ### pcb-3d-studio/src/components/ViewportDock.tsx (593 lines)
 - L95:ViewportDock
@@ -427,8 +427,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
-### pcb-3d-studio/src/components/WorkspaceInspector.tsx (613 lines)
-- L127:WorkspaceInspector
+### pcb-3d-studio/src/components/WorkspaceInspector.tsx (662 lines)
+- L113:WorkspaceInspector
 ### pcb-3d-studio/src/config/workspaces.ts (250 lines)
 - L24:WORKSPACES, L231:ALL_WORKSPACE_TOOLS, L243:getWorkspaceForTab, L247:getToolMeta
 ### pcb-3d-studio/src/core/analysisCache.ts (190 lines)
@@ -505,10 +505,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L90:warmBoardAnalyses, L146:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCinematicTour.ts (69 lines)
 - L13:useCinematicTour
-### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (167 lines)
+### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (181 lines)
 - L38:useCommandPaletteEntries
-### pcb-3d-studio/src/hooks/useExportActions.ts (202 lines)
-- L37:useExportActions
+### pcb-3d-studio/src/hooks/useExportActions.ts (205 lines)
+- L39:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
 ### pcb-3d-studio/src/hooks/useHighlightControls.ts (153 lines)
@@ -545,14 +545,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:AssemblyGuidePanel
 ### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (136 lines)
 - L30:buildAssemblyGroups, L95:loadAssemblyState, L108:saveAssemblyState, L117:serializeAssemblyChecklistCsv
-### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (564 lines)
-- L36:BomCrossProbePanel
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (688 lines)
+- L43:BomCrossProbePanel
 ### pcb-3d-studio/src/plugins/bom/bomExport.ts (139 lines)
 - L26:serializeBomCsv, L49:exportBomCsv, L56:buildExcelSpreadsheetXml, L99:exportBomExcel, L105:serializeMeasurementsCsv
 ### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (163 lines)
 - L5:parseDelimitedText, L81:mergeExternalBomTable, L141:parseExternalBomFile, L154:collectAttributeColumns
-### pcb-3d-studio/src/plugins/bom/bomUtils.ts (50 lines)
-- L5:expandRefDesList, L47:isPopulatedValue
+### pcb-3d-studio/src/plugins/bom/bomUtils.ts (199 lines)
+- L5:expandRefDesList, L47:isPopulatedValue, L117:formatBomDisplayPart, L167:formatBomDisplayPackage
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (125 lines)
 - L41:compareTeamcenterBom
 ### pcb-3d-studio/src/plugins/bom/virtualDepop.ts (228 lines)
@@ -565,7 +565,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:WHATIF_SCENARIO_KIND, L16:WHATIF_SCENARIO_SCHEMA_VERSION, L17:WHATIF_SCENARIO_MAX_BYTES, L18:WHATIF_SCENARIO_MAX_REMOVED, L19:WHATIF_SCENARIO_NAME_MAX, L20:WHATIF_SCENARIO_NOTE_MAX, L23:SCENARIO_EXPORT_REDACTED_MESSAGE
 - L26:SCENARIO_IMPORT_REDACTED_MESSAGE, L51:sanitizeScenarioText, L68:buildWhatIfScenario, L95:serializeWhatIfScenario, L113:parseWhatIfScenario, L223:resolveScenarioComponents, L252:formatScenarioRefDesList
 - L262:classifyScenarioBoard, L275:attemptScenarioExport, L293:resolveScenarioImportGate, L320:scenarioLoadedSummary
-### pcb-3d-studio/src/plugins/bom/WhatIfScenarioControls.tsx (136 lines)
+### pcb-3d-studio/src/plugins/bom/WhatIfScenarioControls.tsx (137 lines)
 - L13:WhatIfScenarioControls
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
@@ -700,10 +700,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:POLARITY_OVERRIDES_STORAGE_KEY, L15:loadPolarityOverrides, L33:savePolarityOverrides, L40:togglePolarityOverride
 ### pcb-3d-studio/src/plugins/models/procedural.worker.ts (101 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1542 lines)
-- L38:resolveModelQuality, L62:sampleArrayPoints, L133:classifyPackage, L555:buildProceduralPackageGeometry, L1240:buildFarSimplifiedPackageGeometry, L1271:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1272:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES
-- L1273:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1325:getProceduralCacheStats, L1330:setProceduralGeometryCacheLimits, L1338:clearProceduralCaches, L1348:getOrBuildProceduralGeometry, L1478:registerProceduralModelLoader, L1497:createProceduralModelSource
-- L1537:yieldToMain
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1657 lines)
+- L41:resolveModelQuality, L65:sampleArrayPoints, L136:classifyPackage, L507:isTallConnector, L514:hasConnectorPortFace, L528:buildConnectorEdgeGeometry, L623:buildProceduralPackageGeometry
+- L1355:buildFarSimplifiedPackageGeometry, L1386:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1387:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1388:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1440:getProceduralCacheStats, L1445:setProceduralGeometryCacheLimits, L1453:clearProceduralCaches
+- L1463:getOrBuildProceduralGeometry, L1593:registerProceduralModelLoader, L1612:createProceduralModelSource, L1652:yieldToMain
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (675 lines)
 - L74:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
@@ -746,13 +746,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/presentation/visuals.ts (527 lines)
 - L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L48:rethemeSvg, L78:placeholderSvg, L101:stackupSvg, L162:ARTWORK_ELEMENT_CAP, L188:layerArtworkSvg
 - L257:densitySvg, L313:outlineSvg, L397:graphSvg, L446:barChartSvg, L484:drcMapSvg
-### pcb-3d-studio/src/plugins/review/review.ts (1743 lines)
+### pcb-3d-studio/src/plugins/review/review.ts (1776 lines)
 - L24:REVIEW_SCHEMA_VERSION, L25:REVIEW_STORAGE_PREFIX, L347:normalizeSeverity, L361:normalizeCategory, L383:sanitizeEvidence, L404:fingerprintFinding, L410:findDuplicateFindings
 - L435:instantiateChecklist, L457:createReviewSession, L498:updateMetadata, L513:applyChecklistTemplate, L536:updateChecklistItem, L570:checklistProgress, L585:FINDING_TRANSITIONS
 - L593:canTransitionFinding, L597:nextRid, L627:addFinding, L704:transitionFinding, L738:updateFinding, L760:addFindingComment, L778:addFindingAttachment
 - L804:isFindingOverdue, L823:ingestAutoFindings, L877:decideAutoFinding, L937:normalizeEcoChangeType, L952:fingerprintEcoChange, L964:addEcoChanges, L1018:updateEcoMetadata
 - L1031:removeEcoChange, L1045:addRedline, L1067:updateRedlineStatus, L1112:analyzeEcoImpact, L1156:recordApproval, L1184:updateGateConfig, L1217:evaluateGate
-- L1296:computeMetrics, L1326:computeReadiness, L1427:sanitizeReviewSession, L1633:reviewStorageKey, L1637:saveReviewSession
+- L1296:computeMetrics, L1334:isReviewStarted, L1359:computeReadiness, L1460:sanitizeReviewSession, L1666:reviewStorageKey
 ### pcb-3d-studio/src/plugins/review/reviewFreeze.ts (143 lines)
 - L8:reviewUid, L14:nowIso, L18:audit, L22:touch, L31:canonicalStringify, L40:snapshotPayload, L46:fnv1a64Hex
 - L59:freezeSnapshotSync, L74:freezeSnapshot, L95:verifyFrozenSnapshot, L115:verifyFrozenSnapshotAsync
@@ -760,8 +760,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:buildAutoFindings, L144:buildEcoChanges
 ### pcb-3d-studio/src/plugins/review/reviewMergeRedact.ts (240 lines)
 - L70:mergeReviewSessions, L186:redactSession
-### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1436 lines)
-- L120:ReviewPanel
+### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1467 lines)
+- L121:ReviewPanel
 ### pcb-3d-studio/src/plugins/review/ReviewPanelHelpers.tsx (79 lines)
 - L9:severityCls, L18:statusCls, L31:Badge, L39:Bar, L49:downloadText, L53:loadOrCreateReviewSession
 ### pcb-3d-studio/src/plugins/review/reviewReports.ts (385 lines)
@@ -871,8 +871,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:buildStackupModel
 ### pcb-3d-studio/src/state/hoverCoalesce.ts (142 lines)
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
-### pcb-3d-studio/src/state/viewerStore.ts (683 lines)
-- L36:asBoardKey, L43:computeSha256Hex, L284:DEFAULT_APPEARANCE, L344:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (695 lines)
+- L36:asBoardKey, L43:computeSha256Hex, L284:DEFAULT_APPEARANCE, L295:drawerOpenOnLoad, L352:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
 - L3:ACTIVE_BOM_STORAGE_KEY, L32:escapeCsvCell, L50:serializePcbBomToCsv, L69:saveActiveProjectBom, L88:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/asyncTask.ts (86 lines)
@@ -889,6 +889,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L440:clearCrossProbeHandoff, L467:buildCrossProbeNavigation, L541:readCrossProbeInbound, L604:consumeCrossProbeHandoff, L640:evaluateCrossProbeInbound
 ### pcb-3d-studio/src/utils/devicePixelRatio.ts (15 lines)
 - L12:getDevicePixelRatio
+### pcb-3d-studio/src/utils/drawerWidth.ts (71 lines)
+- L11:DRAWER_WIDTH_KEY, L12:DRAWER_COMPACT_WIDTH, L13:DRAWER_EXPANDED_WIDTH, L14:DRAWER_MIN_WIDTH, L15:DRAWER_MAX_WIDTH, L17:clampDrawerWidth, L23:toggledDrawerWidth
+- L28:isDrawerExpanded, L36:effectiveDrawerWidth, L52:loadDrawerWidth, L63:saveDrawerWidth
 ### pcb-3d-studio/src/utils/exportGateway.ts (490 lines)
 - L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L230:scanExportForLeaks, L264:sanitizeExportStem
 - L345:scrubExportTokens, L379:prepareTextExport, L453:prepareBinaryExport
@@ -935,8 +938,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1:"Shared cross-site navigation shell, skip link, and st…", L181:"Standalone Ctrl+K quick switcher", L338:@media print
 ### ecad-studio/src/index.css (147 lines)
 - L32:"Light-mode Aerospace Slate theme override synced with…"
-### pcb-3d-studio/src/index.css (303 lines)
-- L45:"Light-mode Aerospace Slate theme override synced with…", L280:"Essential control borders >= 3:1 on white (was #94a3b…", L293:"Anchored 3D widget styles"
+### pcb-3d-studio/src/index.css (328 lines)
+- L45:"Light-mode Aerospace Slate theme override synced with…", L280:"Essential control borders >= 3:1 on white (was #94a3b…", L293:"Anchored 3D widget styles", L304:"Batch 2B a11y: visible keyboard focus + reduced motio…"
+- L321:"Batch 2B dock: single-row overflow without a visible …"
 
 ## Test Suites Map
 
@@ -2427,6 +2431,35 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L293: dismissed queue never resurfaces the legacy banner
 - L303: light-theme selector coverage
 - L304: every used bg-amber/rose-950 opacity has a light override
+### pcb-3d-studio/src/__tests__/uiBatch2.test.ts (408 lines, 28 cases)
+- L24: Batch 2A BOM display formatters (display only)
+- L25: strips KiCad/ECAD library prefixes to scannable values
+- L43: strips library prefixes to scannable footprints
+- L54: never mangles real MPNs containing colon or underscore
+- L70: export keeps raw part/package (formatter is display-only)
+- L87: BOM panel: icon actions, DNP badge, menus, accordion, raw tooltip
+- L118: Batch 2A drawer expand/compact + persist/clamp
+- L119: toggles 392 <-> 540 and clamps drag widths
+- L129: persists under dla-pcb3d-drawer-width-v1; 58vw clamp does not overwrite
+- L148: inspector header exposes the toggle and keeps drag-resize + 58vw
+- L157: Batch 2A ElementDetailsCard selected-only actions
+- L158: actions render only in the !isHovered block
+- L179: Batch 2B chrome / empty / a11y / mobile
+- L180: Design Checks label replaces DFM/ERC, engine detail in description
+- L190: single adaptive ECAD button; boardName visible on desktop
+- L202: no Local/Offline pill: share hash carries board identifiers
+- L219: drawer closed pre-load; auto-open >640, closed <=640
+- L228: review unstarted: fresh/persisted-empty vs existing state
+- L255: dock single-row, help inside right end, chips overflow
+- L264: mobile inspector bottom sheet + first-run hint + reduced motion
+- L278: touched components have no sub-11px text
+- L302: Batch 2C minimap footprints
+- L322: top 120 largest, sorted by area, rotation applied
+- L334: minimap: axes, dims, theme palettes, throttle, collapse kept
+- L348: Batch 2C tall dark connectors
+- L349: gunmetal matte body, edge lines, recess + indicator, X-Ray safe
+- L383: edge geometry built from EdgesGeometry and disposed properly
+- L401: silkscreen labels surfaced once in Ctrl+K
 ### pcb-3d-studio/src/__tests__/urlState.test.ts (155 lines, 7 cases)
 - L9: urlState
 - L10: round-trips full shareable view state through URL hash

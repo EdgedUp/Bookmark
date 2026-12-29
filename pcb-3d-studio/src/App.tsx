@@ -44,6 +44,7 @@ import {
   Box,
   FolderOpen,
   Upload,
+  X,
 } from 'lucide-react';
 import type { PendingFindingDraft } from './plugins/review/ReviewPanel';
 import type {
@@ -327,6 +328,20 @@ export default function App() {
   );
   const [themeMode, setThemeMode] = useState<PcbThemeMode>(() => applyPcbTheme());
   const [dragActive, setDragActive] = useState(false);
+  // Batch 2B first-run hint (dismissible, persisted).
+  const [firstRunHintDismissed, setFirstRunHintDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('dla-pcb3d-first-run-hint-v1') === 'dismissed';
+    } catch {
+      return false;
+    }
+  });
+  const dismissFirstRunHint = useCallback(() => {
+    setFirstRunHintDismissed(true);
+    try {
+      window.localStorage.setItem('dla-pcb3d-first-run-hint-v1', 'dismissed');
+    } catch { /* file:// or private browsing */ }
+  }, []);
   const modelOutcomesRef = useRef(new Map<string, ComponentModelOutcome>());
   const modelDiagnosticsTimerRef = useRef<number | null>(null);
   const [modelDiagnosticsVersion, setModelDiagnosticsVersion] = useState(0);
@@ -1757,6 +1772,7 @@ export default function App() {
     showToast,
     removedComponentIds: effectiveRemovedIds,
     jumperCount: virtualJumpers.length,
+    scenarioName: activeScenarioName,
   });
 
   const handleCopyCoords = useCallback(
@@ -2623,32 +2639,32 @@ export default function App() {
                       title={sample.description}
                     >
                       {sample.name}{' '}
-                      <span className="font-mono text-[10px] text-cyan-400">{sample.format}</span>
+                      <span className="font-mono text-[11px] text-cyan-400">{sample.format}</span>
                     </button>
                   ))}
                 </div>
                 <div className="mt-5 grid grid-cols-2 gap-2 border-t border-slate-800 pt-4 text-left sm:grid-cols-4">
                   <div className="rounded-lg bg-slate-950/60 p-2">
                     <div className="text-[11px] font-semibold text-cyan-300">Explore</div>
-                    <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                    <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
                       Parts, layers, stackup &amp; 3D models
                     </div>
                   </div>
                   <div className="rounded-lg bg-slate-950/60 p-2">
                     <div className="text-[11px] font-semibold text-cyan-300">Signals</div>
-                    <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                    <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
                       Power trees, net paths &amp; impedance
                     </div>
                   </div>
                   <div className="rounded-lg bg-slate-950/60 p-2">
                     <div className="text-[11px] font-semibold text-cyan-300">Verify</div>
-                    <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
-                      DFM/ERC rules, measure &amp; rev diff
+                    <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
+                      Design Checks, measure &amp; rev diff
                     </div>
                   </div>
                   <div className="rounded-lg bg-slate-950/60 p-2">
                     <div className="text-[11px] font-semibold text-cyan-300">Review</div>
-                    <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                    <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
                       Sign-off, 3D pins &amp; slide decks
                     </div>
                   </div>
@@ -2764,6 +2780,40 @@ export default function App() {
             onFocus={focusElement}
             highlightNet={highlightNet}
             onCopyCoords={handleCopyCoords}
+            selectedRefDes={state.selectedComponentId
+              ? (state.bomRows.find((r) => r.id === state.selectedComponentId)?.refDes ?? null)
+              : null}
+            selectedManuallyRemoved={Boolean(
+              state.selectedComponentId && depopRemovedIds.has(state.selectedComponentId),
+            )}
+            selectedInRework={Boolean(
+              state.selectedComponentId && reworkDnpIds.has(state.selectedComponentId),
+            )}
+            onToggleSelectedRemove={state.selectedComponentId ? () => {
+              const id = state.selectedComponentId!;
+              const row = state.bomRows.find((r) => r.id === id);
+              const wasRemoved = depopRemovedIds.has(id);
+              depopControls.toggle(id);
+              if (wasRemoved) {
+                showToast(reworkDnpSyncOn && reworkDnpIds.has(id)
+                  ? `${row?.refDes ?? id} manual removal restored — still removed via Rework DNP sync.`
+                  : `${row?.refDes ?? id} restored.`);
+              } else if (depopControls.onRemovalToast) {
+                depopControls.onRemovalToast(
+                  `${row?.refDes ?? id} virtually removed (what-if); bare pads remain visible.`,
+                  id,
+                );
+              } else {
+                showToast(`${row?.refDes ?? id} virtually removed (what-if); bare pads remain visible.`);
+              }
+            } : undefined}
+            onPromoteSelectedToRework={state.selectedComponentId
+              ? () => promoteDepopToRework(state.selectedComponentId!)
+              : undefined}
+            crossProbeLabel={crossProbeOutbound
+              ? (state.redactionEnabled ? '' : crossProbeOutbound.label)
+              : null}
+            onOpenCrossProbe={crossProbeOutbound ? handleOpenInEcadCrossProbe : undefined}
           />
 
           {/* Live Split-Curtain Compare (Bare vs. Assembled) */}
@@ -2776,6 +2826,29 @@ export default function App() {
                 onClose={() => setSplitCompareUrl(null)}
               />
             </Suspense>
+          )}
+
+          {/* Batch 2B: dismissible first-run hint */}
+          {hasBoard && !firstRunHintDismissed && (
+            <div
+              data-testid="first-run-hint"
+              data-camera-nav-ignore
+              role="note"
+              className="pointer-events-auto absolute bottom-20 left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/95 px-3 py-1 text-[11px] text-slate-200 shadow-2xl backdrop-blur"
+            >
+              <span className="whitespace-nowrap">
+                Drag orbit · Right-drag pan · Click inspect · Ctrl+K
+              </span>
+              <button
+                type="button"
+                aria-label="Dismiss first-run hint"
+                title="Dismiss hint"
+                onClick={dismissFirstRunHint}
+                className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           )}
 
           {/* Bottom-center Viewport Dock & Bare Board preset bar */}
@@ -3205,6 +3278,7 @@ export default function App() {
 
           <BoardMiniMapHud
             visible={hasBoard}
+            themeMode={themeMode}
             boardBounds={
               viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
             }

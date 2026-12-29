@@ -1323,6 +1323,39 @@ export interface Readiness {
   factors: string[];
 }
 
+/**
+ * Batch 2B: has this review actually started? A fresh session is
+ * auto-created (and autosaved) with a pending general checklist, so
+ * mere persistence does NOT count as started. Any answered checklist
+ * item, finding, auto-queue entry, ECO change/redline, approval,
+ * freeze, or filled metadata counts — including in a persisted /
+ * imported session.
+ */
+export function isReviewStarted(session: ReviewSession): boolean {
+  if (session.findings.length > 0) return true;
+  // Pending auto-queue entries are system-generated on panel open;
+  // they do not mean the user started the review. A decided
+  // (accepted/dismissed) auto item does.
+  if (session.autoQueue.some((q) => q.status !== 'pending')) return true;
+  if (session.eco.changes.length > 0 || session.eco.redlines.length > 0) return true;
+  if (session.eco.number.trim() || session.eco.title.trim()) return true;
+  if (session.approvals.length > 0) return true;
+  if (session.frozen) return true;
+  const m = session.metadata;
+  if (m.revision.trim() || m.reviewer.trim() || m.purpose.trim()) return true;
+  if (m.disposition !== 'pending') return true;
+  if (session.checklist.some((c) =>
+    c.status !== 'pending' || c.comment.trim() || c.owner.trim()
+    || c.due.trim() || c.evidence.length > 0)) return true;
+  // Activity beyond creation (template applied counts only when it
+  // added a non-default template; the default general checklist is
+  // part of a fresh session).
+  if (session.templateIds.some((t) => t !== 'general')) return true;
+  if (session.activity.some((a) =>
+    a.action !== 'session-created' && a.action !== 'auto-findings-ingested')) return true;
+  return false;
+}
+
 export function computeReadiness(session: ReviewSession): Readiness {
   const m = computeMetrics(session);
   const factors: string[] = [];

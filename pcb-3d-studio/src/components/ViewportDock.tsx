@@ -190,7 +190,7 @@ export function ViewportDock({
     capModeChips(modeChips);
 
   const baseBtn =
-    'inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors';
+    'inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-full px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:px-2';
   const inactiveBtn = 'text-slate-200 hover:bg-slate-800 hover:text-white';
 
   return (
@@ -200,14 +200,14 @@ export function ViewportDock({
           id="viewportModeChips"
           role="group"
           aria-label="Active viewport modes"
-          className="pointer-events-auto flex max-w-[92vw] flex-wrap items-center justify-center gap-1"
+          className="dock-scroll pointer-events-auto flex max-w-[96vw] flex-nowrap items-center justify-start gap-1 overflow-x-auto sm:justify-center"
         >
           {visibleChips.map((chip) => (
             <span
               key={chip.id}
               data-mode-chip={chip.id}
               title={chip.title}
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium shadow ${
+              className={`inline-flex items-center gap-1 min-h-[28px] shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium shadow ${
                 chip.id === 'whatif'
                   ? 'border-rose-600 bg-rose-950/90 text-rose-100'
                   : chip.id === 'dnp-sync' || chip.id === 'jumper-sync'
@@ -218,7 +218,7 @@ export function ViewportDock({
               {chip.id === 'whatif' ? (
                 <button
                   type="button"
-                  className="font-medium"
+                  className="min-h-[28px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                   title={chip.title}
                   onClick={openDepop}
                 >
@@ -232,7 +232,7 @@ export function ViewportDock({
                   type="button"
                   aria-label={`Turn off ${chip.label}`}
                   title={chip.title}
-                  className="rounded-full px-0.5 leading-none hover:bg-slate-700/70"
+                  className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-full px-0.5 leading-none hover:bg-slate-700/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                   onClick={() => onModeChipDismiss(chip.id)}
                 >
                   ✕
@@ -244,7 +244,7 @@ export function ViewportDock({
             <span
               data-mode-chip="overflow"
               title={overflowChips.map((c) => c.label).join(', ')}
-              className="inline-flex items-center rounded-full border border-slate-600 bg-slate-900/95 px-2 py-0.5 text-[10px] font-medium text-slate-100 shadow"
+              className="inline-flex min-h-[28px] shrink-0 items-center rounded-full border border-slate-600 bg-slate-900/95 px-2 py-0.5 text-[11px] font-medium text-slate-100 shadow"
             >
               +{overflowChips.length} more
             </span>
@@ -256,7 +256,7 @@ export function ViewportDock({
       role="toolbar"
       aria-label="3D viewport controls"
       data-camera-nav-ignore
-      className="pointer-events-auto relative flex flex-wrap items-center justify-center gap-0.5 rounded-full border border-slate-700/80 bg-slate-900/90 px-2 py-1 text-[11px] text-slate-200 shadow-2xl backdrop-blur"
+      className="dock-scroll pointer-events-auto relative flex max-w-[96vw] flex-nowrap items-center justify-start gap-0.5 overflow-x-auto rounded-full border border-slate-700/80 bg-slate-900/90 px-1.5 py-1 text-[11px] text-slate-200 shadow-2xl backdrop-blur sm:justify-center sm:px-2"
     >
       {/* Group 1: Camera */}
       <button
@@ -430,7 +430,7 @@ export function ViewportDock({
             <RotateCcw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Clear</span>
             {activeVisualCount > 0 && (
-              <span className="ml-0.5 rounded-full bg-rose-600 px-1.5 text-[9px] font-bold leading-4 text-white">
+              <span className="ml-0.5 rounded-full bg-rose-600 px-1.5 text-[11px] font-bold leading-4 text-white">
                 {activeVisualCount}
               </span>
             )}
@@ -445,7 +445,7 @@ export function ViewportDock({
         aria-haspopup="dialog"
         aria-label="Controls and shortcuts"
         onClick={toggleHelp}
-        className={`${baseBtn} ${
+        className={`${baseBtn} ml-auto ${
           helpOpen ? 'bg-slate-800 text-cyan-300' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
         }`}
         title="Mouse controls & keyboard shortcuts"
@@ -459,19 +459,19 @@ export function ViewportDock({
           id="virtualDepopPopover"
           role="dialog"
           aria-label="Virtually removed components (what-if)"
-          className="absolute bottom-full left-1/2 mb-2 w-72 -translate-x-1/2 rounded-xl border border-rose-800/70 bg-slate-900/95 p-3 text-left text-xs text-slate-200 shadow-2xl backdrop-blur"
+          className="absolute bottom-full left-1/2 mb-2 w-72 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-xl border border-rose-800/70 bg-slate-900/95 p-3 text-left text-xs text-slate-200 shadow-2xl backdrop-blur"
         >
           <div className="mb-1 flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-300">
               What-If: {depopItems.length} removed
             </span>
             <button type="button" aria-label="Close what-if popover"
-              className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               onClick={() => setDepopOpen(false)}>
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <p className="mb-2 text-[10px] text-slate-400">
+          <p className="mb-2 text-[11px] text-slate-400">
             Bodies hidden; pads/copper intact. Clear does not restore these.
           </p>
           <div className="max-h-48 space-y-1 overflow-y-auto">
@@ -482,7 +482,7 @@ export function ViewportDock({
                   {item.inRework && (
                     <span
                       data-testid="depop-in-rework-badge"
-                      className="rounded-full border border-amber-600/60 bg-amber-950/60 px-1 py-px text-[9px] font-medium text-amber-200 no-underline"
+                      className="rounded-full border border-amber-600/60 bg-amber-950/60 px-1 py-px text-[11px] font-medium text-amber-200 no-underline"
                       title="An active remove-component mod in Rework covers this part"
                     >
                       also in Rework
@@ -490,20 +490,20 @@ export function ViewportDock({
                   )}
                 </span>
                 <span className="flex gap-1">
-                  <button type="button" className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
+                  <button type="button" className="min-h-[28px] rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                     onClick={() => onDepopFocus?.(item.id)}>Focus</button>
                   {item.manual !== false && onDepopPromoteToRework && (
                     <button type="button" data-testid="depop-promote-rework-btn"
-                      className="rounded border border-amber-700/60 bg-amber-950/50 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-900/60"
-                      title={`Promote ${item.refDes} to a Rework DNP (remove-component) mod; manual removal is kept`}
+                      className="min-h-[28px] rounded border border-amber-700/60 bg-amber-950/50 px-1.5 py-0.5 text-[11px] text-amber-200 hover:bg-amber-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                      title={`Promote ${item.refDes} to a Rework DNP (Do Not Populate / remove-component) mod; manual removal is kept`}
                       onClick={() => onDepopPromoteToRework(item.id)}>Rework DNP</button>
                   )}
                   {item.manual !== false ? (
-                    <button type="button" className="rounded border border-emerald-700/60 bg-emerald-950/50 px-1.5 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-900/60"
+                    <button type="button" className="min-h-[28px] rounded border border-emerald-700/60 bg-emerald-950/50 px-1.5 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                       onClick={() => onDepopRestore?.(item.id)}>Restore</button>
                   ) : (
-                    <span className="px-1 py-0.5 text-[10px] text-slate-400"
-                      title="Removed by Rework DNP sync — turn sync off in the Rework panel to restore">
+                    <span className="px-1 py-0.5 text-[11px] text-slate-400"
+                      title="Removed by Rework DNP (Do Not Populate) sync — turn sync off in the Rework panel to restore">
                       via Rework sync
                     </span>
                   )}
@@ -513,10 +513,10 @@ export function ViewportDock({
           </div>
           <div className="mt-2 flex gap-1 border-t border-slate-800 pt-2">
             <button type="button" disabled={!depopCanUndo}
-              className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700 disabled:opacity-40"
+              className="min-h-[28px] rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               onClick={() => onDepopUndo?.()}>Undo</button>
             <button type="button"
-              className="rounded border border-emerald-700/60 bg-emerald-950/50 px-2 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-900/60"
+              className="min-h-[28px] rounded border border-emerald-700/60 bg-emerald-950/50 px-2 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               title="Restore manual removals (Rework DNP sync removals stay until sync is turned off)"
               onClick={() => onDepopRestoreAll?.()}>
               Restore all
@@ -539,7 +539,7 @@ export function ViewportDock({
           id="viewportHelpPopover"
           role="dialog"
           aria-label="Viewport controls and keyboard shortcuts"
-          className="absolute bottom-full right-0 mb-2 w-72 rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-left text-xs text-slate-200 shadow-2xl backdrop-blur"
+          className="absolute bottom-full right-0 mb-2 w-72 max-w-[calc(100vw-1rem)] rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-left text-xs text-slate-200 shadow-2xl backdrop-blur"
         >
           <div className="mb-2 flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
@@ -548,7 +548,7 @@ export function ViewportDock({
             <button
               type="button"
               onClick={() => setHelpOpen(false)}
-              className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               aria-label="Close controls help"
             >
               <X className="h-3.5 w-3.5" />
@@ -556,7 +556,7 @@ export function ViewportDock({
           </div>
           <div className="space-y-2.5">
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Mouse
               </div>
               <div className="space-y-1">
@@ -569,13 +569,13 @@ export function ViewportDock({
               </div>
             </div>
             <div className="border-t border-slate-800 pt-2">
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Keyboard
               </div>
               <div className="space-y-1">
                 {SHORTCUTS.map(([key, desc]) => (
                   <div key={key} className="flex items-center justify-between gap-2 text-[11px]">
-                    <kbd className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
+                    <kbd className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-200">
                       {key}
                     </kbd>
                     <span className="text-slate-400">{desc}</span>

@@ -108,9 +108,9 @@ export const WORKSPACES: WorkspaceDef[] = [
     tools: [
       {
         id: 'drc',
-        label: 'DFM / ERC',
-        shortLabel: 'DFM / ERC',
-        description: 'Check clearance, annular ring, trace width & component overlap',
+        label: 'Design Checks',
+        shortLabel: 'Design Checks',
+        description: 'DFM/ERC engine: clearance, annular ring, trace width & component overlap',
         keywords: 'drc dfm erc clearance annular ring trace width overlap checks',
         workspaceId: 'verify',
       },

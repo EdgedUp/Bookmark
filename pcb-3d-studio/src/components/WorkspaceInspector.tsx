@@ -17,6 +17,8 @@ import {
   ArrowLeft,
   PanelRightClose,
   PanelRightOpen,
+  ChevronsLeftRight,
+  ChevronsRightLeft,
   Presentation,
   Ruler,
   ShieldCheck,
@@ -38,6 +40,16 @@ import {
   resolveWorkspaceTab,
   shouldHandleToolBack,
 } from '../utils/toolNavigation';
+import {
+  DRAWER_COMPACT_WIDTH,
+  DRAWER_MAX_WIDTH,
+  DRAWER_MIN_WIDTH,
+  clampDrawerWidth,
+  isDrawerExpanded,
+  loadDrawerWidth,
+  saveDrawerWidth,
+  toggledDrawerWidth,
+} from '../utils/drawerWidth';
 
 export interface WorkspaceBadges {
   drcErrors?: number;
@@ -94,32 +106,6 @@ const TOOL_ICONS: Record<PluginTabId, typeof Table2> = {
   performance: Gauge,
 };
 
-const DRAWER_WIDTH_KEY = 'dla-pcb3d-drawer-width-v1';
-const DEFAULT_DRAWER_WIDTH = 392;
-const MIN_DRAWER_WIDTH = 320;
-const MAX_DRAWER_WIDTH = 640;
-
-function clampDrawerWidth(w: number): number {
-  return Math.max(MIN_DRAWER_WIDTH, Math.min(MAX_DRAWER_WIDTH, Math.round(w)));
-}
-
-function loadDrawerWidth(): number {
-  try {
-    const raw = window.localStorage.getItem(DRAWER_WIDTH_KEY);
-    if (raw) {
-      const parsed = Number(raw);
-      if (Number.isFinite(parsed)) return clampDrawerWidth(parsed);
-    }
-  } catch { /* file:// or private browsing */ }
-  return DEFAULT_DRAWER_WIDTH;
-}
-
-function saveDrawerWidth(w: number): void {
-  try {
-    window.localStorage.setItem(DRAWER_WIDTH_KEY, String(clampDrawerWidth(w)));
-  } catch { /* file:// or private browsing */ }
-}
-
 function formatBadgeCount(n: number): string {
   return n > 99 ? '99+' : String(n);
 }
@@ -133,6 +119,29 @@ export function WorkspaceInspector({
   children,
 }: WorkspaceInspectorProps) {
   const [allToolsOpen, setAllToolsOpen] = useState(false);
+  // Mobile (<=640px): inspector is a dismissible bottom sheet.
+  const [isMobile, setIsMobile] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth <= 640,
+  );
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth <= 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  // Bottom sheet: move focus in on open; Esc dismisses.
+  useEffect(() => {
+    if (!isMobile || !sidebarOpen) return;
+    drawerRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onToggleSidebar(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isMobile, sidebarOpen, onToggleSidebar]);
   const [drawerWidth, setDrawerWidth] = useState<number>(loadDrawerWidth);
   const drawerWidthRef = useRef<number>(drawerWidth);
   drawerWidthRef.current = drawerWidth;
@@ -219,7 +228,7 @@ export function WorkspaceInspector({
       return (
         <span
           data-testid="rail-explore-removals-badge"
-          className="absolute right-1 top-1 min-w-[16px] rounded-full bg-rose-600 px-1 text-center font-mono text-[9px] font-semibold leading-4 text-white"
+          className="absolute right-1 top-1 min-w-[16px] rounded-full bg-rose-600 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white"
           title={`${badges.exploreRemovals} virtually removed part${badges.exploreRemovals === 1 ? '' : 's'} (what-if)`}
         >
           {formatBadgeCount(badges.exploreRemovals)}
@@ -235,7 +244,7 @@ export function WorkspaceInspector({
       return (
         <span
           data-testid="rail-rework-badge"
-          className={`absolute right-1 top-1 min-w-[16px] rounded-full bg-amber-700 px-1 text-center font-mono text-[9px] font-semibold leading-4 text-white ${
+          className={`absolute right-1 top-1 min-w-[16px] rounded-full bg-amber-700 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white ${
             syncNote ? 'ring-2 ring-amber-300/80' : ''
           }`}
           title={`${badges.reworkMods ?? 0} active Rework mod${(badges.reworkMods ?? 0) === 1 ? '' : 's'}${syncNote ? ` · ${syncNote}` : ''}`}
@@ -248,7 +257,7 @@ export function WorkspaceInspector({
       if (badges.drcErrors && badges.drcErrors > 0) {
         return (
           <span
-            className="absolute right-1 top-1 min-w-[16px] rounded-full bg-rose-600 px-1 text-center font-mono text-[9px] font-semibold leading-4 text-white"
+            className="absolute right-1 top-1 min-w-[16px] rounded-full bg-rose-600 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white"
             title={`${badges.drcErrors} DRC error${badges.drcErrors === 1 ? '' : 's'}`}
           >
             {formatBadgeCount(badges.drcErrors)}
@@ -258,7 +267,7 @@ export function WorkspaceInspector({
       if (badges.drcWarnings && badges.drcWarnings > 0) {
         return (
           <span
-            className="absolute right-1 top-1 min-w-[16px] rounded-full bg-amber-700 px-1 text-center font-mono text-[9px] font-semibold leading-4 text-white"
+            className="absolute right-1 top-1 min-w-[16px] rounded-full bg-amber-700 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white"
             title={`${badges.drcWarnings} DRC warning${badges.drcWarnings === 1 ? '' : 's'}`}
           >
             {formatBadgeCount(badges.drcWarnings)}
@@ -269,7 +278,7 @@ export function WorkspaceInspector({
     if (wsId === 'signals' && badges.highlightedNets && badges.highlightedNets > 0) {
       return (
         <span
-          className="absolute right-1 top-1 min-w-[16px] rounded-full bg-cyan-600 px-1 text-center font-mono text-[9px] font-semibold leading-4 text-white"
+          className="absolute right-1 top-1 min-w-[16px] rounded-full bg-cyan-600 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white"
           title={`${badges.highlightedNets} highlighted net${badges.highlightedNets === 1 ? '' : 's'}`}
         >
           {formatBadgeCount(badges.highlightedNets)}
@@ -279,7 +288,7 @@ export function WorkspaceInspector({
     if (wsId === 'review' && badges.openPins && badges.openPins > 0) {
       return (
         <span
-          className="absolute right-1 top-1 min-w-[16px] rounded-full bg-emerald-600 px-1 text-center font-mono text-[9px] font-semibold leading-4 text-white"
+          className="absolute right-1 top-1 min-w-[16px] rounded-full bg-emerald-600 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white"
           title={`${badges.openPins} open 3D pin${badges.openPins === 1 ? '' : 's'}`}
         >
           {formatBadgeCount(badges.openPins)}
@@ -311,27 +320,43 @@ export function WorkspaceInspector({
 
   return (
     <div className="flex h-full shrink-0">
-      {/* Contextual Inspector Drawer */}
+      {/* Mobile bottom-sheet backdrop */}
+      {isMobile && sidebarOpen && (
+        <button
+          type="button"
+          data-testid="inspector-sheet-backdrop"
+          aria-label="Close inspector panel"
+          onClick={() => onToggleSidebar(false)}
+          className="fixed inset-0 z-40 bg-slate-950/60"
+        />
+      )}
+      {/* Contextual Inspector Drawer (bottom sheet on mobile) */}
       {sidebarOpen && (
         <aside
           ref={drawerRef}
+          tabIndex={isMobile ? -1 : undefined}
+          role={isMobile ? 'dialog' : undefined}
+          aria-modal={isMobile ? true : undefined}
           aria-label={`${activeWorkspace.label} inspector panel`}
-          style={{ width: `${drawerWidth}px` }}
-          className="relative flex max-w-[calc(100vw-60px)] shrink-0 flex-col border-l border-slate-800 bg-slate-950 sm:max-w-[58vw]"
+          style={isMobile ? undefined : { width: `${drawerWidth}px` }}
+          className={isMobile
+            ? 'fixed inset-x-0 bottom-0 z-50 flex h-[62vh] w-full flex-col rounded-t-2xl border-t border-slate-700 bg-slate-950 shadow-2xl focus:outline-none'
+            : 'relative flex max-w-[calc(100vw-60px)] shrink-0 flex-col border-l border-slate-800 bg-slate-950 sm:max-w-[58vw]'}
         >
+          {!isMobile && (
           <div
             id="inspectorResizeHandle"
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize inspector drawer"
-            aria-valuemin={MIN_DRAWER_WIDTH}
-            aria-valuemax={MAX_DRAWER_WIDTH}
+            aria-valuemin={DRAWER_MIN_WIDTH}
+            aria-valuemax={DRAWER_MAX_WIDTH}
             aria-valuenow={drawerWidth}
             tabIndex={0}
             onPointerDown={handleResizePointerDown}
             onDoubleClick={() => {
-              setDrawerWidth(DEFAULT_DRAWER_WIDTH);
-              saveDrawerWidth(DEFAULT_DRAWER_WIDTH);
+              setDrawerWidth(DRAWER_COMPACT_WIDTH);
+              saveDrawerWidth(DRAWER_COMPACT_WIDTH);
             }}
             onKeyDown={(e) => {
               if (e.key === 'ArrowLeft') {
@@ -349,6 +374,7 @@ export function WorkspaceInspector({
             title="Drag to resize drawer (double-click to reset)"
             className="absolute -left-1 bottom-0 top-0 z-30 w-2 cursor-col-resize hover:bg-cyan-500/40 focus:bg-cyan-500/60 focus:outline-none transition-colors"
           />
+          )}
           {/* Drawer Header */}
           <div className="flex items-start justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-2">
             <div className="min-w-0 flex-1">
@@ -356,7 +382,7 @@ export function WorkspaceInspector({
                 <span className="text-xs font-semibold tracking-tight text-slate-100">
                   {activeWorkspace.label}
                 </span>
-                <span className="text-[10px] font-medium text-slate-500">·</span>
+                <span className="text-[11px] font-medium text-slate-500">·</span>
                 <span className="truncate text-[11px] font-medium text-cyan-300">
                   {activeTool.label}
                 </span>
@@ -371,7 +397,7 @@ export function WorkspaceInspector({
                 type="button"
                 disabled={!prevTool}
                 onClick={goBackTool}
-                className="inline-flex items-center rounded border border-slate-700 bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-slate-100 disabled:opacity-35 transition-colors"
+                className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded border border-slate-700 bg-slate-800 p-1 text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 hover:bg-slate-700 hover:text-slate-100 disabled:opacity-35 transition-colors"
                 title={prevTool
                   ? `Back to ${prevTool.label} (Alt+← in drawer)`
                   : 'No previous tool'}
@@ -386,7 +412,7 @@ export function WorkspaceInspector({
                 aria-haspopup="menu"
                 aria-expanded={allToolsOpen}
                 onClick={() => setAllToolsOpen((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 text-[10px] font-medium transition-colors ${
+                className={`inline-flex min-h-[28px] items-center gap-1 rounded border px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                   allToolsOpen
                     ? 'border-cyan-500 bg-cyan-950/60 text-cyan-200'
                     : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-slate-100'
@@ -396,10 +422,33 @@ export function WorkspaceInspector({
                 <LayoutGrid className="h-3 w-3" />
                 <span>All Tools</span>
               </button>
+              {!isMobile && (
+              <button
+                type="button"
+                data-testid="drawer-expand-toggle"
+                aria-pressed={isDrawerExpanded(drawerWidth)}
+                onClick={() => {
+                  const next = toggledDrawerWidth(drawerWidth);
+                  setDrawerWidth(next);
+                  saveDrawerWidth(next);
+                }}
+                className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded border border-slate-700 bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                title={isDrawerExpanded(drawerWidth)
+                  ? 'Compact drawer (392px)'
+                  : 'Expand drawer (540px)'}
+                aria-label={isDrawerExpanded(drawerWidth)
+                  ? 'Compact inspector drawer'
+                  : 'Expand inspector drawer'}
+              >
+                {isDrawerExpanded(drawerWidth)
+                  ? <ChevronsRightLeft className="h-3.5 w-3.5" />
+                  : <ChevronsLeftRight className="h-3.5 w-3.5" />}
+              </button>
+              )}
               <button
                 type="button"
                 onClick={() => onToggleSidebar(false)}
-                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition-colors"
+                className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                 title="Collapse inspector drawer"
                 aria-label="Collapse inspector drawer"
               >
@@ -421,16 +470,16 @@ export function WorkspaceInspector({
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
                   All Tools
                 </span>
-                <span className="text-[10px] text-slate-400">Keys 1–{WORKSPACES.length} switch workspaces</span>
+                <span className="text-[11px] text-slate-400">Keys 1–{WORKSPACES.length} switch workspaces</span>
               </div>
               <div className="space-y-2.5">
                 {WORKSPACES.map((ws) => (
                   <div key={ws.id}>
                     <div className="mb-1 flex items-center justify-between px-1.5">
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
                         {ws.label}
                       </span>
-                      <span className="text-[10px] text-slate-400">{ws.subtitle}</span>
+                      <span className="text-[11px] text-slate-400">{ws.subtitle}</span>
                     </div>
                     <div className="space-y-0.5">
                       {ws.tools.map((tool) => {
@@ -446,7 +495,7 @@ export function WorkspaceInspector({
                               setAllToolsOpen(false);
                               onSelectTab(tool.id);
                             }}
-                            className={`flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                            className={`flex min-h-[28px] w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                               isActive
                                 ? 'bg-cyan-950/60 text-cyan-200'
                                 : 'text-slate-200 hover:bg-slate-800'
@@ -472,7 +521,7 @@ export function WorkspaceInspector({
                                   />
                                 ))}
                               </div>
-                              <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                              <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
                                 {tool.description}
                               </div>
                             </div>
@@ -505,7 +554,7 @@ export function WorkspaceInspector({
                   aria-selected={active}
                   onClick={() => onSelectTab(tool.id)}
                   title={tool.description}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                  className={`flex min-h-[28px] shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                     active
                       ? 'border-slate-700 bg-slate-800 text-cyan-300 shadow-sm'
                       : 'border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
@@ -541,7 +590,7 @@ export function WorkspaceInspector({
               aria-pressed={isCurrent}
               onClick={() => handleWorkspaceClick(ws.id)}
               title={`${ws.label}: ${ws.subtitle} (${ws.shortcutDigit})`}
-              className={`relative flex w-full flex-col items-center gap-1 px-1 py-2 text-[10px] font-medium transition-colors ${
+              className={`relative flex min-h-[28px] w-full flex-col items-center gap-1 px-1 py-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 ${
                 isCurrent
                   ? 'bg-slate-800/80 text-cyan-300'
                   : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-100'
@@ -573,7 +622,7 @@ export function WorkspaceInspector({
                 aria-pressed={isCurrent}
                 onClick={() => handleWorkspaceClick(ws.id)}
                 title={`${ws.label}: ${ws.subtitle} (${ws.shortcutDigit})`}
-                className={`relative flex w-full flex-col items-center gap-1 px-1 py-2 text-[10px] font-medium transition-colors ${
+                className={`relative flex min-h-[28px] w-full flex-col items-center gap-1 px-1 py-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 ${
                   isCurrent
                     ? 'bg-slate-800/80 text-cyan-300'
                     : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-100'
@@ -595,7 +644,7 @@ export function WorkspaceInspector({
             id="toggleSidebarBtn"
             type="button"
             onClick={() => onToggleSidebar(!sidebarOpen)}
-            className="flex w-full flex-col items-center gap-1 px-1 py-2 text-[10px] font-medium text-slate-400 hover:bg-slate-800/50 hover:text-slate-100 transition-colors"
+            className="flex min-h-[28px] w-full flex-col items-center gap-1 px-1 py-2 text-[11px] font-medium text-slate-400 hover:bg-slate-800/50 hover:text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
             title={sidebarOpen ? 'Collapse inspector drawer' : 'Expand inspector drawer'}
             aria-label={sidebarOpen ? 'Collapse inspector drawer' : 'Expand inspector drawer'}
           >

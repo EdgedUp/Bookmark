@@ -212,14 +212,14 @@ export function DrcPanel({
       id="drcPanel"
       tabIndex={0}
       onKeyDown={handlePanelKeyDown}
-      aria-label="DFM and ERC checks. Press J or K to step violations, L to isolate layer, S to slice."
+      aria-label="Design Checks (DFM/ERC engine). Press J or K to step violations, L to isolate layer, S to slice."
       className="flex h-full flex-col overflow-hidden text-xs focus:outline-none"
     >
       <div className="space-y-2 border-b border-slate-800 p-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5 font-semibold text-cyan-300">
             <ShieldCheck className="h-3.5 w-3.5" />
-            <span>DFM / ERC Lite (Worker)</span>
+            <span title="Design Checks run the DFM/ERC lite engine in a worker: clearance, annular ring, trace width, edge, overlap & single-pin nets">Design Checks</span>
           </div>
           <button
             id="runDrcBtn"
@@ -333,7 +333,7 @@ export function DrcPanel({
 
         {!hasGeometry && (
           <div className="rounded border border-amber-500/40 bg-amber-950/20 px-2 py-1 text-[10px] text-amber-200">
-            Load an IPC-2581 XML/CVG file to run geometric DFM/ERC checks.
+            Load an IPC-2581 XML/CVG file to run Design Checks (geometric DFM/ERC).
           </div>
         )}
       </div>

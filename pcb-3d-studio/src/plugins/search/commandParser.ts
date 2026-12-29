@@ -89,7 +89,7 @@ export const SUPER_QUERY_TEMPLATES: readonly SuperQuerySuggestion[] = [
   { syntax: '>slice x 50%', description: 'Cross-section clipping plane: >slice x|y|z 0-100% [flip] or off', badge: 'VIEW' },
   { syntax: '>labels on', description: '3D silkscreen RefDes projection: on | off | toggle', badge: '3D' },
   { syntax: '>procedural on', description: 'Procedural 3D IC/passive packages: on | off | toggle', badge: '3D' },
-  { syntax: '>drc', description: 'Open DFM/ERC checks tab and run worker checks', badge: 'DFM' },
+  { syntax: '>drc', description: 'Open Design Checks tab and run DFM/ERC worker checks', badge: 'CHECK' },
   { syntax: '>assembly', description: 'Open Assembly & Soldering Guide mode', badge: 'ASM' },
   { syntax: '>view iso', description: 'Set camera preset: top | bottom | iso | fit', badge: 'VIEW' },
   { syntax: '>xray toggle', description: 'Set X-Ray mode: on | off | toggle', badge: 'MODE' },

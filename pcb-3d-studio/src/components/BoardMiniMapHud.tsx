@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Compass, Minimize2 } from 'lucide-react';
 import type { WorldBounds } from '@boardui/viewer';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
@@ -8,8 +8,104 @@ export interface MiniMapCameraPose {
   target: [number, number, number];
 }
 
+export interface MiniMapFootprint {
+  refDes: string;
+  /** Board-mm polygon corners (top view). */
+  pointsMm: Array<{ x: number; y: number }>;
+  areaMm2: number;
+}
+
+/**
+ * Top-N largest component footprints for the mini-map (Batch 2C).
+ * Footprint size from the package outline/assembly bounds, falling
+ * back to the component's pad bounding box. Corners are transformed
+ * by placement rotation/mirror into board mm.
+ */
+export function selectTopFootprints(
+  ipcGeometry: IpcBoardGeometry | null,
+  limit = 120,
+): MiniMapFootprint[] {
+  if (!ipcGeometry?.components?.length) return [];
+  const pkgByName = new Map(
+    (ipcGeometry.packages ?? []).map((pkg) => [pkg.name, pkg]),
+  );
+  let padBoxByRef: Map<string, { minX: number; minY: number; maxX: number; maxY: number }> | null = null;
+  const padBox = (refDes: string) => {
+    if (!padBoxByRef) {
+      padBoxByRef = new Map();
+      for (const pad of ipcGeometry.pads ?? []) {
+        if (!pad.componentRef) continue;
+        const hw = Math.max(pad.widthMm, pad.diameterMm) / 2;
+        const hh = Math.max(pad.heightMm, pad.diameterMm) / 2;
+        const cur = padBoxByRef.get(pad.componentRef);
+        if (!cur) {
+          padBoxByRef.set(pad.componentRef, {
+            minX: pad.x - hw, minY: pad.y - hh, maxX: pad.x + hw, maxY: pad.y + hh,
+          });
+        } else {
+          cur.minX = Math.min(cur.minX, pad.x - hw);
+          cur.minY = Math.min(cur.minY, pad.y - hh);
+          cur.maxX = Math.max(cur.maxX, pad.x + hw);
+          cur.maxY = Math.max(cur.maxY, pad.y + hh);
+        }
+      }
+    }
+    return padBoxByRef.get(refDes) ?? null;
+  };
+  const out: MiniMapFootprint[] = [];
+  for (const comp of ipcGeometry.components) {
+    const pkg = pkgByName.get(comp.packageRef);
+    const bounds = pkg?.outlineBoundsMm ?? pkg?.assemblyBoundsMm ?? null;
+    let local: Array<{ x: number; y: number }> | null = null;
+    let area = 0;
+    if (bounds) {
+      const w = bounds.maxX - bounds.minX;
+      const h = bounds.maxY - bounds.minY;
+      if (w > 0 && h > 0) {
+        area = w * h;
+        local = [
+          { x: bounds.minX, y: bounds.minY }, { x: bounds.maxX, y: bounds.minY },
+          { x: bounds.maxX, y: bounds.maxY }, { x: bounds.minX, y: bounds.maxY },
+        ];
+      }
+    }
+    if (!local) {
+      const box = padBox(comp.refDes);
+      if (!box) continue;
+      const w = box.maxX - box.minX;
+      const h = box.maxY - box.minY;
+      if (w <= 0 || h <= 0) continue;
+      area = w * h;
+      // Pad boxes are already in board coordinates.
+      out.push({
+        refDes: comp.refDes,
+        areaMm2: area,
+        pointsMm: [
+          { x: box.minX, y: box.minY }, { x: box.maxX, y: box.minY },
+          { x: box.maxX, y: box.maxY }, { x: box.minX, y: box.maxY },
+        ],
+      });
+      continue;
+    }
+    const rad = ((comp.rotationDeg ?? 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const pointsMm = local.map((pt) => {
+      const mx = comp.mirror ? -pt.x : pt.x;
+      return {
+        x: comp.x + cos * mx - sin * pt.y,
+        y: comp.y + sin * mx + cos * pt.y,
+      };
+    });
+    out.push({ refDes: comp.refDes, areaMm2: area, pointsMm });
+  }
+  out.sort((a, b) => b.areaMm2 - a.areaMm2);
+  return out.slice(0, Math.max(0, limit));
+}
+
 export interface BoardMiniMapHudProps {
   visible: boolean;
+  themeMode?: 'dark' | 'light';
   boardBounds: WorldBounds | null;
   ipcGeometry: IpcBoardGeometry | null;
   getCameraPose: () => MiniMapCameraPose | null;
@@ -28,6 +124,7 @@ const PAD = 8;
  */
 export function BoardMiniMapHud({
   visible,
+  themeMode = 'dark',
   boardBounds,
   ipcGeometry,
   getCameraPose,
@@ -39,19 +136,33 @@ export function BoardMiniMapHud({
   const [pose, setPose] = useState<MiniMapCameraPose | null>(null);
   const [dragging, setDragging] = useState(false);
 
+  // Redraw throttle: sample at 5 Hz and only commit a new pose when
+  // it actually moved, so orbiting does not re-render every frame.
   useEffect(() => {
     if (!visible || collapsed) return;
     const sample = () => {
       try {
-        setPose(getCameraPose());
+        const next = getCameraPose();
+        setPose((prev) => {
+          if (!prev || !next) return next;
+          const moved = [...prev.position, ...prev.target].some(
+            (v, i) => Math.abs(v - [...next.position, ...next.target][i]) > 1e-4,
+          );
+          return moved ? next : prev;
+        });
       } catch {
         setPose(null);
       }
     };
     sample();
-    const id = window.setInterval(sample, 220);
+    const id = window.setInterval(sample, 200);
     return () => window.clearInterval(id);
   }, [visible, collapsed, getCameraPose]);
+
+  const footprints = useMemo(
+    () => selectTopFootprints(ipcGeometry, 120),
+    [ipcGeometry],
+  );
 
   if (!visible || !boardBounds) return null;
 
@@ -71,6 +182,18 @@ export function BoardMiniMapHud({
     x: offX + (wx - minX) * scale,
     y: offY + (wz - minZ) * scale,
   });
+
+  const palette = themeMode === 'light'
+    ? {
+        bg: '#f8fafc', board: '#e2e8f0', outline: '#0284c7',
+        footprintFill: '#cbd5e1', footprintStroke: '#64748b',
+        axis: '#475569', target: '#0369a1', targetCore: '#f8fafc',
+      }
+    : {
+        bg: '#020617', board: '#0f172a', outline: '#38bdf8',
+        footprintFill: '#1e293b', footprintStroke: '#475569',
+        axis: '#64748b', target: '#22d3ee', targetCore: '#020617',
+      };
 
   const panFromClient = (svgEl: SVGSVGElement, clientX: number, clientY: number) => {
     const rect = svgEl.getBoundingClientRect();
@@ -120,7 +243,7 @@ export function BoardMiniMapHud({
         data-testid="board-minimap-toggle"
         data-camera-nav-ignore
         onClick={() => setCollapsed(false)}
-        className="absolute bottom-3 left-3 z-20 inline-flex items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900/90 px-2 py-1 text-[10px] font-medium text-slate-200 shadow-lg backdrop-blur hover:border-cyan-500/60"
+        className="absolute bottom-3 left-3 z-20 inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900/90 px-2 py-1 text-[11px] font-medium text-slate-200 shadow-lg backdrop-blur hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         title="Show board orientation mini-map"
       >
         <Compass className="h-3 w-3 text-cyan-400" />
@@ -135,28 +258,29 @@ export function BoardMiniMapHud({
       data-camera-nav-ignore
       className="absolute bottom-3 left-3 z-20 overflow-hidden rounded-lg border border-slate-700/80 bg-slate-950/90 shadow-xl backdrop-blur"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-2 py-1 text-[9px] font-semibold uppercase tracking-wide text-slate-300">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-300">
         <span className="inline-flex items-center gap-1">
-          <Compass className="h-2.5 w-2.5 text-cyan-400" />
+          <Compass className="h-3.5 w-3.5 text-cyan-400" />
           <span className={isTop ? 'text-cyan-300' : 'text-amber-300'}>{isTop ? 'TOP' : 'BOT'}</span>
         </span>
-        <span className="font-mono text-[9px] font-normal text-slate-500">
+        <span className="font-mono text-[11px] font-normal text-slate-400">
           {Math.round(spanX * 1000)}×{Math.round(spanZ * 1000)} mm
         </span>
         <button
           type="button"
           onClick={() => setCollapsed(true)}
           aria-label="Collapse mini-map"
-          className="text-slate-400 hover:text-slate-200"
+          className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-slate-400 hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
-          <Minimize2 className="h-2.5 w-2.5" />
+          <Minimize2 className="h-3.5 w-3.5" />
         </button>
       </div>
       <svg
         width={SVG_W}
         height={SVG_H}
         viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-        className={`block select-none bg-slate-950 ${dragging ? 'cursor-grabbing' : 'cursor-crosshair'}`}
+        style={{ backgroundColor: palette.bg }}
+        className={`block select-none ${dragging ? 'cursor-grabbing' : 'cursor-crosshair'}`}
         role="img"
         aria-label="Board orientation mini-map. Click or drag to pan camera target."
         onPointerDown={(e) => {
@@ -179,8 +303,8 @@ export function BoardMiniMapHud({
         {outlinePoly ? (
           <polygon
             points={outlinePoly}
-            fill="#0f172a"
-            stroke="#38bdf8"
+            fill={palette.board}
+            stroke={palette.outline}
             strokeOpacity={0.75}
             strokeWidth={1.2}
           />
@@ -191,12 +315,30 @@ export function BoardMiniMapHud({
             width={drawW}
             height={drawH}
             rx={2}
-            fill="#0f172a"
-            stroke="#38bdf8"
+            fill={palette.board}
+            stroke={palette.outline}
             strokeOpacity={0.75}
             strokeWidth={1.2}
           />
         )}
+        {footprints.map((fp) => (
+          <polygon
+            key={fp.refDes}
+            data-testid="minimap-footprint"
+            points={fp.pointsMm
+              .map((pt) => {
+                const svgPt = toSvg(pt.x / 1000, -pt.y / 1000);
+                return `${svgPt.x.toFixed(1)},${svgPt.y.toFixed(1)}`;
+              })
+              .join(' ')}
+            fill={palette.footprintFill}
+            fillOpacity={0.85}
+            stroke={palette.footprintStroke}
+            strokeWidth={0.6}
+          >
+            <title>{fp.refDes}</title>
+          </polygon>
+        ))}
         {clampedTarget && fovBoxW > 0 && fovBoxW < drawW * 1.15 && (
           <rect
             data-testid="minimap-fov-box"
@@ -245,16 +387,16 @@ export function BoardMiniMapHud({
           </g>
         )}
         {clampedTarget && (
-          <g stroke="#22d3ee" strokeWidth={1.2}>
+          <g stroke={palette.target} strokeWidth={1.2}>
             <line x1={clampedTarget.x - 6} y1={clampedTarget.y} x2={clampedTarget.x + 6} y2={clampedTarget.y} />
             <line x1={clampedTarget.x} y1={clampedTarget.y - 6} x2={clampedTarget.x} y2={clampedTarget.y + 6} />
-            <circle cx={clampedTarget.x} cy={clampedTarget.y} r={2.2} fill="#020617" />
+            <circle cx={clampedTarget.x} cy={clampedTarget.y} r={2.2} fill={palette.targetCore} />
           </g>
         )}
-        <text x={4} y={SVG_H - 3} fill="#475569" fontSize="7" fontFamily="monospace">
+        <text x={3} y={SVG_H - 3} fill={palette.axis} fontSize="11" fontFamily="monospace">
           +X→
         </text>
-        <text x={SVG_W - 14} y={9} fill="#475569" fontSize="7" fontFamily="monospace">
+        <text x={SVG_W - 22} y={12} fill={palette.axis} fontSize="11" fontFamily="monospace">
           +Y↑
         </text>
       </svg>

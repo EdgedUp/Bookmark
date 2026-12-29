@@ -64,6 +64,20 @@ export function useCommandPaletteEntries({
       { id: 'act:bottom', kind: 'action', title: 'Camera: Bottom View', subtitle: 'Shortcut: B', badge: 'VIEW', searchText: 'camera bottom view', execute: () => viewerRef.current?.setView('bottom') },
       { id: 'act:iso', kind: 'action', title: 'Camera: Isometric View', subtitle: 'Shortcut: I', badge: 'VIEW', searchText: 'camera iso isometric', execute: () => viewerRef.current?.setView('iso') },
       { id: 'act:xray', kind: 'action', title: 'Toggle X-Ray Mode', subtitle: 'Shortcut: X', badge: 'MODE', searchText: 'xray translucent', execute: () => useViewerStore.getState().setXray(!useViewerStore.getState().xray) },
+      {
+        id: 'act:silkscreen-labels',
+        kind: 'action',
+        title: 'Toggle Silkscreen Labels',
+        subtitle: `3D RefDes labels · currently ${useViewerStore.getState().silkscreenLabelsVisible ? 'on' : 'off'}`,
+        badge: 'VIEW',
+        searchText: 'silkscreen labels refdes projection toggle',
+        execute: () => {
+          const store = useViewerStore.getState();
+          const next = !store.silkscreenLabelsVisible;
+          store.setSilkscreenLabelsVisible(next);
+          viewerRef.current?.setSilkscreenLabelsVisible(next);
+        },
+      },
       { id: 'act:bare-board', kind: 'action', title: 'Toggle Bare Board View (Hide Components)', subtitle: 'Shortcut: Shift+B', badge: 'VIEW', searchText: 'bare board hide remove components pads vias', execute: handleToggleBareBoard },
       {
         id: 'act:polarity-audit',
@@ -102,7 +116,7 @@ export function useCommandPaletteEntries({
       { id: 'act:share-url', kind: 'action', title: 'Copy Shareable View URL', subtitle: 'Serializes camera, nets, layers & finish', badge: 'SHARE', searchText: 'copy share link url hash', execute: () => { void handleShareView(); } },
       { id: 'act:finish-panel', kind: 'action', title: 'Open Finish & Realism Panel', subtitle: 'Solder mask, ENIG/HASL pads, silkscreen & inspection presets', badge: 'PBR', searchText: 'finish realism solder mask enig hasl explode presets lighting', execute: () => { const s = useViewerStore.getState(); s.setSectionOpen(false); s.setAppearanceOpen(true); } },
       { id: 'act:section-panel', kind: 'action', title: 'Open Section & Explode Panel', subtitle: 'Layer explode & cross-section clipping plane', badge: 'VIEW', searchText: 'section explode slice clipping plane', execute: () => { const s = useViewerStore.getState(); s.setAppearanceOpen(false); s.setSectionOpen(true); } },
-      { id: 'act:drc', kind: 'action', title: 'Run DFM/ERC Checks (Worker)', subtitle: 'Verify · Annular ring, trace clearance, edge, single-pin', badge: 'VERIFY', searchText: 'drc dfm erc checks worker verify', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('drc'); if (s.ipcGeometry) { void import('../plugins/drc/drcEngine').then(({ DRC_PRESETS }) => handleRunDrc(DRC_PRESETS.standard.config)); } } },
+      { id: 'act:drc', kind: 'action', title: 'Run Design Checks (Worker)', subtitle: 'Verify · DFM/ERC engine: annular ring, trace clearance, edge, single-pin', badge: 'VERIFY', searchText: 'drc dfm erc checks worker verify', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('drc'); if (s.ipcGeometry) { void import('../plugins/drc/drcEngine').then(({ DRC_PRESETS }) => handleRunDrc(DRC_PRESETS.standard.config)); } } },
       { id: 'act:assembly', kind: 'action', title: 'Open Assembly & Soldering Guide', subtitle: 'Review · Step-by-step pulsing placement checklist', badge: 'REVIEW', searchText: 'assembly soldering guide pulse review', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('assembly'); s.setAssemblyMode(true); } },
       ...ALL_WORKSPACE_TOOLS.filter((t) => t.id !== 'drc' && t.id !== 'assembly' && t.id !== 'measure').map((tool) => {
         const ws = getWorkspaceForTab(tool.id);

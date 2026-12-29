@@ -41,9 +41,10 @@ export function WhatIfScenarioControls({
 
   if (!onSave && !onLoadFile && !onRequestLoad) return null;
   const inputCls = 'min-w-0 flex-1 rounded border border-slate-700 bg-slate-950/70 '
-    + 'px-1.5 py-0.5 text-[11px] text-slate-100 placeholder:text-slate-500';
-  const btnCls = 'rounded border border-slate-700 bg-slate-800 px-2 py-0.5 '
-    + 'text-[11px] hover:bg-slate-700';
+    + 'min-h-[28px] px-1.5 py-0.5 text-[12px] text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 placeholder:text-slate-500';
+  const btnCls = 'min-h-[28px] rounded border border-slate-700 bg-slate-800 px-2 py-0.5 '
+    + 'text-[12px] hover:bg-slate-700 focus-visible:outline-none '
+    + 'focus-visible:ring-2 focus-visible:ring-cyan-400';
   return (
     <div
       className="w-full space-y-1 border-t border-slate-800 pt-1.5"
@@ -51,7 +52,7 @@ export function WhatIfScenarioControls({
     >
       {activeName && (
         <div
-          className="truncate text-[10px] font-medium text-rose-200"
+          className="truncate text-[11px] font-medium text-rose-200"
           data-testid="whatif-scenario-active-name"
           title={`Active What-If scenario: ${activeName}`}
         >
@@ -126,7 +127,7 @@ export function WhatIfScenarioControls({
           </>
         )}
       </div>
-      <p className="text-[10px] text-slate-500">
+      <p className="text-[11px] text-slate-400">
         Rework mods are not embedded; sync toggles apply to mods already
         on the board. Undo restores removals only, not toggles.
       </p>

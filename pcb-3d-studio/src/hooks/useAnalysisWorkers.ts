@@ -76,7 +76,7 @@ export function useAnalysisWorkers({
     (config: DrcRuleConfig) => {
       const s = useViewerStore.getState();
       if (!s.ipcGeometry) {
-        showToast('Load an IPC-2581 XML/CVG board to run DFM/ERC checks.');
+        showToast('Load an IPC-2581 XML/CVG board to run Design Checks.');
         return;
       }
       const reqId = ++drcReqIdRef.current;
@@ -92,7 +92,7 @@ export function useAnalysisWorkers({
               st.setDrcRunning(false);
               st.setDrcReport(report);
               showToast(
-                `DFM/ERC done in ${report.elapsedMs} ms (${report.errorCount} err, ${report.warningCount} warn)${reason ? ' [main thread]' : ''}`,
+                `Design Checks done in ${report.elapsedMs} ms (${report.errorCount} err, ${report.warningCount} warn)${reason ? ' [main thread]' : ''}`,
               );
             })
             .catch((err) => {
@@ -118,7 +118,7 @@ export function useAnalysisWorkers({
             if (ev.data.report) {
               st.setDrcReport(ev.data.report);
               showToast(
-                `DFM/ERC done in ${ev.data.report.elapsedMs} ms (${ev.data.report.errorCount} err, ${ev.data.report.warningCount} warn)`,
+                `Design Checks done in ${ev.data.report.elapsedMs} ms (${ev.data.report.errorCount} err, ${ev.data.report.warningCount} warn)`,
               );
             }
           });

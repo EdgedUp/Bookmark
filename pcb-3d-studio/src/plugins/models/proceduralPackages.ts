@@ -3,11 +3,14 @@ import {
   BufferAttribute,
   BufferGeometry,
   CylinderGeometry,
+  EdgesGeometry,
   ExtrudeGeometry,
   LatheGeometry,
   MeshStandardMaterial,
+  Quaternion,
   Shape,
   Vector2,
+  Vector3,
 } from 'three';
 import {
   registerModelLoader,
@@ -500,7 +503,72 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+/** Batch 2C: tall connector/header bodies (USB, RJ45, pin headers). */
+export function isTallConnector(spec: PackageSpec): boolean {
+  // Header-family bodies at/above the 2.6mm connector base height
+  // (USB-C shells resolve to ~2.6-3.2mm; RJ45/headers taller).
+  return spec.family === 'header' && spec.bodyZmm >= 2.5;
+}
+
+/** Port-like front face (USB/RJ45), not a narrow pin-header strip. */
+export function hasConnectorPortFace(spec: PackageSpec): boolean {
+  return isTallConnector(spec) && Math.min(spec.bodyXmm, spec.bodyYmm) >= 4;
+}
+
+/**
+ * Edge-highlight geometry for a tall connector: EdgesGeometry
+ * segments of the body box, baked into thin merged boxes (the
+ * viewer merges model parts as meshes, so raw LineSegments cannot
+ * ride a ModelPart). The EdgesGeometry and its source box are
+ * disposed here; the returned geometry is owned by the caller and
+ * disposed through the normal part/cache disposal path. Material
+ * stays opaque with depthWrite on, so the viewer's X-Ray variant
+ * (transparent + depthWrite off) applies uniformly.
+ */
+export function buildConnectorEdgeGeometry(
+  spec: PackageSpec,
+): BufferGeometry | null {
+  if (!isTallConnector(spec)) return null;
+  const width = mm(spec.bodyXmm);
+  const depth = mm(spec.bodyYmm);
+  const height = mm(spec.bodyZmm);
+  const box = new BoxGeometry(width, height, depth);
+  box.translate(0, height / 2, 0);
+  const edges = new EdgesGeometry(box, 30);
+  const pos = edges.getAttribute('position');
+  const thickness = mm(clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.014, 0.04, 0.12));
+  const segments: BufferGeometry[] = [];
+  const from = new Vector3();
+  const to = new Vector3();
+  const mid = new Vector3();
+  const dir = new Vector3();
+  const xAxis = new Vector3(1, 0, 0);
+  for (let i = 0; i + 1 < pos.count; i += 2) {
+    from.fromBufferAttribute(pos, i);
+    to.fromBufferAttribute(pos, i + 1);
+    const length = from.distanceTo(to);
+    if (length < 1e-7) continue;
+    const seg = new BoxGeometry(length, thickness, thickness);
+    dir.subVectors(to, from).normalize();
+    seg.applyQuaternion(new Quaternion().setFromUnitVectors(xAxis, dir));
+    mid.addVectors(from, to).multiplyScalar(0.5);
+    seg.translate(mid.x, mid.y, mid.z);
+    segments.push(seg);
+  }
+  edges.dispose();
+  box.dispose();
+  if (!segments.length) return null;
+  return mergeGeometries(segments);
+}
+
 function bodyMaterial(spec: PackageSpec): MeshStandardMaterial {
+  if (isTallConnector(spec)) {
+    // Gunmetal matte: dark connectors read as molded/metal shells,
+    // not glossy black plastic, in both themes.
+    return new MeshStandardMaterial({
+      color: '#2f353d', roughness: 0.72, metalness: 0.35,
+    });
+  }
   if (spec.family === 'testpoint-loop') {
     return new MeshStandardMaterial({ color: '#d7dde6', roughness: 0.28, metalness: 0.85 });
   }
@@ -557,6 +625,9 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
   const metalGeos: BufferGeometry[] = [];
   const accentGeos: BufferGeometry[] = [];
   const lidGeos: BufferGeometry[] = [];
+  const edgeGeos: BufferGeometry[] = [];
+  const recessGeos: BufferGeometry[] = [];
+  const indicatorGeos: BufferGeometry[] = [];
   const width = mm(spec.bodyXmm);
   const depth = mm(spec.bodyYmm);
   const height = mm(spec.bodyZmm);
@@ -1153,6 +1224,25 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
   } else if (spec.family === 'header') {
     const base = createExtrudedBody(width, depth, height, mm(0.06), quality);
     bodyGeos.push(base);
+    if (hasConnectorPortFace(spec)) {
+      // Front port recess (package +Y face = -Z here): a dark inset
+      // panel sitting flush with the front face, plus a small
+      // indicator mark at the front-top corner.
+      const recessW = width * 0.72;
+      const recessH = height * 0.44;
+      const recess = new BoxGeometry(recessW, recessH, mm(0.14));
+      recess.translate(0, height * 0.52, -depth / 2 + mm(0.055));
+      recessGeos.push(recess);
+      const indicator = new BoxGeometry(mm(0.55), mm(0.55), mm(0.1));
+      indicator.translate(
+        width / 2 - mm(0.65), height - mm(0.65), -depth / 2 + mm(0.03),
+      );
+      indicatorGeos.push(indicator);
+    }
+    if (isTallConnector(spec)) {
+      const edgeGeometry = buildConnectorEdgeGeometry(spec);
+      if (edgeGeometry) edgeGeos.push(edgeGeometry);
+    }
     const pinSizeMm = clamp(spec.pitchMm * 0.25, 0.18, 0.64);
     const positions = samplePoints(spec.pinPositions?.length
       ? spec.pinPositions.slice(0, spec.pinCount)
@@ -1219,6 +1309,31 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
                 : '#cbd5e1',
         roughness: spec.family === 'thermistor' ? 0.24 : 0.55,
         metalness: spec.family === 'thermistor' ? 0.05 : 0.12,
+      }),
+    });
+  }
+  if (edgeGeos.length) {
+    parts.push({
+      geometry: mergeGeometries(edgeGeos),
+      material: new MeshStandardMaterial({
+        color: '#94a3b8', roughness: 0.5, metalness: 0.2,
+      }),
+    });
+  }
+  if (recessGeos.length) {
+    parts.push({
+      geometry: mergeGeometries(recessGeos),
+      material: new MeshStandardMaterial({
+        color: '#0b0e13', roughness: 0.85, metalness: 0.05,
+      }),
+    });
+  }
+  if (indicatorGeos.length) {
+    parts.push({
+      geometry: mergeGeometries(indicatorGeos),
+      material: new MeshStandardMaterial({
+        color: '#22c55e', roughness: 0.4, metalness: 0.0,
+        emissive: '#14532d',
       }),
     });
   }

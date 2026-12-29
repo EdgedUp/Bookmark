@@ -300,3 +300,28 @@ board-viewer {
   white-space: nowrap;
   user-select: none;
 }
+
+/* Batch 2B a11y: visible keyboard focus + reduced motion. */
+:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Batch 2B dock: single-row overflow without a visible scrollbar. */
+.dock-scroll {
+  scrollbar-width: none;
+}
+.dock-scroll::-webkit-scrollbar {
+  display: none;
+}

@@ -81,12 +81,27 @@ export function HoverSelectionCard({
   onFocus,
   highlightNet,
   onCopyCoords,
+  selectedRefDes = null,
+  selectedManuallyRemoved = false,
+  selectedInRework = false,
+  onToggleSelectedRemove,
+  onPromoteSelectedToRework,
+  crossProbeLabel = null,
+  onOpenCrossProbe,
 }: {
   hasBoard: boolean;
   onClose: () => void;
   onFocus: (id: string) => void;
   highlightNet: (netId: string, netName: string, color?: string) => void;
   onCopyCoords: (coords: FormattedElementCoords, id: string) => void;
+  /** Selected-component actions (Batch 2A); hidden on hover. */
+  selectedRefDes?: string | null;
+  selectedManuallyRemoved?: boolean;
+  selectedInRework?: boolean;
+  onToggleSelectedRemove?: () => void;
+  onPromoteSelectedToRework?: () => void;
+  crossProbeLabel?: string | null;
+  onOpenCrossProbe?: () => void;
 }) {
   const selection = useViewerStore((s) => s.selection);
   const hovered = useViewerStore((s) => s.hovered);
@@ -126,6 +141,13 @@ export function HoverSelectionCard({
           store.setActiveTab('measure');
         }}
         onCopyCoords={onCopyCoords}
+        componentRefDes={selection ? selectedRefDes : null}
+        isManuallyRemoved={selectedManuallyRemoved}
+        inRework={selectedInRework}
+        onToggleRemove={selection ? onToggleSelectedRemove : undefined}
+        onPromoteToRework={selection ? onPromoteSelectedToRework : undefined}
+        crossProbeLabel={selection ? crossProbeLabel : null}
+        onOpenCrossProbe={selection ? onOpenCrossProbe : undefined}
       />
     </div>
   );

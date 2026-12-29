@@ -28,6 +28,8 @@ export interface UseExportActionsOptions {
   removedComponentIds?: ReadonlySet<string>;
   /** Resolved white-wire what-if jumpers assumed (toggle ON). */
   jumperCount?: number;
+  /** Active What-If scenario name for the export banner. */
+  scenarioName?: string | null;
 }
 
 /**
@@ -45,6 +47,7 @@ export function useExportActions({
   showToast,
   removedComponentIds,
   jumperCount = 0,
+  scenarioName = null,
 }: UseExportActionsOptions) {
   const handleExport = useCallback(
     async (kind: ExportKind) => {
@@ -115,13 +118,13 @@ export function useExportActions({
       }
       if (kind === 'bom-csv') {
         const { exportBomCsv } = await import('../plugins/bom/bomExport');
-        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256, removedComponentIds, jumperCount);
+        exportBomCsv(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256, removedComponentIds, jumperCount, scenarioName);
         showToast(`Exported ${stem}-bom.csv (${s.bomRows.length} rows)`);
         return;
       }
       if (kind === 'bom-xls') {
         const { exportBomExcel } = await import('../plugins/bom/bomExport');
-        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256, removedComponentIds, jumperCount);
+        exportBomExcel(s.bomRows, s.externalBomColumns, s.boardName, sourceSha256, removedComponentIds, jumperCount, scenarioName);
         showToast(`Exported ${stem}-bom.xls (${s.bomRows.length} rows)`);
         return;
       }
@@ -155,7 +158,7 @@ export function useExportActions({
         showToast(`Exported ${stem}-centroids.csv (${s.bomRows.length} rows)`);
       }
     },
-    [bareBoard, disableBareBoard, enableBareBoard, showToast, themeMode, viewerRef],
+    [bareBoard, disableBareBoard, enableBareBoard, jumperCount, removedComponentIds, scenarioName, showToast, themeMode, viewerRef],
   );
 
   const handleShareView = useCallback(async () => {

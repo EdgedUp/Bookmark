@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   Download,
+  EyeOff,
   FileSpreadsheet,
+  RotateCcw,
   Search,
   Send,
   Upload,
@@ -13,7 +16,11 @@ import type { BomRow } from '../../core/pluginTypes';
 import { loadActiveProjectBom, saveActiveProjectBom } from '../../utils/activeBomHandoff';
 import { compareTeamcenterBom, type TeamcenterCompare } from './teamcenterBom';
 import { useViewerStore } from '../../state/viewerStore';
-import { isPopulatedValue } from './bomUtils';
+import {
+  formatBomDisplayPackage,
+  formatBomDisplayPart,
+  isPopulatedValue,
+} from './bomUtils';
 import type { VirtualDepopControls } from '../../hooks/useVirtualDepop';
 import type { ShowToast } from '../../utils/toastQueue';
 import { WhatIfScenarioControls } from './WhatIfScenarioControls';
@@ -51,6 +58,30 @@ export function BomCrossProbePanel({
   const [sortAsc, setSortAsc] = useState(true);
   const uploadRef = useRef<HTMLInputElement>(null);
   const tcRef = useRef<HTMLInputElement>(null);
+  const [toolbarMenu, setToolbarMenu] = useState<'import' | 'export' | null>(null);
+  const toolbarMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!toolbarMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (toolbarMenuRef.current && !toolbarMenuRef.current.contains(e.target as Node)) {
+        setToolbarMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setToolbarMenu(null);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [toolbarMenu]);
   const [tcResult, setTcResult] = useState<TeamcenterCompare | null>(null);
   const currentSessionId = useViewerStore((s) => s.session.id);
   const rawBomUndo = useViewerStore((s) => s.bomUndoSnapshot);
@@ -221,14 +252,14 @@ export function BomCrossProbePanel({
 
   if (!bomRows.length) {
     return (
-      <div className="p-4 text-xs text-slate-400">
+      <div className="p-4 text-[12px] text-slate-400">
         No components found on this board (or load an IPC-2581 file to cross-probe the BOM).
       </div>
     );
   }
 
   return (
-    <div className="flex h-full flex-col gap-2 p-2.5 text-xs">
+    <div className="flex h-full flex-col gap-2 p-2.5 text-[12px]">
       <div className="flex items-center gap-1.5">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-slate-400" />
@@ -238,14 +269,14 @@ export function BomCrossProbePanel({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter RefDes, part, pkg, MPN..."
-            className="w-full rounded border border-slate-700 bg-slate-800 py-1 pl-7 pr-2 text-xs text-slate-100 placeholder-slate-400 focus:border-cyan-500 focus:outline-none"
+            className="min-h-[28px] w-full rounded border border-slate-700 bg-slate-800 py-1 pl-7 pr-2 text-[13px] text-slate-100 placeholder-slate-400 focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           />
         </div>
         <select
           aria-label="Filter by board side"
           value={sideFilter}
           onChange={(e) => setSideFilter(e.target.value as 'ALL' | 'TOP' | 'BOTTOM')}
-          className="rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[11px] text-slate-100 focus:border-cyan-500 focus:outline-none"
+          className="min-h-[28px] rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[12px] text-slate-100 focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
           <option value="ALL">All</option>
           <option value="TOP">Top</option>
@@ -254,7 +285,7 @@ export function BomCrossProbePanel({
         {lastBomUndo && (
           <button
             type="button"
-            className="rounded border border-amber-600/60 bg-amber-950/60 px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/60"
+            className="min-h-[28px] rounded border border-amber-600/60 bg-amber-950/60 px-2 py-1 text-[12px] font-medium text-amber-200 hover:bg-amber-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             onClick={() => {
               onMergeResult(lastBomUndo.rows, lastBomUndo.extraColumns, lastBomUndo.fileName);
               setTcResult(null);
@@ -280,60 +311,119 @@ export function BomCrossProbePanel({
         }}
       />
 
-      <div className="flex flex-wrap items-center gap-1">
-        <button
-          id="bomMergeUploadBtn"
-          type="button"
-          onClick={() => uploadRef.current?.click()}
-          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
-          title="Upload external CSV/TSV/XLSX BOM to merge MPN, manufacturer, cost, lifecycle columns"
-        >
-          <Upload className="h-3 w-3" /> Merge CSV/XLSX
-        </button>
-        <button type="button" onClick={() => tcRef.current?.click()}
-          className="inline-flex items-center gap-1 rounded border border-emerald-600/50 bg-emerald-950/40 px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-emerald-900/50"
-          title="Import official Teamcenter BOM (CSV/TSV/XLSX): official PNs replace schematic placeholders, deltas shown">
-          <Upload className="h-3 w-3" /> Teamcenter BOM
-        </button>
+      <div ref={toolbarMenuRef} className="relative flex flex-wrap items-center gap-1">
         <input ref={tcRef} type="file" accept=".csv,.tsv,.txt,.xlsx" className="hidden"
+          aria-label="Import Teamcenter BOM file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleTeamcenterFile(f); e.target.value = ''; }} />
         <button
-          id="bomPullActiveBtn"
           type="button"
-          onClick={handlePullActiveBom}
-          className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
-          title="Merge from shared Active Project BOM (dla-milspec-active-bom-v1)"
+          aria-haspopup="menu"
+          aria-expanded={toolbarMenu === 'import'}
+          data-testid="bom-import-sync-menu-btn"
+          onClick={() => setToolbarMenu((m) => (m === 'import' ? null : 'import'))}
+          className="inline-flex min-h-[28px] items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[12px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          title="Import or sync BOM data from a file or the shared Active Project BOM"
         >
-          Pull Active
+          <Upload className="h-3.5 w-3.5" /> Import / Sync
+          <ChevronDown className="h-3.5 w-3.5 opacity-70" />
         </button>
         <button
-          id="bomSendToFinderBtn"
           type="button"
-          onClick={handlePushActiveBom}
-          className="inline-flex items-center gap-1 rounded border border-cyan-600/50 bg-cyan-950/40 px-2 py-0.5 text-[11px] text-cyan-300 hover:bg-cyan-900/50"
-          title="Save this board's BOM to Active Project BOM for DLA Finder & ECAD Studio"
+          aria-haspopup="menu"
+          aria-expanded={toolbarMenu === 'export'}
+          data-testid="bom-export-menu-btn"
+          onClick={() => setToolbarMenu((m) => (m === 'export' ? null : 'export'))}
+          className="inline-flex min-h-[28px] items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[12px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          title="Export the filtered BOM (raw part/package values; What-If banner when removals or jumpers are active)"
         >
-          <Send className="h-3 w-3" /> Send BOM
+          <Download className="h-3.5 w-3.5" /> Export
+          <ChevronDown className="h-3.5 w-3.5 opacity-70" />
         </button>
-        <button
-          id="bomExportCsvBtn"
-          type="button"
-          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomCsv }) => exportBomCsv(filteredRows, externalColumns, boardName, sha, depop?.effectiveRemovedIds ?? depop?.removedIds, depop?.jumperCount ?? 0, depop?.scenarioName)); }}
-          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
-        >
-          <Download className="h-3 w-3" /> CSV
-        </button>
-        <button
-          id="bomExportExcelBtn"
-          type="button"
-          onClick={() => { const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomExcel }) => exportBomExcel(filteredRows, externalColumns, boardName, sha, depop?.effectiveRemovedIds ?? depop?.removedIds, depop?.jumperCount ?? 0, depop?.scenarioName)); }}
-          className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700"
-        >
-          <FileSpreadsheet className="h-3 w-3" /> Excel
-        </button>
+        {toolbarMenu === 'import' && (
+          <div role="menu" aria-label="Import and sync BOM"
+            className="absolute left-0 top-full z-40 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-1.5 shadow-2xl">
+            <button
+              id="bomMergeUploadBtn"
+              type="button"
+              role="menuitem"
+              onClick={() => { setToolbarMenu(null); uploadRef.current?.click(); }}
+              className="flex min-h-[28px] w-full flex-col items-start px-3 py-1.5 text-left hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
+              title="Upload external CSV/TSV/XLSX BOM to merge MPN, manufacturer, cost, lifecycle columns"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-100">
+                <Upload className="h-3.5 w-3.5" /> Merge CSV/XLSX
+              </span>
+              <span className="pl-5 text-[11px] text-slate-400">Merge MPN / cost / lifecycle columns by RefDes</span>
+            </button>
+            <button type="button" role="menuitem"
+              onClick={() => { setToolbarMenu(null); tcRef.current?.click(); }}
+              className="flex min-h-[28px] w-full flex-col items-start px-3 py-1.5 text-left hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
+              title="Import official Teamcenter BOM (CSV/TSV/XLSX): official PNs replace schematic placeholders, deltas shown">
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-emerald-300">
+                <Upload className="h-3.5 w-3.5" /> Teamcenter BOM
+              </span>
+              <span className="pl-5 text-[11px] text-slate-400">Official PNs + delta analysis vs schematic</span>
+            </button>
+            <button
+              id="bomPullActiveBtn"
+              type="button"
+              role="menuitem"
+              onClick={() => { setToolbarMenu(null); void handlePullActiveBom(); }}
+              className="flex min-h-[28px] w-full flex-col items-start px-3 py-1.5 text-left hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
+              title="Merge from shared Active Project BOM (dla-milspec-active-bom-v1)"
+            >
+              <span className="text-[12px] font-medium text-slate-100">Pull Active</span>
+              <span className="text-[11px] text-slate-400">Merge the shared Active Project BOM</span>
+            </button>
+            <button
+              id="bomSendToFinderBtn"
+              type="button"
+              role="menuitem"
+              onClick={() => { setToolbarMenu(null); handlePushActiveBom(); }}
+              className="flex min-h-[28px] w-full flex-col items-start px-3 py-1.5 text-left hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
+              title="Save this board's BOM to Active Project BOM for DLA Finder & ECAD Studio"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-cyan-300">
+                <Send className="h-3.5 w-3.5" /> Send BOM
+              </span>
+              <span className="pl-5 text-[11px] text-slate-400">Publish to Active Project BOM for Finder / ECAD</span>
+            </button>
+          </div>
+        )}
+        {toolbarMenu === 'export' && (
+          <div role="menu" aria-label="Export BOM"
+            className="absolute left-0 top-full z-40 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-1.5 shadow-2xl">
+            <button
+              id="bomExportCsvBtn"
+              type="button"
+              role="menuitem"
+              onClick={() => { setToolbarMenu(null); const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomCsv }) => exportBomCsv(filteredRows, externalColumns, boardName, sha, depop?.effectiveRemovedIds ?? depop?.removedIds, depop?.jumperCount ?? 0, depop?.scenarioName)); }}
+              className="flex min-h-[28px] w-full flex-col items-start px-3 py-1.5 text-left hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
+              title="Export filtered BOM as CSV with raw part/package values"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-100">
+                <Download className="h-3.5 w-3.5" /> CSV
+              </span>
+              <span className="pl-5 text-[11px] text-slate-400">Filtered rows, raw values, What-If banner if active</span>
+            </button>
+            <button
+              id="bomExportExcelBtn"
+              type="button"
+              role="menuitem"
+              onClick={() => { setToolbarMenu(null); const sha = useViewerStore.getState().boardSha256 || null; void import('./bomExport').then(({ exportBomExcel }) => exportBomExcel(filteredRows, externalColumns, boardName, sha, depop?.effectiveRemovedIds ?? depop?.removedIds, depop?.jumperCount ?? 0, depop?.scenarioName)); }}
+              className="flex min-h-[28px] w-full flex-col items-start px-3 py-1.5 text-left hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
+              title="Export filtered BOM as Excel (.xls) with raw part/package values"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-100">
+                <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
+              </span>
+              <span className="pl-5 text-[11px] text-slate-400">Filtered rows, raw values, What-If banner if active</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="flex items-center justify-between text-[11px] text-slate-400">
+      <div className="flex items-center justify-between text-[12px] text-slate-400">
         <span>
           Showing {filteredRows.length} of {bomRows.length} parts
         </span>
@@ -350,18 +440,29 @@ export function BomCrossProbePanel({
             type="button"
             aria-pressed={removedOnly}
             onClick={() => setRemovedOnly((v) => !v)}
-            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${removedOnly ? 'border-rose-500 bg-rose-950/70 text-rose-200' : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'}`}
+            className={`min-h-[28px] rounded-full border px-2 py-0.5 text-[12px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${removedOnly ? 'border-rose-500 bg-rose-950/70 text-rose-200' : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'}`}
             title="Show only virtually removed (what-if) parts"
           >
             Removed ({depop.effectiveRemovedCount ?? depop.removedCount})
+          </button>
+          <button
+            type="button"
+            disabled={!depop.canUndo}
+            data-testid="bom-whatif-undo-btn"
+            aria-label="Undo virtual removal change"
+            title="Undo the last virtual removal change (Ctrl+Z)"
+            className="inline-flex min-h-[28px] items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[12px] hover:bg-slate-700 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            onClick={() => depop.undo()}
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Undo
           </button>
           {(() => {
             const dnp = bomRows.filter((r) => !isPopulatedValue(r.populate) && !(depop.effectiveRemovedIds ?? depop.removedIds).has(r.id));
             return dnp.length > 0 ? (
               <button
                 type="button"
-                className="rounded border border-rose-700/60 bg-rose-950/40 px-2 py-0.5 text-[11px] text-rose-200 hover:bg-rose-900/50"
-                title="Virtually remove every DNP/unpopulated part (what-if; copper stays)"
+                className="min-h-[28px] rounded border border-rose-700/60 bg-rose-950/40 px-2 py-0.5 text-[12px] text-rose-200 hover:bg-rose-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                title="DNP = Do Not Populate. Virtually remove every DNP/unpopulated part (what-if; copper stays)"
                 onClick={() => {
                   depop.removeMany(dnp.map((r) => r.id));
                   onToast(
@@ -376,16 +477,8 @@ export function BomCrossProbePanel({
           })()}
           <button
             type="button"
-            disabled={!depop.canUndo}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700 disabled:opacity-40"
-            onClick={() => depop.undo()}
-          >
-            Undo
-          </button>
-          <button
-            type="button"
             disabled={depop.removedCount === 0}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700 disabled:opacity-40"
+            className="min-h-[28px] rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[12px] hover:bg-slate-700 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             onClick={() => { depop.restoreAll(); onToast(depop.reworkDnpSyncOn ? 'Restored all manual removals — Rework DNP parts stay removed while sync is on.' : 'Restored all virtually removed parts.'); }}
           >
             Restore all
@@ -396,18 +489,31 @@ export function BomCrossProbePanel({
               {depop.reworkDnpSyncOn ? ' (incl. Rework DNP sync)' : ''}
             </span>
           )}
-          <WhatIfScenarioControls
-            activeName={depop.scenarioName}
-            activeNote={depop.scenarioNote}
-            onSave={depop.onSaveScenario}
-            onLoadFile={depop.onLoadScenarioFile}
-            onRequestLoad={depop.onRequestLoadScenario}
-          />
+          <details
+            className="w-full rounded border border-slate-800 bg-slate-900/60 px-2 py-1"
+            data-testid="whatif-scenarios-accordion"
+          >
+            <summary className="min-h-[28px] cursor-pointer py-1 text-[12px] font-medium text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
+              What-If Scenarios
+              {depop.scenarioName ? (
+                <span className="ml-1.5 font-normal text-rose-200">
+                  · {depop.scenarioName}
+                </span>
+              ) : null}
+            </summary>
+            <WhatIfScenarioControls
+              activeName={depop.scenarioName}
+              activeNote={depop.scenarioNote}
+              onSave={depop.onSaveScenario}
+              onLoadFile={depop.onLoadScenarioFile}
+              onRequestLoad={depop.onRequestLoadScenario}
+            />
+          </details>
         </div>
       )}
 
       {tcResult && (
-        <details open className="rounded border border-emerald-700/40 bg-emerald-950/20 p-2 text-[11px]">
+        <details open className="rounded border border-emerald-700/40 bg-emerald-950/20 p-2 text-[12px]">
           <summary className="cursor-pointer font-semibold text-emerald-300">
             Teamcenter delta analysis: {tcResult.matched} matched · {tcResult.pnChanged} PN changed · {tcResult.missing} missing in TC · {tcResult.extra} extra in TC · {tcResult.qtyMismatch} qty mismatch
           </summary>
@@ -421,7 +527,7 @@ export function BomCrossProbePanel({
         </details>
       )}
       <div className="min-h-0 flex-1 overflow-auto rounded border border-slate-800 bg-slate-900/80">
-        <table id="bomCrossProbeTable" className="w-full border-collapse text-left text-[11px]">
+        <table id="bomCrossProbeTable" className="w-full border-collapse text-left text-[12px]">
           <thead className="sticky top-0 z-10 bg-slate-900 text-slate-400 shadow-sm">
             <tr>
               <th className="cursor-pointer whitespace-nowrap px-2 py-1.5 hover:text-slate-100" onClick={() => handleSort('refDes')}>
@@ -478,15 +584,27 @@ export function BomCrossProbePanel({
                 >
                   <td className="whitespace-nowrap px-2 py-1 font-mono font-semibold">
                     {row.refDes}
+                    {!isPopulatedValue(row.populate) && (
+                      <span
+                        data-testid="bom-dnp-badge"
+                        className="ml-1.5 rounded-full border border-amber-600/70 bg-amber-950/60 px-1.5 py-px align-middle font-sans text-[11px] font-semibold text-amber-200 no-underline"
+                        title={`DNP = Do Not Populate (populate: ${row.populate || 'DNP'})`}
+                      >
+                        DNP
+                      </span>
+                    )}
                     {row.matchedExternal && (
                       <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" title="Matched external BOM" />
                     )}
                   </td>
+                  {/* Display-only shortening; raw values stay in
+                      row.partNumber/packageName for search, sort,
+                      export and Teamcenter, and in the tooltip. */}
                   <td className="max-w-[140px] truncate px-2 py-1 font-mono" title={row.partNumber}>
-                    {row.partNumber || '—'}
+                    {formatBomDisplayPart(row.partNumber) || '—'}
                   </td>
                   <td className="max-w-[140px] truncate px-2 py-1" title={row.packageName}>
-                    {row.packageName || '—'}
+                    {formatBomDisplayPackage(row.packageName) || '—'}
                   </td>
                   <td className="whitespace-nowrap px-2 py-1 text-slate-400">{row.side || '—'}</td>
                   <td className="whitespace-nowrap px-2 py-1 text-right font-mono text-slate-300">
@@ -497,11 +615,15 @@ export function BomCrossProbePanel({
                       <span className="inline-flex items-center gap-1">
                         <button
                           type="button"
+                          data-testid="bom-whatif-toggle"
                           aria-pressed={manualRemoved}
+                          aria-label={manualRemoved
+                            ? `Restore ${row.refDes}`
+                            : `Virtually remove ${row.refDes} (what-if)`}
                           title={manualRemoved
                             ? `Restore ${row.refDes} (manual what-if${depop.reworkDnpSyncOn && inRework ? '; stays removed via Rework DNP sync' : ''})`
                             : `Virtually remove ${row.refDes} (what-if; pads/copper stay)`}
-                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium no-underline ${manualRemoved ? 'border-rose-500 bg-rose-950/70 text-rose-200' : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+                          className={`inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded border p-1 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${manualRemoved ? 'border-rose-500 bg-rose-950/70 text-rose-200' : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             depop.toggle(row.id);
@@ -519,14 +641,16 @@ export function BomCrossProbePanel({
                             }
                           }}
                         >
-                          {manualRemoved ? 'Restore' : 'Remove'}
+                          {manualRemoved
+                            ? <RotateCcw className="h-3.5 w-3.5" />
+                            : <EyeOff className="h-3.5 w-3.5" />}
                         </button>
                         {manualRemoved && depop.onPromoteToRework && (
                           <button
                             type="button"
                             data-testid="bom-promote-rework-btn"
                             title={`Promote ${row.refDes} to a Rework DNP (remove-component) mod; manual removal is kept`}
-                            className="rounded border border-amber-700/60 bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 no-underline hover:bg-amber-900/60"
+                            className="min-h-[28px] rounded border border-amber-700/60 bg-amber-950/50 px-1.5 py-0.5 text-[11px] font-medium text-amber-200 no-underline hover:bg-amber-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                             onClick={(e) => {
                               e.stopPropagation();
                               depop.onPromoteToRework?.(row.id);
@@ -538,7 +662,7 @@ export function BomCrossProbePanel({
                         {inRework && (
                           <span
                             data-testid="bom-in-rework-badge"
-                            className="rounded-full border border-amber-600/60 bg-amber-950/60 px-1 py-px text-[9px] font-medium text-amber-200 no-underline"
+                            className="rounded-full border border-amber-600/60 bg-amber-950/60 px-1.5 py-px text-[11px] font-medium text-amber-200 no-underline"
                             title="An active remove-component mod in Rework covers this part"
                           >
                             also in Rework

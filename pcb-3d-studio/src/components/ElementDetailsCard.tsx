@@ -1,5 +1,8 @@
 import type { ElementInfo } from '@boardui/viewer';
-import { Copy, Crosshair, ExternalLink, Highlighter, MapPin, Ruler, X } from 'lucide-react';
+import {
+  Copy, Crosshair, ExternalLink, EyeOff, Highlighter, MapPin,
+  RotateCcw, Ruler, Wrench, X,
+} from 'lucide-react';
 import type { FormattedElementCoords } from '../utils/exportPipeline';
 
 export interface ElementDetailsCardProps {
@@ -12,6 +15,15 @@ export interface ElementDetailsCardProps {
   onStartPin: (info: ElementInfo) => void;
   onMeasureFrom: (id: string) => void;
   onCopyCoords: (coords: FormattedElementCoords, id: string) => void;
+  /** Selected component only (never hover): What-If remove/restore,
+   *  Rework DNP promotion, and ECAD cross-probe. */
+  componentRefDes?: string | null;
+  isManuallyRemoved?: boolean;
+  inRework?: boolean;
+  onToggleRemove?: () => void;
+  onPromoteToRework?: () => void;
+  crossProbeLabel?: string | null;
+  onOpenCrossProbe?: () => void;
 }
 
 export function ElementDetailsCard({
@@ -24,6 +36,13 @@ export function ElementDetailsCard({
   onStartPin,
   onMeasureFrom,
   onCopyCoords,
+  componentRefDes = null,
+  isManuallyRemoved = false,
+  inRework = false,
+  onToggleRemove,
+  onPromoteToRework,
+  crossProbeLabel = null,
+  onOpenCrossProbe,
 }: ElementDetailsCardProps) {
   const { attributes, ...props } = info.properties as Record<string, unknown> & {
     attributes?: Record<string, string>;
@@ -58,12 +77,12 @@ export function ElementDetailsCard({
     <div
       id="elementDetailsCard"
       data-camera-nav-ignore
-      className="pointer-events-auto w-72 max-h-[45vh] overflow-y-auto rounded-lg border border-slate-700 bg-slate-900/95 p-2.5 text-xs shadow-xl backdrop-blur"
+      className="pointer-events-auto w-72 max-w-[calc(100vw-1.5rem)] max-h-[45vh] overflow-y-auto rounded-lg border border-slate-700 bg-slate-900/95 p-2.5 text-[12px] shadow-xl backdrop-blur"
     >
       <div className="mb-1.5 flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="rounded bg-cyan-950/60 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-cyan-300">
+            <span className="rounded bg-cyan-950/60 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-cyan-300">
               {isHovered ? `Hover · ${info.kind}` : info.kind}
             </span>
           </div>
@@ -75,7 +94,7 @@ export function ElementDetailsCard({
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+            className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             aria-label="Clear selection"
           >
             <X className="h-3.5 w-3.5" />
@@ -88,16 +107,62 @@ export function ElementDetailsCard({
           <button
             type="button"
             onClick={() => onFocus(info.id)}
-            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
+            className="inline-flex min-h-[28px] items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             <Crosshair className="h-3 w-3" /> Focus
           </button>
+          {componentRefDes && onToggleRemove && (
+            <button
+              type="button"
+              data-testid="element-action-remove-restore"
+              aria-pressed={isManuallyRemoved}
+              aria-label={isManuallyRemoved
+                ? `Restore ${componentRefDes}`
+                : `Virtually remove ${componentRefDes} (what-if)`}
+              title={isManuallyRemoved
+                ? `Restore ${componentRefDes} (manual what-if${inRework ? '; stays removed via Rework DNP sync' : ''})`
+                : `Virtually remove ${componentRefDes} (what-if; pads/copper stay)`}
+              onClick={onToggleRemove}
+              className={`inline-flex min-h-[28px] items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${isManuallyRemoved ? 'border-rose-500 bg-rose-950/70 text-rose-200' : 'border-slate-700 bg-slate-800 hover:bg-slate-700'}`}
+            >
+              {isManuallyRemoved
+                ? <><RotateCcw className="h-3 w-3" /> Restore</>
+                : <><EyeOff className="h-3 w-3" /> Remove</>}
+            </button>
+          )}
+          {componentRefDes && isManuallyRemoved && onPromoteToRework && (
+            <button
+              type="button"
+              data-testid="element-action-rework-dnp"
+              title={`Promote ${componentRefDes} to a Rework DNP (remove-component) mod; manual removal is kept`}
+              onClick={onPromoteToRework}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded border border-amber-700/60 bg-amber-950/50 px-1.5 py-0.5 text-[11px] text-amber-200 hover:bg-amber-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <Wrench className="h-3 w-3" /> Rework DNP
+            </button>
+          )}
+          {crossProbeLabel !== null && onOpenCrossProbe && (
+            <button
+              type="button"
+              data-testid="element-action-cross-probe"
+              aria-label={crossProbeLabel
+                ? `Open in ECAD Cross-Probe: ${crossProbeLabel}`
+                : 'Open in ECAD Cross-Probe'}
+              title={crossProbeLabel
+                ? `Cross-probe ${crossProbeLabel} in ECAD Studio (same board, schematic side)`
+                : 'Cross-probe the selection in ECAD Studio (same board, schematic side)'}
+              onClick={onOpenCrossProbe}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded border border-cyan-600/50 bg-cyan-950/50 px-1.5 py-0.5 text-[11px] text-cyan-300 hover:bg-cyan-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <ExternalLink className="h-3 w-3" /> Cross-Probe
+            </button>
+          )}
           {coords && (
             <button
               id="copyElementCoordsBtn"
               type="button"
               onClick={() => onCopyCoords(coords, info.id)}
-              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
+              className="inline-flex min-h-[28px] items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               title="Copy X, Y mm coordinates to clipboard"
             >
               <Copy className="h-3 w-3" /> Copy X,Y
@@ -107,7 +172,7 @@ export function ElementDetailsCard({
             <button
               type="button"
               onClick={() => onHighlightNet(netId)}
-              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
+              className="inline-flex min-h-[28px] items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
               <Highlighter className="h-3 w-3" /> Highlight Net
             </button>
@@ -115,14 +180,14 @@ export function ElementDetailsCard({
           <button
             type="button"
             onClick={() => onStartPin(info)}
-            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
+            className="inline-flex min-h-[28px] items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             <MapPin className="h-3 w-3" /> Pin Note
           </button>
           <button
             type="button"
             onClick={() => onMeasureFrom(info.id)}
-            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700"
+            className="inline-flex min-h-[28px] items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             <Ruler className="h-3 w-3" /> Measure
           </button>
@@ -130,7 +195,7 @@ export function ElementDetailsCard({
             <a
               id="pcbDecodePinLink"
               href={`../DLA%20MilSpec%20Finder.html#tab=tools&decode=${encodeURIComponent(partCandidate)}`}
-              className="inline-flex items-center gap-1 rounded border border-cyan-600/50 bg-cyan-950/50 px-1.5 py-0.5 text-[10px] text-cyan-300 hover:bg-cyan-900/60"
+              className="inline-flex min-h-[28px] items-center gap-1 rounded border border-cyan-600/50 bg-cyan-950/50 px-1.5 py-0.5 text-[11px] text-cyan-300 hover:bg-cyan-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
               title="Open part number in DLA Mil-Spec PIN Decoder"
             >
               <ExternalLink className="h-3 w-3" /> Decode PIN

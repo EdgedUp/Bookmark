@@ -23,6 +23,7 @@ import {
   fingerprintFinding,
   freezeSnapshot,
   ingestAutoFindings,
+  isReviewStarted,
   isFindingOverdue,
   mergeReviewSessions,
   normalizeCategory,
@@ -106,7 +107,7 @@ const btnCls =
 const primaryBtnCls =
   'inline-flex items-center gap-1 rounded bg-cyan-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-cyan-500 disabled:opacity-40';
 const cardCls = 'rounded border border-slate-800 bg-slate-900/80 p-2.5 space-y-2';
-const labelCls = 'block text-[10px] font-semibold uppercase tracking-wide text-slate-400';
+const labelCls = 'block text-[11px] font-semibold uppercase tracking-wide text-slate-400';
 
 import {
   Badge,
@@ -129,6 +130,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const [session, setSession] = useState<ReviewSession>(initial.session);
   const [loadNote, setLoadNote] = useState<string | null>(initial.note);
   const [tab, setTab] = useState<ReviewTab>('dashboard');
+  const [startedOverride, setStartedOverride] = useState(false);
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const boardKeyRef = useRef(boardKey);
@@ -155,6 +157,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
     }
   }, [session]);
 
+  const reviewStarted = startedOverride || isReviewStarted(session);
   const metrics = useMemo(() => computeMetrics(session), [session]);
   const readiness = useMemo(() => computeReadiness(session), [session]);
   const gate = metrics.gate;
@@ -316,7 +319,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
     <span className="inline-flex flex-wrap gap-1">
       {evidence.map((ev) => (
         <button key={`${ev.kind}:${ev.id}`} type="button" data-testid="review-evidence"
-          className="rounded border border-cyan-900 bg-cyan-950/60 px-1.5 py-px text-[10px] text-cyan-300 hover:bg-cyan-900"
+          className="rounded border border-cyan-900 bg-cyan-950/60 px-1.5 py-px text-[11px] text-cyan-300 hover:bg-cyan-900"
           title={`Cross-probe ${ev.kind} ${ev.id}`}
           onClick={() => handleEvidenceClick(ev)}>
           {ev.kind}:{ev.label}
@@ -448,9 +451,12 @@ export function ReviewPanel(props: ReviewPanelProps) {
     <div id="review-panel" data-testid="review-panel" className="flex h-full flex-col gap-2.5 overflow-y-auto p-3 text-xs text-slate-200">
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-100">
-          <ClipboardCheck className="h-4 w-4 text-cyan-400" /> Design Review &amp; ECO
+          <ClipboardCheck className="h-4 w-4 text-cyan-400" />{' '}
+          <span title="ECO = Engineering Change Order: tracked board changes with disposition & approvals">
+            Design Review &amp; ECO
+          </span>
         </h2>
-        <span className="font-mono text-[10px] text-slate-400" title={boardKey}>
+        <span className="font-mono text-[11px] text-slate-400" title={boardKey}>
           {boardName}{session.metadata.revision ? ` Rev ${session.metadata.revision}` : ''}
         </span>
       </div>
@@ -464,19 +470,42 @@ export function ReviewPanel(props: ReviewPanelProps) {
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
             id={`review-tab-${t.id}`} data-testid={`review-tab-${t.id}`}
+            title={t.id === 'eco'
+              ? 'ECO = Engineering Change Order: tracked board changes, risk & disposition'
+              : undefined}
             onClick={() => setTab(t.id)}
-            className={`rounded border px-2 py-1 text-[11px] font-medium ${
+            className={`min-h-[28px] rounded border px-2 py-1 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
               tab === t.id
                 ? 'border-cyan-500 bg-cyan-950/60 text-cyan-200'
                 : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>
             {t.label}
-            {t.badge ? <span className="ml-1 rounded bg-slate-700 px-1 text-[10px]">{t.badge}</span> : null}
+            {t.badge ? <span className="ml-1 rounded bg-slate-700 px-1 text-[11px]">{t.badge}</span> : null}
           </button>
         ))}
       </div>
 
       {tab === 'dashboard' && (
         <section id="review-dashboard" data-testid="review-dashboard" className="space-y-2.5" aria-label="Review dashboard">
+          {!reviewStarted ? (
+            <div className={cardCls} data-testid="review-not-started">
+              <span className="font-semibold text-slate-100">Review not started</span>
+              <p className="text-[12px] text-slate-400">
+                No checklist answers, findings, or approvals yet for this
+                board, so there is no readiness score to show. Start the
+                checklist to begin the design review.
+              </p>
+              <div>
+                <button
+                  type="button"
+                  data-testid="review-start-checklist-btn"
+                  className={`${primaryBtnCls} min-h-[28px] text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400`}
+                  onClick={() => { setStartedOverride(true); setTab('checklist'); }}
+                >
+                  <ListChecks className="h-3.5 w-3.5" /> Start checklist
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className={cardCls}>
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-100">Readiness</span>
@@ -501,6 +530,8 @@ export function ReviewPanel(props: ReviewPanelProps) {
               {gate.warnings.map((w) => <div key={w} className="text-amber-300">⚠ {w}</div>)}
             </div>
           </div>
+
+          )}
 
           <div className={cardCls}>
             <span className="font-semibold text-slate-100">Findings by severity / status</span>
@@ -592,7 +623,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
                 placeholder="e.g. CDR for Rev B spin, fabrication release gate…"
                 onBlur={(e) => setSession(updateMetadata(session, { purpose: e.target.value }, actor))} />
             </label>
-            <p className="text-[10px] text-slate-500">
+            <p className="text-[11px] text-slate-500">
               Autosaves to this browser per board. Use Export for the formal package.
             </p>
           </div>
@@ -625,7 +656,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
                 return (
                   <button key={tpl.id} type="button" data-testid={`review-template-${tpl.id}`}
                     title={tpl.description} aria-pressed={active}
-                    className={`rounded border px-2 py-1 text-[11px] font-medium ${active
+                    className={`min-h-[28px] rounded border px-2 py-1 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${active
                       ? 'border-cyan-500 bg-cyan-950/60 text-cyan-200'
                       : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
                     onClick={() => {
@@ -653,7 +684,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
             <div key={item.id} data-testid="review-checklist-item" className={cardCls}>
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-[10px] uppercase tracking-wide text-slate-500">
+                  <div className="text-[11px] uppercase tracking-wide text-slate-500">
                     {CHECKLIST_TEMPLATE_LIST.find((t) => t.id === item.templateId)?.label ?? item.templateId} · {item.section}
                   </div>
                   <div className="text-slate-100">{item.text}</div>
@@ -890,7 +921,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
                     → {to}
                   </button>
                 ))}
-                <span className="text-[10px] text-slate-500">
+                <span className="text-[11px] text-slate-500">
                   Workflow: open → action → verified → closed (waive from open/action)
                 </span>
               </div>
@@ -903,7 +934,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
                       {selectedFinding.thread.map((c) => (
                         <li key={c.id} className="rounded bg-slate-800/70 px-2 py-1">
                           <strong>{c.author}</strong>{' '}
-                          <span className="font-mono text-[10px] text-slate-500">{c.at.slice(0, 16).replace('T', ' ')}</span>
+                          <span className="font-mono text-[11px] text-slate-500">{c.at.slice(0, 16).replace('T', ' ')}</span>
                           <div className="whitespace-pre-wrap">{c.body}</div>
                         </li>
                       ))}
@@ -995,7 +1026,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge text={q.severity} cls={severityCls(q.severity)} />
                 <Badge text={q.category} cls={statusCls('')} />
-                <span className="font-mono text-[10px] text-slate-400">from {q.source}</span>
+                <span className="font-mono text-[11px] text-slate-400">from {q.source}</span>
               </div>
               <div className="font-medium text-slate-100">{q.title}</div>
               {q.description && <p className="whitespace-pre-wrap text-slate-300">{q.description}</p>}
@@ -1121,7 +1152,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
             {ecoImpact.affectedAreas.length > 0 && (
               <p className="text-[11px]"><strong>Areas:</strong> {ecoImpact.affectedAreas.join(', ')}</p>
             )}
-            <p className="text-[10px] text-slate-500">
+            <p className="text-[11px] text-slate-500">
               Heuristic triage score from change type, severity and breadth — not a substitute for engineering judgement.
             </p>
           </div>
@@ -1201,7 +1232,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
                 <Plus className="h-3.5 w-3.5" /> Redline
               </button>
             </div>
-            {selection && <p className="text-[10px] text-slate-500">Current selection ({selection.label}) will be attached as evidence.</p>}
+            {selection && <p className="text-[11px] text-slate-500">Current selection ({selection.label}) will be attached as evidence.</p>}
           </div>
         </section>
       )}
@@ -1311,7 +1342,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
                 <li key={a.id} data-testid="review-approval-row" className="flex flex-wrap items-center gap-1.5">
                   <Badge text={a.decision} cls={statusCls(a.decision)} />
                   <strong>{a.role}</strong> <span>{a.name}</span>
-                  <span className="font-mono text-[10px] text-slate-500">{a.at ? a.at.slice(0, 16).replace('T', ' ') : '—'}</span>
+                  <span className="font-mono text-[11px] text-slate-500">{a.at ? a.at.slice(0, 16).replace('T', ' ') : '—'}</span>
                   {a.comment && <span className="text-slate-300">— {a.comment}</span>}
                   {a.conditions && <span className="text-amber-300">Conditions: {a.conditions}</span>}
                 </li>
@@ -1393,7 +1424,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
                 Copy Markdown
               </button>
             </div>
-            <p className="text-[10px] text-slate-500">
+            <p className="text-[11px] text-slate-500">
               Filenames are dated (board-revision-date-kind). HTML is self-contained and printable,
               with all user text escaped. JSON re-imports below.
             </p>

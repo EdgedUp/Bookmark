@@ -128,38 +128,45 @@ export function TopToolbar({
   }, [exportOpen, overflowOpen]);
 
   return (
-    <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/95 px-3 text-xs text-slate-200">
+    <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-2 text-[12px] text-slate-200 sm:gap-3 sm:px-3">
       {/* Left Zone: Navigation, File & Active Board */}
       <div className="flex min-w-0 items-center gap-2">
         <div className="flex shrink-0 items-center gap-1.5 border-r border-slate-800 pr-2">
           <a
             href="../DLA%20MilSpec%20Finder.html"
-            className="rounded px-1.5 py-1 text-[11px] font-medium text-cyan-400 hover:bg-slate-800 transition-colors"
-            title="Back to DLA Mil-Spec Finder"
+            className="inline-flex min-h-[28px] items-center rounded px-1.5 py-1 text-[11px] font-medium text-cyan-400 hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            title="Back to DLA Mil-Spec Finder — parts search, PIN decoder & BOM tools"
           >
             ← Finder
           </a>
-          <a
-            href="../ecad-cross-probe/index.html"
-            className="hidden sm:inline-block rounded px-1.5 py-1 text-[11px] font-medium text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors"
-            title="Open ECAD Cross-Probe Studio"
-          >
-            ECAD
-          </a>
-          {crossProbeLabel !== null && onOpenCrossProbe && (
+          {crossProbeLabel !== null && onOpenCrossProbe ? (
             <button
               id="pcbOpenInEcadCrossProbeBtn"
               type="button"
               onClick={onOpenCrossProbe}
-              className="hidden sm:inline-block rounded px-1.5 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-800 transition-colors"
-              title={crossProbeLabel
+              className="hidden min-h-[28px] max-w-[180px] items-center truncate rounded border border-cyan-500/70 bg-cyan-950/60 px-1.5 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-900/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:inline-flex"
+              aria-label={crossProbeLabel
                 ? `Open in ECAD Cross-Probe: ${crossProbeLabel}`
                 : 'Open in ECAD Cross-Probe'}
+              title={crossProbeLabel
+                ? `Cross-probe ${crossProbeLabel} in ECAD Studio — same board, schematic side`
+                : 'Cross-probe the current selection in ECAD Studio — same board, schematic side'}
             >
-              Open in ECAD Cross-Probe
+              <span className="truncate">
+                {crossProbeLabel ? `ECAD · ${crossProbeLabel}` : 'ECAD ↗'}
+              </span>
             </button>
+          ) : (
+            <a
+              href="../ecad-cross-probe/index.html"
+              className="hidden min-h-[28px] items-center rounded px-1.5 py-1 text-[11px] font-medium text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:inline-flex"
+              title="Open ECAD Cross-Probe Studio (schematic side; select a part or net here to cross-probe it directly)"
+              aria-label="Open ECAD Cross-Probe Studio"
+            >
+              ECAD ↗
+            </a>
           )}
-          <div className="flex items-center gap-1.5 pl-1 font-semibold tracking-tight text-slate-100">
+          <div className="hidden items-center gap-1.5 pl-1 font-semibold tracking-tight text-slate-100 md:flex">
             <Box className="h-4 w-4 text-cyan-400" />
             <span>PCB 3D</span>
           </div>
@@ -183,7 +190,7 @@ export function TopToolbar({
           type="button"
           disabled={loading}
           onClick={() => fileInputRef.current?.click()}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-cyan-600 px-2.5 py-1 font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition-colors"
+          className="inline-flex min-h-[28px] shrink-0 items-center gap-1.5 rounded-md bg-cyan-600 px-2.5 py-1 font-medium text-white hover:bg-cyan-500 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
           title="Open local IPC-2581 (.xml, .cvg) or .glb file (100% client-side)"
         >
           <FolderOpen className="h-3.5 w-3.5" />
@@ -199,7 +206,7 @@ export function TopToolbar({
             const hit = BUNDLED_SAMPLES.find((s) => s.id === e.target.value);
             if (hit) onSelectSample(hit);
           }}
-          className="max-w-[155px] shrink-0 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none disabled:opacity-50"
+          className="hidden min-h-[28px] max-w-[155px] shrink-0 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[12px] text-slate-100 focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-50 sm:block"
         >
           <option value="" disabled>
             Sample boards…
@@ -215,7 +222,7 @@ export function TopToolbar({
           <button
             type="button"
             onClick={onOpenBoardSummary}
-            className="hidden xl:inline-flex max-w-[180px] items-center truncate rounded-md border border-slate-800 bg-slate-950/60 px-2 py-1 font-mono text-[11px] text-slate-300 hover:border-slate-700 hover:text-slate-100 transition-colors"
+            className="hidden min-h-[28px] max-w-[110px] items-center truncate rounded-md border border-slate-800 bg-slate-950/60 px-2 py-1 font-mono text-[11px] text-slate-300 hover:border-slate-700 hover:text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 md:inline-flex lg:max-w-[180px]"
             title={`${boardName} — click to open Board Summary`}
           >
             <span className="truncate">{boardName}</span>
@@ -227,7 +234,7 @@ export function TopToolbar({
             id="warningsMenuBtn"
             type="button"
             onClick={onOpenWarnings}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 transition-colors ${
+            className={`inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-md border px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
               exceptionCount > 0
                 ? 'border-rose-500/60 bg-rose-950/60 text-rose-200 hover:bg-rose-950'
                 : 'border-amber-500/50 bg-amber-950/50 text-amber-200 hover:bg-amber-950/80'
@@ -246,22 +253,25 @@ export function TopToolbar({
       </div>
 
       {/* Center Zone: Unified Search Trigger */}
-      <div className="flex min-w-[140px] max-w-md flex-1 justify-center">
+      <div className="flex min-w-0 max-w-md flex-1 justify-center">
         <button
           id="openCommandPaletteBtn"
           type="button"
           disabled={!hasBoard}
           onClick={onOpenCommandPalette}
-          className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/70 px-3 py-1.5 text-left text-xs text-slate-400 hover:border-slate-600 hover:text-slate-200 disabled:opacity-45 transition-colors"
+          className="flex min-h-[28px] w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/70 px-2.5 py-1.5 text-left text-[12px] text-slate-400 hover:border-slate-600 hover:text-slate-200 disabled:opacity-45 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:px-3"
           title="Search parts, nets, pins, layers, tools, or > commands (Ctrl+K)"
         >
           <span className="flex min-w-0 items-center gap-2">
             <Search className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
             <span className="truncate">
-              {hasBoard ? 'Search parts, nets, pins, or tools…' : 'Load a board to search…'}
+              <span className="sm:hidden">{hasBoard ? 'Search…' : 'Load board…'}</span>
+              <span className="hidden sm:inline">
+                {hasBoard ? 'Search parts, nets, pins, or tools…' : 'Load a board to search…'}
+              </span>
             </span>
           </span>
-          <kbd className="hidden md:inline shrink-0 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+          <kbd className="hidden md:inline shrink-0 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
             Ctrl+K
           </kbd>
         </button>
@@ -282,7 +292,7 @@ export function TopToolbar({
                 document.getElementById('globalRedactionToggle')?.focus();
               }, 0);
             }}
-            className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-amber-600 bg-amber-950/90 px-2 py-0.5 text-[10px] font-bold tracking-wide text-amber-100 hover:bg-amber-900/90 transition-colors"
+            className="inline-flex min-h-[28px] shrink-0 items-center whitespace-nowrap rounded-full border border-amber-600 bg-amber-950/90 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-100 hover:bg-amber-900/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             title="Redaction / classification marking is active — click to open Export redaction settings"
             aria-label={`Redaction marking: ${redactionPillLabel(redactionEnabled, redactionClassification)}. Open export redaction settings`}
           >
@@ -294,8 +304,8 @@ export function TopToolbar({
           type="button"
           disabled={!hasBoard}
           onClick={onShareView}
-          className="hidden sm:inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40 transition-colors"
-          title="Copy shareable link with camera pose, nets, layers & finish"
+          className="hidden min-h-[28px] items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:inline-flex"
+          title="Copy shareable link: hash carries camera, highlighted net names, layer ids, selection & finish (identifiers omitted when redaction is on); the board file itself is never embedded"
         >
           <Share2 className="h-3.5 w-3.5" />
           <span className="hidden lg:inline">Share</span>
@@ -313,7 +323,7 @@ export function TopToolbar({
               setOverflowOpen(false);
               setExportOpen((v) => !v);
             }}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40 transition-colors"
+            className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             title="Export PNG screenshots, GLB, Offline Bundle, BOM, Netlist, and ECAD coordinates"
           >
             <Download className="h-3.5 w-3.5" />
@@ -324,7 +334,7 @@ export function TopToolbar({
             <div
               id="exportMenuDropdown"
               role="menu"
-              className="absolute right-0 top-full z-40 mt-1.5 w-64 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-1.5 text-xs shadow-2xl"
+              className="absolute right-0 top-full z-40 mt-1.5 w-64 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-1.5 text-[12px] shadow-2xl"
             >
               {onSetRedactionPolicy && (
                 <div className="mx-2 mb-1.5 rounded-lg border border-slate-700/80 bg-slate-800/60 px-2.5 py-2">
@@ -339,13 +349,13 @@ export function TopToolbar({
                     />
                   </label>
                   <div className="mt-1.5 flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-slate-400">Marking</span>
+                    <span className="text-[11px] text-slate-400">Marking</span>
                     <select
                       id="globalRedactionClassification"
                       aria-label="Global export classification"
                       value={redactionClassification}
                       onChange={(e) => onSetRedactionPolicy(redactionEnabled, e.target.value)}
-                      className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-200"
+                      className="min-h-[28px] rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                     >
                       <option value="Internal">Internal</option>
                       <option value="CUI">CUI</option>
@@ -361,7 +371,7 @@ export function TopToolbar({
                 return (
                   <div key={item.kind}>
                     {showHeader && (
-                      <div className="px-3 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      <div className="px-3 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                         {item.group}
                       </div>
                     )}
@@ -373,7 +383,7 @@ export function TopToolbar({
                         setExportOpen(false);
                         onExport(item.kind);
                       }}
-                      className="flex w-full items-center justify-between px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 hover:text-cyan-200"
+                      className="flex min-h-[28px] w-full items-center justify-between px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
                     >
                       <span>{item.label}</span>
                     </button>
@@ -385,7 +395,7 @@ export function TopToolbar({
                           setExportOpen(false);
                           onExportStandalone();
                         }}
-                        className="flex w-full items-center justify-between px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 hover:text-cyan-200"
+                        className="flex min-h-[28px] w-full items-center justify-between px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
                       >
                         <span>Offline Bundle (GLB + Edits)</span>
                       </button>
@@ -401,7 +411,7 @@ export function TopToolbar({
           id="pcbThemeToggleBtn"
           type="button"
           onClick={onToggleTheme}
-          className="inline-flex rounded-md border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700 transition-colors"
+          className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-md border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           title={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
           aria-label="Toggle color theme"
         >
@@ -420,7 +430,7 @@ export function TopToolbar({
               setExportOpen(false);
               setOverflowOpen((v) => !v);
             }}
-            className="inline-flex rounded-md border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700 transition-colors"
+            className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-md border border-slate-700 bg-slate-800 p-1.5 hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             title="Tour, quick utilities & about"
           >
             <MoreHorizontal className="h-3.5 w-3.5" />
@@ -428,7 +438,7 @@ export function TopToolbar({
           {overflowOpen && (
             <div
               role="menu"
-              className="absolute right-0 top-full z-40 mt-1.5 w-56 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-1.5 text-xs shadow-2xl"
+              className="absolute right-0 top-full z-40 mt-1.5 w-56 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-slate-700 bg-slate-900 py-1.5 text-[12px] shadow-2xl"
             >
               <button
                 type="button"
@@ -438,11 +448,26 @@ export function TopToolbar({
                   setOverflowOpen(false);
                   onShareView();
                 }}
-                className="flex sm:hidden w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                className="flex min-h-[28px] w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 sm:hidden"
               >
                 <Share2 className="h-3.5 w-3.5 text-slate-400" />
                 <span>Copy Share Link</span>
               </button>
+              {crossProbeLabel !== null && onOpenCrossProbe && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="toolbar-overflow-cross-probe"
+                  onClick={() => {
+                    setOverflowOpen(false);
+                    onOpenCrossProbe();
+                  }}
+                  className="flex min-h-[28px] w-full items-center gap-2 px-3 py-1.5 text-left text-cyan-200 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 sm:hidden"
+                  title="Cross-probe the current selection in ECAD Studio — same board, schematic side"
+                >
+                  <span>{crossProbeLabel ? `ECAD · ${crossProbeLabel}` : 'Open in ECAD Cross-Probe'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"
@@ -451,7 +476,7 @@ export function TopToolbar({
                   setOverflowOpen(false);
                   onStartCinematicTour?.();
                 }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                className="flex min-h-[28px] w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
               >
                 <Film className="h-3.5 w-3.5 text-slate-400" />
                 <span>Cinematic Board Tour</span>
@@ -464,7 +489,7 @@ export function TopToolbar({
                   setOverflowOpen(false);
                   onToggleFeatures?.();
                 }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                className="flex min-h-[28px] w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
                 <span>{featuresOpen ? 'Hide Quick Utilities' : 'Quick Utilities (Scratchpad)'}</span>
@@ -479,7 +504,7 @@ export function TopToolbar({
                     setOverflowOpen(false);
                     onLoadWhatIfScenario();
                   }}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                  className="flex min-h-[28px] w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
                   title="Load a What-If scenario JSON (works with zero removals)"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-slate-400" />
@@ -495,7 +520,7 @@ export function TopToolbar({
                   setOverflowOpen(false);
                   onOpenAbout();
                 }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800"
+                className="flex min-h-[28px] w-full items-center gap-2 px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
               >
                 <Info className="h-3.5 w-3.5 text-slate-400" />
                 <span>About &amp; Open-Source Licenses</span>

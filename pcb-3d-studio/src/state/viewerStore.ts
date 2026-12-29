@@ -290,6 +290,14 @@ export const DEFAULT_APPEARANCE: BoardAppearanceOptions = {
   fiberglassWeave: true,
 };
 
+/** Batch 2B: drawer auto-opens after load on desktop, stays
+ *  closed on mobile (<=640px) where it is a bottom sheet. */
+export function drawerOpenOnLoad(viewportWidth?: number): boolean {
+  const w = viewportWidth
+    ?? (typeof window !== 'undefined' ? window.innerWidth : 1024);
+  return w > 640;
+}
+
 const EMPTY_BOARD_SCOPED_STATE = {
   boardName: '',
   boardSha256: '',
@@ -377,7 +385,9 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   activeTab: 'bom',
   lastTabByWorkspace: { explore: 'bom' },
   toolHistory: [],
-  sidebarOpen: true,
+  // Drawer closed pre-load; setBoardLoadedData auto-opens on
+  // desktop (>640px) and stays closed on mobile (Batch 2B).
+  sidebarOpen: false,
   xray: false,
   selection: null,
   hovered: null,
@@ -454,6 +464,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     const contentHash = asBoardKey(payload.boardSha256);
     set({
       ...payload,
+      sidebarOpen: drawerOpenOnLoad(),
       session: {
         id: cur.id,
         contentHash,
@@ -534,6 +545,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     hoverCoalescer.cancel();
     set({
       ...payload,
+      sidebarOpen: drawerOpenOnLoad(),
       loading: false,
       progressText: '',
       progressFraction: 1,
