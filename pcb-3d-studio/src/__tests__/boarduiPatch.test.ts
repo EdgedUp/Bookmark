@@ -12,6 +12,10 @@ const nmViewerDist = path.join(repoRoot, 'pcb-3d-studio/node_modules/@boardui/vi
 const threeModule = path.join(
   repoRoot, 'pcb-3d-studio/node_modules/three/build/three.module.js',
 );
+const tscBin = path.join(repoRoot, 'pcb-3d-studio/node_modules/typescript/bin/tsc');
+const threeTypes = path.join(
+  repoRoot, 'pcb-3d-studio/node_modules/@types/three/index.d.ts',
+);
 
 interface PatchCall {
   fileVar: string;
@@ -285,6 +289,57 @@ describe('@boardui/viewer §11 overlay patch contract', () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('patched §11 renderer methods typecheck with tsc (catches out-of-scope names string asserts miss)', () => {
+    if (!fs.existsSync(tscBin) || !fs.existsSync(threeTypes)) {
+      console.warn('typescript/@types/three absent — skipping §11 typecheck (run npm ci)');
+      return;
+    }
+    const calls = parsePatchCalls(fs.readFileSync(patchScript, 'utf8'));
+    const replacementFor = (label: string): string => {
+      const call = calls.find((c) => c.label === label);
+      expect(call, `patch call ${label}`).toBeDefined();
+      return call!.replacement;
+    };
+    // Compile the exact replacement text the script injects into
+    // renderer.ts, inside a minimal class stub providing the members the
+    // real BoardRenderer already has. A name used out of scope (the
+    // `as typeof obj` TS2304 that slipped past string asserts) fails here.
+    const fixture = `
+import { Group, Object3D, PerspectiveCamera, Raycaster, Sphere, Vector3 } from 'three';
+
+class RendererOverlayStub {
+  camera = new PerspectiveCamera();
+  requestRender(): void {}
+  rayAt(_clientX: number, _clientY: number, _ray: import('three').Ray): void {}
+${replacementFor('renderer #overlays and clipping fields')}
+${replacementFor('renderer overlay API methods')}
+}
+export { RendererOverlayStub };
+`;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bui-tsc-'));
+    try {
+      fs.writeFileSync(path.join(tmp, 'renderer-overlay-stub.ts'), fixture, 'utf8');
+      fs.writeFileSync(path.join(tmp, 'tsconfig.json'), JSON.stringify({
+        compilerOptions: {
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'bundler',
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+          types: [],
+          paths: { three: [threeTypes] },
+        },
+        files: ['renderer-overlay-stub.ts'],
+      }), 'utf8');
+      execFileSync(process.execPath, [tscBin, '-p', path.join(tmp, 'tsconfig.json')], {
+        encoding: 'utf8',
+      });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it('clipping occlusion sign: clipped-away hits do not occlude, kept-side hits do (tarball production code)', async () => {
     if (!fs.existsSync(threeModule)) {

@@ -11,6 +11,7 @@ import {
   normalizeSvgForRaster,
   poseForView,
   svgDataUrl,
+  withCapturedOverlayVisibility,
   type CaptureBounds,
   type CaptureViewer,
 } from '../plugins/presentation/capture';
@@ -223,5 +224,34 @@ describe('captureBoardViews degradation', () => {
     expect(rect!.sy + rect!.sh).toBeGreaterThanOrEqual(55);
     expect(rect!.sw).toBeLessThan(w * 0.6);
     expect(rect!.sh).toBeLessThan(h * 0.6);
+  });
+});
+
+describe('withCapturedOverlayVisibility', () => {
+  it('restores prior overlay visibility, not unconditionally visible', async () => {
+    for (const prior of [false, true]) {
+      let visible = prior;
+      const seen: boolean[] = [];
+      const viewer = {
+        getOverlaysVisible: () => visible,
+        setOverlaysVisible: (v: boolean) => { visible = v; seen.push(v); },
+      };
+      const out = await withCapturedOverlayVisibility(viewer, !prior, async () => {
+        expect(visible).toBe(!prior);
+        return 'shot';
+      });
+      expect(out).toBe('shot');
+      expect(visible).toBe(prior);
+      expect(seen).toEqual([!prior, prior]);
+    }
+  });
+
+  it('defaults prior to visible when the viewer cannot report it, even on throw', async () => {
+    const seen: boolean[] = [];
+    const viewer = { setOverlaysVisible: (v: boolean) => seen.push(v) };
+    await expect(withCapturedOverlayVisibility(viewer, false, async () => {
+      throw new Error('capture failed');
+    })).rejects.toThrow('capture failed');
+    expect(seen).toEqual([false, true]);
   });
 });

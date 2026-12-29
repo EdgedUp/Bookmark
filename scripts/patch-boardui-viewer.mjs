@@ -2568,11 +2568,6 @@ replaceExact(
   }
 
   /**
-   * Returns the distance to the closest opaque depth-writing board/component
-   * hit along the ray through (clientX, clientY), or null if none is closer
-   * than maxDistance. Intended for stationary occluded clicks only.
-   */
-  /**
    * Checks whether any opaque depth-writing board/component mesh blocks the
    * line of sight from the camera to world point (x, y, z) within maxDistance.
    * Pre-filters by bounding sphere (including InstancedMesh boundingSphere)
@@ -2590,6 +2585,11 @@ replaceExact(
     return this.#raycastOpaqueContent(limit);
   }
 
+  /**
+   * Returns the distance to the closest opaque depth-writing board/component
+   * hit along the ray through (clientX, clientY), or null if none is closer
+   * than maxDistance. Intended for stationary occluded clicks only.
+   */
   getOcclusionDistance(clientX: number, clientY: number, maxDistance = Infinity): number | null {
     if (this.#content.length === 0) return null;
     this.camera.updateMatrixWorld(true);
@@ -2607,7 +2607,8 @@ replaceExact(
     const tmpSphere = new Sphere();
     const isMatOpaque = (m: import('three').Material | undefined) =>
       Boolean(m && m.visible !== false && !m.transparent && m.depthWrite !== false && m.opacity > 0);
-    const testObj = (obj: Object3D & import('three').Mesh & import('three').InstancedMesh) => {
+    type OcclusionNode = Object3D & import('three').Mesh & import('three').InstancedMesh;
+    const testObj = (obj: OcclusionNode) => {
       if (!obj.visible) return;
       if (obj.isMesh || obj.isInstancedMesh) {
         const mat = obj.material;
@@ -2651,9 +2652,9 @@ replaceExact(
         }
       }
       const children = obj.children;
-      for (let i = 0; i < children.length; i++) testObj(children[i] as typeof obj);
+      for (let i = 0; i < children.length; i++) testObj(children[i] as OcclusionNode);
     };
-    for (let i = 0; i < this.#content.length; i++) testObj(this.#content[i] as typeof obj);
+    for (let i = 0; i < this.#content.length; i++) testObj(this.#content[i] as OcclusionNode);
     return hitAny ? closest : null;
   }
 

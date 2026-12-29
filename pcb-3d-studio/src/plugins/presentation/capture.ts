@@ -200,6 +200,7 @@ export interface CaptureViewer {
   getBoardBounds?(): CaptureBounds | null;
   capturePng?(options?: { transparent?: boolean; scale?: number; includeOverlays?: boolean }): string | null;
   setOverlaysVisible?(visible: boolean): void;
+  getOverlaysVisible?(): boolean;
 }
 
 export interface CaptureOptions {
@@ -430,13 +431,25 @@ async function captureOneView(
   if (signal?.aborted) return null;
   // The primary canvas grab would otherwise include scene overlays while
   // the capturePng fallback honoured includeOverlays — make both paths
-  // agree. Nothing else hides the overlay group, so restoring to visible
-  // after the view is exact.
-  viewer.setOverlaysVisible?.(opts.includeOverlays);
+  // agree, then restore whatever visibility the viewer had before.
+  return withCapturedOverlayVisibility(viewer, opts.includeOverlays, () =>
+    captureOneViewInner(viewer, bounds, def, opts, signal));
+}
+
+/** Runs `run` with scene overlays forced to `includeOverlays`, restoring
+ *  the viewer's prior overlay visibility afterwards (default visible when
+ *  the viewer cannot report it). */
+export async function withCapturedOverlayVisibility<T>(
+  viewer: Pick<CaptureViewer, 'setOverlaysVisible' | 'getOverlaysVisible'>,
+  includeOverlays: boolean,
+  run: () => Promise<T>,
+): Promise<T> {
+  const priorVisible = viewer.getOverlaysVisible?.() ?? true;
+  viewer.setOverlaysVisible?.(includeOverlays);
   try {
-    return await captureOneViewInner(viewer, bounds, def, opts, signal);
+    return await run();
   } finally {
-    viewer.setOverlaysVisible?.(true);
+    viewer.setOverlaysVisible?.(priorVisible);
   }
 }
 

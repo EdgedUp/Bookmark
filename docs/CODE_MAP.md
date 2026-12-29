@@ -321,7 +321,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### scripts/pack-boardui.mjs (332 lines)
 - L31:run, L39:capture, L47:hasCommand, L57:ensureWasmTarget, L66:ensureWasmBindgen, L126:ensureWasmOpt, L153:copySampleFile
 - L163:verifyTarballContains, L174:main
-### scripts/patch-boardui-viewer.mjs (2783 lines)
+### scripts/patch-boardui-viewer.mjs (2784 lines)
 - L12:replaceExact, L197:XRAY_OPACITY, L199:XRAY_COPPER_OPACITY, L280:createFiberglassWeaveTexture, L345:hasAppearanceOverride, L357:appearanceKey, L370:BoardMaterials
 - L667:materialKey, L676:valueKey
 ### scripts/refresh-catalogs.mjs (471 lines)
@@ -669,9 +669,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L945:compareBenchmark, L982:compareBenchmarks
 ### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (307 lines)
 - L56:PerformancePanel
-### pcb-3d-studio/src/plugins/presentation/capture.ts (651 lines)
+### pcb-3d-studio/src/plugins/presentation/capture.ts (664 lines)
 - L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
-- L141:looksBlankJpeg, L168:collectSvgElements, L256:findViewerCanvas, L314:computeContentCropRect, L506:captureBoardViews, L585:rasterizeSvg, L630:rasterizeDeckSvgs
+- L141:looksBlankJpeg, L168:collectSvgElements, L257:findViewerCanvas, L315:computeContentCropRect, L442:withCapturedOverlayVisibility, L519:captureBoardViews, L598:rasterizeSvg
+- L643:rasterizeDeckSvgs
 ### pcb-3d-studio/src/plugins/presentation/data.ts (764 lines)
 - L82:inferLayerFunction, L130:buildPresentationData
 ### pcb-3d-studio/src/plugins/presentation/deck.ts (932 lines)
@@ -1112,13 +1113,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L179: retains up to 4 boards across switches and evicts the least-recently-used ent…
 - L208: prepare -> analyzeConformance with prepared inputs matches direct analysis
 - L245: prepare carries drillPrimitiveRefsUnresolved into prepared conformance
-### pcb-3d-studio/src/__tests__/boarduiPatch.test.ts (376 lines, 6 cases)
-- L161: @boardui/viewer §11 overlay patch contract
-- L162: patch-boardui-viewer.mjs has valid syntax and avoids bare Three types in elem…
-- L179: committed tarball and installed dist contain matching clipping-aware overlay …
-- L222: patch is idempotent: second run on the same tree is a no-op with no duplicate…
-- L266: patch refuses a stale §11 tree instead of producing an inconsistent API
-- L289: clipping occlusion sign: clipped-away hits do not occlude, kept-side hits do …
+### pcb-3d-studio/src/__tests__/boarduiPatch.test.ts (431 lines, 7 cases)
+- L165: @boardui/viewer §11 overlay patch contract
+- L166: patch-boardui-viewer.mjs has valid syntax and avoids bare Three types in elem…
+- L183: committed tarball and installed dist contain matching clipping-aware overlay …
+- L226: patch is idempotent: second run on the same tree is a no-op with no duplicate…
+- L270: patch refuses a stale §11 tree instead of producing an inconsistent API
+- L293: patched §11 renderer methods typecheck with tsc (catches out-of-scope names s…
+- L344: clipping occlusion sign: clipped-away hits do not occlude, kept-side hits do …
 ### pcb-3d-studio/src/__tests__/bomExtractor.test.ts (82 lines, 4 cases)
 - L52: bomExtractor & export
 - L53: expands comma-separated and range RefDes expressions
@@ -1744,22 +1746,25 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L20: polarityOverrides
 - L21: toggles, persists, and restores per-package/component polarity overrides
 - L38: inverts procedural MELF cathode band when polarityFlipped is true
-### pcb-3d-studio/src/__tests__/presentationCapture.test.ts (228 lines, 15 cases)
-- L22: presentation capture poses
-- L23: exposes the five standard views in order
-- L37: targets the board centre for every view
-- L47: scales camera distance with the board diagonal
-- L67: puts hero/iso-top above, iso-bottom below, profile near the board plane
-- L87: falls back to a sane default for missing/degenerate bounds
-- L101: presentation capture pure helpers
-- L102: encodes SVG data URLs without raw markup
-- L109: normalizes SVG roots for rasterization
-- L122: flags cleared-frame JPEGs as blank but not real frames
-- L132: collects SVG elements with exporter image keys, including nested columns
-- L172: captureBoardViews degradation
-- L173: returns {} without a viewer or DOM, without throwing
-- L178: restores camera/explode/layers even when no canvas is available
-- L196: crops off-center board content tightly with balanced margins and ignores unif…
+### pcb-3d-studio/src/__tests__/presentationCapture.test.ts (258 lines, 18 cases)
+- L23: presentation capture poses
+- L24: exposes the five standard views in order
+- L38: targets the board centre for every view
+- L48: scales camera distance with the board diagonal
+- L68: puts hero/iso-top above, iso-bottom below, profile near the board plane
+- L88: falls back to a sane default for missing/degenerate bounds
+- L102: presentation capture pure helpers
+- L103: encodes SVG data URLs without raw markup
+- L110: normalizes SVG roots for rasterization
+- L123: flags cleared-frame JPEGs as blank but not real frames
+- L133: collects SVG elements with exporter image keys, including nested columns
+- L173: captureBoardViews degradation
+- L174: returns {} without a viewer or DOM, without throwing
+- L179: restores camera/explode/layers even when no canvas is available
+- L197: crops off-center board content tightly with balanced margins and ignores unif…
+- L230: withCapturedOverlayVisibility
+- L231: restores prior overlay visibility, not unconditionally visible
+- L249: defaults prior to visible when the viewer cannot report it, even on throw
 ### pcb-3d-studio/src/__tests__/presentationData.test.ts (334 lines, 16 cases)
 - L145: presentation data
 - L146: builds 801-component board quickly with correct extremes and counts
