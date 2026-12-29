@@ -14,10 +14,54 @@ import {
 } from '../../utils/boardStorage';
 
 export const USER_ACCESSORIES_NAMESPACE = 'dla-pcb3d-user-accessories';
+export const ENCLOSURE_MAX_Z_NAMESPACE = 'dla-pcb3d-enclosure-max-z';
 export const USER_ACCESSORIES_SCHEMA_VERSION = 1;
 
 export type AccessorySide = 'TOP' | 'BOTTOM';
 export type AccessoryVec3 = [number, number, number];
+
+export type AccessoryMaterialPreset =
+  | 'original'
+  | 'brass'
+  | 'stainless'
+  | 'black-anodized'
+  | 'nylon'
+  | 'custom';
+
+export interface AccessoryMaterialOverride {
+  preset: AccessoryMaterialPreset;
+  /** Valid 6-digit hex (e.g. "#3b82f6") used when preset === 'custom'. */
+  customColorHex?: string;
+}
+
+export const ACCESSORY_MATERIAL_PRESETS: Record<
+  Exclude<AccessoryMaterialPreset, 'original' | 'custom'>,
+  { label: string; colorHex: string; metalness: number; roughness: number }
+> = {
+  brass: { label: 'Brass', colorHex: '#c9a24b', metalness: 0.85, roughness: 0.28 },
+  stainless: { label: 'Stainless Steel', colorHex: '#b8c0c8', metalness: 0.9, roughness: 0.25 },
+  'black-anodized': { label: 'Black Anodized', colorHex: '#334155', metalness: 0.65, roughness: 0.42 },
+  nylon: { label: 'Nylon (Ivory)', colorHex: '#e5e0d0', metalness: 0.0, roughness: 0.72 },
+};
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function normalizeAccessoryMaterial(raw: unknown): AccessoryMaterialOverride | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Partial<AccessoryMaterialOverride>;
+  const valid: AccessoryMaterialPreset[] = ['original', 'brass', 'stainless', 'black-anodized', 'nylon', 'custom'];
+  const preset = valid.includes(obj.preset as AccessoryMaterialPreset)
+    ? (obj.preset as AccessoryMaterialPreset)
+    : 'original';
+  if (preset === 'original') return { preset: 'original' };
+  if (preset === 'custom') {
+    const hex = typeof obj.customColorHex === 'string' && HEX_COLOR_RE.test(obj.customColorHex.trim())
+      ? obj.customColorHex.trim().toLowerCase()
+      : '#64748b';
+    return { preset: 'custom', customColorHex: hex };
+  }
+  return { preset };
+}
 
 export type AccessoryAnchor =
   | {
@@ -59,6 +103,13 @@ export interface UserAccessory {
   locked?: boolean;
   /** Per-accessory opacity 0.05..1 (multiplied by X-ray opacity in overlay). */
   opacity?: number;
+  /** Optional visual finish override (never alters source CAD file). */
+  material?: AccessoryMaterialOverride;
+  /** Optional group id for collective move/hide/lock/delete. */
+  groupId?: string;
+  groupName?: string;
+  /** Linked mirror partner id: syncs modelId, dz, scale, material, side. */
+  linkedMirrorOf?: string;
   /** Opt-in BOM inclusion (defaults false so purely visual items stay out). */
   includeInBom: boolean;
   bom?: AccessoryBomMeta;
@@ -145,6 +196,12 @@ export function normalizeUserAccessory(raw: Partial<UserAccessory> | null | unde
     }
     : undefined;
   const now = Date.now();
+  const material = normalizeAccessoryMaterial(raw.material);
+  const groupId = typeof raw.groupId === 'string' && raw.groupId.trim() ? raw.groupId.trim() : undefined;
+  const groupName = typeof raw.groupName === 'string' && raw.groupName.trim() ? raw.groupName.trim() : undefined;
+  const linkedMirrorOf = typeof raw.linkedMirrorOf === 'string' && raw.linkedMirrorOf.trim()
+    ? raw.linkedMirrorOf.trim()
+    : undefined;
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : createAccessoryId(),
     boardSha256: typeof raw.boardSha256 === 'string' && raw.boardSha256 ? raw.boardSha256 : boardSha256,
@@ -156,11 +213,30 @@ export function normalizeUserAccessory(raw: Partial<UserAccessory> | null | unde
     visible: raw.visible !== false,
     locked: Boolean(raw.locked),
     opacity: Math.min(1, Math.max(0.05, clampFinite(raw.opacity, 1) || 1)),
+    ...(material ? { material } : {}),
+    ...(groupId ? { groupId } : {}),
+    ...(groupName ? { groupName } : {}),
+    ...(linkedMirrorOf ? { linkedMirrorOf } : {}),
     includeInBom,
     ...(bom ? { bom } : {}),
     createdAt: clampFinite(raw.createdAt, now),
     updatedAt: clampFinite(raw.updatedAt, now),
   };
+}
+
+export function loadEnclosureMaxZMm(boardKey: string): number | null {
+  if (!boardKey) return null;
+  const raw = readBoardStorageJson<unknown>(ENCLOSURE_MAX_Z_NAMESPACE, boardKey);
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export function saveEnclosureMaxZMm(boardKey: string, maxHeightMm: number | null): boolean {
+  if (!boardKey) return false;
+  const val = maxHeightMm !== null && Number.isFinite(maxHeightMm) && maxHeightMm > 0
+    ? Number(maxHeightMm.toFixed(3))
+    : null;
+  return writeBoardStorageJson(ENCLOSURE_MAX_Z_NAMESPACE, boardKey, val).ok;
 }
 
 export function loadUserAccessories(boardKey: string): UserAccessory[] {
@@ -477,4 +553,155 @@ export function arrayAccessory(
     }
   }
   return out;
+}
+
+/** Flip accessory 180 deg around local X axis (wrapped to [-180, 180]). Locked = no-op. */
+export function flipAccessoryZ(acc: UserAccessory): UserAccessory {
+  if (acc.locked) return acc;
+  const rx = ((acc.anchor.rotationDeg[0] + 180 + 180) % 360 + 360) % 360 - 180;
+  return {
+    ...acc,
+    anchor: {
+      ...acc.anchor,
+      rotationDeg: [rx, acc.anchor.rotationDeg[1], acc.anchor.rotationDeg[2]],
+    },
+    updatedAt: Date.now(),
+  };
+}
+
+// -------------------------------------------- groups & linked mirrors ----
+
+/**
+ * Duplicate an accessory into a linked mirrored pair sharing a groupId.
+ * Model swaps, scale, side, material, and dz changes stay synced via syncLinkedMirror.
+ */
+export function createLinkedMirrorPair(
+  acc: UserAccessory,
+  existingRefDes: ReadonlySet<string> = new Set(),
+): { updatedSource: UserAccessory; mirror: UserAccessory; groupId: string; groupName: string } {
+  const groupId = acc.groupId ?? createAccessoryId('grp');
+  const groupName = acc.groupName ?? `${acc.label} Pair`;
+  const mirrorCopy = duplicateAccessory(acc, { mirrorX: true, existingRefDes });
+  const updatedSource: UserAccessory = {
+    ...acc,
+    groupId,
+    groupName,
+    linkedMirrorOf: mirrorCopy.id,
+    updatedAt: Date.now(),
+  };
+  const mirror: UserAccessory = {
+    ...mirrorCopy,
+    groupId,
+    groupName,
+    linkedMirrorOf: acc.id,
+  };
+  return { updatedSource, mirror, groupId, groupName };
+}
+
+export function groupAccessories(
+  items: readonly UserAccessory[],
+  ids: ReadonlySet<string>,
+  groupName: string,
+): UserAccessory[] {
+  if (ids.size === 0) return [...items];
+  const groupId = createAccessoryId('grp');
+  const cleanName = groupName.trim() || 'Accessory Group';
+  const now = Date.now();
+  return items.map((a) => (ids.has(a.id)
+    ? { ...a, groupId, groupName: cleanName, updatedAt: now }
+    : a));
+}
+
+export function ungroupAccessory(items: readonly UserAccessory[], id: string): UserAccessory[] {
+  const target = items.find((a) => a.id === id);
+  if (!target) return [...items];
+  const peerId = target.linkedMirrorOf;
+  const now = Date.now();
+  return items.map((a) => {
+    if (a.id === id) {
+      const next = { ...a, updatedAt: now };
+      delete next.groupId;
+      delete next.groupName;
+      delete next.linkedMirrorOf;
+      return next;
+    }
+    if (peerId && a.id === peerId && a.linkedMirrorOf === id) {
+      const next = { ...a, updatedAt: now };
+      delete next.linkedMirrorOf;
+      return next;
+    }
+    return a;
+  });
+}
+
+export function applyGroupVisibility(
+  items: readonly UserAccessory[],
+  groupId: string,
+  visible: boolean,
+): UserAccessory[] {
+  const now = Date.now();
+  return items.map((a) => (a.groupId === groupId ? { ...a, visible, updatedAt: now } : a));
+}
+
+export function applyGroupLock(
+  items: readonly UserAccessory[],
+  groupId: string,
+  locked: boolean,
+): UserAccessory[] {
+  const now = Date.now();
+  return items.map((a) => (a.groupId === groupId ? { ...a, locked, updatedAt: now } : a));
+}
+
+export function deleteAccessoryGroup(
+  items: readonly UserAccessory[],
+  groupId: string,
+): UserAccessory[] {
+  return items.filter((a) => a.groupId !== groupId);
+}
+
+export function moveAccessoryGroup(
+  items: readonly UserAccessory[],
+  groupId: string,
+  axis: 0 | 1 | 2,
+  stepMm: number,
+): UserAccessory[] {
+  return items.map((a) => (a.groupId === groupId ? nudgeAccessory(a, axis, stepMm) : a));
+}
+
+/**
+ * Apply `patch` to `targetId` and propagate model/dz/scale/material/side edits
+ * to its linked mirror partner (unless the partner is locked).
+ */
+export function syncLinkedMirror(
+  items: readonly UserAccessory[],
+  targetId: string,
+  patch: Partial<UserAccessory>,
+): UserAccessory[] {
+  const source = items.find((a) => a.id === targetId);
+  if (!source) return [...items];
+  const now = Date.now();
+  const nextSource: UserAccessory = { ...source, ...patch, updatedAt: now };
+  const peerId = source.linkedMirrorOf;
+  return items.map((a) => {
+    if (a.id === targetId) return nextSource;
+    if (!peerId || a.id !== peerId || a.locked) return a;
+    const peerAnchor: AccessoryAnchor = (() => {
+      if (!patch.anchor) return a.anchor;
+      const srcZ = nextSource.anchor.kind === 'component'
+        ? nextSource.anchor.dzMm
+        : nextSource.anchor.zOffsetMm;
+      return a.anchor.kind === 'component'
+        ? { ...a.anchor, dzMm: srcZ }
+        : { ...a.anchor, zOffsetMm: srcZ };
+    })();
+    return {
+      ...a,
+      ...(patch.modelId !== undefined ? { modelId: nextSource.modelId } : {}),
+      ...(patch.scale !== undefined ? { scale: nextSource.scale } : {}),
+      ...(patch.side !== undefined ? { side: nextSource.side } : {}),
+      ...(patch.material !== undefined ? { material: nextSource.material } : {}),
+      ...(patch.anchor !== undefined ? { anchor: peerAnchor } : {}),
+      updatedAt: now,
+    };
+  });
 }

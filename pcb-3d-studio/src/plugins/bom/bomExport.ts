@@ -34,6 +34,25 @@ export function withAccessoryBomColumns(
   return [...extraColumns, ...['Quantity', 'Category', 'Source'].filter((c) => !extraColumns.includes(c))];
 }
 
+/** Count PCB vs user-added accessory rows for export summaries and UI headers. */
+export function countBomRowsBreakdown(rows: readonly BomRow[]): {
+  total: number;
+  pcb: number;
+  accessory: number;
+} {
+  let accessory = 0;
+  for (const r of rows) {
+    if (r.extras?._source === 'user-accessory') accessory += 1;
+  }
+  return { total: rows.length, pcb: rows.length - accessory, accessory };
+}
+
+export function formatBomExportSummary(rows: readonly BomRow[]): string {
+  const { pcb, accessory } = countBomRowsBreakdown(rows);
+  if (accessory === 0) return `${pcb} PCB`;
+  return `${pcb} PCB + ${accessory} accessory`;
+}
+
 export function serializeBomCsv(
   rows: readonly BomRow[],
   extraColumns: readonly string[],

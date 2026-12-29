@@ -16,14 +16,19 @@ import {
   Box3,
   BufferGeometry,
   DirectionalLight,
+  DoubleSide,
   Group,
   Material,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
+  Plane,
   Raycaster,
+  RingGeometry,
   Scene,
   Vector2,
+  Vector3,
   WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -33,7 +38,10 @@ import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
 import { createFastStepLoader } from './fastStepLoader';
 import { loadVaultModelBytes, loadVaultSnapshot } from './modelVault';
 import {
+  ACCESSORY_MATERIAL_PRESETS,
   resolveAccessoryTransform,
+  type AccessoryMaterialOverride,
+  type AccessorySide,
   type AnchorLookup,
   type UserAccessory,
 } from './userAccessories';
@@ -49,6 +57,13 @@ export interface UserAccessoriesOverlayProps {
   /** Accessories with estimated collision/overhang get a red emissive tint. */
   collidingAccessoryIds?: ReadonlySet<string>;
   lookup: AnchorLookup;
+  /** Click-to-place mode on board TOP/BOTTOM plane (Esc cancels). */
+  placementMode?: { active: boolean; side: AccessorySide } | null;
+  onPlaceAtBoardXy?: (xMm: number, yMm: number) => void;
+  onCancelPlacement?: () => void;
+  /** Alt+drag (XY) or Shift+drag (Z) live nudge on selected unlocked accessory. */
+  onDragAccessory?: (id: string, delta: { dxMm: number; dyMm: number; dzMm: number }) => void;
+  onDragEnd?: () => void;
   getCameraPose: () => {
     position: [number, number, number];
     target: [number, number, number];
@@ -119,12 +134,35 @@ function disposeGroup(group: Group): void {
   });
 }
 
+export function resolveAccessoryMaterialOverride(override?: AccessoryMaterialOverride): {
+  colorHex: string; metalness: number; roughness: number;
+} | null {
+  if (!override || override.preset === 'original') return null;
+  if (override.preset === 'custom') {
+    return {
+      colorHex: override.customColorHex || '#64748b',
+      metalness: 0.35,
+      roughness: 0.5,
+    };
+  }
+  const preset = ACCESSORY_MATERIAL_PRESETS[override.preset];
+  return { colorHex: preset.colorHex, metalness: preset.metalness, roughness: preset.roughness };
+}
+
 export function accessoryMaterialState(args: {
   selected: boolean;
   colliding: boolean;
   xray: boolean;
   opacity?: number;
-}): { emissiveHex: number; emissiveIntensity: number; transparent: boolean; opacity: number; depthWrite: boolean } {
+  material?: AccessoryMaterialOverride;
+}): {
+  emissiveHex: number;
+  emissiveIntensity: number;
+  transparent: boolean;
+  opacity: number;
+  depthWrite: boolean;
+  override: { colorHex: string; metalness: number; roughness: number } | null;
+} {
   const base = Math.min(1, Math.max(0.05, args.opacity ?? 1));
   const xrayFactor = args.xray ? (args.selected ? 0.8 : 0.4) : 1;
   const opacity = base * xrayFactor;
@@ -134,6 +172,7 @@ export function accessoryMaterialState(args: {
     transparent: opacity < 0.999,
     opacity,
     depthWrite: opacity >= 0.999,
+    override: resolveAccessoryMaterialOverride(args.material),
   };
 }
 
@@ -142,6 +181,22 @@ function applyMaterialState(group: Group, state: ReturnType<typeof accessoryMate
     const m = obj as Mesh;
     if (!m.isMesh || !m.material) return;
     const mat = m.material as MeshStandardMaterial;
+    if (!m.userData.__origMat && 'color' in mat && mat.color) {
+      m.userData.__origMat = {
+        colorHex: `#${mat.color.getHexString()}`,
+        metalness: typeof mat.metalness === 'number' ? mat.metalness : 0.2,
+        roughness: typeof mat.roughness === 'number' ? mat.roughness : 0.55,
+      };
+    }
+    const orig = m.userData.__origMat as { colorHex: string; metalness: number; roughness: number } | undefined;
+    if ('color' in mat && mat.color) {
+      const target = state.override ?? orig;
+      if (target) {
+        mat.color.set(target.colorHex);
+        if (typeof mat.metalness === 'number') mat.metalness = target.metalness;
+        if (typeof mat.roughness === 'number') mat.roughness = target.roughness;
+      }
+    }
     if ('emissive' in mat) {
       mat.emissive.setHex(state.emissiveHex);
       mat.emissiveIntensity = state.emissiveIntensity;
@@ -153,7 +208,12 @@ function applyMaterialState(group: Group, state: ReturnType<typeof accessoryMate
 }
 
 function cloneWithMaterial(
-  proto: Group, selected: boolean, xray: boolean, colliding: boolean, opacity?: number,
+  proto: Group,
+  selected: boolean,
+  xray: boolean,
+  colliding: boolean,
+  opacity?: number,
+  material?: AccessoryMaterialOverride,
 ): Group {
   const clone = proto.clone(true);
   clone.traverse((obj) => {
@@ -162,7 +222,7 @@ function cloneWithMaterial(
     const orig = (Array.isArray(m.material) ? m.material[0] : m.material) as MeshStandardMaterial;
     m.material = orig.clone();
   });
-  applyMaterialState(clone, accessoryMaterialState({ selected, colliding, xray, opacity }));
+  applyMaterialState(clone, accessoryMaterialState({ selected, colliding, xray, opacity, material }));
   return clone;
 }
 
@@ -202,6 +262,11 @@ export function UserAccessoriesOverlay({
   isolatedAccessoryId = null,
   collidingAccessoryIds,
   lookup,
+  placementMode = null,
+  onPlaceAtBoardXy,
+  onCancelPlacement,
+  onDragAccessory,
+  onDragEnd,
   getCameraPose,
   onSelectAccessory,
   onError,
@@ -231,13 +296,24 @@ export function UserAccessoriesOverlay({
   collidingRef.current = collidingAccessoryIds;
   const isolatedRef = useRef(isolatedAccessoryId);
   isolatedRef.current = isolatedAccessoryId;
+  const placementRef = useRef(placementMode);
+  placementRef.current = placementMode;
+  const onPlaceRef = useRef(onPlaceAtBoardXy);
+  onPlaceRef.current = onPlaceAtBoardXy;
+  const onCancelPlacementRef = useRef(onCancelPlacement);
+  onCancelPlacementRef.current = onCancelPlacement;
+  const onDragRef = useRef(onDragAccessory);
+  onDragRef.current = onDragAccessory;
+  const onDragEndRef = useRef(onDragEnd);
+  onDragEndRef.current = onDragEnd;
   const cameraRef = useRef<PerspectiveCamera | null>(null);
 
   // Sync WebGL renderer + animation loop
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !visible) return;
-    const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
+    // preserveDrawingBuffer ensures capture.ts / Export PNG read the live frame synchronously.
+    const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(getDevicePixelRatio());
     const scene = new Scene();
     scene.add(new AmbientLight(0xffffff, 0.9));
@@ -247,6 +323,13 @@ export function UserAccessoriesOverlay({
     const fill = new DirectionalLight(0xcbd5e1, 0.6);
     fill.position.set(-0.08, -0.05, -0.06);
     scene.add(fill);
+    const previewRing = new Mesh(
+      new RingGeometry(0.0014, 0.0022, 32),
+      new MeshBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.85, side: DoubleSide, depthWrite: false }),
+    );
+    previewRing.rotation.x = -Math.PI / 2;
+    previewRing.visible = false;
+    scene.add(previewRing);
     sceneRef.current = scene;
 
     const camera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 0.0001, 10);
@@ -281,21 +364,105 @@ export function UserAccessoriesOverlay({
     };
     rafId = requestAnimationFrame(renderFrame);
 
-    // Click-to-select via window capture with 4px drag slop
+    const projectBoardPlane = (e: PointerEvent, side: AccessorySide): Vector3 | null => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const ndc = new Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      const ray = new Raycaster();
+      ray.setFromCamera(ndc, camera);
+      const halfThickM = Math.max(0.0001, (lookupRef.current.boardThicknessMm ?? 1.6) / 2000);
+      const planeY = side === 'BOTTOM' ? -halfThickM : halfThickM;
+      const plane = new Plane(new Vector3(0, 1, 0), -planeY);
+      const hit = new Vector3();
+      return ray.ray.intersectPlane(plane, hit) ? hit : null;
+    };
+
+    // Click-to-select, click-to-place, and Alt(XY)/Shift(Z) live drag
     let downX = 0;
     let downY = 0;
+    let dragState: { id: string; mode: 'xy' | 'z'; startX: number; startY: number; lastWorld: Vector3 | null } | null = null;
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       downX = e.clientX;
       downY = e.clientY;
+      const target = e.target as HTMLElement | null;
+      if (!target || target.closest('aside, header, nav, [role="dialog"], [role="menu"], [data-camera-nav-ignore]')) return;
+      if (!placementRef.current?.active && (e.altKey || e.shiftKey) && selectedRef.current && onDragRef.current) {
+        const sel = accessoriesRef.current.find((a) => a.id === selectedRef.current);
+        if (sel && !sel.locked) {
+          e.preventDefault();
+          e.stopPropagation();
+          dragState = {
+            id: sel.id,
+            mode: e.shiftKey ? 'z' : 'xy',
+            startX: e.clientX,
+            startY: e.clientY,
+            lastWorld: projectBoardPlane(e, sel.side),
+          };
+        }
+      }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (dragState && onDragRef.current) {
+        const sel = accessoriesRef.current.find((a) => a.id === dragState!.id);
+        if (!sel || sel.locked) { dragState = null; return; }
+        if (dragState.mode === 'z') {
+          const dyPx = dragState.startY - e.clientY;
+          dragState.startY = e.clientY;
+          if (Math.abs(dyPx) > 0) {
+            onDragRef.current(dragState.id, { dxMm: 0, dyMm: 0, dzMm: Number((dyPx * 0.05).toFixed(3)) });
+          }
+        } else {
+          const cur = projectBoardPlane(e, sel.side);
+          if (cur && dragState.lastWorld) {
+            const dxMm = (cur.x - dragState.lastWorld.x) * 1000;
+            const dyMm = -(cur.z - dragState.lastWorld.z) * 1000;
+            dragState.lastWorld = cur;
+            if (Math.hypot(dxMm, dyMm) > 1e-4) {
+              onDragRef.current(dragState.id, { dxMm, dyMm, dzMm: 0 });
+            }
+          }
+        }
+        return;
+      }
+      if (placementRef.current?.active) {
+        const hit = projectBoardPlane(e, placementRef.current.side);
+        if (hit) {
+          previewRing.position.set(hit.x, hit.y + (placementRef.current.side === 'BOTTOM' ? -0.0001 : 0.0001), hit.z);
+          previewRing.visible = true;
+        } else {
+          previewRing.visible = false;
+        }
+      } else if (previewRing.visible) {
+        previewRing.visible = false;
+      }
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (e.button !== 0 || !onSelectRef.current) return;
+      if (dragState) {
+        dragState = null;
+        onDragEndRef.current?.();
+        return;
+      }
+      if (e.button !== 0) return;
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 4) return;
       const target = e.target as HTMLElement | null;
       if (!target || target.closest('aside, header, nav, [role="dialog"], [role="menu"], [data-camera-nav-ignore]')) return;
       const rect = canvas.getBoundingClientRect();
       if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
+      if (placementRef.current?.active && onPlaceRef.current) {
+        const hit = projectBoardPlane(e, placementRef.current.side);
+        if (hit) {
+          previewRing.visible = false;
+          e.preventDefault();
+          e.stopPropagation();
+          onPlaceRef.current(Number((hit.x * 1000).toFixed(3)), Number((-hit.z * 1000).toFixed(3)));
+          return;
+        }
+      }
+      if (!onSelectRef.current) return;
       const ndc = new Vector2(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         -((e.clientY - rect.top) / rect.height) * 2 + 1,
@@ -311,13 +478,28 @@ export function UserAccessoriesOverlay({
       const found = entries.find(([, v]) => v.group === cur);
       if (found) onSelectRef.current(found[0]);
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && placementRef.current?.active) {
+        previewRing.visible = false;
+        e.preventDefault();
+        e.stopPropagation();
+        onCancelPlacementRef.current?.();
+      }
+    };
     window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove, true);
     window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('keydown', onKeyDown, true);
 
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('pointerup', onPointerUp, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      scene.remove(previewRing);
+      previewRing.geometry.dispose();
+      (previewRing.material as Material).dispose();
       for (const inst of instancesRef.current.values()) {
         scene.remove(inst.group);
         disposeGroup(inst.group);
@@ -394,12 +576,13 @@ export function UserAccessoriesOverlay({
       const existing = instancesRef.current.get(acc.id);
       if (existing && existing.modelId === acc.modelId) {
         applyTransform(existing.group);
-        // Update highlight/xray/opacity state cheaply without re-parsing
+        // Update highlight/xray/opacity/material state cheaply without re-parsing
         applyMaterialState(existing.group, accessoryMaterialState({
           selected: acc.id === selectedAccessoryId,
           colliding: Boolean(collidingAccessoryIds?.has(acc.id)),
           xray: xrayActive,
           opacity: acc.opacity,
+          material: acc.material,
         }));
         continue;
       }
@@ -419,8 +602,12 @@ export function UserAccessoriesOverlay({
           const bounds = localBoundsMmFromGroup(proto);
           if (bounds) onModelBoundsRef.current?.(acc.modelId, bounds);
           const instGroup = cloneWithMaterial(
-            proto, acc.id === selectedRef.current, xrayRef.current,
-            Boolean(collidingRef.current?.has(acc.id)), latest.opacity,
+            proto,
+            acc.id === selectedRef.current,
+            xrayRef.current,
+            Boolean(collidingRef.current?.has(acc.id)),
+            latest.opacity,
+            latest.material,
           );
           const tf = resolveAccessoryTransform(latest, lookupRef.current);
           instGroup.position.set(tf.positionM[0], tf.positionM[1], tf.positionM[2]);
@@ -441,11 +628,13 @@ export function UserAccessoriesOverlay({
     };
   }, [visible, accessories, selectedAccessoryId, xrayActive, isolatedAccessoryId, collidingAccessoryIds, lookup]);
 
-  if (!visible || accessories.length === 0) return null;
+  const anyShown = accessories.some((a) => a.visible && (!isolatedAccessoryId || a.id === isolatedAccessoryId));
+  if (!visible || (accessories.length === 0 && !placementMode?.active)) return null;
   return (
     <canvas
       ref={canvasRef}
       data-testid="user-accessories-canvas"
+      data-accessories-hidden={anyShown ? '0' : '1'}
       className="pointer-events-none absolute inset-0 z-10 h-full w-full"
     />
   );

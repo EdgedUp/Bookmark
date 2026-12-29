@@ -75,18 +75,24 @@ export function useExportActions({
         return;
       }
       if (kind === 'png') {
-        // Clean board export: scene overlays excluded.
-        const dataUrl = viewerRef.current?.capturePng({
+        const bg = themeMode === 'dark' ? '#0f172a' : '#f1f5f9';
+        const rawUrl = viewerRef.current?.capturePng({
           scale: 2,
-          background: themeMode === 'dark' ? '#0f172a' : '#f1f5f9',
+          background: bg,
           includeOverlays: false,
         });
-        if (!dataUrl) {
+        if (!rawUrl) {
           showToast('Screenshot failed — viewer is not ready.');
           return;
         }
+        let dataUrl = rawUrl;
+        const { compositeDataUrlWithCanvas, findAccessoriesCanvas } = await import('../plugins/presentation/capture');
+        const accCanvas = findAccessoriesCanvas();
+        if (accCanvas) {
+          dataUrl = await compositeDataUrlWithCanvas(rawUrl, accCanvas, { background: bg, format: 'image/png' });
+        }
         downloadDataUrl(dataUrl, `${stem}.png`, { sourceSha256 });
-        showToast(`Exported ${stem}.png`);
+        showToast(accCanvas ? `Exported ${stem}.png (incl. visible accessories)` : `Exported ${stem}.png`);
         return;
       }
       if (kind === 'png-pair') {
@@ -122,14 +128,14 @@ export function useExportActions({
       if (kind === 'bom-csv' || kind === 'bom-xls') {
         const rows = effectiveBomRows ?? s.bomRows;
         const cols = s.externalBomColumns;
+        const { exportBomCsv, exportBomExcel, formatBomExportSummary } = await import('../plugins/bom/bomExport');
+        const summary = formatBomExportSummary(rows);
         if (kind === 'bom-csv') {
-          const { exportBomCsv } = await import('../plugins/bom/bomExport');
           exportBomCsv(rows, cols, s.boardName, sourceSha256, removedComponentIds, jumperCount, scenarioName);
-          showToast(`Exported ${stem}-bom.csv (${rows.length} rows)`);
+          showToast(`Exported ${stem}-bom.csv (${summary})`);
         } else {
-          const { exportBomExcel } = await import('../plugins/bom/bomExport');
           exportBomExcel(rows, cols, s.boardName, sourceSha256, removedComponentIds, jumperCount, scenarioName);
-          showToast(`Exported ${stem}-bom.xls (${rows.length} rows)`);
+          showToast(`Exported ${stem}-bom.xls (${summary})`);
         }
         return;
       }

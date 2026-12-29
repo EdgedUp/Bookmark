@@ -30,11 +30,18 @@ import {
   type UserAccessory,
 } from './userAccessories';
 
+import type { ReviewAnnotation } from '../annotations/annotationSchema';
+import type { ReworkMod } from '../rework/reworkData';
+import type { MeasurementResult } from '../measure/measureMath';
+
 export const ACCESSORIES_PACK_KIND = 'pcb3d-accessories-pack';
 export const BOARD_SNAPSHOT_KIND = 'pcb3d-board-snapshot';
-export const BUNDLE_SCHEMA_VERSION = 2;
+export const BUNDLE_SCHEMA_VERSION = 3;
 /** Highest manifest schema this build can open without a warning. */
-export const SUPPORTED_BUNDLE_SCHEMA_VERSION = 2;
+export const SUPPORTED_BUNDLE_SCHEMA_VERSION = 3;
+export const WORKSPACE_SCHEMA_VERSION = 1;
+/** Models larger than 10 MiB use async crypto.subtle SHA-256 on import. */
+export const ASYNC_HASH_THRESHOLD_BYTES = 10 * 1024 * 1024;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -159,6 +166,10 @@ export interface SnapshotAccessoryCompat {
   side: string;
   scale: number;
   anchor: UserAccessory['anchor'];
+  material?: UserAccessory['material'];
+  groupId?: string;
+  groupName?: string;
+  linkedMirrorOf?: string;
 }
 
 export interface SnapshotModelCompat {
@@ -167,6 +178,20 @@ export interface SnapshotModelCompat {
   modelHash: string;
   format: string;
   sizeBytes: number;
+}
+
+/** Optional opt-in workspace state bundled inside workspace.json (default OFF). */
+export interface SnapshotWorkspacePayload {
+  schemaVersion: number;
+  externalBom?: {
+    fileName: string | null;
+    columns: string[];
+    extrasByRowId: Record<string, Record<string, string>>;
+  };
+  annotations?: ReviewAnnotation[];
+  reworkMods?: ReworkMod[];
+  savedMeasurements?: MeasurementResult[];
+  enclosureMaxZMm?: number | null;
 }
 
 export interface BoardSnapshotManifest {
@@ -180,8 +205,10 @@ export interface BoardSnapshotManifest {
   accessoryCount: number;
   modelCount: number;
   exportedAtIso: string;
-  /** v2 compatibility block: per-accessory transform/anchor + model hashes
-   *  so a mismatch is diagnosable before anything is restored. */
+  /** Opt-in workspace sections stored inside workspace.json (audit trail). */
+  workspaceSections?: string[];
+  enclosureMaxZMm?: number | null;
+  /** v2/v3 compatibility block: per-accessory transform/anchor/material + model hashes. */
   compatibility?: {
     boardSha256: string;
     accessorySchemaVersion: number;
@@ -245,8 +272,12 @@ export function bundleCompatibilityWarnings(args: {
   accessories: readonly UserAccessory[];
   models: readonly VaultModelMeta[];
   modelBytesById: ReadonlyMap<string, { meta: VaultModelMeta; bytes: Uint8Array }>;
-  /** v2 snapshot compatibility block models (modelHash = SHA-256 of bytes). */
+  /** v2/v3 snapshot compatibility block models (modelHash = SHA-256 of bytes). */
   compatModels?: readonly SnapshotModelCompat[];
+  /** When true, skip sync hashing for models > ASYNC_HASH_THRESHOLD_BYTES. */
+  deferLargeHashes?: boolean;
+  /** Populated with deferred entries when deferLargeHashes is enabled. */
+  deferredChecks?: Array<{ modelId: string; expectedHash: string; label: string }>;
 }): string[] {
   const warnings: string[] = [];
   if (args.schemaVersion > SUPPORTED_BUNDLE_SCHEMA_VERSION) {
@@ -268,12 +299,6 @@ export function bundleCompatibilityWarnings(args: {
       warnings.push(`Model "${meta.name}" size mismatch (manifest ${meta.sizeBytes} B, bundle ${entry.bytes.length} B); content hash may not match.`);
     }
   }
-  // Content-hash verification: vault model ids and the v2 compatibility
-  // modelHash are SHA-256 of the model bytes. A same-length byte swap
-  // passes the size check above, so verify the digest itself. Non-fatal
-  // (same pattern as the warnings above): the model still imports under
-  // its true content hash, but the user is told it is not the manifest's
-  // model. Legacy/non-hash ids are skipped (nothing to verify against).
   const hashChecked = new Set<string>();
   const verifyHash = (modelId: string, expectedHash: string, label: string) => {
     if (!isSha256Hex(expectedHash)) return;
@@ -282,6 +307,10 @@ export function bundleCompatibilityWarnings(args: {
     hashChecked.add(key);
     const entry = args.modelBytesById.get(modelId);
     if (!entry) return;
+    if (args.deferLargeHashes && entry.bytes.length > ASYNC_HASH_THRESHOLD_BYTES) {
+      args.deferredChecks?.push({ modelId, expectedHash: expectedHash.toLowerCase(), label });
+      return;
+    }
     const actual = sha256HexSync(entry.bytes);
     if (actual !== expectedHash.toLowerCase()) {
       warnings.push(`Model "${label}" content hash mismatch (manifest SHA-256 ${expectedHash.slice(0, 12)}…, bundle ${actual.slice(0, 12)}…); model bytes may have been swapped or corrupted — re-export the bundle or re-upload the model.`);
@@ -299,7 +328,37 @@ export function bundleCompatibilityWarnings(args: {
   return warnings;
 }
 
-export function parseAccessoriesPackZip(zipBytes: Uint8Array): ParsedAccessoriesPack {
+/** Verify large (>10 MiB) model hashes off the sync path via Web Crypto SHA-256. */
+export async function verifyDeferredModelHashesAsync(
+  checks: ReadonlyArray<{ modelId: string; expectedHash: string; label: string }>,
+  modelBytesById: ReadonlyMap<string, { meta: VaultModelMeta; bytes: Uint8Array }>,
+): Promise<string[]> {
+  const warnings: string[] = [];
+  for (const check of checks) {
+    const entry = modelBytesById.get(check.modelId);
+    if (!entry) continue;
+    let actual: string;
+    try {
+      if (globalThis.crypto?.subtle) {
+        const digest = await globalThis.crypto.subtle.digest('SHA-256', entry.bytes as BufferSource);
+        actual = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      } else {
+        actual = sha256HexSync(entry.bytes);
+      }
+    } catch {
+      actual = sha256HexSync(entry.bytes);
+    }
+    if (actual !== check.expectedHash.toLowerCase()) {
+      warnings.push(`Model "${check.label}" content hash mismatch (manifest SHA-256 ${check.expectedHash.slice(0, 12)}…, bundle ${actual.slice(0, 12)}…); model bytes may have been swapped or corrupted — re-export the bundle or re-upload the model.`);
+    }
+  }
+  return warnings;
+}
+
+export function parseAccessoriesPackZip(
+  zipBytes: Uint8Array,
+  opts?: { deferLargeHashes?: boolean; deferredChecks?: Array<{ modelId: string; expectedHash: string; label: string }> },
+): ParsedAccessoriesPack {
   const files = zipReadStore(zipBytes);
   const rawJson = files.get('accessories.json');
   if (!rawJson) throw new Error('Accessories pack is missing accessories.json.');
@@ -323,8 +382,20 @@ export function parseAccessoriesPackZip(zipBytes: Uint8Array): ParsedAccessories
       accessories,
       models: manifest.models ?? [],
       modelBytesById,
+      deferLargeHashes: opts?.deferLargeHashes,
+      deferredChecks: opts?.deferredChecks,
     }),
   };
+}
+
+export async function parseAccessoriesPackZipAsync(zipBytes: Uint8Array): Promise<ParsedAccessoriesPack> {
+  const deferredChecks: Array<{ modelId: string; expectedHash: string; label: string }> = [];
+  const parsed = parseAccessoriesPackZip(zipBytes, { deferLargeHashes: true, deferredChecks });
+  if (deferredChecks.length > 0) {
+    const extra = await verifyDeferredModelHashesAsync(deferredChecks, parsed.modelBytesById);
+    parsed.compatibilityWarnings.push(...extra);
+  }
+  return parsed;
 }
 
 export function buildBoardSnapshotZip(args: {
@@ -334,9 +405,21 @@ export function buildBoardSnapshotZip(args: {
   accessories: readonly UserAccessory[];
   models: readonly BuiltBundleModel[];
   rawXmlText?: string | null;
+  workspace?: SnapshotWorkspacePayload | null;
+  enclosureMaxZMm?: number | null;
   exportedAtIso: string;
 }): Uint8Array {
   const includesRawXml = Boolean(args.rawXmlText);
+  const workspaceSections: string[] = [];
+  if (args.workspace) {
+    if (args.workspace.externalBom) workspaceSections.push('externalBom');
+    if (args.workspace.annotations) workspaceSections.push('annotations');
+    if (args.workspace.reworkMods) workspaceSections.push('reworkMods');
+    if (args.workspace.savedMeasurements) workspaceSections.push('savedMeasurements');
+    if (args.workspace.enclosureMaxZMm !== undefined && args.workspace.enclosureMaxZMm !== null) {
+      workspaceSections.push('enclosureMaxZMm');
+    }
+  }
   const manifest: BoardSnapshotManifest = {
     kind: BOARD_SNAPSHOT_KIND,
     schemaVersion: BUNDLE_SCHEMA_VERSION,
@@ -348,12 +431,18 @@ export function buildBoardSnapshotZip(args: {
     accessoryCount: args.accessories.length,
     modelCount: args.models.length,
     exportedAtIso: args.exportedAtIso,
+    ...(workspaceSections.length > 0 ? { workspaceSections } : {}),
+    ...(args.enclosureMaxZMm !== undefined ? { enclosureMaxZMm: args.enclosureMaxZMm } : {}),
     compatibility: {
       boardSha256: args.board.boardSha256,
       accessorySchemaVersion: USER_ACCESSORIES_SCHEMA_VERSION,
       accessories: args.accessories.map((a) => ({
         id: a.id, modelId: a.modelId, modelHash: a.modelId,
         side: a.side, scale: a.scale, anchor: a.anchor,
+        ...(a.material ? { material: a.material } : {}),
+        ...(a.groupId ? { groupId: a.groupId } : {}),
+        ...(a.groupName ? { groupName: a.groupName } : {}),
+        ...(a.linkedMirrorOf ? { linkedMirrorOf: a.linkedMirrorOf } : {}),
       })),
       models: args.models.map((m) => ({
         modelId: m.meta.id, modelHash: m.meta.id,
@@ -375,6 +464,9 @@ export function buildBoardSnapshotZip(args: {
     { name: 'parsed-board.json', data: enc.encode(JSON.stringify(args.board)) },
     { name: 'accessories.json', data: enc.encode(JSON.stringify(accManifest, null, 2)) },
   ];
+  if (args.workspace && workspaceSections.length > 0) {
+    entries.push({ name: 'workspace.json', data: enc.encode(JSON.stringify(args.workspace)) });
+  }
   if (args.glbBytes && args.glbBytes.length > 0) {
     entries.push({ name: 'board.glb', data: args.glbBytes });
   }
@@ -392,6 +484,7 @@ export interface ParsedBoardSnapshotBundle {
   board: ParsedBoardSnapshotPayload;
   glbBytes: Uint8Array | null;
   rawXmlText: string | null;
+  workspace: SnapshotWorkspacePayload | null;
   accessories: UserAccessory[];
   modelBytesById: Map<string, { meta: VaultModelMeta; bytes: Uint8Array }>;
   compatibilityWarnings: string[];
@@ -409,7 +502,10 @@ export function isBoardSnapshotZip(zipBytes: Uint8Array): boolean {
   }
 }
 
-export function parseBoardSnapshotZip(zipBytes: Uint8Array): ParsedBoardSnapshotBundle {
+export function parseBoardSnapshotZip(
+  zipBytes: Uint8Array,
+  opts?: { deferLargeHashes?: boolean; deferredChecks?: Array<{ modelId: string; expectedHash: string; label: string }> },
+): ParsedBoardSnapshotBundle {
   const files = zipReadStore(zipBytes);
   const manifestRaw = files.get('manifest.json');
   const boardRaw = files.get('parsed-board.json');
@@ -424,6 +520,18 @@ export function parseBoardSnapshotZip(zipBytes: Uint8Array): ParsedBoardSnapshot
   const glbBytes = files.get('board.glb') ?? null;
   const rawXmlBytes = files.get('source.xml');
   const rawXmlText = rawXmlBytes ? dec.decode(rawXmlBytes) : null;
+  const workspaceRaw = files.get('workspace.json');
+  let workspace: SnapshotWorkspacePayload | null = null;
+  if (workspaceRaw) {
+    try {
+      const parsedWs = JSON.parse(dec.decode(workspaceRaw)) as SnapshotWorkspacePayload;
+      if (parsedWs && typeof parsedWs === 'object' && typeof parsedWs.schemaVersion === 'number') {
+        workspace = parsedWs;
+      }
+    } catch {
+      workspace = null;
+    }
+  }
 
   let accessories: UserAccessory[] = [];
   const modelBytesById = new Map<string, { meta: VaultModelMeta; bytes: Uint8Array }>();
@@ -448,11 +556,26 @@ export function parseBoardSnapshotZip(zipBytes: Uint8Array): ParsedBoardSnapshot
     models: accManifest?.models ?? [],
     modelBytesById,
     compatModels: manifest.compatibility?.models ?? [],
+    deferLargeHashes: opts?.deferLargeHashes,
+    deferredChecks: opts?.deferredChecks,
   });
   if (!manifest.compatibility) {
     compatibilityWarnings.push('Legacy snapshot manifest (no compatibility block); model hashes/transforms were not verified.');
   }
-  return { manifest, board, glbBytes, rawXmlText, accessories, modelBytesById, compatibilityWarnings };
+  if (workspace && workspace.schemaVersion > WORKSPACE_SCHEMA_VERSION) {
+    compatibilityWarnings.push(`Workspace payload v${workspace.schemaVersion} is newer than supported v${WORKSPACE_SCHEMA_VERSION}; some fields may be ignored.`);
+  }
+  return { manifest, board, glbBytes, rawXmlText, workspace, accessories, modelBytesById, compatibilityWarnings };
+}
+
+export async function parseBoardSnapshotZipAsync(zipBytes: Uint8Array): Promise<ParsedBoardSnapshotBundle> {
+  const deferredChecks: Array<{ modelId: string; expectedHash: string; label: string }> = [];
+  const parsed = parseBoardSnapshotZip(zipBytes, { deferLargeHashes: true, deferredChecks });
+  if (deferredChecks.length > 0) {
+    const extra = await verifyDeferredModelHashesAsync(deferredChecks, parsed.modelBytesById);
+    parsed.compatibilityWarnings.push(...extra);
+  }
+  return parsed;
 }
 
 /**
@@ -464,7 +587,7 @@ export function gateBundleExport(
   bytes: Uint8Array,
   boardName: string,
   sourceSha256: string | null,
-  localOpts?: DownloadTextOptions,
+  localOpts?: DownloadTextOptions & { workspaceSections?: readonly string[] },
 ): { ok: true; fileName: string } | { ok: false; reason: string } {
   const ctx = mergePolicy({
     ...localOpts,
@@ -472,9 +595,12 @@ export function gateBundleExport(
     sourceSha256,
   });
   if (ctx.policy.redacted) {
+    const wsNote = localOpts?.workspaceSections?.length
+      ? ` (incl. workspace: ${localOpts.workspaceSections.join(', ')})`
+      : '';
     return {
       ok: false,
-      reason: `${kind === 'board-snapshot' ? 'Board snapshot' : 'Accessories pack'} ZIP withheld — binary exports containing board/CAD data are blocked while redaction is active.`,
+      reason: `${kind === 'board-snapshot' ? 'Board snapshot' : 'Accessories pack'} ZIP${wsNote} withheld — binary exports containing board/CAD/workspace data are blocked while redaction is active.`,
     };
   }
   const label = `${safeFileStem(boardName)}-${kind}`;

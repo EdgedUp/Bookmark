@@ -124,7 +124,7 @@ describe('boardSnapshotBundle', () => {
     const snapNoXml = buildBoardSnapshotZip(baseArgs);
     expect(isBoardSnapshotZip(snapNoXml)).toBe(true);
     const parsedNoXml = parseBoardSnapshotZip(snapNoXml);
-    expect(parsedNoXml.manifest.schemaVersion).toBe(2);
+    expect(parsedNoXml.manifest.schemaVersion).toBe(3);
     expect(parsedNoXml.manifest.compatibility?.boardSha256).toBe(SAMPLE_SHA);
     expect(parsedNoXml.manifest.compatibility?.models[0].modelHash).toBe(model.meta.id);
     expect(parsedNoXml.manifest.compatibility?.accessories[0].anchor).toEqual(acc.anchor);

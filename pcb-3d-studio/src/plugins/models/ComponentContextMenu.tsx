@@ -67,6 +67,8 @@ interface Props {
   /** Hidden solely via Rework DNP sync; no manual toggle offered. */
   reworkSyncOnly?: boolean;
   onToggleVirtualDepop?: () => void;
+  /** Open Explore → 3D Models with this component pre-filled as accessory anchor. */
+  onAddAccessory?: () => void;
 }
 
 type SubMenuId = 'rework' | 'models' | 'position' | 'copy' | null;
@@ -153,6 +155,16 @@ export function ComponentContextMenu(p: Props) {
       <button type="button" className={item} onClick={() => { p.onFocus(); p.onClose(); }}>
         Focus / frame component
       </button>
+      {p.onAddAccessory && (
+        <button
+          type="button"
+          className={`${item} text-cyan-300`}
+          data-testid="ctx-add-accessory"
+          onClick={() => { p.onAddAccessory?.(); p.onClose(); }}
+        >
+          Add Accessory anchored to {p.component.refDes}…
+        </button>
+      )}
       {p.reworkSyncOnly ? (
         <div
           className="px-3 py-1.5 text-xs text-amber-300"

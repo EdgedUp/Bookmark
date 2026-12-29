@@ -20,22 +20,40 @@ import {
   loadVaultModelBytes,
 } from '../plugins/models/modelVault';
 import type { VaultModelMeta, VaultSnapshot } from '../plugins/models/modelVaultTypes';
-import {
-  buildFitComponentIndex,
-  evaluateAccessoryFit,
-  geometryBoxToBoardMm,
-  type AccessoryFitReport,
-  type AccessoryLocalBoundsMm,
-  type FitComponent,
+import type {
+  AccessoryFitReport,
+  AccessoryLocalBoundsMm,
+  AccessoryToAccessoryReport,
+  FitComponent,
+  HeightEnvelopeReport,
 } from '../plugins/models/accessoryFit';
 import {
+  loadEnclosureMaxZMm,
   loadUserAccessories,
   mergeBomWithAccessories,
+  saveEnclosureMaxZMm,
   saveUserAccessories,
+  type AccessorySide,
   type AnchorLookup,
   type UserAccessory,
 } from '../plugins/models/userAccessories';
-import type { BuiltBundleModel } from '../plugins/models/boardSnapshotBundle';
+import type { BuiltBundleModel, SnapshotWorkspacePayload } from '../plugins/models/boardSnapshotBundle';
+import type { ReworkMod } from '../plugins/rework/reworkData';
+import { saveReworkMods } from '../plugins/rework/reworkData';
+
+export interface WorkspaceSnapshotExportOptions {
+  externalBom: boolean;
+  annotations: boolean;
+  reworkMods: boolean;
+  measurements: boolean;
+}
+
+export const DEFAULT_WORKSPACE_EXPORT_OPTS: WorkspaceSnapshotExportOptions = {
+  externalBom: false,
+  annotations: false,
+  reworkMods: false,
+  measurements: false,
+};
 
 export interface UseUserAccessoriesOptions {
   viewerRef: React.RefObject<BoardViewerElement | null>;
@@ -46,6 +64,8 @@ export interface UseUserAccessoriesOptions {
    *  snapshot back through onVaultSnapshotChange. */
   vaultModels: readonly VaultModelMeta[];
   onVaultSnapshotChange: (snap: VaultSnapshot) => void;
+  reworkMods?: readonly ReworkMod[];
+  onRestoreReworkMods?: (mods: ReworkMod[]) => void;
 }
 
 export function useUserAccessories({
@@ -54,6 +74,8 @@ export function useUserAccessories({
   showToast,
   vaultModels,
   onVaultSnapshotChange,
+  reworkMods = [],
+  onRestoreReworkMods,
 }: UseUserAccessoriesOptions) {
   const boardSha256 = useViewerStore((s) => s.boardSha256);
   const boardName = useViewerStore((s) => s.boardName);
@@ -65,42 +87,62 @@ export function useUserAccessories({
   const [accessories, setAccessories] = useState<UserAccessory[]>([]);
   const [selectedAccessoryId, setSelectedAccessoryId] = useState<string | null>(null);
   const [isolatedAccessoryId, setIsolatedAccessoryId] = useState<string | null>(null);
+  const [enclosureMaxZMm, setEnclosureMaxZMmState] = useState<number | null>(null);
+  const [placementMode, setPlacementMode] = useState<{ active: boolean; side: AccessorySide } | null>(null);
   const [includeRawXmlInSnapshot, setIncludeRawXmlInSnapshot] = useState(false);
+  const [workspaceExportOpts, setWorkspaceExportOpts] = useState<WorkspaceSnapshotExportOptions>(DEFAULT_WORKSPACE_EXPORT_OPTS);
   /** Model-local bounds (mm) reported by the overlay once geometry loads. */
   const [modelBoundsMm, setModelBoundsMm] = useState<ReadonlyMap<string, AccessoryLocalBoundsMm>>(new Map());
   const undoStackRef = useRef<UserAccessory[][]>([]);
+  const dragStartRef = useRef<UserAccessory[] | null>(null);
+  const accessoriesRef = useRef(accessories);
+  accessoriesRef.current = accessories;
   const [undoDepth, setUndoDepth] = useState(0);
   const vaultModelsRef = useRef(vaultModels);
   vaultModelsRef.current = vaultModels;
+  const reworkModsRef = useRef(reworkMods);
+  reworkModsRef.current = reworkMods;
 
-  // Load saved accessories for active board
+  // Load saved accessories & enclosure height limit for active board
   useEffect(() => {
     setSelectedAccessoryId(null);
     setIsolatedAccessoryId(null);
+    setPlacementMode(null);
+    dragStartRef.current = null;
     undoStackRef.current = [];
     setUndoDepth(0);
     if (!boardSha256) {
       setAccessories([]);
+      setEnclosureMaxZMmState(null);
       return;
     }
     setAccessories(loadUserAccessories(boardSha256));
+    setEnclosureMaxZMmState(loadEnclosureMaxZMm(boardSha256));
+  }, [boardSha256]);
+
+  const setEnclosureMaxZMm = useCallback((val: number | null) => {
+    const clean = val !== null && Number.isFinite(val) && val > 0 ? val : null;
+    setEnclosureMaxZMmState(clean);
+    if (boardSha256) saveEnclosureMaxZMm(boardSha256, clean);
   }, [boardSha256]);
 
   const handleChangeAccessories = useCallback((next: UserAccessory[], opts?: { recordUndo?: boolean }) => {
     if (opts?.recordUndo) {
-      undoStackRef.current = [...undoStackRef.current.slice(-49), accessories];
+      undoStackRef.current = [...undoStackRef.current.slice(-49), accessoriesRef.current];
       setUndoDepth(undoStackRef.current.length);
     }
+    accessoriesRef.current = next;
     setAccessories(next);
     if (boardSha256) saveUserAccessories(boardSha256, next);
-  }, [accessories, boardSha256]);
+  }, [boardSha256]);
 
-  /** Undo the last recorded accessory change (snap / array / delete / reset). */
+  /** Undo the last recorded accessory change (snap / array / delete / reset / seat / drag). */
   const handleUndoAccessories = useCallback(() => {
     const prev = undoStackRef.current[undoStackRef.current.length - 1];
     if (!prev) return;
     undoStackRef.current = undoStackRef.current.slice(0, -1);
     setUndoDepth(undoStackRef.current.length);
+    accessoriesRef.current = prev;
     setAccessories(prev);
     if (boardSha256) saveUserAccessories(boardSha256, prev);
     showToast('Undid last accessory change.');
@@ -158,26 +200,38 @@ export function useUserAccessories({
     boardThicknessMm,
   }), [bomRows, boardThicknessMm, geometryIndex, ipcGeometry, removedComponentIds]);
 
+  type FitModule = typeof import('../plugins/models/accessoryFit');
+  const [fitMod, setFitMod] = useState<FitModule | null>(null);
+  useEffect(() => {
+    if (fitMod || (accessories.length === 0 && enclosureMaxZMm === null)) return;
+    let active = true;
+    void import('../plugins/models/accessoryFit').then((mod) => {
+      if (active) setFitMod(mod);
+    });
+    return () => { active = false; };
+  }, [accessories.length, enclosureMaxZMm, fitMod]);
+
   /** Component boxes + R-tree built once per board geometry, shared by
    *  every accessory fit evaluation (nudges must not rebuild it). */
   const fitComponents = useMemo(() => {
+    if (!fitMod) return { components: [] as FitComponent[], index: null };
     const components: FitComponent[] = [];
     for (const row of bomRows) {
       const box = geometryIndex?.getBox(row.id);
-      if (box) components.push({ id: row.id, refDes: row.refDes, box: geometryBoxToBoardMm(box) });
+      if (box) components.push({ id: row.id, refDes: row.refDes, box: fitMod.geometryBoxToBoardMm(box) });
     }
-    return { components, index: buildFitComponentIndex(components) };
-  }, [bomRows, geometryIndex]);
+    return { components, index: fitMod.buildFitComponentIndex(components) };
+  }, [bomRows, fitMod, geometryIndex]);
 
   /** Fit/clearance per accessory (estimated AABB; see accessoryFit caveat). */
   const fitByAccessoryId = useMemo<ReadonlyMap<string, AccessoryFitReport>>(() => {
     const out = new Map<string, AccessoryFitReport>();
-    if (accessories.length === 0) return out;
+    if (!fitMod || accessories.length === 0 || !fitComponents.index) return out;
     const outlines = ipcGeometry
       ? (ipcGeometry.profileOutlines?.length ? ipcGeometry.profileOutlines : [ipcGeometry.profileOutline])
       : [];
     for (const acc of accessories) {
-      out.set(acc.id, evaluateAccessoryFit({
+      out.set(acc.id, fitMod.evaluateAccessoryFit({
         accessory: acc,
         lookup: anchorLookup,
         localBounds: modelBoundsMm.get(acc.modelId) ?? null,
@@ -188,15 +242,140 @@ export function useUserAccessories({
       }));
     }
     return out;
-  }, [accessories, anchorLookup, fitComponents, ipcGeometry, modelBoundsMm]);
+  }, [accessories, anchorLookup, fitComponents, fitMod, ipcGeometry, modelBoundsMm]);
+
+  const accessoryPairFit = useMemo<AccessoryToAccessoryReport>(
+    () => (fitMod
+      ? fitMod.evaluateAccessoryToAccessoryFit({ accessories, lookup: anchorLookup, modelBoundsMm })
+      : { pairs: [], collisionCount: 0, collidingIds: new Set(), skippedHiddenCount: 0, truncated: false, caveat: '' }),
+    [accessories, anchorLookup, fitMod, modelBoundsMm],
+  );
+
+  const heightEnvelope = useMemo<HeightEnvelopeReport>(
+    () => (fitMod
+      ? fitMod.evaluateHeightEnvelope({
+        accessories,
+        lookup: anchorLookup,
+        modelBoundsMm,
+        components: fitComponents.components,
+        maxHeightMm: enclosureMaxZMm,
+      })
+      : { maxHeightMm: enclosureMaxZMm, topMaxMm: 0, bottomMaxMm: 0, totalStackMm: boardThicknessMm ?? 1.6, exceedingItems: [], tallestTop: null, tallestBottom: null, estimated: false }),
+    [accessories, anchorLookup, boardThicknessMm, enclosureMaxZMm, fitComponents.components, fitMod, modelBoundsMm],
+  );
 
   const collidingAccessoryIds = useMemo<ReadonlySet<string>>(() => {
-    const out = new Set<string>();
+    const out = new Set<string>(accessoryPairFit.collidingIds);
     for (const [id, fit] of fitByAccessoryId) {
       if (fit.collisionCount > 0 || fit.overhangsBoard) out.add(id);
     }
+    for (const item of heightEnvelope.exceedingItems) {
+      if (item.kind === 'accessory') out.add(item.id);
+    }
     return out;
-  }, [fitByAccessoryId]);
+  }, [accessoryPairFit.collidingIds, fitByAccessoryId, heightEnvelope.exceedingItems]);
+
+  const focusAccessory = useCallback((id: string) => {
+    const acc = accessoriesRef.current.find((a) => a.id === id);
+    const viewer = viewerRef.current;
+    if (!acc || !viewer?.loaded) return;
+    setSelectedAccessoryId(id);
+    void import('../plugins/models/accessoryFit').then((mod) => {
+      const pose = mod.cameraPoseForAccessory(acc, anchorLookup, modelBoundsMm.get(acc.modelId) ?? null);
+      viewer.setCameraState(pose, true);
+    });
+  }, [anchorLookup, modelBoundsMm, viewerRef]);
+
+  const startPlacement = useCallback((side: AccessorySide) => {
+    if (!selectedAccessoryId) {
+      showToast('Select an accessory first before placing it on the board.');
+      return;
+    }
+    setPlacementMode({ active: true, side });
+    showToast(`Click board ${side} plane to place accessory (Esc to cancel).`);
+  }, [selectedAccessoryId, showToast]);
+
+  const cancelPlacement = useCallback(() => {
+    setPlacementMode(null);
+  }, []);
+
+  const handlePlaceAtBoardXy = useCallback((xMm: number, yMm: number) => {
+    const curId = selectedAccessoryId;
+    const mode = placementMode;
+    setPlacementMode(null);
+    if (!curId || !mode) return;
+    const next = accessoriesRef.current.map((a) => {
+      if (a.id !== curId || a.locked) return a;
+      if (a.anchor.kind === 'board') {
+        return {
+          ...a,
+          side: mode.side,
+          anchor: { ...a.anchor, xMm, yMm },
+          updatedAt: Date.now(),
+        };
+      }
+      const comp = anchorLookup.findComponent(a.anchor.refDes);
+      const box = comp ? anchorLookup.getComponentBox(comp.id) : null;
+      if (!comp || !box) {
+        return {
+          ...a,
+          side: mode.side,
+          anchor: { kind: 'board' as const, xMm, yMm, zOffsetMm: 0, rotationDeg: a.anchor.rotationDeg },
+          updatedAt: Date.now(),
+        };
+      }
+      return {
+        ...a,
+        side: mode.side,
+        anchor: { kind: 'board' as const, xMm, yMm, zOffsetMm: a.anchor.dzMm, rotationDeg: a.anchor.rotationDeg },
+        updatedAt: Date.now(),
+      };
+    });
+    handleChangeAccessories(next, { recordUndo: true });
+    showToast(`Placed accessory at (${xMm.toFixed(2)}, ${yMm.toFixed(2)}) mm on ${mode.side} (undo available).`);
+  }, [anchorLookup, handleChangeAccessories, placementMode, selectedAccessoryId, showToast]);
+
+  const handleDragAccessory = useCallback((id: string, delta: { dxMm: number; dyMm: number; dzMm: number }) => {
+    if (!dragStartRef.current) {
+      dragStartRef.current = accessoriesRef.current;
+    }
+    const next = accessoriesRef.current.map((a) => {
+      if (a.id !== id || a.locked) return a;
+      if (a.anchor.kind === 'component') {
+        return {
+          ...a,
+          anchor: {
+            ...a.anchor,
+            dxMm: Number((a.anchor.dxMm + delta.dxMm).toFixed(3)),
+            dyMm: Number((a.anchor.dyMm + delta.dyMm).toFixed(3)),
+            dzMm: Number((a.anchor.dzMm + delta.dzMm).toFixed(3)),
+          },
+          updatedAt: Date.now(),
+        };
+      }
+      return {
+        ...a,
+        anchor: {
+          ...a.anchor,
+          xMm: Number((a.anchor.xMm + delta.dxMm).toFixed(3)),
+          yMm: Number((a.anchor.yMm + delta.dyMm).toFixed(3)),
+          zOffsetMm: Number((a.anchor.zOffsetMm + delta.dzMm).toFixed(3)),
+        },
+        updatedAt: Date.now(),
+      };
+    });
+    accessoriesRef.current = next;
+    setAccessories(next);
+  }, []);
+
+  const handleDragEnd = useCallback(() => {
+    const start = dragStartRef.current;
+    dragStartRef.current = null;
+    if (!start) return;
+    undoStackRef.current = [...undoStackRef.current.slice(-49), start];
+    setUndoDepth(undoStackRef.current.length);
+    if (boardSha256) saveUserAccessories(boardSha256, accessoriesRef.current);
+  }, [boardSha256]);
 
   /** Derived BOM rows with opt-in accessories appended (raw store bomRows stays immutable). */
   const effectiveBomRows = useMemo<BomRow[]>(
@@ -249,12 +428,12 @@ export function useUserAccessories({
 
   const handleImportAccessoriesPack = useCallback(async (file: File) => {
     try {
-      const [{ parseAccessoriesPackZip }, rawBuf] = await Promise.all([
+      const [{ parseAccessoriesPackZipAsync }, rawBuf] = await Promise.all([
         import('../plugins/models/boardSnapshotBundle'),
         file.arrayBuffer(),
       ]);
       const bytes = new Uint8Array(rawBuf);
-      const parsed = parseAccessoriesPackZip(bytes);
+      const parsed = await parseAccessoriesPackZipAsync(bytes);
       if (parsed.manifest.boardSha256 && boardSha256 && parsed.manifest.boardSha256 !== boardSha256) {
         const proceed = window.confirm(
           `This Accessories Pack was saved for board "${parsed.manifest.boardName}", which differs from the currently loaded board "${boardName}". Import anyway?`,
@@ -289,12 +468,42 @@ export function useUserAccessories({
       return;
     }
     try {
-      const [{ buildBoardSnapshotZip, gateBundleExport }, models, connectivityGraph, conformanceReport] = await Promise.all([
+      const [{ buildBoardSnapshotZip, gateBundleExport, WORKSPACE_SCHEMA_VERSION }, models, connectivityGraph, conformanceReport] = await Promise.all([
         import('../plugins/models/boardSnapshotBundle'),
         collectReferencedModels(accessories),
         loadPersistedConnectivityGraph(s.boardSha256).catch(() => null),
         loadPersistedConformanceReport(s.boardSha256).catch(() => null),
       ]);
+      const workspaceSections: string[] = [];
+      const workspace: SnapshotWorkspacePayload = { schemaVersion: WORKSPACE_SCHEMA_VERSION };
+      if (workspaceExportOpts.externalBom && s.externalBomColumns.length > 0) {
+        const extrasByRowId: Record<string, Record<string, string>> = {};
+        for (const r of s.bomRows) {
+          if (Object.keys(r.extras).length > 0) extrasByRowId[r.id] = { ...r.extras };
+        }
+        workspace.externalBom = {
+          fileName: s.externalBomFileName,
+          columns: [...s.externalBomColumns],
+          extrasByRowId,
+        };
+        workspaceSections.push('externalBom');
+      }
+      if (workspaceExportOpts.annotations && s.annotations.length > 0) {
+        workspace.annotations = [...s.annotations];
+        workspaceSections.push('annotations');
+      }
+      if (workspaceExportOpts.reworkMods && reworkModsRef.current.length > 0) {
+        workspace.reworkMods = [...reworkModsRef.current];
+        workspaceSections.push('reworkMods');
+      }
+      if (workspaceExportOpts.measurements && s.savedMeasurements.length > 0) {
+        workspace.savedMeasurements = [...s.savedMeasurements];
+        workspaceSections.push('savedMeasurements');
+      }
+      if (enclosureMaxZMm !== null) {
+        workspace.enclosureMaxZMm = enclosureMaxZMm;
+        workspaceSections.push('enclosureMaxZMm');
+      }
       const zip = buildBoardSnapshotZip({
         board: {
           schemaVersion: 1,
@@ -316,36 +525,46 @@ export function useUserAccessories({
         accessories,
         models,
         rawXmlText: includeRawXml ? s.rawOriginalXmlText ?? s.rawXmlText : null,
+        workspace: workspaceSections.length > 0 ? workspace : null,
+        enclosureMaxZMm,
         exportedAtIso: new Date().toISOString(),
       });
-      const gate = gateBundleExport('board-snapshot', zip, s.boardName, s.boardSha256);
+      const gate = gateBundleExport('board-snapshot', zip, s.boardName, s.boardSha256, {
+        workspaceSections,
+      });
       if (!gate.ok) { showToast(gate.reason); return; }
       downloadBlobFile(
         new Blob([zip.slice().buffer as ArrayBuffer], { type: 'application/zip' }),
         gate.fileName,
         { format: 'zip', rawBytes: zip, sourceSha256: s.boardSha256, boardName: s.boardName },
       );
+      const wsNote = workspaceSections.length > 0 ? `, workspace: ${workspaceSections.join('/')}` : '';
       showToast(
-        `Exported reusable snapshot ${gate.fileName} (${models.length} model(s), raw XML ${includeRawXml ? 'included' : 'omitted'}).`,
+        `Exported reusable snapshot ${gate.fileName} (${models.length} model(s), raw XML ${includeRawXml ? 'included' : 'omitted'}${wsNote}).`,
       );
     } catch (err) {
       showToast(`Board snapshot export failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }, [accessories, collectReferencedModels, includeRawXmlInSnapshot, showToast]);
+  }, [accessories, collectReferencedModels, enclosureMaxZMm, includeRawXmlInSnapshot, showToast, workspaceExportOpts]);
 
   const handleOpenBoardSnapshotZip = useCallback(async (file: File) => {
     let sessionToken: number | null = null;
     try {
-      const [{ parseBoardSnapshotZip }, rawBuf] = await Promise.all([
+      const [{ parseBoardSnapshotZipAsync }, rawBuf] = await Promise.all([
         import('../plugins/models/boardSnapshotBundle'),
         file.arrayBuffer(),
       ]);
       const bytes = new Uint8Array(rawBuf);
-      const parsed = parseBoardSnapshotZip(bytes);
-      const { board, glbBytes, rawXmlText, accessories: snapAccs, modelBytesById } = parsed;
-      // Load FIRST, persist only after the board commits: a GLB failure or
-      // a superseded session must not leave vault/IDB/storage writes from
-      // a snapshot that never opened.
+      const parsed = await parseBoardSnapshotZipAsync(bytes);
+      const { board, glbBytes, rawXmlText, workspace, accessories: snapAccs, modelBytesById } = parsed;
+      // Restore optional external BOM extras into board rows before committing (non-destructive)
+      const hydratedBomRows = workspace?.externalBom
+        ? board.bomRows.map((row) => {
+          const extra = workspace.externalBom!.extrasByRowId[row.id];
+          return extra ? { ...row, extras: { ...row.extras, ...extra } } : row;
+        })
+        : board.bomRows;
+      // Load FIRST, persist only after the board commits
       const store = useViewerStore.getState();
       const glbBuffer = glbBytes ? (glbBytes.slice().buffer as ArrayBuffer) : null;
       sessionToken = store.beginSession('glb', board.boardName);
@@ -358,8 +577,6 @@ export function useUserAccessories({
       }
       const geometryIndex = glbBuffer ? buildGeometryIndexFromGlb(glbBuffer.slice(0)) : null;
       if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
-      // Single commit path: sets session ready + contentHash, clears error,
-      // selection, measure, DRC/diff and other board-scoped state.
       const committed = useViewerStore.getState().commitBoardLoaded(sessionToken, {
         boardName: board.boardName,
         boardSha256: board.boardSha256,
@@ -379,16 +596,13 @@ export function useUserAccessories({
         ipcStackup: board.ipcStackup,
         ipcGeometry: board.ipcGeometry,
         layers,
-        bomRows: board.bomRows,
+        bomRows: hydratedBomRows,
         nets: board.nets,
         pins: board.pins,
-        annotations: [],
+        annotations: workspace?.annotations ? [...workspace.annotations] : [],
         assemblyPlaced: {},
       });
       if (!committed) return;
-      // Board is live; now stage the persisted side-effects, re-checking
-      // the session token before each write batch so a newer board load
-      // superseding us mid-import does not inherit this snapshot's state.
       if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
       const modelFiles: File[] = [];
       for (const { meta, bytes: data } of modelBytesById.values()) {
@@ -407,8 +621,24 @@ export function useUserAccessories({
           void savePersistedConformanceReport(board.boardSha256, board.conformanceReport).catch(() => {});
         }
         saveUserAccessories(board.boardSha256, snapAccs);
+        const restoredMaxZ = workspace?.enclosureMaxZMm ?? parsed.manifest.enclosureMaxZMm ?? null;
+        if (restoredMaxZ !== null) {
+          saveEnclosureMaxZMm(board.boardSha256, restoredMaxZ);
+          setEnclosureMaxZMmState(restoredMaxZ);
+        }
+        if (workspace?.reworkMods) {
+          saveReworkMods(board.boardSha256, workspace.reworkMods);
+          onRestoreReworkMods?.(workspace.reworkMods);
+        }
       }
       useViewerStore.setState({
+        ...(workspace?.externalBom ? {
+          externalBomColumns: [...workspace.externalBom.columns],
+          externalBomFileName: workspace.externalBom.fileName,
+        } : {}),
+        ...(workspace?.savedMeasurements ? {
+          savedMeasurements: [...workspace.savedMeasurements],
+        } : {}),
         snapshotSource: {
           fileName: file.name,
           includesRawXml: Boolean(rawXmlText),
@@ -417,15 +647,17 @@ export function useUserAccessories({
         },
       });
       for (const w of parsed.compatibilityWarnings) showToast(`Snapshot compatibility: ${w}`);
+      accessoriesRef.current = snapAccs;
       setAccessories(snapAccs);
+      const wsParts = parsed.manifest.workspaceSections?.length
+        ? `, workspace: ${parsed.manifest.workspaceSections.join('/')}`
+        : '';
       showToast(
-        `Opened snapshot "${board.boardName}" (${board.bomRows.length} BOM rows, ${snapAccs.length} accessory item(s)${rawXmlText ? '' : '; no source XML'}).`,
+        `Opened snapshot "${board.boardName}" (${board.bomRows.length} BOM rows, ${snapAccs.length} accessory item(s)${rawXmlText ? '' : '; no source XML'}${wsParts}).`,
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (sessionToken !== null) {
-        // Reset session to error (contentHash cleared) instead of leaving
-        // the viewer stuck in loading with the previous board's identity.
         useViewerStore.getState().failBoardLoad(sessionToken, {
           errorText: `Failed to open board snapshot: ${msg}`,
           rawXmlName: null, rawXmlText: null, rawOriginalXmlText: null,
@@ -434,7 +666,7 @@ export function useUserAccessories({
       }
       showToast(`Failed to open board snapshot: ${msg}`);
     }
-  }, [onVaultSnapshotChange, showToast, viewerRef]);
+  }, [onRestoreReworkMods, onVaultSnapshotChange, showToast, viewerRef]);
 
   return {
     accessories,
@@ -442,6 +674,17 @@ export function useUserAccessories({
     setSelectedAccessoryId,
     isolatedAccessoryId,
     setIsolatedAccessoryId,
+    enclosureMaxZMm,
+    setEnclosureMaxZMm,
+    heightEnvelope,
+    accessoryPairFit,
+    placementMode,
+    startPlacement,
+    cancelPlacement,
+    handlePlaceAtBoardXy,
+    handleDragAccessory,
+    handleDragEnd,
+    focusAccessory,
     modelBoundsMm,
     handleModelBounds,
     undoDepth,
@@ -453,6 +696,8 @@ export function useUserAccessories({
     effectiveBomRows,
     includeRawXmlInSnapshot,
     setIncludeRawXmlInSnapshot,
+    workspaceExportOpts,
+    setWorkspaceExportOpts,
     handleChangeAccessories,
     handleUploadAccessoryModels,
     handleExportAccessoriesPack,

@@ -5,22 +5,28 @@
  * BOM reflection, and exporting/importing portable bundles.
  * Uses semantic .pcb-* design tokens for dark/light WCAG AA parity.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDownToLine,
   Copy,
+  Crosshair,
   Download,
   Eye,
   EyeOff,
   FlipHorizontal2,
+  FlipVertical2,
   Grid2x2,
+  Link2,
   Lock,
   LockOpen,
   Magnet,
+  MapPin,
   Plus,
   RotateCcw,
   ScanEye,
   Trash2,
   Undo2,
+  Unlink2,
   Upload,
 } from 'lucide-react';
 import type { BomRow } from '../../core/pluginTypes';
@@ -31,22 +37,36 @@ import {
   buildSnapTargets,
   geometryBoxToBoardMm,
   measureAccessoryToBox,
+  seatAccessoryOnSurface,
   snapAccessoryToTarget,
   type AccessoryFitReport,
   type AccessoryLocalBoundsMm,
+  type AccessoryToAccessoryReport,
+  type HeightEnvelopeReport,
   type SnapTargetKind,
 } from './accessoryFit';
 import type { VaultModelMeta } from './modelVaultTypes';
 import {
+  ACCESSORY_MATERIAL_PRESETS,
   ACCESSORY_NUDGE_STEPS_MM,
+  applyGroupLock,
+  applyGroupVisibility,
   arrayAccessory,
   createAccessoryId,
+  createLinkedMirrorPair,
+  deleteAccessoryGroup,
   duplicateAccessory,
+  flipAccessoryZ,
+  moveAccessoryGroup,
   nextAvailableRefDes,
   nudgeAccessory,
   resetAccessoryTransform,
   resolveAccessoryTransform,
+  syncLinkedMirror,
+  ungroupAccessory,
   validateUserAccessory,
+  type AccessoryMaterialPreset,
+  type AccessorySide,
   type AnchorLookup,
   type UserAccessory,
 } from './userAccessories';
@@ -62,6 +82,14 @@ export interface UserAccessoriesSectionProps {
   suggestedAnchorRefDes?: string | null;
   onChangeAccessories: (next: UserAccessory[], opts?: { recordUndo?: boolean }) => void;
   fitByAccessoryId?: ReadonlyMap<string, AccessoryFitReport>;
+  accessoryPairFit?: AccessoryToAccessoryReport;
+  enclosureMaxZMm?: number | null;
+  onChangeEnclosureMaxZMm?: (val: number | null) => void;
+  heightEnvelope?: HeightEnvelopeReport;
+  placementMode?: { active: boolean; side: AccessorySide } | null;
+  onStartPlacement?: (side: AccessorySide) => void;
+  onCancelPlacement?: () => void;
+  onFocusAccessory?: (id: string) => void;
   ipcGeometry?: IpcBoardGeometry | null;
   geometryIndex?: GeometryIndex | null;
   modelBoundsMm?: ReadonlyMap<string, AccessoryLocalBoundsMm>;
@@ -136,6 +164,14 @@ export function UserAccessoriesSection({
   suggestedAnchorRefDes,
   onChangeAccessories,
   fitByAccessoryId,
+  accessoryPairFit,
+  enclosureMaxZMm,
+  onChangeEnclosureMaxZMm,
+  heightEnvelope,
+  placementMode,
+  onStartPlacement,
+  onCancelPlacement,
+  onFocusAccessory,
   ipcGeometry,
   geometryIndex,
   modelBoundsMm,
@@ -164,18 +200,32 @@ export function UserAccessoriesSection({
   const [arrayPitchY, setArrayPitchY] = useState(10);
   const [measureRefDes, setMeasureRefDes] = useState('');
 
+  // Reset dropdown index when switching accessories so B never snaps to A's index.
+  useEffect(() => {
+    setSnapChoice('');
+  }, [selectedAccessoryId]);
+
   const selected = accessories.find((a) => a.id === selectedAccessoryId) ?? null;
   const takenRefs = new Set([
     ...boardBomRows.map((r) => r.refDes),
     ...accessories.filter((a) => a.id !== selected?.id && a.includeInBom).map((a) => a.bom?.refDes ?? ''),
   ]);
 
-  const updateOne = (id: string, patch: Partial<UserAccessory>) => {
-    const next = accessories.map((a) => (
-      a.id === id ? { ...a, ...patch, updatedAt: Date.now() } : a
-    ));
-    onChangeAccessories(next);
+  const updateOne = (id: string, patch: Partial<UserAccessory>, opts?: { recordUndo?: boolean }) => {
+    const next = syncLinkedMirror(accessories, id, patch);
+    onChangeAccessories(next, opts);
   };
+
+  const groups = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; members: UserAccessory[] }>();
+    for (const a of accessories) {
+      if (!a.groupId) continue;
+      const existing = map.get(a.groupId);
+      if (existing) existing.members.push(a);
+      else map.set(a.groupId, { id: a.groupId, name: a.groupName || 'Group', members: [a] });
+    }
+    return [...map.values()];
+  }, [accessories]);
 
   const selectedFit = selected ? fitByAccessoryId?.get(selected.id) : undefined;
   const snapTargets = useMemo(() => {
@@ -343,6 +393,78 @@ export function UserAccessoriesSection({
         </div>
       )}
 
+      {onChangeEnclosureMaxZMm && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded border border-[var(--pcb-border)] px-2 py-1" data-testid="accessory-height-envelope-bar">
+          <label className="flex items-center gap-1">
+            <span className="pcb-text-muted">Max Z (mm)</span>
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              data-testid="accessory-max-z-input"
+              className={`${inputCls} w-20 font-mono`}
+              placeholder="No limit"
+              value={enclosureMaxZMm ?? ''}
+              onChange={(e) => {
+                const v = e.target.value.trim();
+                onChangeEnclosureMaxZMm(v === '' ? null : Number(v));
+              }}
+            />
+          </label>
+          {heightEnvelope && (
+            <span className={`font-mono text-[11px] ${heightEnvelope.exceedingItems.length > 0 ? 'pcb-badge-danger rounded px-1.5 py-0.5' : 'pcb-text-muted'}`} data-testid="accessory-stack-height">
+              Stack {heightEnvelope.totalStackMm.toFixed(2)} mm (TOP {heightEnvelope.topMaxMm.toFixed(2)} / BOT {heightEnvelope.bottomMaxMm.toFixed(2)})
+              {heightEnvelope.exceedingItems.length > 0
+                ? ` · ⚠ ${heightEnvelope.exceedingItems.length} over limit (+${heightEnvelope.exceedingItems[0].protrusionMm.toFixed(2)} mm)`
+                : ''}
+              {heightEnvelope.estimated ? ' · est.' : ''}
+            </span>
+          )}
+        </div>
+      )}
+
+      {groups.length > 0 && (
+        <div className="space-y-1 rounded border border-[var(--pcb-border)] p-1.5" data-testid="accessory-groups-bar">
+          <div className="pcb-text-muted font-medium">Groups &amp; Linked Pairs</div>
+          {groups.map((grp) => {
+            const allVisible = grp.members.every((m) => m.visible);
+            const allLocked = grp.members.every((m) => m.locked);
+            return (
+              <div key={grp.id} className="flex flex-wrap items-center gap-1 text-[11px]" data-testid="accessory-group-row">
+                <Link2 className="h-3.5 w-3.5 pcb-text-muted" />
+                <span className="pcb-text-primary font-medium">{grp.name} ({grp.members.length})</span>
+                <button
+                  type="button" className={btnCls}
+                  title="Nudge group X-"
+                  onClick={() => onChangeAccessories(moveAccessoryGroup(accessories, grp.id, 0, -nudgeStep))}
+                >X−</button>
+                <button
+                  type="button" className={btnCls}
+                  title="Nudge group X+"
+                  onClick={() => onChangeAccessories(moveAccessoryGroup(accessories, grp.id, 0, nudgeStep))}
+                >X+</button>
+                <button
+                  type="button" className={btnCls}
+                  aria-label={allVisible ? `Hide group ${grp.name}` : `Show group ${grp.name}`}
+                  onClick={() => onChangeAccessories(applyGroupVisibility(accessories, grp.id, !allVisible))}
+                >{allVisible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}</button>
+                <button
+                  type="button" className={btnCls}
+                  aria-label={allLocked ? `Unlock group ${grp.name}` : `Lock group ${grp.name}`}
+                  onClick={() => onChangeAccessories(applyGroupLock(accessories, grp.id, !allLocked))}
+                >{allLocked ? <Lock className="h-3.5 w-3.5" /> : <LockOpen className="h-3.5 w-3.5" />}</button>
+                <button
+                  type="button" className={btnCls}
+                  aria-label={`Delete group ${grp.name}`}
+                  title="Delete entire group (undoable)"
+                  onClick={() => onChangeAccessories(deleteAccessoryGroup(accessories, grp.id), { recordUndo: true })}
+                ><Trash2 className="h-3.5 w-3.5" /></button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {accessories.length === 0 ? (
         <p className="pcb-text-muted" data-testid="user-accessories-empty">
           No accessory models attached to this board yet.
@@ -365,6 +487,11 @@ export function UserAccessoriesSection({
                 >
                   {acc.label}
                 </button>
+                {acc.linkedMirrorOf && (
+                  <span className="pcb-badge-special rounded px-1.5 py-0.5 text-[11px]" title="Linked mirror pair (syncs model, dz, scale, material, side)">
+                    linked
+                  </span>
+                )}
                 {acc.includeInBom && (
                   <span className="pcb-badge-info rounded px-1.5 py-0.5 font-mono text-[11px]">
                     BOM: {acc.bom?.refDes || 'unset'}
@@ -375,20 +502,33 @@ export function UserAccessoriesSection({
                 </span>
                 {(() => {
                   const fit = fitByAccessoryId?.get(acc.id);
-                  if (!fit) return null;
-                  if (fit.collisionCount > 0 || fit.overhangsBoard) {
+                  const pairHits = accessoryPairFit?.collidingIds.has(acc.id) ?? false;
+                  if (pairHits || (fit && (fit.collisionCount > 0 || fit.overhangsBoard))) {
+                    const count = (fit?.collisionCount ?? 0) + (pairHits ? 1 : 0);
                     return (
                       <span data-testid="accessory-fit-badge" className="pcb-badge-danger rounded px-1.5 py-0.5 text-[11px]">
-                        {fit.collisionCount > 0 ? `⚠ ${fit.collisionCount} collision${fit.collisionCount > 1 ? 's' : ''}` : '⚠ overhang'}
+                        {count > 0 ? `⚠ ${count} collision${count > 1 ? 's' : ''}` : '⚠ overhang'}
                       </span>
                     );
                   }
-                  return fit.minClearanceMm !== null ? (
+                  return fit && fit.minClearanceMm !== null ? (
                     <span data-testid="accessory-fit-badge" className="pcb-badge-info rounded px-1.5 py-0.5 text-[11px]">
                       clr {fit.minClearanceMm.toFixed(2)}mm
                     </span>
                   ) : null;
                 })()}
+                {onFocusAccessory && (
+                  <button
+                    type="button"
+                    className={btnCls}
+                    data-testid="accessory-focus-btn"
+                    aria-label={`Focus camera on ${acc.label}`}
+                    title="Focus camera on this accessory"
+                    onClick={() => onFocusAccessory(acc.id)}
+                  >
+                    <Crosshair className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   className={btnCls}
@@ -435,8 +575,37 @@ export function UserAccessoriesSection({
                 <button
                   type="button"
                   className={btnCls}
+                  data-testid="accessory-mirror-pair-btn"
+                  aria-label={`Create linked mirror pair for ${acc.label}`}
+                  title="Create linked mirror pair across X (syncs model, dz, scale, material, side)"
+                  onClick={() => {
+                    const pair = createLinkedMirrorPair(acc, takenRefs);
+                    onChangeAccessories(
+                      [...accessories.map((x) => (x.id === acc.id ? pair.updatedSource : x)), pair.mirror],
+                      { recordUndo: true },
+                    );
+                    onSelectAccessory(pair.mirror.id);
+                    onToast?.(`Created linked mirror pair "${pair.groupName}" (undo available).`);
+                  }}
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                </button>
+                {acc.groupId && (
+                  <button
+                    type="button"
+                    className={btnCls}
+                    aria-label={`Ungroup ${acc.label}`}
+                    title="Ungroup / unlink this accessory"
+                    onClick={() => onChangeAccessories(ungroupAccessory(accessories, acc.id))}
+                  >
+                    <Unlink2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={btnCls}
                   aria-label={`Mirror ${acc.label} across X`}
-                  title="Duplicate & mirror X (for left/right spacers)"
+                  title="Duplicate & mirror X (unlinked)"
                   onClick={() => {
                     const copy = duplicateAccessory(acc, { mirrorX: true, existingRefDes: takenRefs });
                     onChangeAccessories([...accessories, copy]);
@@ -655,6 +824,109 @@ export function UserAccessoriesSection({
               >
                 <RotateCcw className="h-3.5 w-3.5" /> Reset transform
               </button>
+              <button
+                type="button" className={btnCls} disabled={selected.locked}
+                data-testid="accessory-seat-surface-btn"
+                title={modelBoundsMm?.get(selected.modelId)
+                  ? 'Seat lowest face flush on board / anchor top (undoable)'
+                  : 'Seat using estimated bounds (model not loaded yet)'}
+                onClick={() => {
+                  const res = seatAccessoryOnSurface(
+                    selected, anchorLookup, modelBoundsMm?.get(selected.modelId) ?? null,
+                  );
+                  if (res.skippedLocked) return;
+                  updateOne(selected.id, { anchor: res.accessory.anchor }, { recordUndo: true });
+                  onToast?.(
+                    `Seated "${selected.label}" (ΔZ ${res.deltaMm >= 0 ? '+' : ''}${res.deltaMm.toFixed(3)} mm${res.estimated ? ', estimated bounds' : ''}; undo available).`,
+                  );
+                }}
+              >
+                <ArrowDownToLine className="h-3.5 w-3.5" /> Seat on surface
+              </button>
+              <button
+                type="button" className={btnCls} disabled={selected.locked}
+                data-testid="accessory-flip-z-btn"
+                title="Flip 180° around X axis (undoable)"
+                onClick={() => updateOne(selected.id, { anchor: flipAccessoryZ(selected).anchor }, { recordUndo: true })}
+              >
+                <FlipVertical2 className="h-3.5 w-3.5" /> Flip Z
+              </button>
+              {onStartPlacement && (
+                placementMode?.active ? (
+                  <button
+                    type="button" className="pcb-chip-active inline-flex min-h-[28px] items-center gap-1 rounded px-2 py-1 text-[11px] font-medium"
+                    data-testid="accessory-cancel-place-btn"
+                    onClick={() => onCancelPlacement?.()}
+                  >
+                    <MapPin className="h-3.5 w-3.5" /> Cancel place (Esc)
+                  </button>
+                ) : (
+                  <button
+                    type="button" className={btnCls} disabled={selected.locked}
+                    data-testid="accessory-place-board-btn"
+                    title={`Click ${selected.side} board plane to place (Esc cancels)`}
+                    onClick={() => onStartPlacement(selected.side)}
+                  >
+                    <MapPin className="h-3.5 w-3.5" /> Place on board
+                  </button>
+                )
+              )}
+            </div>
+            <div className="pcb-text-muted text-[11px]">
+              Tip: hold <kbd className="font-mono">Alt</kbd>+drag in 3D for XY, <kbd className="font-mono">Shift</kbd>+drag for Z (one undo step).
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1">
+                <span className="pcb-text-muted">Finish</span>
+                <select
+                  aria-label="Material finish preset"
+                  data-testid="accessory-material-preset"
+                  className={inputCls}
+                  value={selected.material?.preset ?? 'original'}
+                  onChange={(e) => {
+                    const preset = e.target.value as AccessoryMaterialPreset;
+                    updateOne(selected.id, {
+                      material: preset === 'custom'
+                        ? { preset: 'custom', customColorHex: selected.material?.customColorHex ?? '#3b82f6' }
+                        : { preset },
+                    });
+                  }}
+                >
+                  <option value="original">Original CAD</option>
+                  {Object.entries(ACCESSORY_MATERIAL_PRESETS).map(([k, v]) => (
+                    <option key={k} value={k}>{v.label}</option>
+                  ))}
+                  <option value="custom">Custom tint…</option>
+                </select>
+              </label>
+              {selected.material?.preset === 'custom' && (
+                <input
+                  type="color"
+                  aria-label="Custom accessory tint color"
+                  data-testid="accessory-material-color"
+                  className="h-7 w-9 cursor-pointer rounded border border-[var(--pcb-border)] bg-transparent p-0.5"
+                  value={selected.material.customColorHex ?? '#3b82f6'}
+                  onChange={(e) => updateOne(selected.id, {
+                    material: { preset: 'custom', customColorHex: e.target.value },
+                  })}
+                />
+              )}
+              {vaultModels.length > 1 && (
+                <label className="flex items-center gap-1">
+                  <span className="pcb-text-muted">Model</span>
+                  <select
+                    aria-label="Swap accessory 3D model"
+                    data-testid="accessory-model-swap"
+                    className={`${inputCls} max-w-[160px]`}
+                    value={selected.modelId}
+                    onChange={(e) => updateOne(selected.id, { modelId: e.target.value }, { recordUndo: true })}
+                  >
+                    {vaultModels.map((m) => (
+                      <option key={m.id} value={m.id}>{m.displayName || m.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <label className="flex items-center gap-2">
               <span className="pcb-text-muted">Opacity</span>
@@ -810,6 +1082,31 @@ export function UserAccessoriesSection({
               )}
               {selectedFit.truncated && (
                 <div className="pcb-text-muted">List capped; more components within search radius.</div>
+              )}
+              {accessoryPairFit && (accessoryPairFit.pairs.length > 0 || accessoryPairFit.skippedHiddenCount > 0) && (
+                <div className="space-y-0.5 border-t border-[var(--pcb-border)] pt-1" data-testid="accessory-pair-fit-panel">
+                  <div className="pcb-text-primary font-medium">
+                    Accessory-to-accessory ({accessoryPairFit.collisionCount} collision{accessoryPairFit.collisionCount === 1 ? '' : 's'})
+                    {accessoryPairFit.skippedHiddenCount > 0
+                      ? ` · ${accessoryPairFit.skippedHiddenCount} hidden excluded`
+                      : ''}
+                  </div>
+                  {accessoryPairFit.pairs.map((p) => (
+                    <div
+                      key={`${p.idA}|${p.idB}`}
+                      data-testid="accessory-pair-fit-entry"
+                      className={`flex justify-between rounded px-1.5 py-0.5 font-mono text-[11px] ${p.collision ? 'pcb-badge-danger' : 'pcb-text-muted'}`}
+                    >
+                      <span className="truncate">{p.labelA} ↔ {p.labelB}{p.lockedPair ? ' (locked)' : ''}</span>
+                      <span className="shrink-0 pl-1">
+                        {p.collision ? `overlap ${p.overlapDepthMm.toFixed(3)} mm` : `clr ${p.clearance3dMm.toFixed(3)} mm`}
+                      </span>
+                    </div>
+                  ))}
+                  {accessoryPairFit.truncated && (
+                    <div className="pcb-text-muted">Pair list capped.</div>
+                  )}
+                </div>
               )}
               <div className="pcb-text-muted">{selectedFit.caveat}</div>
             </div>

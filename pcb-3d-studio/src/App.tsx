@@ -1182,6 +1182,8 @@ export default function App() {
       vaultSnapshotRef.current = snap;
       setVaultSnapshot(snap);
     },
+    reworkMods,
+    onRestoreReworkMods: (mods) => setReworkMods(mods),
   });
   const snapshotFileInputRef = useRef<HTMLInputElement>(null);
   // Resolution is removed-aware: lifted-lead ends on virtually
@@ -2070,6 +2072,60 @@ export default function App() {
     handleToggleReworkDnpSync, handleToggleReworkJumperSync,
     clearPlanePeek, showToast]);
 
+  const accessoryCommandEntries = useMemo(() => {
+    const list = [
+      {
+        id: 'act:snapshot-save',
+        kind: 'action' as const,
+        title: 'Save Board Snapshot (.zip)',
+        subtitle: 'Bundle parsed board, GLB, accessories & optional workspace data',
+        badge: 'SNAP',
+        searchText: 'save export reusable board snapshot zip bundle accessories',
+        execute: () => { void userAccessories.handleExportBoardSnapshot(); },
+      },
+      {
+        id: 'act:snapshot-open',
+        kind: 'action' as const,
+        title: 'Open Board Snapshot (.zip)',
+        subtitle: 'Restore a previously saved snapshot bundle without re-parsing XML',
+        badge: 'SNAP',
+        searchText: 'open load import board snapshot zip bundle',
+        execute: () => snapshotFileInputRef.current?.click(),
+      },
+    ];
+    if (userAccessories.undoDepth > 0) {
+      list.push({
+        id: 'act:accessory-undo',
+        kind: 'action' as const,
+        title: 'Undo Accessory Change',
+        subtitle: `${userAccessories.undoDepth} step(s) available (snap/array/delete/reset/seat/drag)`,
+        badge: 'ACC',
+        searchText: 'undo accessory spacer hardware change',
+        execute: () => userAccessories.handleUndoAccessories(),
+      });
+    }
+    for (const acc of userAccessories.accessories) {
+      list.push({
+        id: `acc:${acc.id}`,
+        kind: 'action' as const,
+        title: `Jump to Accessory: ${acc.label}`,
+        subtitle: `${acc.anchor.kind === 'component' ? `@${acc.anchor.refDes}` : 'board'} · ${acc.side}${acc.includeInBom ? ` · BOM ${acc.bom?.refDes ?? ''}` : ''}`,
+        badge: 'ACC',
+        searchText: `accessory spacer hardware ${acc.label} ${acc.bom?.refDes ?? ''} ${acc.bom?.partNumber ?? ''}`,
+        execute: () => {
+          state.setActiveTab('models');
+          userAccessories.focusAccessory(acc.id);
+        },
+      });
+    }
+    return list;
+  }, [state, userAccessories]);
+
+  const combinedPaletteEntries = useMemo(
+    () => [...whatIfEntries, ...accessoryCommandEntries],
+    [whatIfEntries, accessoryCommandEntries],
+  );
+
   // Unified Ctrl+K commands index (built lazily only while palette is open).
   const commandEntries = useCommandPaletteEntries({
     open: state.commandPaletteOpen,
@@ -2090,7 +2146,7 @@ export default function App() {
     selectAndFocus,
     toggleLayer,
     showToast,
-    whatIfEntries,
+    whatIfEntries: combinedPaletteEntries,
   });
 
   const handleToggleAppearance = useCallback(() => {
@@ -2392,6 +2448,11 @@ export default function App() {
                   }
                 }}
                 onFocus={() => viewerRef.current?.focus(contextMenu.component.id)}
+                onAddAccessory={() => {
+                  selectAndFocus(contextMenu.component.id, false);
+                  state.setActiveTab('models');
+                  showToast(`Upload or select a 3D model to anchor it to ${contextMenu.component.refDes}.`);
+                }}
                 componentPolarityFlipped={Boolean(polarityOverrides[`cmp:${contextMenu.component.refDes}`])}
                 packagePolarityFlipped={Boolean(
                   contextMenu.component.packageName &&
@@ -3328,7 +3389,7 @@ export default function App() {
             }}
           />
 
-          {hasBoard && userAccessories.accessories.length > 0 && (
+          {hasBoard && (userAccessories.accessories.length > 0 || Boolean(userAccessories.placementMode?.active)) && (
             <Suspense fallback={null}>
               <UserAccessoriesOverlay
                 key={`accessories-${state.session.id}`}
@@ -3340,6 +3401,11 @@ export default function App() {
                 collidingAccessoryIds={userAccessories.collidingAccessoryIds}
                 onModelBounds={userAccessories.handleModelBounds}
                 lookup={userAccessories.anchorLookup}
+                placementMode={userAccessories.placementMode}
+                onPlaceAtBoardXy={userAccessories.handlePlaceAtBoardXy}
+                onCancelPlacement={userAccessories.cancelPlacement}
+                onDragAccessory={userAccessories.handleDragAccessory}
+                onDragEnd={userAccessories.handleDragEnd}
                 getCameraPose={() => {
                   const v = viewerRef.current;
                   if (!v?.loaded) return null;
@@ -3888,6 +3954,14 @@ export default function App() {
                         selectedAccessoryId={userAccessories.selectedAccessoryId}
                         vaultModels={vaultSnapshot.models}
                         fitByAccessoryId={userAccessories.fitByAccessoryId}
+                        accessoryPairFit={userAccessories.accessoryPairFit}
+                        enclosureMaxZMm={userAccessories.enclosureMaxZMm}
+                        onChangeEnclosureMaxZMm={userAccessories.setEnclosureMaxZMm}
+                        heightEnvelope={userAccessories.heightEnvelope}
+                        placementMode={userAccessories.placementMode}
+                        onStartPlacement={userAccessories.startPlacement}
+                        onCancelPlacement={userAccessories.cancelPlacement}
+                        onFocusAccessory={userAccessories.focusAccessory}
                         ipcGeometry={state.ipcGeometry}
                         geometryIndex={state.geometryIndex}
                         modelBoundsMm={userAccessories.modelBoundsMm}
@@ -3942,6 +4016,29 @@ export default function App() {
                           />
                           <span>Include raw source IPC-2581 XML (off by default)</span>
                         </label>
+                        <fieldset className="space-y-1 rounded border border-[var(--pcb-border)] p-1.5" data-testid="snapshot-workspace-opts">
+                          <legend className="px-1 text-[11px] pcb-text-muted">Optional workspace state (all off by default; blocked if redacted)</legend>
+                          {([
+                            ['externalBom', 'External merged BOM columns', 'snapshot-opt-external-bom'],
+                            ['annotations', 'Review annotations', 'snapshot-opt-annotations'],
+                            ['reworkMods', 'Rework mods', 'snapshot-opt-rework'],
+                            ['measurements', 'Saved measurements', 'snapshot-opt-measurements'],
+                          ] as const).map(([key, label, testId]) => (
+                            <label key={key} className="flex cursor-pointer items-center gap-1.5 pcb-text-secondary">
+                              <input
+                                type="checkbox"
+                                data-testid={testId}
+                                className="h-3.5 w-3.5 accent-cyan-500"
+                                checked={userAccessories.workspaceExportOpts[key]}
+                                onChange={(e) => userAccessories.setWorkspaceExportOpts((prev) => ({
+                                  ...prev,
+                                  [key]: e.target.checked,
+                                }))}
+                              />
+                              <span>{label}</span>
+                            </label>
+                          ))}
+                        </fieldset>
                         <div className="flex flex-wrap gap-1.5">
                           <button
                             type="button"

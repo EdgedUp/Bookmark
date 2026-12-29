@@ -357,13 +357,67 @@ export function computeContentCropRect(
   return { sx, sy, sw, sh };
 }
 
-function drawToJpeg(
+/** Locate the live user-accessories overlay canvas if present and visible. */
+export function findAccessoriesCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const el = document.querySelector<HTMLCanvasElement>('canvas[data-testid="user-accessories-canvas"]');
+  return shouldCompositeAccessoryCanvas(el) ? el : null;
+}
+
+/** True when an accessory canvas has pixels and is not CSS-hidden. */
+export function shouldCompositeAccessoryCanvas(
+  canvas: Pick<HTMLCanvasElement, 'width' | 'height'> & { style?: { display?: string; visibility?: string; opacity?: string }; dataset?: Record<string, string | undefined> } | null | undefined,
+): boolean {
+  if (!canvas || canvas.width <= 0 || canvas.height <= 0) return false;
+  if (canvas.style?.display === 'none' || canvas.style?.visibility === 'hidden') return false;
+  if (canvas.style?.opacity === '0') return false;
+  if (canvas.dataset?.accessoriesHidden === '1') return false;
+  return true;
+}
+
+/**
+ * Draw board image + optional accessory overlay onto an opaque canvas of the
+ * same pixel dimensions, returning a PNG data URL. Exported for standalone
+ * Export PNG so Review/Presentation and direct PNG exports match.
+ */
+export async function compositeDataUrlWithCanvas(
+  boardDataUrl: string,
+  overlayCanvas: HTMLCanvasElement | null | undefined,
+  opts: { background: string; format?: 'image/png' | 'image/jpeg'; quality?: number },
+): Promise<string> {
+  if (!shouldCompositeAccessoryCanvas(overlayCanvas) || typeof document === 'undefined') {
+    return boardDataUrl;
+  }
+  const img = await loadImage(boardDataUrl);
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (w <= 0 || h <= 0) return boardDataUrl;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d');
+  if (!ctx) return boardDataUrl;
+  ctx.fillStyle = opts.background;
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  try {
+    ctx.drawImage(overlayCanvas!, 0, 0, w, h);
+  } catch {
+    return boardDataUrl;
+  }
+  return opts.format === 'image/jpeg'
+    ? out.toDataURL('image/jpeg', opts.quality ?? 0.9)
+    : out.toDataURL('image/png');
+}
+
+export function drawToJpeg(
   source: CanvasImageSource,
   srcW: number,
   srcH: number,
   maxWidth: number,
   quality: number,
   background: string,
+  overlaySource?: CanvasImageSource | null,
 ): string | null {
   if (typeof document === 'undefined' || srcW <= 0 || srcH <= 0) return null;
   const fullCanvas = document.createElement('canvas');
@@ -374,6 +428,13 @@ function drawToJpeg(
   fullCtx.fillStyle = background;
   fullCtx.fillRect(0, 0, srcW, srcH);
   fullCtx.drawImage(source, 0, 0, srcW, srcH);
+  if (overlaySource) {
+    try {
+      fullCtx.drawImage(overlaySource, 0, 0, srcW, srcH);
+    } catch {
+      // ignore tainted or unready overlay canvas
+    }
+  }
   if (canvasLooksBlank(fullCanvas)) return null;
 
   let crop: CropRect | null = null;
@@ -468,11 +529,12 @@ async function captureOneViewInner(
   await sleep(opts.settleMs);
   if (signal?.aborted) return null;
 
+  const accOverlay = opts.includeOverlays ? findAccessoriesCanvas() : null;
   // Primary path: grab the viewer canvas synchronously in this task.
   const canvas = findViewerCanvas(viewer);
   if (canvas && canvas.width > 0 && canvas.height > 0) {
     try {
-      const jpeg = drawToJpeg(canvas, canvas.width, canvas.height, opts.maxWidth, opts.quality, opts.background);
+      const jpeg = drawToJpeg(canvas, canvas.width, canvas.height, opts.maxWidth, opts.quality, opts.background, accOverlay);
       if (jpeg) return jpeg;
     } catch {
       // fall through to capturePng
@@ -481,7 +543,7 @@ async function captureOneViewInner(
     await nextFrame();
     if (signal?.aborted) return null;
     try {
-      const jpeg = drawToJpeg(canvas, canvas.width, canvas.height, opts.maxWidth, opts.quality, opts.background);
+      const jpeg = drawToJpeg(canvas, canvas.width, canvas.height, opts.maxWidth, opts.quality, opts.background, opts.includeOverlays ? findAccessoriesCanvas() : null);
       if (jpeg) return jpeg;
     } catch {
       // fall through to capturePng
@@ -502,6 +564,7 @@ async function captureOneViewInner(
         opts.maxWidth,
         opts.quality,
         opts.background,
+        opts.includeOverlays ? findAccessoriesCanvas() : null,
       );
     }
   } catch {

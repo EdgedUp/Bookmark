@@ -84,7 +84,7 @@ describe('accessories findings fixes', () => {
     const hook = src('../hooks/useUserAccessories.ts');
     expect(hook).toContain('buildFitComponentIndex(components)');
     expect(hook).toContain('componentIndex: fitComponents.index');
-    expect(hook.match(/buildFitComponentIndex/g)).toHaveLength(2); // import + one build
+    expect(hook.match(/buildFitComponentIndex/g)).toHaveLength(1); // one build via lazy fitMod (no static import)
   });
 
   it('snapshot chip uses semantic token; filename scrubbed under redaction', () => {

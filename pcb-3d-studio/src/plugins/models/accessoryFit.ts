@@ -679,3 +679,296 @@ export function measureAccessoryToBox(
     estimated,
   };
 }
+
+// ------------------------------------------------------ seat on surface ----
+
+export interface SeatOnSurfaceResult {
+  accessory: UserAccessory;
+  deltaMm: number;
+  estimated: boolean;
+  skippedLocked: boolean;
+}
+
+/**
+ * Drop or raise an accessory along its side normal (dzMm / zOffsetMm) so the
+ * lowest rotated/scaled face sits flush against the board surface or anchor top
+ * (TOP: box.min[z] === anchorFaceZ; BOTTOM: box.max[z] === anchorFaceZ).
+ * Uses `localBounds` when loaded, otherwise flags `estimated: true`.
+ */
+export function seatAccessoryOnSurface(
+  acc: UserAccessory,
+  lookup: AnchorLookup,
+  localBounds?: AccessoryLocalBoundsMm | null,
+): SeatOnSurfaceResult {
+  if (acc.locked) {
+    return { accessory: acc, deltaMm: 0, estimated: !localBounds, skippedLocked: true };
+  }
+  const { box, estimated } = accessoryWorldBoxMm(acc, lookup, localBounds);
+  const halfThickMm = Math.max(0.1, (lookup.boardThicknessMm ?? 1.6) / 2);
+  let targetFaceZMm = acc.side === 'BOTTOM' ? -halfThickMm : halfThickMm;
+  if (acc.anchor.kind === 'component') {
+    const comp = lookup.findComponent(acc.anchor.refDes);
+    const compBox = comp ? lookup.getComponentBox(comp.id) : null;
+    if (comp && compBox) {
+      targetFaceZMm = (acc.side === 'BOTTOM' ? compBox.min[1] : compBox.max[1]) * 1000;
+    }
+  }
+  // For TOP, raise/lower so box.min[2] == targetFaceZMm (delta > 0 lifts up).
+  // For BOTTOM, zSign is -1 so moving outward along -Y corresponds to +dzMm.
+  const deltaMm = acc.side === 'BOTTOM'
+    ? (box.max[2] - targetFaceZMm)
+    : (targetFaceZMm - box.min[2]);
+  const anchor: AccessoryAnchor = acc.anchor.kind === 'component'
+    ? { ...acc.anchor, dzMm: Number((acc.anchor.dzMm + deltaMm).toFixed(4)) }
+    : { ...acc.anchor, zOffsetMm: Number((acc.anchor.zOffsetMm + deltaMm).toFixed(4)) };
+  return {
+    accessory: { ...acc, anchor, updatedAt: Date.now() },
+    deltaMm,
+    estimated,
+    skippedLocked: false,
+  };
+}
+
+// ----------------------------------------- accessory-to-accessory fit ----
+
+export interface AccessoryPairFitEntry {
+  idA: string;
+  idB: string;
+  labelA: string;
+  labelB: string;
+  clearance3dMm: number;
+  clearanceXyMm: number;
+  overlapDepthMm: number;
+  collision: boolean;
+  lockedPair: boolean;
+  estimated: boolean;
+}
+
+export interface AccessoryToAccessoryReport {
+  pairs: AccessoryPairFitEntry[];
+  collisionCount: number;
+  collidingIds: Set<string>;
+  /** Hidden accessories are excluded from collision checks (view-only rule). */
+  skippedHiddenCount: number;
+  truncated: boolean;
+  caveat: string;
+}
+
+/**
+ * Spatially bounded accessory-to-accessory AABB collision/clearance check.
+ * Explicit rules:
+ * - Hidden accessories (`visible === false`) are excluded (`skippedHiddenCount`).
+ * - Locked accessories DO participate (so collisions against fixed hardware
+ *   are still caught); such pairs are flagged `lockedPair: true`.
+ */
+export function evaluateAccessoryToAccessoryFit(args: {
+  accessories: readonly UserAccessory[];
+  lookup: AnchorLookup;
+  modelBoundsMm?: ReadonlyMap<string, AccessoryLocalBoundsMm>;
+  searchRadiusMm?: number;
+  limit?: number;
+}): AccessoryToAccessoryReport {
+  const limit = Math.min(100, Math.max(1, args.limit ?? 40));
+  const radius = Math.max(0.5, args.searchRadiusMm ?? 10);
+  const visible = args.accessories.filter((a) => a.visible);
+  const skippedHiddenCount = args.accessories.length - visible.length;
+  if (visible.length < 2) {
+    return {
+      pairs: [],
+      collisionCount: 0,
+      collidingIds: new Set(),
+      skippedHiddenCount,
+      truncated: false,
+      caveat: FIT_CAVEAT,
+    };
+  }
+  const items = visible.map((acc) => {
+    const local = args.modelBoundsMm?.get(acc.modelId) ?? null;
+    const { box, estimated } = accessoryWorldBoxMm(acc, args.lookup, local);
+    return { acc, box, estimated };
+  });
+  const idx = SpatialIndex.bulkLoad(items.map((it) => ({
+    minX: it.box.min[0], minY: it.box.min[1],
+    maxX: it.box.max[0], maxY: it.box.max[1],
+    item: it,
+  })));
+  const seen = new Set<string>();
+  const all: AccessoryPairFitEntry[] = [];
+  for (const a of items) {
+    const hits = idx.search({
+      minX: a.box.min[0] - radius, minY: a.box.min[1] - radius,
+      maxX: a.box.max[0] + radius, maxY: a.box.max[1] + radius,
+    });
+    for (const h of hits) {
+      const b = h.item;
+      if (a.acc.id === b.acc.id) continue;
+      const key = a.acc.id < b.acc.id ? `${a.acc.id}|${b.acc.id}` : `${b.acc.id}|${a.acc.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const gx = axisGap(a.box.min[0], a.box.max[0], b.box.min[0], b.box.max[0]);
+      const gy = axisGap(a.box.min[1], a.box.max[1], b.box.min[1], b.box.max[1]);
+      const gz = axisGap(a.box.min[2], a.box.max[2], b.box.min[2], b.box.max[2]);
+      const overlap = Math.min(
+        axisOverlap(a.box.min[0], a.box.max[0], b.box.min[0], b.box.max[0]),
+        axisOverlap(a.box.min[1], a.box.max[1], b.box.min[1], b.box.max[1]),
+        axisOverlap(a.box.min[2], a.box.max[2], b.box.min[2], b.box.max[2]),
+      );
+      all.push({
+        idA: a.acc.id,
+        idB: b.acc.id,
+        labelA: a.acc.label,
+        labelB: b.acc.label,
+        clearance3dMm: Math.hypot(gx, gy, gz),
+        clearanceXyMm: Math.hypot(gx, gy),
+        overlapDepthMm: Math.max(0, overlap),
+        collision: overlap > 1e-6,
+        lockedPair: Boolean(a.acc.locked || b.acc.locked),
+        estimated: a.estimated || b.estimated,
+      });
+    }
+  }
+  all.sort((a, b) => (a.collision === b.collision
+    ? a.clearance3dMm - b.clearance3dMm
+    : a.collision ? -1 : 1));
+  const collidingIds = new Set<string>();
+  let collisionCount = 0;
+  for (const p of all) {
+    if (p.collision) {
+      collisionCount += 1;
+      collidingIds.add(p.idA);
+      collidingIds.add(p.idB);
+    }
+  }
+  return {
+    pairs: all.slice(0, limit),
+    collisionCount,
+    collidingIds,
+    skippedHiddenCount,
+    truncated: all.length > limit,
+    caveat: FIT_CAVEAT,
+  };
+}
+
+// -------------------------------------------------- max-Z height envelope ----
+
+export interface HeightEnvelopeItem {
+  id: string;
+  label: string;
+  kind: 'accessory' | 'component';
+  side: 'TOP' | 'BOTTOM';
+  /** Height extending outward from the board's surface face (mm). */
+  heightAboveSurfaceMm: number;
+  protrusionMm: number;
+  exceedsLimit: boolean;
+  estimated: boolean;
+}
+
+export interface HeightEnvelopeReport {
+  maxHeightMm: number | null;
+  topMaxMm: number;
+  bottomMaxMm: number;
+  totalStackMm: number;
+  exceedingItems: HeightEnvelopeItem[];
+  tallestTop: HeightEnvelopeItem | null;
+  tallestBottom: HeightEnvelopeItem | null;
+  estimated: boolean;
+}
+
+export function evaluateHeightEnvelope(args: {
+  accessories: readonly UserAccessory[];
+  lookup: AnchorLookup;
+  modelBoundsMm?: ReadonlyMap<string, AccessoryLocalBoundsMm>;
+  components?: readonly FitComponent[];
+  maxHeightMm?: number | null;
+}): HeightEnvelopeReport {
+  const halfThickMm = Math.max(0.1, (args.lookup.boardThicknessMm ?? 1.6) / 2);
+  const limit = args.maxHeightMm !== null && args.maxHeightMm !== undefined && Number.isFinite(args.maxHeightMm) && args.maxHeightMm > 0
+    ? args.maxHeightMm
+    : null;
+  const items: HeightEnvelopeItem[] = [];
+  let anyEstimated = false;
+
+  for (const acc of args.accessories) {
+    if (!acc.visible) continue;
+    const { box, estimated } = accessoryWorldBoxMm(acc, args.lookup, args.modelBoundsMm?.get(acc.modelId) ?? null);
+    if (estimated) anyEstimated = true;
+    const topH = Math.max(0, box.max[2] - halfThickMm);
+    const botH = Math.max(0, -halfThickMm - box.min[2]);
+    const h = acc.side === 'BOTTOM' ? botH : topH;
+    const protrusion = limit !== null ? Math.max(0, h - limit) : 0;
+    items.push({
+      id: acc.id,
+      label: acc.label,
+      kind: 'accessory',
+      side: acc.side,
+      heightAboveSurfaceMm: h,
+      protrusionMm: protrusion,
+      exceedsLimit: limit !== null && protrusion > 1e-6,
+      estimated,
+    });
+  }
+
+  for (const comp of args.components ?? []) {
+    if (args.lookup.removedComponentIds?.has(comp.id)) continue;
+    const topH = Math.max(0, comp.box.max[2] - halfThickMm);
+    const botH = Math.max(0, -halfThickMm - comp.box.min[2]);
+    const isBottom = botH > topH;
+    const h = isBottom ? botH : topH;
+    const protrusion = limit !== null ? Math.max(0, h - limit) : 0;
+    items.push({
+      id: comp.id,
+      label: comp.refDes,
+      kind: 'component',
+      side: isBottom ? 'BOTTOM' : 'TOP',
+      heightAboveSurfaceMm: h,
+      protrusionMm: protrusion,
+      exceedsLimit: limit !== null && protrusion > 1e-6,
+      estimated: false,
+    });
+  }
+
+  const topItems = items.filter((i) => i.side === 'TOP').sort((a, b) => b.heightAboveSurfaceMm - a.heightAboveSurfaceMm);
+  const botItems = items.filter((i) => i.side === 'BOTTOM').sort((a, b) => b.heightAboveSurfaceMm - a.heightAboveSurfaceMm);
+  const topMaxMm = topItems[0]?.heightAboveSurfaceMm ?? 0;
+  const bottomMaxMm = botItems[0]?.heightAboveSurfaceMm ?? 0;
+  const exceedingItems = items.filter((i) => i.exceedsLimit).sort((a, b) => b.protrusionMm - a.protrusionMm);
+
+  return {
+    maxHeightMm: limit,
+    topMaxMm,
+    bottomMaxMm,
+    totalStackMm: topMaxMm + halfThickMm * 2 + bottomMaxMm,
+    exceedingItems,
+    tallestTop: topItems[0] ?? null,
+    tallestBottom: botItems[0] ?? null,
+    estimated: anyEstimated,
+  };
+}
+
+// -------------------------------------------------- camera focus helper ----
+
+/**
+ * Compute a smooth 3/4 camera pose framing an accessory world box (world metres, Y up).
+ */
+export function cameraPoseForAccessory(
+  acc: UserAccessory,
+  lookup: AnchorLookup,
+  localBounds?: AccessoryLocalBoundsMm | null,
+): { position: [number, number, number]; target: [number, number, number] } {
+  const { box } = accessoryWorldBoxMm(acc, lookup, localBounds);
+  const gBox = boardMmBoxToGeometryBox(box);
+  const dx = Math.max(0.004, gBox.max[0] - gBox.min[0]);
+  const dy = Math.max(0.004, gBox.max[1] - gBox.min[1]);
+  const dz = Math.max(0.004, gBox.max[2] - gBox.min[2]);
+  const diag = Math.hypot(dx, dy, dz);
+  const dist = Math.max(0.025, diag * 2.8);
+  const signY = acc.side === 'BOTTOM' ? -1 : 1;
+  return {
+    target: gBox.center,
+    position: [
+      gBox.center[0] + dist * 0.55,
+      gBox.center[1] + signY * dist * 0.62,
+      gBox.center[2] + dist * 0.55,
+    ],
+  };
+}

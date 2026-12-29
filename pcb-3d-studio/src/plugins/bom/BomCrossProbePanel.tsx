@@ -427,8 +427,12 @@ export function BomCrossProbePanel({
       </div>
 
       <div className="flex items-center justify-between text-[12px] text-slate-400">
-        <span>
-          Showing {filteredRows.length} of {bomRows.length} parts
+        <span data-testid="bom-count-summary">
+          {(() => {
+            const accCount = bomRows.filter((r) => r.extras._source === 'user-accessory').length;
+            if (accCount === 0) return `Showing ${filteredRows.length} of ${bomRows.length} parts`;
+            return `Showing ${filteredRows.length} of ${bomRows.length} (${bomRows.length - accCount} PCB + ${accCount} accessory)`;
+          })()}
         </span>
         {externalFileName && (
           <span className="truncate max-w-[160px] text-emerald-400" title={externalFileName}>
