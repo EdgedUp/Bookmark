@@ -1378,7 +1378,9 @@ describe('plane-hop fill (distributed copper, no single path)', () => {
     const picks = copperPathOverlayPickSegments(mesh);
     expect(picks.length).toBeGreaterThanOrEqual(2);
     for (const p of picks) expect(p.from).toEqual(p.to);
-    // Exact raycast pick in the middle of the fill (off the chord).
+    // Fill triangles are NOT raycast-pickable: clicking the middle
+    // of the board-spanning fill must not hijack the pick; the
+    // entry ring (group 0) stays pickable, hover groups retained.
     const camera = new PerspectiveCamera(35, 1, 1e-4, 10);
     camera.up.set(0, 1, 0);
     camera.position.set(0.02, 0.08, 0.01);
@@ -1386,7 +1388,9 @@ describe('plane-hop fill (distributed copper, no single path)', () => {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld(true);
     const v = new Vector3(0.01, 0, -0.025).project(camera);
-    expect(pickCopperPathOverlay(mesh, camera, v.x, v.y))
+    expect(pickCopperPathOverlay(mesh, camera, v.x, v.y)).toBeNull();
+    const ringV = new Vector3(0.005, 0, -0.005).project(camera);
+    expect(pickCopperPathOverlay(mesh, camera, ringV.x, ringV.y))
       .toEqual({ legId: 'plane', hopIndex: 0 });
     // Hover brightens from baseColor; clearing restores exactly.
     const base = Array.from(
@@ -1519,6 +1523,65 @@ describe('plane-hop fill (distributed copper, no single path)', () => {
     );
     expect(sRange.baseColor[0]).toBeCloseTo(layerGhost.r, 5);
     disposeCopperPathOverlayMesh(signalMesh);
+  });
+
+  it('fill face group excluded from face lookup; hover group retained', async () => {
+    const {
+      copperPathOverlayPlaneFillFaceStart, isCopperPathPlaneFillFace,
+      lookupCopperPathRangeForFace, copperPathOverlayPlaneHopGroups,
+    } = await import('../plugins/signals/CopperPathOverlay');
+    const poly = planePoly(0, 0, 40, 30);
+    const mesh = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({ legId: 'plane', segments: [planeSeg(poly)] }),
+    ]))!, opts)!;
+    const faceStart = copperPathOverlayPlaneFillFaceStart(mesh)!;
+    expect(faceStart).toBeGreaterThan(0);
+    expect(faceStart).toBe(mesh.geometry.groups[1].start / 3);
+    expect(isCopperPathPlaneFillFace(mesh, faceStart)).toBe(true);
+    expect(isCopperPathPlaneFillFace(mesh, faceStart - 1)).toBe(false);
+    expect(lookupCopperPathRangeForFace(mesh, faceStart)).toBeNull();
+    expect(lookupCopperPathRangeForFace(mesh, 0))
+      .toEqual({ legId: 'plane', hopIndex: 0 });
+    expect(copperPathOverlayPlaneHopGroups(mesh)).toHaveLength(1);
+    disposeCopperPathOverlayMesh(mesh);
+  });
+
+  it('signal triangulation failure on hidden layer ghosts ribbon', () => {
+    const hiddenOpts = {
+      ...opts,
+      viewerLayers: [
+        { id: 'f.cu', name: 'F.Cu', visible: true },
+        { id: 'in1.cu', name: 'In1.Cu', visible: false },
+        { id: 'b.cu', name: 'B.Cu', visible: true },
+      ],
+    };
+    // Degenerate collinear outer ring: plane-sized metadata passes,
+    // triangulation yields no faces -> dashed ribbon fallback.
+    const poly = planePoly(0, 0, 40, 30, {
+      outer: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 40, y: 0 }],
+    });
+    const mesh = buildCopperPathOverlayMesh(
+      buildCopperPathOverlayData([{
+        id: 'pin', label: '1.8V', colorMode: 'layer', color: '#22d3ee',
+        path: path('1.8V', [hop({
+          kind: 'pour', viaPour: true, layerName: 'In1.Cu',
+          from: { x: 5, y: 5 }, to: { x: 35, y: 25 },
+          lengthMm: 36, widthMm: 20, pourPolygon: poly,
+        })]),
+      }])!,
+      hiddenOpts,
+    );
+    expect(mesh).not.toBeNull();
+    const range = copperPathOverlayColorRanges(mesh!)
+      .find((r) => r.hopIndex === 0)!;
+    expect(range.count).toBeGreaterThan(0);
+    const layerGhost = ghostedRouteColor(
+      new ThreeColor(copperPathLayerColor('In1.Cu', opts.conductorLayers)),
+    );
+    expect(range.baseColor[0]).toBeCloseTo(layerGhost.r, 5);
+    expect(copperPathOverlayPickSegments(mesh!)
+      .some((seg) => seg.hopIndex === 0)).toBe(true);
+    disposeCopperPathOverlayMesh(mesh!);
   });
 
   it('vertex cap enforced at overlay with diagnostic', async () => {

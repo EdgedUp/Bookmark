@@ -776,6 +776,7 @@ const COLOR_RANGES_KEY = 'copperPathColorRanges';
 const PICK_SEGMENTS_KEY = 'copperPathPickSegments';
 const PLANE_HOP_GROUPS_KEY = 'copperPathPlaneHopGroups';
 const PLANE_FILL_DIAGNOSTICS_KEY = 'copperPathPlaneFillDiagnostics';
+const PLANE_FILL_FACE_START_KEY = 'copperPathPlaneFillFaceStart';
 
 /** Hops sharing one plane fill: the fill's color range carries the
  *  representative (first) hopIndex; hovering any member highlights it. */
@@ -790,6 +791,26 @@ export function copperPathOverlayPlaneHopGroups(
 ): CopperPathPlaneHopGroup[] {
   return (mesh.userData[PLANE_HOP_GROUPS_KEY] as
     CopperPathPlaneHopGroup[] | undefined) ?? [];
+}
+
+/** First face index of plane-fill material group 1, or null when the
+ *  mesh has no fill. Fill triangles are NOT raycast-pickable (a board-
+ *  spanning plane would hijack every click); entry/exit rings in
+ *  group 0 stay pickable and hover uses planeHopGroups. */
+export function copperPathOverlayPlaneFillFaceStart(
+  mesh: Mesh,
+): number | null {
+  const v = mesh.userData[PLANE_FILL_FACE_START_KEY] as number | undefined;
+  return typeof v === 'number' ? v : null;
+}
+
+export function isCopperPathPlaneFillFace(
+  mesh: Mesh,
+  faceIndex: number | null | undefined,
+): boolean {
+  const start = copperPathOverlayPlaneFillFaceStart(mesh);
+  return start !== null && faceIndex !== null && faceIndex !== undefined
+    && faceIndex >= start;
 }
 
 /** Plane-fill vertex-cap / truncation diagnostics for a built mesh. */
@@ -868,6 +889,7 @@ export function lookupCopperPathRangeForFace(
 ): CopperPathOverlayPick | null {
   if (faceIndex === null || faceIndex === undefined
     || !Number.isInteger(faceIndex) || faceIndex < 0) return null;
+  if (isCopperPathPlaneFillFace(mesh, faceIndex)) return null;
   const index = mesh.geometry.getIndex();
   const ranges = copperPathOverlayColorRanges(mesh);
   if (!index || ranges.length === 0) return null;
@@ -967,7 +989,8 @@ export function pickCopperPathOverlay(
   const hits = pickRaycaster.intersectObjects(
     liveOccluder ? [mesh, liveOccluder] : [mesh], false,
   );
-  const meshHit = hits.find((h) => h.object === mesh);
+  const meshHit = hits.find((h) => h.object === mesh
+    && !isCopperPathPlaneFillFace(mesh, h.faceIndex));
   const occluderHit = liveOccluder
     ? hits.find((h) => h.object === liveOccluder) : undefined;
   const maxOpaqueDist = options.occlusionDistance !== undefined && options.occlusionDistance !== null
@@ -1788,7 +1811,9 @@ export function buildCopperPathOverlayMesh(
               hop.to.x, hop.to.y, heightMm,
               hop.to.x, hop.to.y, heightMm);
           }
-        } else if (layerVisible(hop.layerName)) {
+        } else {
+          // Triangulation failed: ghosted dashed ribbon even on a
+          // hidden layer (drawColor already muted), matching route.
           dashedRibbon(hop.from.x, hop.from.y, hop.to.x, hop.to.y,
             halfWidth, heightMm, drawColor);
           recordPickSegment(leg.id, hopIdx,
@@ -2117,6 +2142,9 @@ export function buildCopperPathOverlayMesh(
   mesh.userData[PICK_SEGMENTS_KEY] = pickSegments;
   mesh.userData[PLANE_HOP_GROUPS_KEY] = planeHopGroups;
   mesh.userData[PLANE_FILL_DIAGNOSTICS_KEY] = planeFillDiagnostics;
+  if (fillIndices.length > 0) {
+    mesh.userData[PLANE_FILL_FACE_START_KEY] = indices.length / 3;
+  }
   applyCopperPathOverlayHover(mesh, data.hovered);
   return mesh;
 }

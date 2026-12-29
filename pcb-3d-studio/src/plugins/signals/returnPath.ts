@@ -100,6 +100,11 @@ export const RETURN_PATH_VIA_RING_MAX_RADIUS_MM = 1.0;
  *  via centre is the via's own antipad and is ignored for ring
  *  coverage (its radius still sets the ring radius when parsed). */
 export const RETURN_PATH_VIA_ANTIPAD_CENTRE_TOLERANCE_MM = 0.05;
+/** Max half-extent for a centred cutout to count as the via's own
+ *  antipad when pad/drill diameters are unknown. Larger centred
+ *  cutouts are plane splits/voids and still uncover ring samples.
+ *  With pad/drill known the cap scales from those (see sampleViaRing). */
+export const RETURN_PATH_VIA_ANTIPAD_MAX_RADIUS_MM = 0.75;
 
 export type ReferenceClass = 'ground' | 'power';
 export type ReturnPathSeverity = 'ok' | 'info' | 'warning' | 'severe' | 'na';
@@ -1145,6 +1150,18 @@ function sampleViaRing(
 ): ViaRingSample {
   const cx = hop.from.x;
   const cy = hop.from.y;
+  // Antipad size guard: a large symmetric split slot/void centred on
+  // the via is NOT its antipad. Cap centred-cutout half-extent from
+  // pad/drill when parsed (antipad ~ pad + clearance), else named cap.
+  const padR = hop.viaPadDiameterMm && hop.viaPadDiameterMm > 0
+    ? hop.viaPadDiameterMm / 2 : null;
+  const drillR = hop.viaDrillDiameterMm && hop.viaDrillDiameterMm > 0
+    ? hop.viaDrillDiameterMm / 2 : null;
+  const antipadMaxRadiusMm = padR !== null
+    ? Math.max(padR * 1.5, padR + 0.25)
+    : drillR !== null
+      ? Math.max(drillR * 3, drillR + 0.35)
+      : RETURN_PATH_VIA_ANTIPAD_MAX_RADIUS_MM;
   const centredCutouts: ReferencePolyBox[] = [];
   const otherCutouts: ReferencePolyBox[] = [];
   for (const cut of variant.cutouts) {
@@ -1154,8 +1171,12 @@ function sampleViaRing(
     );
     const containsCentre = cx >= cut.minX && cx <= cut.maxX
       && cy >= cut.minY && cy <= cut.maxY;
+    const halfExtentMm = Math.max(
+      (cut.maxX - cut.minX) / 2, (cut.maxY - cut.minY) / 2,
+    );
     if (containsCentre
-      && centreDist <= RETURN_PATH_VIA_ANTIPAD_CENTRE_TOLERANCE_MM) {
+      && centreDist <= RETURN_PATH_VIA_ANTIPAD_CENTRE_TOLERANCE_MM
+      && halfExtentMm <= antipadMaxRadiusMm) {
       centredCutouts.push(cut);
     } else {
       otherCutouts.push(cut);

@@ -45,12 +45,17 @@ import { routePourGrid, segmentCrossesCutout } from './pourGridRouter';
 import {
   buildPlaneFillPolygon, classifyPourCutouts,
   extractConnectedPourComponent, isPlaneSizedPour,
-  PLANE_FILL_MAX_COMPONENTS_PER_POUR, ringAreaMm2, ringBbox,
+  PLANE_FILL_MAX_COMPONENTS_PER_POUR, pourPolygonVertexCount,
+  ringAreaMm2, ringBbox,
   type CopperPourPolygon,
 } from './planeFill';
 import type { ReturnPathAnalysis } from './returnPath';
 
 export type { CopperPourPolygon } from './planeFill';
+
+/** Distinct pourPolygon vertices per query past which a diagnostic
+ *  notes worker postMessage size (each polygon already capped). */
+export const POUR_POLYGON_MESSAGE_VERTEX_WARN = 16384;
 
 /* ------------------------------------------------------------------ types */
 
@@ -1749,6 +1754,27 @@ export function queryPinToPin(
       ...(edge.kind === 'via' && edge.drillDiameterMm
         ? { viaDrillDiameterMm: edge.drillDiameterMm } : {}),
     });
+  }
+
+  // Worker postMessage payload guardrail (design note): pourPolygon
+  // is shared per connected component and vertex-capped, but a query
+  // spanning many distinct planes can still grow the message. Surface
+  // it as a diagnostic past a named total instead of silently bloating.
+  {
+    const distinct = new Set<CopperPourPolygon>();
+    let vertices = 0;
+    for (const h of hops) {
+      if (h.pourPolygon && !distinct.has(h.pourPolygon)) {
+        distinct.add(h.pourPolygon);
+        vertices += pourPolygonVertexCount(h.pourPolygon);
+      }
+    }
+    if (vertices > POUR_POLYGON_MESSAGE_VERTEX_WARN) {
+      diagnostics.push(
+        `pour polygons: ${distinct.size} distinct plane(s), ${vertices} `
+        + 'vertices in worker message (vertex-capped per polygon)',
+      );
+    }
   }
 
   return {

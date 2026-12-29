@@ -1168,6 +1168,32 @@ describe('via ring return path (antipad centre, split, power-rail)', () => {
     expect(res.summary.warningCount).toBe(0);
   });
 
+  it('large centred split slot is not an antipad: still uncovers ring', () => {
+    // 4 x 0.4 mm slot centred exactly on the via: half-extent 2 mm
+    // exceeds the antipad cap, so it must not be ignored nor push
+    // the ring radius out past it.
+    const slotGeom = geom({
+      polygons: [
+        rect('GNDL', 'GND', -5, -5, 15, 5),
+        rect('GNDL', 'GND', 3, -0.2, 7, 0.2, { isHole: true }),
+        rect('PWRL', 'GND', -5, -5, 15, 5),
+        rect('PWRL', 'GND', 3, -0.2, 7, 0.2, { isHole: true }),
+      ],
+    });
+    const h = analyze(slotGeom, [viaHop()], 'SIG').hops[0];
+    expect(h.coveragePct).toBeLessThan(100);
+    expect(h.severity).not.toBe('ok');
+    for (const side of h.viaSides!) {
+      expect(side.ringRadiusMm).toBeCloseTo(0.4, 9);
+      expect(side.coveredSamples).toBeLessThan(16);
+    }
+    // Same with a known small pad: cap scales from pad, slot still counts.
+    const withPad = analyze(slotGeom, [
+      viaHop({ viaPadDiameterMm: 0.65, viaDrillDiameterMm: 0.3 }),
+    ], 'SIG').hops[0];
+    expect(withPad.coveragePct).toBeLessThan(100);
+  });
+
   it('pad diameter sets ring radius; no pad/antipad uses 0.4mm estimated', () => {
     const withPad = analyze(fullGnd(), [
       viaHop({ viaPadDiameterMm: 0.65, viaDrillDiameterMm: 0.3 }),
