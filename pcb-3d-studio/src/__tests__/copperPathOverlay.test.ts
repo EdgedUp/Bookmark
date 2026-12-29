@@ -12,6 +12,7 @@ import {
   createCopperPathOverlayPickAttempt,
   disposeCopperPathOverlayMesh,
   lookupCopperPathRangeForFace,
+  perspectiveCorrectPickSegmentT,
   pickCopperPathOverlay,
   COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE,
   buildRouteOverlayData,
@@ -701,6 +702,63 @@ describe('reverse picking (lookup / raycast / fallback)', () => {
     )).toEqual({ legId: 'pin', hopIndex: 0 });
     disposeCopperPathOverlayMesh(bottom);
     disposeCopperPathOverlayMesh(occluder);
+  });
+
+  it('perspective-correct segment t: screen midpoint is not world midpoint', () => {
+    // Equal depths: identity. Far endpoint twice as deep: the
+    // screen-space midpoint sits 2/3 along the world segment.
+    expect(perspectiveCorrectPickSegmentT(0.5, 1, 1)).toBeCloseTo(0.5, 12);
+    expect(perspectiveCorrectPickSegmentT(0.5, 1, 2)).toBeCloseTo(2 / 3, 12);
+    expect(perspectiveCorrectPickSegmentT(0.5, 2, 1)).toBeCloseTo(1 / 3, 12);
+    expect(perspectiveCorrectPickSegmentT(0, 1, 5)).toBe(0);
+    expect(perspectiveCorrectPickSegmentT(1, 1, 5)).toBe(1);
+    // Round-trip: world u -> screen s -> recovered u.
+    for (const u of [0.1, 0.37, 0.8]) {
+      const wA = 0.03; const wB = 0.11;
+      const s = (u / wB) / ((1 - u) / wA + u / wB);
+      expect(perspectiveCorrectPickSegmentT(s, wA, wB)).toBeCloseTo(u, 12);
+    }
+  });
+
+  it('fallback slab test uses candidate line of sight, not click-ray depth', () => {
+    const camera = topCamera();
+    const css = { cssWidth: 1000, cssHeight: 1000 };
+    // Near-face trace, click 4 CSS px toward the camera from the
+    // centreline: the click ray's slab hit is closer than the
+    // candidate point by more than the old 1e-5 m tolerance, which
+    // wrongly rejected this legitimate top-face fallback pick.
+    const top = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({ widthMm: 0.1 })]),
+    }])!, opts)!;
+    const [tx, ty] = ndcOf(camera, 5, 0, 0.86);
+    const occluder = slab();
+    expect(pickCopperPathOverlay(
+      top, camera, tx, ty - (4 / 1000) * 2, occluder, css,
+    )).toEqual({ legId: 'pin', hopIndex: 0 });
+    disposeCopperPathOverlayMesh(top);
+    disposeCopperPathOverlayMesh(occluder);
+
+    // Bottom trace ending just inside the slab's +X edge; the click
+    // lands just outside the edge, so the click ray misses the slab
+    // entirely — but the candidate endpoint is behind it and must
+    // not pick in Occluded mode (X-ray still picks through).
+    const bottom = buildCopperPathOverlayMesh(buildCopperPathOverlayData([{
+      id: 'pin', label: 'SIG', colorMode: 'layer', color: '#22d3ee',
+      path: path('SIG', [hop({
+        layerName: 'B.Cu', widthMm: 0.1,
+        from: { x: 25, y: 0 }, to: { x: 29.9, y: 0 },
+      })]),
+    }])!, opts)!;
+    const [cx, cy] = ndcOf(camera, 30.2, 0, -0.86);
+    const occluder2 = slab();
+    expect(pickCopperPathOverlay(bottom, camera, cx, cy, occluder2, css))
+      .toBeNull();
+    // X-ray picks the endpoint ring at that same point.
+    expect(pickCopperPathOverlay(bottom, camera, cx, cy, null, css))
+      .toEqual({ legId: 'pin', hopIndex: null });
+    disposeCopperPathOverlayMesh(bottom);
+    disposeCopperPathOverlayMesh(occluder2);
   });
 
   it('hidden layers emit no pick segments; disposed mesh never picks', () => {

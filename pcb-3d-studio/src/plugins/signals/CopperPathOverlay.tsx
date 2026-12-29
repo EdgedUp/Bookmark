@@ -667,6 +667,28 @@ const pickRaycaster = new Raycaster();
 const pickNdc = new Vector2();
 const pickVecA = new Vector3();
 const pickVecB = new Vector3();
+const pickVecC = new Vector3();
+const pickDir = new Vector3();
+
+/**
+ * Convert a screen-space interpolation parameter between two
+ * projected segment endpoints to the world-space parameter along
+ * the segment. Perspective projection is rational, not linear:
+ * with view depths wA/wB (positive in front of the camera), the
+ * screen parameter s and world parameter u satisfy
+ * s = (u / wB) / ((1 - u) / wA + u / wB). On steep oblique views
+ * of foreshortened segments the two differ materially, and using
+ * s directly skews the closest point (and its slab-depth test).
+ */
+export function perspectiveCorrectPickSegmentT(
+  screenT: number,
+  viewDepthA: number,
+  viewDepthB: number,
+): number {
+  const s = Math.max(0, Math.min(1, screenT));
+  if (!(viewDepthA > 0) || !(viewDepthB > 0)) return s;
+  return (s * viewDepthB) / ((1 - s) * viewDepthA + s * viewDepthB);
+}
 
 /**
  * Pick the overlay at NDC (x, y). Exact triangle raycast first; when
@@ -716,21 +738,28 @@ export function pickCopperPathOverlay(
   const clickX = ((ndcX + 1) / 2) * cssWidth;
   const clickY = ((1 - ndcY) / 2) * cssHeight;
   const candidates: Array<{
-    pick: CopperPathOverlayPick; distPx: number; depth: number;
+    pick: CopperPathOverlayPick;
+    distPx: number;
+    depth: number;
+    point: [number, number, number];
   }> = [];
   for (const seg of copperPathOverlayPickSegments(mesh)) {
     const projected = projectPickSegment(
       seg, camera, cssWidth, cssHeight,
     );
     if (!projected) continue;
-    const { dist: distPx, t } = pointSegmentDistancePx(
+    const { dist: distPx, t: screenT } = pointSegmentDistancePx(
       clickX, clickY, projected.ax, projected.ay, projected.bx, projected.by,
     );
     if (distPx > radius) continue;
-    // Depth of the closest centreline point, for slab rejection.
+    // Closest centreline point: the screen-space parameter must be
+    // perspective-corrected before it interpolates world space.
+    const worldT = projected.t0 + perspectiveCorrectPickSegmentT(
+      screenT, projected.viewDepthA, projected.viewDepthB,
+    ) * (projected.t1 - projected.t0);
     pickVecA.set(seg.from[0], seg.from[1], seg.from[2]);
     pickVecB.set(seg.to[0], seg.to[1], seg.to[2]);
-    const closest = pickVecA.lerp(pickVecB, projected.t0 + t * (projected.t1 - projected.t0));
+    const closest = pickVecA.lerp(pickVecB, worldT);
     candidates.push({
       pick: {
         legId: seg.legId,
@@ -738,16 +767,46 @@ export function pickCopperPathOverlay(
       },
       distPx,
       depth: closest.distanceTo(camera.position),
+      point: [closest.x, closest.y, closest.z],
     });
   }
   candidates.sort((a, b) => a.distPx - b.distPx || a.depth - b.depth);
   for (const candidate of candidates) {
-    // Behind the board slab (with a hair of tolerance for geometry
-    // lifted just off the near face): not pickable in Occluded mode.
-    if (occluderHit && candidate.depth > occluderHit.distance + 1e-5) continue;
+    // Occluded mode: test the actual line of sight to the candidate
+    // point against the slab, not the click ray's slab depth. The
+    // candidate can sit up to `radius` CSS px off the click ray, so
+    // on a tilted board the slab depth at the click differs from
+    // the depth at the candidate by far more than any fixed epsilon
+    // — and the click ray can miss the slab edge entirely while the
+    // candidate behind it is still hidden.
+    if (liveOccluder && pickCandidateBehindOccluder(
+      camera, candidate.point, candidate.depth, liveOccluder,
+    )) continue;
     return candidate.pick;
   }
   return null;
+}
+
+/**
+ * True when the board slab intersects the camera→candidate segment
+ * before the candidate point. A hit at (or within a hair of) the
+ * candidate distance is the candidate resting on the slab face,
+ * not occlusion.
+ */
+function pickCandidateBehindOccluder(
+  camera: PerspectiveCamera,
+  point: [number, number, number],
+  depth: number,
+  occluder: Mesh,
+): boolean {
+  pickVecC.set(point[0], point[1], point[2]);
+  pickDir.copy(pickVecC).sub(camera.position);
+  if (pickDir.lengthSq() === 0) return false;
+  pickDir.normalize();
+  pickRaycaster.set(camera.position, pickDir);
+  const hit = pickRaycaster.intersectObject(occluder, false)[0];
+  if (!hit) return false;
+  return hit.distance < depth - Math.max(1e-6, depth * 1e-6);
 }
 
 function pointSegmentDistancePx(
@@ -776,7 +835,10 @@ function projectPickSegment(
   camera: PerspectiveCamera,
   cssWidth: number,
   cssHeight: number,
-): { ax: number; ay: number; bx: number; by: number; t0: number; t1: number } | null {
+): {
+  ax: number; ay: number; bx: number; by: number;
+  t0: number; t1: number; viewDepthA: number; viewDepthB: number;
+} | null {
   pickVecA.set(seg.from[0], seg.from[1], seg.from[2])
     .applyMatrix4(camera.matrixWorldInverse);
   pickVecB.set(seg.to[0], seg.to[1], seg.to[2])
@@ -803,7 +865,13 @@ function projectPickSegment(
   const [ax, ay] = projectAt(t0);
   const [bx, by] = projectAt(t1);
   if (!Number.isFinite(ax + ay + bx + by)) return null;
-  return { ax, ay, bx, by, t0, t1 };
+  // Positive view depths of the clipped endpoints, for
+  // perspective-correct interpolation of the screen parameter.
+  return {
+    ax, ay, bx, by, t0, t1,
+    viewDepthA: -(az + (bz - az) * t0),
+    viewDepthB: -(az + (bz - az) * t1),
+  };
 }
 
 export interface CopperPathPickAttemptDeps {

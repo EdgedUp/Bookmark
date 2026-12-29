@@ -299,11 +299,13 @@ export default function App() {
       kind === 'route' ? 'connectivity' : 'signals',
     );
   }, []);
-  // A cleared/replaced overlay invalidates the last pick, so a panel
-  // remounting later cannot re-fire a stale token on a new route/path.
+  // A cleared or kind-swapped overlay invalidates the last pick, so
+  // a panel remounting later cannot re-fire a stale token on a new
+  // route/path. Same-kind slot updates (hover, new legs) keep it.
+  const overlaySlotKind = overlaySlot?.kind ?? null;
   useEffect(() => {
-    if (!overlaySlot) setOverlayPick(null);
-  }, [overlaySlot]);
+    setOverlayPick(null);
+  }, [overlaySlotKind]);
   const [drcPinsHidden, setDrcPinsHidden] = useState(false);
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
