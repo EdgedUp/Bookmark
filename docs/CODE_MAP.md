@@ -421,13 +421,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (700 lines)
 - L83:TopToolbar
-### pcb-3d-studio/src/components/ui/Menu.tsx (94 lines)
-- L20:Menu
-### pcb-3d-studio/src/components/ui/navKeys.ts (107 lines)
-- L14:nextRovingIndex, L55:SUBTAB_ALLOWLIST, L78:sanitizeSubTab, L93:rovingTabIndex, L102:formatSubTabLabel
+### pcb-3d-studio/src/components/ui/Menu.tsx (111 lines)
+- L25:Menu
+### pcb-3d-studio/src/components/ui/navKeys.ts (128 lines)
+- L14:nextRovingIndex, L55:SUBTAB_ALLOWLIST, L78:sanitizeSubTab, L93:rovingTabIndex, L102:formatSubTabLabel, L116:menuKeyAction
 ### pcb-3d-studio/src/components/ui/Tabs.tsx (109 lines)
 - L28:Tabs, L97:TabPanel
-### pcb-3d-studio/src/components/ViewportDock.tsx (714 lines)
+### pcb-3d-studio/src/components/ViewportDock.tsx (731 lines)
 - L97:ViewportDock
 ### pcb-3d-studio/src/components/ViewportOverlays.tsx (118 lines)
 - L47:ViewportOverlays
@@ -1867,25 +1867,30 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L122: matches component, part, package, manual, family scopes and honors boardSha256
 - L158: findComponentsAffectedByMappingChange
 - L159: detects added/removed mappings, modelId changes, and all transform field chan…
-### pcb-3d-studio/src/__tests__/navigationA11y.test.ts (172 lines, 18 cases)
-- L15: shared roving-focus navigation (Stage 3 / #8)
-- L16: moves horizontally with wrap-around and ignores vertical keys
-- L25: moves vertically and skips disabled items
-- L35: validates allow-listed sub-tabs and formats breadcrumb labels
-- L52: roving tabindex target (disabled-tab edge)
-- L58: selected enabled tab is tabbable
-- L61: disabled active tab falls back to first enabled
-- L64: unknown active id falls back to first enabled
-- L67: all disabled yields no tabbable tab
-- L73: URL hash deep-links for tools & sub-tabs (Stage 3 / #8)
-- L74: supports rework tab and allow-listed sub= round-trip
-- L101: rejects arbitrary sub= values and keeps redacted shares free of identifiers
-- L117: replaceNavHash updates tab/sub without wiping share camera/nets
-- L125: WorkspaceInspector & ConnectivityPanel adopt shared a11y primitives
-- L126: uses nav breadcrumb, Tabs, and TabPanel in WorkspaceInspector
-- L137: wires Menu primitive into the mobile dock menu
-- L147: persists Rework sub-tab through App breadcrumb/hash with board-swap reset
-- L163: uses shared Tabs in ConnectivityPanel
+### pcb-3d-studio/src/__tests__/navigationA11y.test.ts (210 lines, 23 cases)
+- L16: shared roving-focus navigation (Stage 3 / #8)
+- L17: moves horizontally with wrap-around and ignores vertical keys
+- L26: moves vertically and skips disabled items
+- L36: validates allow-listed sub-tabs and formats breadcrumb labels
+- L53: roving tabindex target (disabled-tab edge)
+- L59: selected enabled tab is tabbable
+- L62: disabled active tab falls back to first enabled
+- L65: unknown active id falls back to first enabled
+- L68: all disabled yields no tabbable tab
+- L74: URL hash deep-links for tools & sub-tabs (Stage 3 / #8)
+- L75: supports rework tab and allow-listed sub= round-trip
+- L102: rejects arbitrary sub= values and keeps redacted shares free of identifiers
+- L118: replaceNavHash updates tab/sub without wiping share camera/nets
+- L126: WorkspaceInspector & ConnectivityPanel adopt shared a11y primitives
+- L127: uses nav breadcrumb, Tabs, and TabPanel in WorkspaceInspector
+- L138: wires Menu primitive into the mobile dock menu
+- L148: persists Rework sub-tab through App breadcrumb/hash with board-swap reset
+- L164: uses shared Tabs in ConnectivityPanel
+- L174: Menu keyboard scope (P2: no global capture)
+- L175: handles roving/Escape/Tab only with focus inside the menu
+- L182: never swallows keys when focus is outside the menu
+- L187: Escape on the anchor closes; arrows on the anchor do not rove
+- L192: wires scoped keys, breakpoint close, and checkbox toggles
 ### pcb-3d-studio/src/__tests__/packageSpec.test.ts (569 lines, 31 cases)
 - L24: packageSpec resolver
 - L25: decodes IPC/Library Expert chip dimensions instead of using a generic box

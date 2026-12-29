@@ -163,6 +163,23 @@ export function ViewportDock({
     [mobileMenu],
   );
 
+  // The mobile menu is sm:hidden: crossing to >=640px hides it, so
+  // close the state too — an invisible open menu must not keep
+  // intercepting keyboard input on desktop.
+  useEffect(() => {
+    if (!mobileMenu || typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(min-width: 640px)');
+    if (mq.matches) {
+      setMobileMenu(null);
+      return;
+    }
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setMobileMenu(null);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [mobileMenu]);
+
   useEffect(() => {
     if (!helpOpen && !depopOpen) return;
     const onDown = (e: MouseEvent) => {
@@ -678,26 +695,26 @@ export function ViewportDock({
           )}
           {mobileMenu === 'display' && (
             <>
-              <button type="button" role="menuitem" aria-pressed={xray} className={menuItemBtn} onClick={() => runMobileAction(onToggleXray)}>
+              <button type="button" role="menuitemcheckbox" aria-checked={xray} className={menuItemBtn} onClick={() => runMobileAction(onToggleXray)}>
                 <Eye className="h-3.5 w-3.5" /> X-Ray {xray ? '· on' : ''}
               </button>
-              <button type="button" role="menuitem" aria-pressed={bareBoard} className={menuItemBtn} onClick={() => runMobileAction(onToggleBareBoard)}>
+              <button type="button" role="menuitemcheckbox" aria-checked={bareBoard} className={menuItemBtn} onClick={() => runMobileAction(onToggleBareBoard)}>
                 <EyeOff className="h-3.5 w-3.5" /> Bare Board {bareBoard ? '· on' : ''}
               </button>
-              <button type="button" role="menuitem" aria-pressed={appearanceOpen} className={menuItemBtn} onClick={() => runMobileAction(onToggleAppearance)}>
+              <button type="button" role="menuitemcheckbox" aria-checked={appearanceOpen} className={menuItemBtn} onClick={() => runMobileAction(onToggleAppearance)}>
                 <Palette className="h-3.5 w-3.5" /> Finish
               </button>
-              <button type="button" role="menuitem" aria-pressed={sectionOpen} className={menuItemBtn} onClick={() => runMobileAction(onToggleSection)}>
+              <button type="button" role="menuitemcheckbox" aria-checked={sectionOpen} className={menuItemBtn} onClick={() => runMobileAction(onToggleSection)}>
                 <Scissors className="h-3.5 w-3.5" /> Section
               </button>
             </>
           )}
           {mobileMenu === 'tools' && (
             <>
-              <button type="button" role="menuitem" aria-pressed={measureMode} className={menuItemBtn} onClick={() => runMobileAction(onToggleMeasureMode)}>
+              <button type="button" role="menuitemcheckbox" aria-checked={measureMode} className={menuItemBtn} onClick={() => runMobileAction(onToggleMeasureMode)}>
                 <Compass className="h-3.5 w-3.5" /> Measure {measureMode ? '· on' : ''}
               </button>
-              <button type="button" role="menuitem" aria-pressed={pinMode} className={menuItemBtn} onClick={() => runMobileAction(onTogglePinMode)}>
+              <button type="button" role="menuitemcheckbox" aria-checked={pinMode} className={menuItemBtn} onClick={() => runMobileAction(onTogglePinMode)}>
                 <MapPin className="h-3.5 w-3.5" /> Pin Note {pinMode ? '· on' : ''}
               </button>
               <button type="button" role="menuitem" className={menuItemBtn} onClick={() => { setMobileMenu(null); toggleHelp(); }}>

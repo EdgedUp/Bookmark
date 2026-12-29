@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   formatSubTabLabel,
+  menuKeyAction,
   nextRovingIndex,
   rovingTabIndex,
   sanitizeSubTab,
@@ -167,5 +168,42 @@ describe('WorkspaceInspector & ConnectivityPanel adopt shared a11y primitives', 
     );
     expect(panel).toContain('<Tabs');
     expect(panel).toContain('onSubTabChange');
+  });
+});
+
+describe('Menu keyboard scope (P2: no global capture)', () => {
+  it('handles roving/Escape/Tab only with focus inside the menu', () => {
+    expect(menuKeyAction('ArrowDown', true)).toBe('roving');
+    expect(menuKeyAction('Home', true)).toBe('roving');
+    expect(menuKeyAction('End', true)).toBe('roving');
+    expect(menuKeyAction('Escape', true)).toBe('close-escape');
+    expect(menuKeyAction('Tab', true)).toBe('close-tab');
+  });
+  it('never swallows keys when focus is outside the menu', () => {
+    for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape', 'Tab']) {
+      expect(menuKeyAction(key, false)).toBeNull();
+    }
+  });
+  it('Escape on the anchor closes; arrows on the anchor do not rove', () => {
+    expect(menuKeyAction('Escape', false, true)).toBe('close-escape');
+    expect(menuKeyAction('ArrowDown', false, true)).toBeNull();
+    expect(menuKeyAction('Tab', false, true)).toBeNull();
+  });
+  it('wires scoped keys, breakpoint close, and checkbox toggles', () => {
+    const menu = readFileSync(
+      new URL('../components/ui/Menu.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(menu).toContain('menuKeyAction');
+    expect(menu).toContain('menuitemcheckbox');
+    const dock = readFileSync(
+      new URL('../components/ViewportDock.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(dock).toContain("matchMedia('(min-width: 640px)')");
+    expect(dock).toContain('role="menuitemcheckbox" aria-checked={xray}');
+    expect(dock).toContain('role="menuitemcheckbox" aria-checked={measureMode}');
+    const mobile = dock.slice(dock.indexOf('{mobileMenu && ('));
+    expect(mobile).not.toContain('aria-pressed');
   });
 });

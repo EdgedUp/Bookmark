@@ -104,3 +104,24 @@ export function formatSubTabLabel(tab: PluginTabId | undefined | null, sub: stri
   if (!valid || !tab) return null;
   return SUBTAB_ALLOWLIST[tab]?.[valid] ?? null;
 }
+
+/**
+ * Menu keyboard scope: keys are handled only while focus is inside the
+ * menu (or on its anchor for Escape). Tab closes the menu and lets the
+ * browser move focus onward from the anchor; focus outside the menu
+ * means the menu must never swallow Arrow/Home/End/Escape.
+ */
+export type MenuKeyAction = 'close-tab' | 'close-escape' | 'roving' | null;
+
+export function menuKeyAction(
+  key: string,
+  focusInsideMenu: boolean,
+  focusOnAnchor = false,
+): MenuKeyAction {
+  if (key === 'Tab') return focusInsideMenu ? 'close-tab' : null;
+  if (key === 'Escape') return focusInsideMenu || focusOnAnchor ? 'close-escape' : null;
+  if (!focusInsideMenu) return null;
+  return key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End'
+    ? 'roving'
+    : null;
+}
