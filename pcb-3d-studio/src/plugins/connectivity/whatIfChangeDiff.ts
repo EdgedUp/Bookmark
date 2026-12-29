@@ -28,7 +28,9 @@
  * modeled (copper is not severed).
  */
 import type { ConnectivityGraph } from './connectivity';
-import { buildPowerTreeFromRail } from './connectivity';
+import {
+  buildAllPowerTrees, buildPowerTreeFromRail,
+} from './connectivity';
 import {
   findPath, type PathResult,
 } from './connectivityPaths';
@@ -127,6 +129,9 @@ export interface WhatIfDiffInput {
   activeRoute?: { fromSpec: string; toSpec: string } | null;
   /** Power-tree root spec; defaults to primary input rail. */
   powerTreeRoot?: string | null;
+  /** Diff every supply domain (All Supply Domains overview)
+   *  instead of only the primary/root rail. */
+  powerTreeAllDomains?: boolean;
   avoidPowerGround?: boolean;
   treeDepth?: number;
   voltageRailsOnly?: boolean;
@@ -215,8 +220,15 @@ export function buildWhatIfChangeDiff(
     if (!fromSpec || !toSpec || fromSpec === toSpec) return;
     const key = [fromSpec, toSpec].sort().join('\u0000');
     if (pairKeys.has(key)) return;
+    // Count only NEW seeds before mutating: pairs whose endpoints
+    // are already seeded stay admissible at the cap, and rejected
+    // pairs never inflate the seed set.
+    const newSeeds = (seeds.has(fromSpec) ? 0 : 1)
+      + (fromSpec !== toSpec && !seeds.has(toSpec) ? 1 : 0);
+    if (tier > 1 && seeds.size + newSeeds > maxSeeds) {
+      truncated = true; return;
+    }
     seed(fromSpec); seed(toSpec);
-    if (seeds.size > maxSeeds && tier > 1) { truncated = true; return; }
     pairKeys.add(key);
     pairs.push({
       tier, fromSpec, toSpec, fromLabel, toLabel,
@@ -450,22 +462,29 @@ export function buildWhatIfChangeDiff(
   }
 
   // ---- power-tree delta -----------------------------------------
-  if (railRoot && (removedSet.size > 0 || jumpers.length > 0
-    || lifted.length > 0)) {
+  const allDomains = Boolean(input.powerTreeAllDomains);
+  const treeRootLabel = allDomains ? 'All Supply Domains' : railRoot;
+  if ((railRoot || allDomains) && (removedSet.size > 0
+    || jumpers.length > 0 || lifted.length > 0)) {
     const treeOpts = {
       voltageRailsOnly: input.voltageRailsOnly ?? true,
     };
-    const baseTree = buildPowerTreeFromRail(
-      graph, railRoot, input.treeDepth ?? 4, treeOpts,
-    );
-    const effTree = buildPowerTreeFromRail(
-      graph, railRoot, input.treeDepth ?? 4, {
-        ...treeOpts,
-        excludedComponentIds: removed,
-        virtualJumpers: jumpers,
-        liftedPins: lifted,
-      },
-    );
+    const effOpts = {
+      ...treeOpts,
+      excludedComponentIds: removed,
+      virtualJumpers: jumpers,
+      liftedPins: lifted,
+    };
+    const baseTree = allDomains
+      ? buildAllPowerTrees(graph, input.treeDepth ?? 4, treeOpts)
+      : buildPowerTreeFromRail(
+        graph, railRoot!, input.treeDepth ?? 4, treeOpts,
+      );
+    const effTree = allDomains
+      ? buildAllPowerTrees(graph, input.treeDepth ?? 4, effOpts)
+      : buildPowerTreeFromRail(
+        graph, railRoot!, input.treeDepth ?? 4, effOpts,
+      );
     if (baseTree.found && effTree.found) {
       const chainOf = (tree: PowerTreeResult, netId: string): string[] => {
         const byId = new Map(tree.nodes.map((n) => [n.netId, n]));
@@ -507,12 +526,12 @@ export function buildWhatIfChangeDiff(
         const causes = railCauses(netName, e);
         const causesEstimated = causes.length > 1;
         return {
-          id: `diff:rail:${railRoot}->${netName}`,
+          id: `diff:rail:${treeRootLabel}->${netName}`,
           kind: 'rail',
           tier: 3,
-          fromLabel: railRoot,
+          fromLabel: treeRootLabel!,
           toLabel: netName,
-          fromSpec: railRoot,
+          fromSpec: treeRootLabel!,
           toSpec: netName,
           status,
           baselineChain: b ? chainOf(baseTree, netId) : [],
@@ -616,9 +635,9 @@ export function buildWhatIfChangeDiff(
     rows,
     unchangedCount,
     evaluatedPairs: evaluated.length,
-    seedCount: Math.min(seeds.size, maxSeeds),
+    seedCount: seeds.size,
     truncated,
-    railRootLabel: railRoot,
+    railRootLabel: treeRootLabel,
     ledger,
     counts,
   };

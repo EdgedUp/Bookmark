@@ -167,8 +167,15 @@ export function buildWhatIfDiffOverlay(
     const dimmed = Boolean(selectedId && row.id !== selectedId);
     all.push(...rowLegs(graph, row, view, dimmed));
   }
+  const selectedRow = selectedId
+    ? diff.rows.find((r) => r.id === selectedId) : undefined;
   for (const lifted of liftedPins) {
-    const marker = liftedMarkerLeg(graph, lifted, Boolean(selectedId));
+    // A selected row that depends on this lifted pin keeps its
+    // marker at full strength; unrelated markers dim.
+    const pinKey = graph.pinById.get(lifted.pinId)?.key;
+    const dimmed = Boolean(selectedId)
+      && !(pinKey && selectedRow?.usesLifted.includes(pinKey));
+    const marker = liftedMarkerLeg(graph, lifted, dimmed);
     if (marker) all.push(marker);
   }
   const totalLegs = all.length;

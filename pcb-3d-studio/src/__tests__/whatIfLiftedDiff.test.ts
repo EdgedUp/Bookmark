@@ -149,6 +149,23 @@ describe('lifted-lead resolver', () => {
     expect(lead.diagnostics[0].message).toContain('virtually removed');
   });
 
+  it('legacy undefined + lifted-lead same pin: pad+lead intercept, no conflict', () => {
+    // Legacy wire has no termination claim and lands on the pad;
+    // the lifted-lead wire lands on the lead. Both resolve.
+    const legacy = wireMod({ label: 'W0' });
+    legacy.id = 'mod-legacy';
+    const liftedMod = wireMod({ fromTerminationMode: 'lifted-lead' });
+    const r = resolveVirtualJumpers([legacy, liftedMod], index);
+    expect(r.jumpers).toHaveLength(2);
+    expect(r.jumpers.find((j) => j.label === 'W0')?.fromSide)
+      .toBeUndefined();
+    expect(r.jumpers.find((j) => j.label === 'W1')?.fromSide)
+      .toBe('lead');
+    expect(r.liftedLeads).toHaveLength(1);
+    expect(r.diagnostics.every((d) => d.status === 'resolved'))
+      .toBe(true);
+  });
+
   it('cutTraceRequired note: trace cuts NOT severed', () => {
     const r = resolveVirtualJumpers(
       [wireMod({ cutTraceRequired: true })], index,
@@ -369,6 +386,39 @@ describe('what-if change diff', () => {
     expect(diff.truncated).toBe(true);
     const again = buildWhatIfChangeDiff({ graph: big, virtualJumpers: jumpers });
     expect(again.rows.map((r) => r.id)).toEqual(diff.rows.map((r) => r.id));
+  });
+
+  it('seed cap: rejected pair does not block already-seeded pair', () => {
+    const diff = buildWhatIfChangeDiff({
+      graph: g,
+      caps: { maxSeeds: 4 },
+      virtualJumpers: [
+        jumper('W1', 'pin/J1.1', 'pin/Q8.3'),
+        jumper('W2', 'pin/L1.1', 'pin/R178.1'),
+        // W3 needs 2 new seeds over the cap: rejected, and must
+        // not inflate the seed set...
+        jumper('W3', 'pin/Q8.1', 'pin/L1.2'),
+        // ...so W4 (both endpoints already seeded) still evaluates.
+        jumper('W4', 'pin/J1.1', 'pin/L1.1'),
+      ],
+    });
+    expect(diff.seedCount).toBeLessThanOrEqual(4);
+    expect(diff.evaluatedPairs).toBeGreaterThanOrEqual(3);
+    expect(diff.truncated).toBe(true);
+  });
+
+  it('all-domains power diff is not narrowed to primary rail', () => {
+    const diff = buildWhatIfChangeDiff({
+      graph: g,
+      removedComponentIds: new Set(['comp/Q8']),
+      powerTreeAllDomains: true,
+    });
+    expect(diff.railRootLabel).toBe('All Supply Domains');
+    const railRows = diff.rows.filter((r) => r.kind === 'rail');
+    expect(railRows.length).toBeGreaterThan(0);
+    expect(railRows.every(
+      (r) => r.fromLabel === 'All Supply Domains',
+    )).toBe(true);
   });
 
   it('scenario summary notes lifted-lead modeling, schema unchanged', () => {

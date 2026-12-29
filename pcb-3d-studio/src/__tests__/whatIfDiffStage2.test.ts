@@ -172,6 +172,41 @@ describe('diff overlay', () => {
     expect(src).toContain("tab === 'changes'");
     expect(src).toContain('Changes (${whatIfDiff.rows.length})');
     expect(src).toContain('liftedPins: nextLifted');
+    // All-domains diff + overlay-on capture + pathMode signature.
+    expect(src).toContain('powerTreeAllDomains: Boolean(');
+    expect(src).toContain('setDiffOverlayOn(true);');
+    expect(src).toContain("focusMode === 'changes'");
+    const rework = readFileSync(
+      new URL('../plugins/rework/ReworkPanel.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(rework).toContain('rework-open-changes-btn');
+    expect(rework).toContain('View what-if Changes');
+  });
+
+  it('lifted marker stays bright for selected row using it, dims otherwise', () => {
+    const g = graph();
+    const m = model(g);
+    const baseRow = m.diff.rows[0];
+    const row = { ...baseRow, id: 'diff:path:uses-lifted', usesLifted: ['Q8.3'] };
+    const otherRow = { ...baseRow, id: 'diff:path:other', usesLifted: [] };
+    const diff = { ...m.diff, rows: [row, otherRow] };
+    const sel = buildWhatIfDiffOverlay(g, diff, liftedQ8, {
+      selectedRowId: row.id,
+    });
+    const marker = sel.result.legs.find(
+      (l) => l.segments[0]?.kind === 'lifted-marker',
+    );
+    expect(marker?.diffDimmed).toBe(false);
+    const other = otherRow;
+    if (other) {
+      const dim = buildWhatIfDiffOverlay(g, diff, liftedQ8, {
+        selectedRowId: other.id,
+      });
+      expect(dim.result.legs.find(
+        (l) => l.segments[0]?.kind === 'lifted-marker',
+      )?.diffDimmed).toBe(true);
+    }
   });
 });
 
@@ -266,7 +301,9 @@ describe('diff export', () => {
       dnpSyncOn: false, jumperSyncOn: true,
       jumpers: [{ id: 'w1', fromPinId: 'pin/J1.1', toPinId: 'pin/Q8.3', toSide: 'lead' }],
       lifted: [{ pinId: 'pin/Q8.3', mode: 'lifted-lead' }],
-      routeFrom: 'J1.1', routeTo: 'R178.1', avoidPowerGround: true,
+      routeFrom: 'J1.1', routeTo: 'R178.1', pathMode: 'logical',
+      powerTreeRoot: '3.3V', powerTreeAllDomains: false,
+      avoidPowerGround: true,
       treeDepth: 4, voltageRailsOnly: true, viewMode: 'diff',
       selectedRowId: null,
     };
@@ -275,6 +312,11 @@ describe('diff export', () => {
     expect(whatIfDiffSignature({
       ...base,
       jumpers: [{ ...base.jumpers[0], toSide: 'pad' }],
+    })).not.toBe(sig);
+    expect(whatIfDiffSignature({ ...base, pathMode: 'power' }))
+      .not.toBe(sig);
+    expect(whatIfDiffSignature({
+      ...base, powerTreeAllDomains: true,
     })).not.toBe(sig);
 
     let live = sig;

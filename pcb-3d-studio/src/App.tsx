@@ -356,7 +356,7 @@ export default function App() {
     setModelDiagnosticsVersion((v) => v + 1);
   }, []);
   const [pendingFindingDraft, setPendingFindingDraft] = useState<PendingFindingDraft | null>(null);
-  const [connectivityFocus, setConnectivityFocus] = useState<{ netName: string; token: number; mode?: 'net' | 'power' } | null>(null);
+  const [connectivityFocus, setConnectivityFocus] = useState<{ netName: string; token: number; mode?: 'net' | 'power' | 'changes' } | null>(null);
   const {
     overlaySlot,
     copperIslandOverlay,
@@ -4053,6 +4053,17 @@ export default function App() {
                     onToggleJumperSync={handleToggleReworkJumperSync}
                     jumperDiagnostics={jumperResolution.diagnostics}
                     jumperResolvedCount={jumperResolution.jumpers.length}
+                    whatIfActive={effectiveRemovedIds.size > 0
+                      || virtualJumpers.length > 0
+                      || liftedLeads.length > 0}
+                    onOpenChanges={() => {
+                      setConnectivityFocus((prev) => ({
+                        netName: '',
+                        token: (prev?.token ?? 0) + 1,
+                        mode: 'changes',
+                      }));
+                      state.setActiveTab('connectivity');
+                    }}
                     onCapture3DView={async () => {
                       const viewer = viewerRef.current;
                       if (!viewer?.loaded) return null;

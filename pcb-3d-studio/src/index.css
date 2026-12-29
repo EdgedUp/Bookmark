@@ -259,8 +259,17 @@ board-viewer {
   background-color: #d1fae5 !important;
 }
 
-:root[data-theme='light'] .bg-red-950\/50 {
+:root[data-theme='light'] .bg-red-950\/50,
+:root[data-theme='light'] .bg-red-950\/70 {
   background-color: #fee2e2 !important;
+}
+
+:root[data-theme='light'] .bg-cyan-900\/80 {
+  background-color: #cffafe !important;
+}
+
+:root[data-theme='light'] .bg-cyan-950\/60 {
+  background-color: #ecfeff !important;
 }
 
 :root[data-theme='light'] .bg-fuchsia-950\/50 {
@@ -277,16 +286,19 @@ board-viewer {
   color: #9f1239 !important;
 }
 
-:root[data-theme='light'] .text-cyan-100 {
+:root[data-theme='light'] .text-cyan-100,
+:root[data-theme='light'] .text-cyan-50 {
   color: #075985 !important;
 }
 
 :root[data-theme='light'] .text-red-200,
-:root[data-theme='light'] .text-red-300 {
+:root[data-theme='light'] .text-red-300,
+:root[data-theme='light'] .text-red-300\/90 {
   color: #991b1b !important;
 }
 
-:root[data-theme='light'] .text-emerald-200 {
+:root[data-theme='light'] .text-emerald-200,
+:root[data-theme='light'] .text-emerald-300\/90 {
   color: #065f46 !important;
 }
 

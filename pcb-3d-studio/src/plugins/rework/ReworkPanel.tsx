@@ -107,6 +107,10 @@ export interface ReworkPanelProps {
   /** Resolution diagnostics for eligible visible wire mods. */
   jumperDiagnostics?: readonly JumperDiagnostic[];
   jumperResolvedCount?: number;
+  /** Open Connectivity -> Changes (what-if diff). Shown when any
+   *  what-if state is active (sync on / removals / jumpers). */
+  onOpenChanges?: () => void;
+  whatIfActive?: boolean;
   onCapture3DView?: () => Promise<string | null>;
   onAutoCaptureAllMods?: () => Promise<ReworkTravelerSnapshot[]>;
   onFocusElement?: (id: string) => void;
@@ -144,6 +148,8 @@ export function ReworkPanel({
   onToggleJumperSync,
   jumperDiagnostics = [],
   jumperResolvedCount = 0,
+  onOpenChanges,
+  whatIfActive = false,
   onCapture3DView,
   onAutoCaptureAllMods,
   onFocusElement,
@@ -854,6 +860,18 @@ export function ReworkPanel({
                     </ul>
                   )}
                 </div>
+              )}
+
+              {onOpenChanges && (whatIfActive || dnpSyncOn || jumperSyncOn) && (
+                <button
+                  type="button"
+                  data-testid="rework-open-changes-btn"
+                  onClick={onOpenChanges}
+                  title="Open the What-If From-To Change Diff (severed / bridged / rerouted paths and rails)"
+                  className="inline-flex min-h-[28px] items-center gap-1 self-start rounded border border-cyan-600/70 bg-cyan-950/60 px-2 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-900/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                >
+                  View what-if Changes →
+                </button>
               )}
 
               {undoBanner && (

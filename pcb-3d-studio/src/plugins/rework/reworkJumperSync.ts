@@ -285,6 +285,10 @@ export function resolveVirtualJumpers(
   // Termination claims per pin. Sever modes and bonded modes are
   // mutually exclusive physical states of one lead; undefined
   // (legacy) claims nothing and never conflicts.
+  // Legacy undefined termination makes NO claim: a legacy wire
+  // (lands on the pad) plus a 'lifted-lead' wire (lands on the
+  // lead) on the same pin is a physically plausible pad+lead
+  // intercept pair, NOT a conflict — both jumpers resolve.
   type Claim = 'pad-lead-lifted' | 'lifted-lead' | 'bonded';
   const claimOf = (
     t: ReworkMod['fromTerminationMode'],

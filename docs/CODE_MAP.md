@@ -391,7 +391,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4283 lines)
+### pcb-3d-studio/src/App.tsx (4294 lines)
 - L286:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -581,7 +581,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
 - L518:RADIUS_TIER_CAPS_MM, L519:radiusTier, L526:pointExcludedByHole, L559:pointInOrNearPolygon, L639:segIntersectT, L656:polygonsOverlapOutsideCutouts, L720:resolveLayerIndexForCompat
 - L777:layersCompatible, L803:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1870 lines)
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1895 lines)
 - L181:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (628 lines)
 - L82:resolveEndpoint, L101:POWER_SHORTCUT_PENALTY, L102:GROUND_SHORTCUT_PENALTY, L103:CAPACITOR_HOP_PENALTY, L109:MULTI_PIN_IC_HOP_PENALTY, L112:MULTI_PIN_IC_REGULATOR_MAX_PINS, L118:VIRTUAL_JUMPER_HOP_PENALTY
@@ -623,12 +623,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L141:buildRouteSnapshotModel, L271:deriveRouteSnapshotTitle, L297:formatMm, L300:formatPs, L303:formatOhm, L329:ROUTE_SNAPSHOT_JUMPER_LEGEND, L344:routeSnapshotLegendItems
 - L355:formatReturnPath, L380:serializeRouteSnapshotMarkdown, L453:redactRouteSnapshotJumperLabels, L482:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L483:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L484:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L504:chunkRouteSnapshotPdfSteps
 - L523:buildRouteSnapshotPdfDeck, L650:buildRouteSnapshotBundle, L679:planRouteSnapshotLegend, L774:exportRouteSnapshot
-### pcb-3d-studio/src/plugins/connectivity/whatIfChangeDiff.ts (626 lines)
-- L42:DIFF_MAX_SEEDS, L43:DIFF_MAX_PAIRS, L44:DIFF_MAX_HOPS, L50:DIFF_STATUS_ORDER, L143:normalizeChainTokens, L173:buildWhatIfChangeDiff
-### pcb-3d-studio/src/plugins/connectivity/whatIfDiffExport.ts (512 lines)
-- L27:WHATIF_DIFF_PDF_ROWS_PER_SLIDE, L28:WHATIF_DIFF_LEGEND_MAX_ROWS, L30:WHATIF_DIFF_BANNER, L45:whatIfDiffSignature, L89:serializeWhatIfDiffMarkdown, L168:redactWhatIfDiffModel, L224:chunkWhatIfDiffPdfRows
-- L234:buildWhatIfDiffPdfDeck, L340:buildWhatIfDiffBundle, L354:planWhatIfDiffLegend, L416:exportWhatIfDiff
-### pcb-3d-studio/src/plugins/connectivity/whatIfDiffOverlay.ts (192 lines)
+### pcb-3d-studio/src/plugins/connectivity/whatIfChangeDiff.ts (645 lines)
+- L44:DIFF_MAX_SEEDS, L45:DIFF_MAX_PAIRS, L46:DIFF_MAX_HOPS, L52:DIFF_STATUS_ORDER, L148:normalizeChainTokens, L178:buildWhatIfChangeDiff
+### pcb-3d-studio/src/plugins/connectivity/whatIfDiffExport.ts (517 lines)
+- L27:WHATIF_DIFF_PDF_ROWS_PER_SLIDE, L28:WHATIF_DIFF_LEGEND_MAX_ROWS, L30:WHATIF_DIFF_BANNER, L45:whatIfDiffSignature, L94:serializeWhatIfDiffMarkdown, L173:redactWhatIfDiffModel, L229:chunkWhatIfDiffPdfRows
+- L239:buildWhatIfDiffPdfDeck, L345:buildWhatIfDiffBundle, L359:planWhatIfDiffLegend, L421:exportWhatIfDiff
+### pcb-3d-studio/src/plugins/connectivity/whatIfDiffOverlay.ts (199 lines)
 - L23:DIFF_OVERLAY_MAX_LEGS, L150:buildWhatIfDiffOverlay
 ### pcb-3d-studio/src/plugins/connectivity/WhatIfDiffTab.tsx (254 lines)
 - L34:filterDiffRows, L68:WhatIfDiffTab
@@ -800,12 +800,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/rework/reworkHistory.ts (88 lines)
 - L21:REWORK_HISTORY_CAP, L22:REWORK_COALESCE_WINDOW_MS, L24:createReworkHistory, L28:resetReworkHistory, L41:historyCommit, L64:historyUndo, L73:historyRedo
 - L81:historyCanUndo, L85:historyCanRedo
-### pcb-3d-studio/src/plugins/rework/reworkJumperSync.ts (421 lines)
-- L113:isEligibleJumperMod, L216:resolveVirtualJumpers, L403:emptyReworkJumperSync, L408:reworkJumperSyncForBoard, L415:isReworkJumperSyncOn
+### pcb-3d-studio/src/plugins/rework/reworkJumperSync.ts (425 lines)
+- L113:isEligibleJumperMod, L216:resolveVirtualJumpers, L407:emptyReworkJumperSync, L412:reworkJumperSyncForBoard, L419:isReworkJumperSyncOn
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1814 lines)
-- L122:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1832 lines)
+- L126:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
@@ -953,9 +953,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1:"Shared cross-site navigation shell, skip link, and st…", L181:"Standalone Ctrl+K quick switcher", L338:@media print
 ### ecad-studio/src/index.css (147 lines)
 - L32:"Light-mode Aerospace Slate theme override synced with…"
-### pcb-3d-studio/src/index.css (346 lines)
-- L45:"Light-mode Aerospace Slate theme override synced with…", L298:"Essential control borders >= 3:1 on white (was #94a3b…", L311:"Anchored 3D widget styles", L322:"Batch 2B a11y: visible keyboard focus + reduced motio…"
-- L339:"Batch 2B dock: single-row overflow without a visible …"
+### pcb-3d-studio/src/index.css (358 lines)
+- L45:"Light-mode Aerospace Slate theme override synced with…", L310:"Essential control borders >= 3:1 on white (was #94a3b…", L323:"Anchored 3D widget styles", L334:"Batch 2B a11y: visible keyboard focus + reduced motio…"
+- L351:"Batch 2B dock: single-row overflow without a visible …"
 
 ## Test Suites Map
 
@@ -2422,7 +2422,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L29: column precedence (P1-16)
 - L30: Part Number beats Item No; Find No is not RefDes
 - L38: description/manufacturer headers do not hijack official PN or RefDes
-### pcb-3d-studio/src/__tests__/uiBatch1.test.ts (331 lines, 23 cases)
+### pcb-3d-studio/src/__tests__/uiBatch1.test.ts (351 lines, 24 cases)
 - L29: shortcut guards
 - L30: flags form fields and contenteditable, incl. nested
 - L46: digits map 1-6 incl. Info; out of range is null
@@ -2446,6 +2446,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L293: dismissed queue never resurfaces the legacy banner
 - L303: light-theme selector coverage
 - L304: every used bg-amber/rose-950 opacity has a light override
+- L331: WhatIfDiffTab dark tokens all have light overrides
 ### pcb-3d-studio/src/__tests__/uiBatch2.test.ts (415 lines, 28 cases)
 - L24: Batch 2A BOM display formatters (display only)
 - L25: strips KiCad/ECAD library prefixes to scannable values
@@ -2541,41 +2542,45 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L311: redacted policy WHAT-IF exports
 - L317: BOM CSV banner/status scrub refDes but keep WHAT-IF marking
 - L342: route snapshot MD banner scrubs; PDF withheld fail-closed
-### pcb-3d-studio/src/__tests__/whatIfDiffStage2.test.ts (330 lines, 11 cases)
+### pcb-3d-studio/src/__tests__/whatIfDiffStage2.test.ts (372 lines, 12 cases)
 - L85: diff overlay
 - L86: caps legs at 48, selected row first + others dimmed, showing M of N
 - L128: lifted marker leg + mesh split-ring geometry, severed color, disposal
 - L165: panel refreshes on jumper/lifted/restore and disposes overlay
-- L178: diff export
-- L179: MD carries WHAT-IF banner + lifted modeled / trace cuts not modeled
-- L187: redacted model scrubs every field incl causes/labels/chains/scenario
-- L198: PDF pagination chunks rows; legend plan caps visible rows
-- L221: ZIP deterministic with valid CRC32 entries
-- L263: signature covers sides/lifted/selected; stale abort downloads zero files
-- L306: redacted export: MD only, binaries withheld, no dangling image
-### pcb-3d-studio/src/__tests__/whatIfLiftedDiff.test.ts (388 lines, 22 cases)
+- L187: lifted marker stays bright for selected row using it, dims otherwise
+- L213: diff export
+- L214: MD carries WHAT-IF banner + lifted modeled / trace cuts not modeled
+- L222: redacted model scrubs every field incl causes/labels/chains/scenario
+- L233: PDF pagination chunks rows; legend plan caps visible rows
+- L256: ZIP deterministic with valid CRC32 entries
+- L298: signature covers sides/lifted/selected; stale abort downloads zero files
+- L348: redacted export: MD only, binaries withheld, no dangling image
+### pcb-3d-studio/src/__tests__/whatIfLiftedDiff.test.ts (438 lines, 25 cases)
 - L76: lifted-lead resolver
 - L80: lifted-lead resolves with lead side + liftedLeads entry
 - L95: pad-lead-lifted wire on pad; lifted-lead-and-pad bonded note, no sever
 - L113: same-mode duplicate dedupes lifted, keeps parallel jumpers
 - L123: disagreeing modes fail closed: conflicting mods skipped
 - L139: removed comp: pad-lead-lifted bare pad allowed, lifted-lead skipped
-- L152: cutTraceRequired note: trace cuts NOT severed
-- L161: lifted-lead pathfinding
-- L164: pad-lead-lifted blocks pin-comp, keeps pin-net and pad jumper
-- L182: lifted-lead: lead node bonds comp+wire only, never pad net
-- L212: lead entry keeps multi-pin IC penalty (not bypassed)
-- L230: lifted-lead power tree
-- L233: severs original rail with lifted terminator note
-- L245: lead jumper feeds comp + downstream rails estimated, no double count
-- L265: lifted decap stops counting; lead-fed decap counts estimated once
-- L286: cycle: lead jumper back to root rail does not loop or duplicate
-- L298: what-if change diff
-- L301: removed series part severs pairs + rail-lost, ledger splits manual/rework
-- L319: jumper bridges, lifted severs pad-comp, causes estimated with >1 mod
-- L343: normalization ignores length/cost jitter: same tokens = unchanged
-- L356: caps pairs/seeds deterministically and flags truncation
-- L374: scenario summary notes lifted-lead modeling, schema unchanged
+- L152: legacy undefined + lifted-lead same pin: pad+lead intercept, no conflict
+- L169: cutTraceRequired note: trace cuts NOT severed
+- L178: lifted-lead pathfinding
+- L181: pad-lead-lifted blocks pin-comp, keeps pin-net and pad jumper
+- L199: lifted-lead: lead node bonds comp+wire only, never pad net
+- L229: lead entry keeps multi-pin IC penalty (not bypassed)
+- L247: lifted-lead power tree
+- L250: severs original rail with lifted terminator note
+- L262: lead jumper feeds comp + downstream rails estimated, no double count
+- L282: lifted decap stops counting; lead-fed decap counts estimated once
+- L303: cycle: lead jumper back to root rail does not loop or duplicate
+- L315: what-if change diff
+- L318: removed series part severs pairs + rail-lost, ledger splits manual/rework
+- L336: jumper bridges, lifted severs pad-comp, causes estimated with >1 mod
+- L360: normalization ignores length/cost jitter: same tokens = unchanged
+- L373: caps pairs/seeds deterministically and flags truncation
+- L391: seed cap: rejected pair does not block already-seeded pair
+- L410: all-domains power diff is not narrowed to primary rail
+- L424: scenario summary notes lifted-lead modeling, schema unchanged
 ### pcb-3d-studio/src/__tests__/whatIfScenario.test.ts (375 lines, 33 cases)
 - L44: what-if scenario build/serialize/parse round-trip
 - L45: round-trips manual-only removals; rework-sync-only parts never embedded

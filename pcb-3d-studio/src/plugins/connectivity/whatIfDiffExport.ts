@@ -55,6 +55,9 @@ export function whatIfDiffSignature(parts: {
   lifted: ReadonlyArray<{ pinId: string; mode: string }>;
   routeFrom: string;
   routeTo: string;
+  pathMode: string;
+  powerTreeRoot: string | null;
+  powerTreeAllDomains: boolean;
   avoidPowerGround: boolean;
   treeDepth: number;
   voltageRailsOnly: boolean;
@@ -72,8 +75,10 @@ export function whatIfDiffSignature(parts: {
       j.toPinId, j.toSide ?? 'pad', Boolean(j.cutTraceRequired),
     ]).sort(),
     lifted: parts.lifted.map((l) => [l.pinId, l.mode]).sort(),
-    route: [parts.routeFrom, parts.routeTo, parts.avoidPowerGround],
-    tree: [parts.treeDepth, parts.voltageRailsOnly],
+    route: [parts.routeFrom, parts.routeTo, parts.pathMode,
+      parts.avoidPowerGround],
+    tree: [parts.treeDepth, parts.voltageRailsOnly,
+      parts.powerTreeRoot, parts.powerTreeAllDomains],
     view: parts.viewMode,
     selected: parts.selectedRowId,
   });

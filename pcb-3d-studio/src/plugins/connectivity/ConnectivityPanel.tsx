@@ -118,7 +118,7 @@ export interface ConnectivityPanelProps {
   focusRequestToken?: number;
   /** 'power' = Trace Power: open Path tab in power mode rooted at
    *  focusNetName (net or refDes) and run the tree once graph is ready. */
-  focusMode?: 'net' | 'power';
+  focusMode?: 'net' | 'power' | 'changes';
   /** Opt-in plane Peek controls (App-owned), forwarded to PathTab. */
   planePeek?: PlanePeekControls | null;
   /** Virtually removed (what-if) component ids; banned on query. */
@@ -643,6 +643,9 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     powerTreeRoot: powerTree?.rootLabel
       && !powerTree.rootLabel.startsWith('All Supply')
       ? powerTree.rootLabel : null,
+    powerTreeAllDomains: Boolean(
+      powerTree?.rootLabel.startsWith('All Supply'),
+    ),
     avoidPowerGround: avoidRails,
     treeDepth,
     voltageRailsOnly,
@@ -669,7 +672,11 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     jumperSyncOn: props.whatIf?.jumperSyncOn ?? false,
     jumpers: props.virtualJumpers ?? [],
     lifted: props.liftedLeads ?? [],
-    routeFrom: pathFrom, routeTo: pathTo,
+    routeFrom: pathFrom, routeTo: pathTo, pathMode,
+    powerTreeRoot: powerTree?.rootLabel ?? null,
+    powerTreeAllDomains: Boolean(
+      powerTree?.rootLabel.startsWith('All Supply'),
+    ),
     avoidPowerGround: avoidRails,
     treeDepth, voltageRailsOnly,
     viewMode: diffViewMode,
@@ -699,6 +706,16 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         sourceSha256: boardKey
           || getActiveExportContext().boardIdentity.sourceSha256 || null,
         captureView: async () => {
+          // Export PNG must show the diff legs: if the overlay is
+          // toggled off, enable it and let it publish/paint first.
+          if (!diffOverlayOn) {
+            setDiffOverlayOn(true);
+            await new Promise<void>((resolve) => {
+              requestAnimationFrame(() => requestAnimationFrame(
+                () => setTimeout(resolve, 30),
+              ));
+            });
+          }
           if (!props.onCaptureDiffView) {
             throw new Error('3D view capture is unavailable.');
           }
@@ -717,8 +734,8 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       diffExportingRef.current = false;
       setDiffExporting(false);
     }
-  }, [boardKey, boardName, diffSelectedRowId, diffViewMode, onToast,
-    props, redact, whatIfDiff]);
+  }, [boardKey, boardName, diffOverlayOn, diffSelectedRowId,
+    diffViewMode, onToast, props, redact, whatIfDiff]);
   const handleSelectDiffRow = useCallback((row: WhatIfDiffRow | null) => {
     setDiffSelectedRowId(row?.id ?? null);
     if (!row) return;
@@ -1374,7 +1391,15 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
 
   const consumedFocusTokenRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!focusNetName || !focusRequestToken || graph.nets.length === 0) return;
+    if (!focusRequestToken) return;
+    if (focusMode === 'changes') {
+      // Rework -> Changes deep link (no net needed).
+      if (consumedFocusTokenRef.current === focusRequestToken) return;
+      consumedFocusTokenRef.current = focusRequestToken;
+      setTab('changes');
+      return;
+    }
+    if (!focusNetName || graph.nets.length === 0) return;
     if (focusMode === 'power') {
       // Trace Power: run once per token, but only after the graph
       // is built (an early empty-graph pass must not consume it).
