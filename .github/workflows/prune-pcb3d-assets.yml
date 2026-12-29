@@ -1,0 +1,69 @@
+name: Prune orphaned pcb-3d-viewer assets
+
+# Snapshot/API pushes can add new hashed chunks but cannot delete the
+# superseded ones, so orphaned bundles accumulate on main and CI's
+# assets:check / sw:check go red. This workflow prunes only chunks that
+# are unreachable from pcb-3d-viewer/index.html through live bundles,
+# resyncs sw.js, and commits the deletions back to main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pcb-3d-viewer/**'
+      - 'sw.js'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prune-pcb3d-assets
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    # Never react to our own prune commit (loop guard; [skip prune] in the
+    # commit message is the second guard).
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      !contains(github.event.head_commit.message, '[skip prune]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: pcb-3d-studio/package-lock.json
+      - name: Prune orphaned chunks and resync service worker
+        run: |
+          node scripts/check-pcb3d-assets.mjs --prune
+          npm run sw:sync
+          npm run assets:check
+          npm run sw:check
+      - name: Commit deletions if anything changed
+        run: |
+          if [ -z "$(git status --porcelain -- pcb-3d-viewer sw.js)" ]; then
+            echo "No orphaned chunks; nothing to prune."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A pcb-3d-viewer sw.js
+          git commit -m "chore(pcb-3d-viewer): prune orphaned chunks and resync sw.js [skip prune]"
+          # Race guard: main may have advanced since checkout. Rebase onto
+          # the latest main and retry the push once.
+          if ! git push origin HEAD:main; then
+            git pull --rebase origin main
+            # Re-prune/resync in case the rebase brought in newer chunks.
+            node scripts/check-pcb3d-assets.mjs --prune
+            npm run sw:sync
+            npm run assets:check
+            npm run sw:check
+            if [ -n "$(git status --porcelain -- pcb-3d-viewer sw.js)" ]; then
+              git add -A pcb-3d-viewer sw.js
+              git commit -m "chore(pcb-3d-viewer): prune orphaned chunks and resync sw.js [skip prune]"
+            fi
+            git push origin HEAD:main
+          fi
