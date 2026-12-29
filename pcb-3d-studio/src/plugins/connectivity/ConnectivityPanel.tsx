@@ -60,7 +60,8 @@ import type {
 } from '../rework/reworkJumperSync';
 import { buildWhatIfChangeDiff, type WhatIfDiffRow } from './whatIfChangeDiff';
 import {
-  buildWhatIfDiffOverlay, type WhatIfDiffViewMode,
+  buildWhatIfDiffOverlay, diffRowFocusEndpoint,
+  waitForWhatIfDiffOverlayPaint, type WhatIfDiffViewMode,
 } from './whatIfDiffOverlay';
 import {
   exportWhatIfDiff, whatIfDiffSignature, type WhatIfDiffExportModel,
@@ -422,6 +423,8 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [diffViewMode, setDiffViewMode] = useState<WhatIfDiffViewMode>('diff');
   const [diffSelectedRowId, setDiffSelectedRowId] = useState<string | null>(null);
   const [diffOverlayOn, setDiffOverlayOn] = useState(true);
+  const diffOverlayOnRef = useRef(diffOverlayOn);
+  diffOverlayOnRef.current = diffOverlayOn;
   const [diffExporting, setDiffExporting] = useState(false);
   const diffExportingRef = useRef(false);
   const [graphDepth, setGraphDepth] = useState(2);
@@ -707,19 +710,29 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
           || getActiveExportContext().boardIdentity.sourceSha256 || null,
         captureView: async () => {
           // Export PNG must show the diff legs: if the overlay is
-          // toggled off, enable it and let it publish/paint first.
-          if (!diffOverlayOn) {
-            setDiffOverlayOn(true);
-            await new Promise<void>((resolve) => {
-              requestAnimationFrame(() => requestAnimationFrame(
-                () => setTimeout(resolve, 30),
-              ));
-            });
+          // toggled off, enable it temporarily, wait until the
+          // expected legs are mounted and painted (not a fixed
+          // delay), capture, then restore the user's prior toggle.
+          const priorOverlayOn = diffOverlayOn;
+          try {
+            if (!priorOverlayOn) setDiffOverlayOn(true);
+            const painted = await waitForWhatIfDiffOverlayPaint(
+              diffOverlay.result.legs.map((leg) => leg.legId),
+            );
+            if (!painted) {
+              throw new Error(
+                'Diff overlay did not paint in time for capture.',
+              );
+            }
+            if (!props.onCaptureDiffView) {
+              throw new Error('3D view capture is unavailable.');
+            }
+            return await props.onCaptureDiffView(model);
+          } finally {
+            if (!priorOverlayOn && diffOverlayOnRef.current) {
+              setDiffOverlayOn(false);
+            }
           }
-          if (!props.onCaptureDiffView) {
-            throw new Error('3D view capture is unavailable.');
-          }
-          return props.onCaptureDiffView(model);
         },
         downloadText: (content, filename, opts) =>
           downloadTextFile(content, filename, 'text/markdown;charset=utf-8', opts),
@@ -734,15 +747,20 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       diffExportingRef.current = false;
       setDiffExporting(false);
     }
-  }, [boardKey, boardName, diffOverlayOn, diffSelectedRowId,
+  }, [boardKey, boardName, diffOverlay, diffOverlayOn, diffSelectedRowId,
     diffViewMode, onToast, props, redact, whatIfDiff]);
   const handleSelectDiffRow = useCallback((row: WhatIfDiffRow | null) => {
     setDiffSelectedRowId(row?.id ?? null);
     if (!row) return;
     setDiffOverlayOn(true);
-    // Focus/highlight the from endpoint (pin pad, component, or net).
-    const ep = resolveEndpoint(graph, row.fromSpec);
-    if (!ep) return;
+    // Focus/highlight the from endpoint (pin pad, component, or
+    // net); All Supply Domains rail rows fall back to the target
+    // rail (toSpec) since their fromSpec is a synthetic label.
+    const ep = diffRowFocusEndpoint(graph, row);
+    if (!ep) {
+      onToast?.(`${row.status}: ${row.fromLabel} → ${row.toLabel}`);
+      return;
+    }
     if (ep.kind === 'net') {
       const n = graph.netById.get(ep.id);
       if (n) {

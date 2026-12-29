@@ -9,7 +9,8 @@ import {
   buildWhatIfChangeDiff, type WhatIfDiffRow,
 } from '../plugins/connectivity/whatIfChangeDiff';
 import {
-  buildWhatIfDiffOverlay, DIFF_OVERLAY_MAX_LEGS,
+  buildWhatIfDiffOverlay, diffRowFocusEndpoint, DIFF_OVERLAY_MAX_LEGS,
+  waitForWhatIfDiffOverlayPaint,
 } from '../plugins/connectivity/whatIfDiffOverlay';
 import {
   buildWhatIfDiffBundle, buildWhatIfDiffPdfDeck,
@@ -175,6 +176,13 @@ describe('diff overlay', () => {
     // All-domains diff + overlay-on capture + pathMode signature.
     expect(src).toContain('powerTreeAllDomains: Boolean(');
     expect(src).toContain('setDiffOverlayOn(true);');
+    // Capture restores the prior overlay toggle and waits for the
+    // expected legs to mount/paint instead of a fixed delay.
+    expect(src).toContain('const priorOverlayOn = diffOverlayOn;');
+    expect(src).toContain('waitForWhatIfDiffOverlayPaint(');
+    expect(src).toContain('if (!priorOverlayOn && diffOverlayOnRef.current)');
+    expect(src).not.toContain('setTimeout(resolve, 30)');
+    expect(src).toContain('diffRowFocusEndpoint(graph, row)');
     expect(src).toContain("focusMode === 'changes'");
     const rework = readFileSync(
       new URL('../plugins/rework/ReworkPanel.tsx', import.meta.url),
@@ -208,6 +216,55 @@ describe('diff overlay', () => {
       )?.diffDimmed).toBe(true);
     }
   });
+  it('All Supply Domains rail row focuses target rail via toSpec', () => {
+    const g = graph();
+    const ep = diffRowFocusEndpoint(g, {
+      fromSpec: 'All Supply Domains', toSpec: '1.8V_VDDA',
+    });
+    expect(ep).toEqual({ kind: 'net', id: 'net/1.8V_VDDA', label: '1.8V_VDDA' });
+    // Normal rows still focus the from endpoint.
+    expect(diffRowFocusEndpoint(g, {
+      fromSpec: 'Q8.1', toSpec: '1.8V_VDDA',
+    })?.kind).toBe('pin');
+    expect(diffRowFocusEndpoint(g, {
+      fromSpec: 'All Supply Domains', toSpec: 'NOPE',
+    })).toBeNull();
+  });
+
+  it('paint wait resolves only after expected legs mount + 2 frames', async () => {
+    let frames = 0;
+    let mounted: string[] = [];
+    const raf = (cb: () => void) => {
+      frames += 1;
+      if (frames === 3) mounted = ['diff:a', 'diff:b'];
+      queueMicrotask(cb);
+    };
+    const ok = await waitForWhatIfDiffOverlayPaint(['diff:a', 'diff:b'], {
+      queryLegIds: () => mounted,
+      requestFrame: raf,
+      now: () => frames * 16,
+      timeoutMs: 5000,
+    });
+    expect(ok).toBe(true);
+    // 3 frames to mount + 2 paint frames.
+    expect(frames).toBe(5);
+    // Empty expectation is immediate.
+    expect(await waitForWhatIfDiffOverlayPaint([], {
+      queryLegIds: () => [], requestFrame: raf,
+    })).toBe(true);
+  });
+
+  it('paint wait times out when legs never mount', async () => {
+    let t = 0;
+    const ok = await waitForWhatIfDiffOverlayPaint(['diff:missing'], {
+      queryLegIds: () => ['diff:other'],
+      requestFrame: (cb) => { t += 100; queueMicrotask(cb); },
+      now: () => t,
+      timeoutMs: 250,
+    });
+    expect(ok).toBe(false);
+  });
+
 });
 
 describe('diff export', () => {

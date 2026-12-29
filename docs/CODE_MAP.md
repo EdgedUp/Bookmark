@@ -581,8 +581,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
 - L518:RADIUS_TIER_CAPS_MM, L519:radiusTier, L526:pointExcludedByHole, L559:pointInOrNearPolygon, L639:segIntersectT, L656:polygonsOverlapOutsideCutouts, L720:resolveLayerIndexForCompat
 - L777:layersCompatible, L803:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1895 lines)
-- L181:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1913 lines)
+- L182:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (628 lines)
 - L82:resolveEndpoint, L101:POWER_SHORTCUT_PENALTY, L102:GROUND_SHORTCUT_PENALTY, L103:CAPACITOR_HOP_PENALTY, L109:MULTI_PIN_IC_HOP_PENALTY, L112:MULTI_PIN_IC_REGULATOR_MAX_PINS, L118:VIRTUAL_JUMPER_HOP_PENALTY
 - L139:hasRegulatorKeyword, L154:isMultiPinIcHop, L166:multiPinIcHopPenalty, L311:toNode, L316:findPath, L544:findAlternatePaths, L565:formatPathReport
@@ -628,8 +628,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/connectivity/whatIfDiffExport.ts (517 lines)
 - L27:WHATIF_DIFF_PDF_ROWS_PER_SLIDE, L28:WHATIF_DIFF_LEGEND_MAX_ROWS, L30:WHATIF_DIFF_BANNER, L45:whatIfDiffSignature, L94:serializeWhatIfDiffMarkdown, L173:redactWhatIfDiffModel, L229:chunkWhatIfDiffPdfRows
 - L239:buildWhatIfDiffPdfDeck, L345:buildWhatIfDiffBundle, L359:planWhatIfDiffLegend, L421:exportWhatIfDiff
-### pcb-3d-studio/src/plugins/connectivity/whatIfDiffOverlay.ts (199 lines)
-- L23:DIFF_OVERLAY_MAX_LEGS, L150:buildWhatIfDiffOverlay
+### pcb-3d-studio/src/plugins/connectivity/whatIfDiffOverlay.ts (262 lines)
+- L24:DIFF_OVERLAY_MAX_LEGS, L151:buildWhatIfDiffOverlay, L208:diffRowFocusEndpoint, L239:waitForWhatIfDiffOverlayPaint
 ### pcb-3d-studio/src/plugins/connectivity/WhatIfDiffTab.tsx (254 lines)
 - L34:filterDiffRows, L68:WhatIfDiffTab
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
@@ -2542,19 +2542,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L311: redacted policy WHAT-IF exports
 - L317: BOM CSV banner/status scrub refDes but keep WHAT-IF marking
 - L342: route snapshot MD banner scrubs; PDF withheld fail-closed
-### pcb-3d-studio/src/__tests__/whatIfDiffStage2.test.ts (372 lines, 12 cases)
-- L85: diff overlay
-- L86: caps legs at 48, selected row first + others dimmed, showing M of N
-- L128: lifted marker leg + mesh split-ring geometry, severed color, disposal
-- L165: panel refreshes on jumper/lifted/restore and disposes overlay
-- L187: lifted marker stays bright for selected row using it, dims otherwise
-- L213: diff export
-- L214: MD carries WHAT-IF banner + lifted modeled / trace cuts not modeled
-- L222: redacted model scrubs every field incl causes/labels/chains/scenario
-- L233: PDF pagination chunks rows; legend plan caps visible rows
-- L256: ZIP deterministic with valid CRC32 entries
-- L298: signature covers sides/lifted/selected; stale abort downloads zero files
-- L348: redacted export: MD only, binaries withheld, no dangling image
+### pcb-3d-studio/src/__tests__/whatIfDiffStage2.test.ts (429 lines, 15 cases)
+- L86: diff overlay
+- L87: caps legs at 48, selected row first + others dimmed, showing M of N
+- L129: lifted marker leg + mesh split-ring geometry, severed color, disposal
+- L166: panel refreshes on jumper/lifted/restore and disposes overlay
+- L195: lifted marker stays bright for selected row using it, dims otherwise
+- L219: All Supply Domains rail row focuses target rail via toSpec
+- L234: paint wait resolves only after expected legs mount + 2 frames
+- L257: paint wait times out when legs never mount
+- L270: diff export
+- L271: MD carries WHAT-IF banner + lifted modeled / trace cuts not modeled
+- L279: redacted model scrubs every field incl causes/labels/chains/scenario
+- L290: PDF pagination chunks rows; legend plan caps visible rows
+- L313: ZIP deterministic with valid CRC32 entries
+- L355: signature covers sides/lifted/selected; stale abort downloads zero files
+- L405: redacted export: MD only, binaries withheld, no dangling image
 ### pcb-3d-studio/src/__tests__/whatIfLiftedDiff.test.ts (438 lines, 25 cases)
 - L76: lifted-lead resolver
 - L80: lifted-lead resolves with lead side + liftedLeads entry

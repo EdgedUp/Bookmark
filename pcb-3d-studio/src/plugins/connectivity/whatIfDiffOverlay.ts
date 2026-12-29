@@ -13,6 +13,7 @@
  * ghost through the existing mesh logic.
  */
 import type { ConnectivityGraph } from './connectivity';
+import { resolveEndpoint } from './connectivityPaths';
 import {
   buildLogicalRouteOverlay, type RouteOverlayDiffTint,
   type RouteOverlayLeg, type RouteOverlayResult,
@@ -195,4 +196,66 @@ export function buildWhatIfDiffOverlay(
     truncated: totalLegs > shown.length,
     showingLabel: `Showing ${shown.length} of ${totalLegs} legs`,
   };
+}
+
+
+/**
+ * Endpoint to focus when a diff row is clicked. Rail rows from the
+ * All Supply Domains overview carry the synthetic root label in
+ * fromSpec (not a graph node), so fall back to the target rail in
+ * toSpec instead of silently doing nothing.
+ */
+export function diffRowFocusEndpoint(
+  graph: ConnectivityGraph, row: Pick<WhatIfDiffRow, 'fromSpec' | 'toSpec'>,
+) {
+  return resolveEndpoint(graph, row.fromSpec)
+    ?? resolveEndpoint(graph, row.toSpec);
+}
+
+export interface DiffOverlayPaintWaitOptions {
+  timeoutMs?: number;
+  /** Mounted overlay leg ids; defaults to the live overlay DOM node. */
+  queryLegIds?: () => readonly string[];
+  requestFrame?: (cb: () => void) => void;
+  now?: () => number;
+}
+
+function liveOverlayLegIds(): string[] {
+  if (typeof document === 'undefined') return [];
+  const el = document.querySelector('[data-testid="copper-path-overlay"]');
+  const legs = el?.getAttribute('data-legs') ?? '';
+  return legs ? legs.split(',').filter(Boolean) : [];
+}
+
+/**
+ * Wait until the expected diff legs are actually mounted in the
+ * overlay DOM, then two animation frames so the scene-injected mesh
+ * has painted before capture. Replaces a fixed rAF+timeout guess,
+ * which could capture before React published the overlay / the lazy
+ * overlay chunk mounted / a heavy frame landed. Returns false on
+ * timeout (caller should fail the export rather than ship a PNG
+ * without the diff legs). No expected legs = nothing to wait for.
+ */
+export async function waitForWhatIfDiffOverlayPaint(
+  expectedLegIds: readonly string[],
+  opts: DiffOverlayPaintWaitOptions = {},
+): Promise<boolean> {
+  if (expectedLegIds.length === 0) return true;
+  const timeoutMs = opts.timeoutMs ?? 5000;
+  const query = opts.queryLegIds ?? liveOverlayLegIds;
+  const raf = opts.requestFrame
+    ?? ((cb: () => void) => { requestAnimationFrame(cb); });
+  const now = opts.now ?? (() => performance.now());
+  const nextFrame = () => new Promise<void>((resolve) => raf(resolve));
+  const deadline = now() + timeoutMs;
+  for (;;) {
+    const mounted = new Set(query());
+    if (expectedLegIds.every((id) => mounted.has(id))) {
+      await nextFrame();
+      await nextFrame();
+      return true;
+    }
+    if (now() >= deadline) return false;
+    await nextFrame();
+  }
 }
