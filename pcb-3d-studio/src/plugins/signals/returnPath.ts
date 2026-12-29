@@ -8,6 +8,12 @@
  * return path underneath it: coverage %, uncovered length, worst gap,
  * split crossings, and — for vias — reference-net transitions between
  * the two sides (GND -> +3V3 is a discontinuity even at 100% coverage).
+ * Via coverage is sampled on a 16-point ring around the barrel on
+ * each side (never the centre, which sits in the via's own antipad;
+ * the centred antipad cutout is ignored, other cutouts still count).
+ * A via on a power/ground net is a "power-rail via": its ring gap is
+ * info only, excluded from warning counts/tint, while reference
+ * transitions warn exactly as for signal vias.
  *
  * Data-model reality this engine is honest about:
  * - `IpcPolygonFeature` is a flat list: no polygon-minus-holes tree and
@@ -79,6 +85,21 @@ export const RETURN_PATH_SEVERE_COVERAGE_PCT = 50;
 export const RETURN_PATH_WARN_GAP_MM = 1.0;
 /** Reference-net candidates evaluated per plane layer (split planes). */
 export const RETURN_PATH_MAX_REFERENCE_CANDIDATES = 4;
+/** Via return-path ring samples per reference side. The via centre
+ *  itself sits in its own antipad, so centre coverage is meaningless;
+ *  coverage is covered/total ring samples around the barrel. */
+export const RETURN_PATH_VIA_RING_SAMPLES = 16;
+/** Default ring radius when no pad/antipad clearance was parsed
+ *  (flagged estimated). */
+export const RETURN_PATH_VIA_RING_DEFAULT_RADIUS_MM = 0.4;
+/** Ring sits this far outside the parsed pad/antipad radius. */
+export const RETURN_PATH_VIA_RING_CLEARANCE_MARGIN_MM = 0.05;
+/** Ring radius cap: a huge pad/antipad must not sample distant plane. */
+export const RETURN_PATH_VIA_RING_MAX_RADIUS_MM = 1.0;
+/** An isHole cutout whose bbox centre is within this distance of the
+ *  via centre is the via's own antipad and is ignored for ring
+ *  coverage (its radius still sets the ring radius when parsed). */
+export const RETURN_PATH_VIA_ANTIPAD_CENTRE_TOLERANCE_MM = 0.05;
 
 export type ReferenceClass = 'ground' | 'power';
 export type ReturnPathSeverity = 'ok' | 'info' | 'warning' | 'severe' | 'na';
@@ -702,8 +723,18 @@ export interface ViaReferenceSide {
   referenceLayer: string | null;
   referenceNet: string | null;
   referenceClass: ReferenceClass | null;
-  /** Point coverage at the via centre; null when no reference/unknown. */
+  /** Ring coverage at/above the warn threshold; null when no
+   *  reference/unknown. (Centre coverage is never used: the centre
+   *  sits in the via's own antipad.) */
   covered: boolean | null;
+  /** Ring samples covered / total on this side; null when unjudged. */
+  coveragePct?: number | null;
+  coveredSamples?: number | null;
+  totalSamples?: number | null;
+  /** Ring radius used on this side (mm); null when unjudged. */
+  ringRadiusMm?: number | null;
+  /** True when the radius fell back to the named default / cap. */
+  ringEstimated?: boolean;
 }
 
 export interface ReturnPathHopResult {
@@ -731,6 +762,11 @@ export interface ReturnPathHopResult {
   /** Via hops only. */
   referenceTransition?: ReferenceTransition | null;
   viaSides?: ViaReferenceSide[];
+  /** Via hops on a power/ground net (existing classifier): a ring
+   *  coverage gap is info only ("power-rail via"), excluded from
+   *  warning/severe counts and route tint. Reference transitions
+   *  still warn exactly as for signal vias. */
+  powerRailVia?: boolean;
   /**
    * Trace hops only: every adjacent reference side sampled. The hop's
    * headline coveragePct/uncoveredMm/worstGap/reference* fields mirror
@@ -836,7 +872,8 @@ function applyReferenceCaveats(
   if (index.hasHoles) {
     addEstimated(
       result,
-      'drill/via antipad clearances not modeled (no antipad geometry)',
+      'drill/via antipad clearances approximated (centred antipad '
+      + 'ignored for via ring sampling; no parsed clearance geometry)',
     );
   }
 }
@@ -1084,6 +1121,91 @@ function analyzeTraceHop(
   return result;
 }
 
+interface ViaRingSample {
+  coveredSamples: number;
+  totalSamples: number;
+  coveragePct: number;
+  ringRadiusMm: number;
+  ringEstimated: boolean;
+}
+
+/**
+ * Sample the reference plane on a ring around the via barrel instead
+ * of at its centre (the centre always sits in the via's own antipad,
+ * which previously read as 0% / severe on a solid plane). Radius:
+ * just outside the parsed antipad (centred isHole cutout) or pad
+ * radius when either was parsed, else the named default flagged
+ * estimated; capped so a huge pad cannot sample distant copper.
+ * The centred antipad cutout itself is ignored for coverage; every
+ * other cutout (split slot, void) still uncovers its ring samples.
+ */
+function sampleViaRing(
+  hop: CopperPathHop,
+  variant: ReferenceInstanceVariant,
+): ViaRingSample {
+  const cx = hop.from.x;
+  const cy = hop.from.y;
+  const centredCutouts: ReferencePolyBox[] = [];
+  const otherCutouts: ReferencePolyBox[] = [];
+  for (const cut of variant.cutouts) {
+    const centreDist = Math.hypot(
+      (cut.minX + cut.maxX) / 2 - cx,
+      (cut.minY + cut.maxY) / 2 - cy,
+    );
+    const containsCentre = cx >= cut.minX && cx <= cut.maxX
+      && cy >= cut.minY && cy <= cut.maxY;
+    if (containsCentre
+      && centreDist <= RETURN_PATH_VIA_ANTIPAD_CENTRE_TOLERANCE_MM) {
+      centredCutouts.push(cut);
+    } else {
+      otherCutouts.push(cut);
+    }
+  }
+  let parsedRadiusMm: number | null = null;
+  for (const cut of centredCutouts) {
+    // Radial extent of the antipad: farthest ring vertex.
+    for (const pt of cut.points) {
+      const r = Math.hypot(pt.x - cx, pt.y - cy);
+      if (parsedRadiusMm === null || r > parsedRadiusMm) parsedRadiusMm = r;
+    }
+  }
+  if (hop.viaPadDiameterMm && hop.viaPadDiameterMm > 0) {
+    const padRadius = hop.viaPadDiameterMm / 2;
+    if (parsedRadiusMm === null || padRadius > parsedRadiusMm) {
+      parsedRadiusMm = padRadius;
+    }
+  }
+  let ringRadiusMm: number;
+  let ringEstimated = false;
+  if (parsedRadiusMm !== null && parsedRadiusMm > 0) {
+    ringRadiusMm = parsedRadiusMm + RETURN_PATH_VIA_RING_CLEARANCE_MARGIN_MM;
+  } else {
+    ringRadiusMm = RETURN_PATH_VIA_RING_DEFAULT_RADIUS_MM;
+    ringEstimated = true;
+  }
+  if (ringRadiusMm > RETURN_PATH_VIA_RING_MAX_RADIUS_MM) {
+    ringRadiusMm = RETURN_PATH_VIA_RING_MAX_RADIUS_MM;
+    ringEstimated = true;
+  }
+  const totalSamples = RETURN_PATH_VIA_RING_SAMPLES;
+  let coveredSamples = 0;
+  for (let i = 0; i < totalSamples; i++) {
+    const angle = (i / totalSamples) * Math.PI * 2;
+    const x = cx + Math.cos(angle) * ringRadiusMm;
+    const y = cy + Math.sin(angle) * ringRadiusMm;
+    if (isCoveredByReferencePlane(x, y, variant.solids, otherCutouts).covered) {
+      coveredSamples++;
+    }
+  }
+  return {
+    coveredSamples,
+    totalSamples,
+    coveragePct: (coveredSamples / totalSamples) * 100,
+    ringRadiusMm,
+    ringEstimated,
+  };
+}
+
 function analyzeViaHop(
   hop: CopperPathHop,
   hopIndex: number,
@@ -1106,6 +1228,8 @@ function analyzeViaHop(
       sides.push({
         layerName, referenceLayer: null, referenceNet: null,
         referenceClass: null, covered: null,
+        coveragePct: null, coveredSamples: null, totalSamples: null,
+        ringRadiusMm: null, ringEstimated: false,
       });
       refs.push(null);
       continue;
@@ -1117,28 +1241,28 @@ function analyzeViaHop(
         + '(that reference side could not be judged)',
       );
     }
-    // Point coverage: prefer a candidate covering the via centre, then
-    // ground, then larger area (same determinism rule as trace hops).
-    // Panel instance is matched to the via centre like trace hops.
+    // Ring coverage: prefer the candidate covering most of the ring
+    // around the barrel, then ground, then larger area (same
+    // determinism rule as trace hops). Panel instance is matched to
+    // the via centre like trace hops.
     let best: {
       ref: ResolvedReference;
       selection: SelectedReferenceVariant;
-      covered: boolean;
+      ring: ViaRingSample;
     } | null = null;
     for (const ref of resolution.options) {
       const selection = selectReferenceVariant(
         ref.candidate, [hop.from], hop.stepInstance,
       );
-      const covered = isCoveredByReferencePlane(
-        hop.from.x, hop.from.y,
-        selection.variant.solids, selection.variant.cutouts,
-      ).covered;
+      const ring = sampleViaRing(hop, selection.variant);
       if (!best
-        || (covered && !best.covered)
-        || (covered === best.covered
-          && ref.candidate.referenceClass === 'ground'
-          && best.ref.candidate.referenceClass !== 'ground')) {
-        best = { ref, selection, covered };
+        || ring.coveragePct > best.ring.coveragePct + 1e-9
+        || (Math.abs(ring.coveragePct - best.ring.coveragePct) <= 1e-9
+          && ((ref.candidate.referenceClass === 'ground'
+                && best.ref.candidate.referenceClass !== 'ground')
+            || (ref.candidate.referenceClass === best.ref.candidate.referenceClass
+              && selection.variant.areaMm2 > best.selection.variant.areaMm2)))) {
+        best = { ref, selection, ring };
       }
     }
     refs.push(best!.ref);
@@ -1147,8 +1271,21 @@ function analyzeViaHop(
       referenceLayer: best!.ref.referenceLayer,
       referenceNet: best!.ref.candidate.net,
       referenceClass: best!.ref.candidate.referenceClass,
-      covered: best!.covered,
+      covered: best!.ring.coveragePct >= RETURN_PATH_WARN_COVERAGE_PCT,
+      coveragePct: best!.ring.coveragePct,
+      coveredSamples: best!.ring.coveredSamples,
+      totalSamples: best!.ring.totalSamples,
+      ringRadiusMm: best!.ring.ringRadiusMm,
+      ringEstimated: best!.ring.ringEstimated,
     });
+    if (best!.ring.ringEstimated) {
+      addEstimated(
+        result,
+        'via return-path ring radius estimated '
+        + `(${best!.ring.ringRadiusMm.toFixed(2)} mm; no parsed `
+        + 'pad/antipad clearance, or radius capped)',
+      );
+    }
     applyReferenceCaveats(result, best!.ref, index, best!.selection);
   }
   result.viaSides = sides;
@@ -1166,9 +1303,35 @@ function analyzeViaHop(
     result.referenceLayer = fromRef.referenceLayer;
     result.referenceNet = fromRef.candidate.net;
     result.referenceClass = fromRef.candidate.referenceClass;
-    const coveredSides = sides.filter((s) => s.covered).length;
-    result.coveragePct = (coveredSides / sides.length) * 100;
-    result.severity = returnPathSeverityFor(result.coveragePct, 0);
+    // Coverage is covered/total ring samples across both sides.
+    const coveredSamples = sides.reduce(
+      (sum, s) => sum + (s.coveredSamples ?? 0), 0,
+    );
+    const totalSamples = sides.reduce(
+      (sum, s) => sum + (s.totalSamples ?? 0), 0,
+    );
+    result.coveragePct = totalSamples > 0
+      ? (coveredSamples / totalSamples) * 100 : null;
+    result.sampleCount = totalSamples > 0 ? totalSamples : null;
+    result.severity = result.coveragePct !== null
+      ? returnPathSeverityFor(result.coveragePct, 0) : 'info';
+    // Power/ground via (existing classifier, no new regex): the via
+    // IS the rail changing layers; a reference ring gap around it is
+    // expected plane geometry, not a signal return discontinuity.
+    // Info only — excluded from warning/severe counts and tint.
+    // Reference transitions below still warn unchanged.
+    const powerRailVia = classifyReferenceNet(netName) !== null;
+    result.powerRailVia = powerRailVia;
+    if (powerRailVia
+      && (result.severity === 'warning' || result.severity === 'severe')) {
+      result.diagnostics.push(
+        `power-rail via on ${netName}: reference ring coverage `
+        + `${result.coveragePct?.toFixed(1)}% `
+        + `(${coveredSamples}/${totalSamples} samples) — info only, `
+        + 'not counted as a signal return-path warning',
+      );
+      result.severity = 'info';
+    }
     if (transition.changed) {
       // Reference-net change is a discontinuity even at 100% coverage.
       if (SEVERITY_RANK[result.severity] < SEVERITY_RANK.warning) {
@@ -1179,13 +1342,18 @@ function analyzeViaHop(
         + 'across via (return current must change planes)',
       );
     }
-    if (coveredSides < sides.length) {
+    if (totalSamples > 0 && coveredSamples < totalSamples && !powerRailVia) {
       result.diagnostics.push(
-        'via centre outside reference pour on at least one side',
+        'via reference ring outside reference pour on at least one side '
+        + `(${coveredSamples}/${totalSamples} ring samples covered)`,
       );
     }
   } else if (fromRef || toRef) {
     const only = (fromRef ?? toRef)!;
+    result.powerRailVia = classifyReferenceNet(netName) !== null;
+    result.sampleCount = sides.reduce(
+      (sum, s) => sum + (s.totalSamples ?? 0), 0,
+    ) || null;
     result.referenceTransition = null;
     result.referenceLayer = only.referenceLayer;
     result.referenceNet = only.candidate.net;
@@ -1197,6 +1365,7 @@ function analyzeViaHop(
     );
     if (sawUnknown) addEstimated(result, 'reference geometry unknown on one via side');
   } else {
+    result.powerRailVia = classifyReferenceNet(netName) !== null;
     result.referenceTransition = null;
     result.coveragePct = null;
     result.severity = 'info';

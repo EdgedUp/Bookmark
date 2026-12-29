@@ -42,7 +42,15 @@ import {
   copperResistanceOhm, isInternalLayer, propagationDelayPs, resolveLayerElectrical,
 } from './signalAnalyzer';
 import { routePourGrid, segmentCrossesCutout } from './pourGridRouter';
+import {
+  buildPlaneFillPolygon, classifyPourCutouts,
+  extractConnectedPourComponent, isPlaneSizedPour,
+  PLANE_FILL_MAX_COMPONENTS_PER_POUR, ringAreaMm2, ringBbox,
+  type CopperPourPolygon,
+} from './planeFill';
 import type { ReturnPathAnalysis } from './returnPath';
+
+export type { CopperPourPolygon } from './planeFill';
 
 /* ------------------------------------------------------------------ types */
 
@@ -75,6 +83,19 @@ export interface CopperPathHop {
   isArc?: boolean;
   /** StepRepeat instance of the source trace (panelized boards). */
   stepInstance?: string;
+  /**
+   * Pour hops in a plane-sized pour only: bounded connected-pour
+   * polygon (outer ring + scoped interior cutouts) for the plane-hop
+   * fill overlay. Shared by reference across hops in the same pour
+   * (structured clone preserves identity); absent on narrow pours,
+   * which keep the capped dashed ribbon. Visual only — never feeds
+   * widthMm/resistance.
+   */
+  pourPolygon?: CopperPourPolygon;
+  /** Via hops only: parsed pad diameter (return-path ring radius). */
+  viaPadDiameterMm?: number;
+  /** Via hops only: parsed drill diameter. */
+  viaDrillDiameterMm?: number;
 }
 
 export interface PinToPinMetrics {
@@ -128,6 +149,9 @@ export interface CopperGraphEdge {
   viaFromLayerIdx?: number;
   viaToLayerIdx?: number;
   drillDiameterMm?: number;
+  padDiameterMm?: number;
+  /** Plane-sized pour edges only: shared fill payload (see hop). */
+  pourPolygon?: CopperPourPolygon;
   /** Topology-level estimation (assumed span, unknown drill, ...). */
   estimated?: boolean;
   /** Edge split from an arc trace segment. */
@@ -854,6 +878,7 @@ export function buildCopperPathGraph(
         viaFromLayerIdx: resolveLayerIndexForCompat(fromLayer, conductorLayers) ?? -1,
         viaToLayerIdx: resolveLayerIndexForCompat(toLayer, conductorLayers) ?? -1,
         drillDiameterMm: feature.drillDiameterMm,
+        padDiameterMm: feature.padDiameterMm,
         estimated: assumed || feature.drillDiameterMm === undefined ? true : undefined,
       });
     }
@@ -1179,6 +1204,13 @@ export function buildCopperPathGraph(
       }
     }
     const widthMm = Math.min(20, Math.max(0.2, Math.sqrt(Math.max(pourAreaMm2[pourIdx], 0.04)) / 2));
+    // Edges created for this pour, for plane-fill payload assignment.
+    const pourEdgeIndices: number[] = [];
+    const addPourEdge = (edge: CopperGraphEdge): void => {
+      const before = edges.length;
+      addEdge(edge);
+      if (edges.length > before) pourEdgeIndices.push(edges.length - 1);
+    };
     const addedPairs = new Set<string>();
     const parent = points.map((_, i) => i);
     const find = (i: number): number => {
@@ -1195,7 +1227,7 @@ export function buildCopperPathGraph(
       const b = points[j];
       if (segmentCrossesCutout(a.x, a.y, b.x, b.y, pourCutouts)) return false;
       addedPairs.add(key);
-      addEdge({
+      addPourEdge({
         a: a.nodeId, b: b.nodeId, kind: 'pour', layerName: pour.layerName,
         lengthMm: Math.hypot(b.x - a.x, b.y - a.y), widthMm, estimated: true,
         ...(pour.stepInstance ? { stepInstance: pour.stepInstance } : {}),
@@ -1275,7 +1307,7 @@ export function buildCopperPathGraph(
           const nodeId = k === path.points.length - 1
             ? attachments[path.toIndex].nodeId
             : addNode(pt.x, pt.y, pour.layerName);
-          addEdge({
+          addPourEdge({
             a: prevNode, b: nodeId, kind: 'pour', layerName: pour.layerName,
             lengthMm: Math.hypot(pt.x - prevPoint.x, pt.y - prevPoint.y),
             widthMm, estimated: true,
@@ -1296,6 +1328,104 @@ export function buildCopperPathGraph(
         diagnostics.push(
           `pour on ${pour.layerName}: ${remaining} attachment groups could not be joined without crossing a cutout`,
         );
+      }
+    }
+
+    /* Plane-hop fill payload: plane-sized pours only (narrow pours
+     * keep the dashed ribbon and carry no polygon). The payload is
+     * this pour's connected copper only — never every pour of the
+     * net/layer. Interior cutouts ride along as holes; when a
+     * boundary-crossing cutout can split the ring, each pour-edge
+     * component gets its own raster-extracted connected component
+     * seeded at an edge endpoint, so a disconnected island of the
+     * same ring is never filled. One shared object per component. */
+    if (pourEdgeIndices.length > 0
+      && isPlaneSizedPour(pourAreaMm2[pourIdx], ringBbox(pour.points))) {
+      const { interior, boundaryCrossing } = classifyPourCutouts(
+        pour.points, pourCutouts,
+      );
+      const netArea = Math.max(
+        0,
+        pourAreaMm2[pourIdx]
+          - interior.reduce((sum, ring) => sum + ringAreaMm2(ring), 0),
+      );
+      if (boundaryCrossing.length === 0) {
+        if (isPlaneSizedPour(netArea, ringBbox(pour.points))) {
+          const built = buildPlaneFillPolygon({
+            outer: pour.points,
+            interiorCutouts: interior,
+            layerName: pour.layerName,
+            netName: net,
+            stepInstance: pour.stepInstance,
+            areaMm2: netArea,
+          });
+          for (const idx of pourEdgeIndices) {
+            edges[idx].pourPolygon = built.polygon;
+          }
+          diagnostics.push(...built.diagnostics);
+        }
+      } else {
+        // Group this pour's edges by endpoint connectivity; extract
+        // one component per group (seeded inside that group).
+        const groupParent = new Map<number, number>();
+        const gFind = (n: number): number => {
+          let root = n;
+          while ((groupParent.get(root) ?? root) !== root) {
+            root = groupParent.get(root)!;
+          }
+          return root;
+        };
+        for (const idx of pourEdgeIndices) {
+          const e = edges[idx];
+          if (!groupParent.has(e.a)) groupParent.set(e.a, e.a);
+          if (!groupParent.has(e.b)) groupParent.set(e.b, e.b);
+          const ra = gFind(e.a);
+          const rb = gFind(e.b);
+          if (ra !== rb) groupParent.set(ra, rb);
+        }
+        const byGroup = new Map<number, number[]>();
+        for (const idx of pourEdgeIndices) {
+          const root = gFind(edges[idx].a);
+          const arr = byGroup.get(root) ?? [];
+          arr.push(idx);
+          byGroup.set(root, arr);
+        }
+        const allCutouts = [...interior, ...boundaryCrossing];
+        let extracted = 0;
+        for (const groupEdges of byGroup.values()) {
+          if (extracted >= PLANE_FILL_MAX_COMPONENTS_PER_POUR) {
+            diagnostics.push(
+              `pour on ${pour.layerName}: plane fill component cap `
+              + `(${PLANE_FILL_MAX_COMPONENTS_PER_POUR}) reached; `
+              + 'remaining pour hops keep dashed ribbon',
+            );
+            break;
+          }
+          extracted++;
+          const seedNode = nodes[edges[groupEdges[0]].a];
+          const built = extractConnectedPourComponent({
+            outer: pour.points,
+            cutouts: allCutouts,
+            seed: { x: seedNode.x, y: seedNode.y },
+            layerName: pour.layerName,
+            netName: net,
+            stepInstance: pour.stepInstance,
+          });
+          if (!built) {
+            diagnostics.push(
+              `pour on ${pour.layerName}: plane fill component could not `
+              + 'be extracted; pour hop keeps dashed ribbon',
+            );
+            continue;
+          }
+          if (!isPlaneSizedPour(built.polygon.areaMm2, built.polygon.bboxMm)) {
+            continue; // component itself is ribbon-sized
+          }
+          for (const idx of groupEdges) {
+            edges[idx].pourPolygon = built.polygon;
+          }
+          diagnostics.push(...built.diagnostics);
+        }
       }
     }
   });
@@ -1613,6 +1743,11 @@ export function queryPinToPin(
       estimated: w.estimated,
       ...(edge.isArc ? { isArc: true } : {}),
       ...(edge.stepInstance ? { stepInstance: edge.stepInstance } : {}),
+      ...(edge.pourPolygon ? { pourPolygon: edge.pourPolygon } : {}),
+      ...(edge.kind === 'via' && edge.padDiameterMm
+        ? { viaPadDiameterMm: edge.padDiameterMm } : {}),
+      ...(edge.kind === 'via' && edge.drillDiameterMm
+        ? { viaDrillDiameterMm: edge.drillDiameterMm } : {}),
     });
   }
 

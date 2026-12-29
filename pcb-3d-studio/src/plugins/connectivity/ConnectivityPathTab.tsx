@@ -12,6 +12,7 @@ import {
 import { PowerTreeChainButtons, powerTreePillSegments } from './PowerTreeChain';
 import type { RouteOverlayStep } from './routeOverlayOrchestration';
 import type { CopperPathOverlayDepthMode } from '../signals/CopperPathOverlay';
+import { PLANE_HOP_LEGEND_LABEL } from '../signals/planeFill';
 
 export interface RouteOverlayUiState {
   /** 'logical:<resultIndex>' | 'power-tree' | 'power-edge:<edgeIndex>' */
@@ -90,6 +91,7 @@ function RouteOverlayControls(p: PathTabProps) {
   const legend: Array<[string, string, string]> = [
     ['solid', 'bg-gradient-to-r from-cyan-400 to-orange-400', 'copper (start → end)'],
     ['pour', 'bg-[repeating-linear-gradient(90deg,#22d3ee_0_4px,transparent_4px_7px)]', 'pour hop'],
+    ['plane', 'bg-cyan-400/25', PLANE_HOP_LEGEND_LABEL],
     ['fallback', 'bg-[repeating-linear-gradient(90deg,#94a3b8_0_5px,transparent_5px_11px)]', 'estimated chord'],
     ['arch', 'bg-violet-400', 'component hop (assumed)'],
     ['warning', 'bg-yellow-400', 'shortcut / capacitor warning'],

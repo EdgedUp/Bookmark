@@ -197,6 +197,31 @@ function serializePath(path: PinToPinMetrics | null): unknown {
       resistanceOhm: h.resistanceOhm, delayPs: h.delayPs,
       viaPour: h.viaPour, estimated: h.estimated,
       ...(h.isArc ? { isArc: true } : {}),
+      ...(h.stepInstance ? { stepInstance: h.stepInstance } : {}),
+      ...(h.viaPadDiameterMm ? { viaPadDiameterMm: h.viaPadDiameterMm } : {}),
+      ...(h.viaDrillDiameterMm
+        ? { viaDrillDiameterMm: h.viaDrillDiameterMm } : {}),
+      // Plane-hop fill: summary only, never the polygon coordinates.
+      // layerName/netName/stepInstance are plain text scrubbed by the
+      // export gateway like every other serialized field.
+      ...(h.pourPolygon
+        ? {
+          planeHop: {
+            layerName: h.pourPolygon.layerName,
+            netName: h.pourPolygon.netName,
+            ...(h.pourPolygon.stepInstance
+              ? { stepInstance: h.pourPolygon.stepInstance } : {}),
+            areaMm2: h.pourPolygon.areaMm2,
+            bboxMm: h.pourPolygon.bboxMm,
+            vertexCount: h.pourPolygon.outer.length
+              + h.pourPolygon.cutouts.reduce((s, r) => s + r.length, 0),
+            cutoutCount: h.pourPolygon.cutouts.length,
+            truncated: h.pourPolygon.truncated,
+            componentApproximated:
+              h.pourPolygon.componentApproximated ?? false,
+          },
+        }
+        : {}),
     })),
     // Every serialized return-path field (referenceNet/referenceLayer,
     // per-side referenceSides/worstSide/bestSide incl. stepInstance,
@@ -220,9 +245,28 @@ function serializePath(path: PinToPinMetrics | null): unknown {
           estimated: h.estimated, estimatedReasons: h.estimatedReasons,
           diagnostics: h.diagnostics,
           sampleStepMm: h.sampleStepMm, sampleCount: h.sampleCount,
+          ...(h.powerRailVia !== undefined
+            ? { powerRailVia: h.powerRailVia } : {}),
           ...(h.referenceTransition !== undefined
             ? { referenceTransition: h.referenceTransition } : {}),
-          ...(h.viaSides ? { viaSides: h.viaSides } : {}),
+          // Via ring detail: layer/reference names are plain text
+          // scrubbed by the gateway; counts/radius are numbers.
+          ...(h.viaSides
+            ? {
+              viaSides: h.viaSides.map((side) => ({
+                layerName: side.layerName,
+                referenceLayer: side.referenceLayer,
+                referenceNet: side.referenceNet,
+                referenceClass: side.referenceClass,
+                covered: side.covered,
+                coveragePct: side.coveragePct ?? null,
+                coveredSamples: side.coveredSamples ?? null,
+                totalSamples: side.totalSamples ?? null,
+                ringRadiusMm: side.ringRadiusMm ?? null,
+                ringEstimated: side.ringEstimated ?? false,
+              })),
+            }
+            : {}),
           // Per-side stripline detail: referenceLayer/referenceNet/
           // stepInstance inside each side are plain text scrubbed by
           // the export gateway like the headline reference fields.

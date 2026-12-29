@@ -499,6 +499,13 @@ describe('copperPathGraph sample-board performance sanity', () => {
     );
     expect(buildMs).toBeLessThan(5000);
     expect(queryMs).toBeLessThan(5000);
+    // Plane-fill payloads stay vertex-bounded on real fixtures.
+    for (const hop of result.hops) {
+      if (!hop.pourPolygon) continue;
+      const vertices = hop.pourPolygon.outer.length
+        + hop.pourPolygon.cutouts.reduce((s, r) => s + r.length, 0);
+      expect(vertices).toBeLessThanOrEqual(4096);
+    }
   }
 
   it('miao single-net build+query', () => {
@@ -581,4 +588,147 @@ describe('copperPathGraph sample-board performance sanity', () => {
     );
     expect(buildQueryMs).toBeLessThan(10000);
   }, 120_000);
+});
+
+describe('copperPathGraph plane-hop fill plumbing', () => {
+  const rectPoly = (
+    layerName: string, net: string,
+    x1: number, y1: number, x2: number, y2: number,
+    extra: Partial<IpcPolygonFeature> = {},
+  ): IpcPolygonFeature => ({
+    layerName, net,
+    points: [
+      { x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 },
+    ],
+    ...extra,
+  });
+
+  it('plane pour hop carries bounded connected polygon + scoped cutouts', () => {
+    const geometry = geom({
+      conductorLayers: ['TOP', 'PWR19', 'BOTTOM'],
+      layerSides: { TOP: 'TOP', PWR19: 'INTERNAL', BOTTOM: 'BOTTOM' },
+      polygons: [
+        rectPoly('PWR19', '1.8V', 0, 0, 40, 30, { stepInstance: 'S1' }),
+        // Interior antipad cutout, same instance: scoped hole.
+        rectPoly('PWR19', '', 18, 13, 22, 17,
+          { isHole: true, stepInstance: 'S1' }),
+        // Other instance's cutout must not cut this instance's pour.
+        rectPoly('PWR19', '', 8, 8, 12, 12,
+          { isHole: true, stepInstance: 'S2' }),
+      ],
+      pads: [
+        pad({ layerName: 'PWR19', net: '1.8V', x: 5, y: 15, componentRef: 'Q8', pin: '1' }),
+        pad({ layerName: 'PWR19', net: '1.8V', x: 35, y: 15, componentRef: 'L1', pin: '1' }),
+      ],
+    });
+    const result = findPinToPinPath(geometry, '1.8V', 'Q8.1', 'L1.1');
+    expect(result.found).toBe(true);
+    const pourHops = result.hops.filter((h) => h.viaPour);
+    expect(pourHops.length).toBeGreaterThan(0);
+    const poly = pourHops[0].pourPolygon!;
+    expect(poly).toBeDefined();
+    expect(poly.layerName).toBe('PWR19');
+    expect(poly.netName).toBe('1.8V');
+    expect(poly.stepInstance).toBe('S1');
+    expect(poly.bboxMm).toEqual({ minX: 0, minY: 0, maxX: 40, maxY: 30 });
+    expect(poly.areaMm2).toBeCloseTo(40 * 30 - 16, 6);
+    // Only the same-instance interior cutout is a hole.
+    expect(poly.cutouts).toHaveLength(1);
+    expect(poly.cutouts[0]).toContainEqual({ x: 18, y: 13 });
+    const vertices = poly.outer.length
+      + poly.cutouts.reduce((s, r) => s + r.length, 0);
+    expect(vertices).toBeLessThanOrEqual(4096);
+    // Shared by reference across hops in the same pour.
+    for (const hop of pourHops) expect(hop.pourPolygon).toBe(poly);
+    // Electrical width untouched by the visual payload.
+    expect(pourHops[0].widthMm).toBeGreaterThan(0);
+    expect(result.resistanceOhm).toBeGreaterThan(0);
+  });
+
+  it('split pour: fill is the connected island only, never the whole layer', () => {
+    const geometry = geom({
+      polygons: [
+        rectPoly('TOP', '1.8V', 0, 0, 40, 30),
+        // Disconnected island of the same net/layer (split plane).
+        rectPoly('TOP', '1.8V', 60, 0, 110, 30),
+      ],
+      pads: [
+        pad({ net: '1.8V', x: 5, y: 15, componentRef: 'Q8', pin: '1' }),
+        pad({ net: '1.8V', x: 35, y: 15, componentRef: 'L1', pin: '1' }),
+        pad({ net: '1.8V', x: 85, y: 15, componentRef: 'U9', pin: '1' }),
+      ],
+    });
+    const result = findPinToPinPath(geometry, '1.8V', 'Q8.1', 'L1.1');
+    expect(result.found).toBe(true);
+    const poly = result.hops.find((h) => h.viaPour)?.pourPolygon!;
+    expect(poly.bboxMm.maxX).toBe(40);
+    expect(poly.outer.every((pt) => pt.x <= 40)).toBe(true);
+  });
+
+  it('ring split by boundary-crossing slot fills connected component only', () => {
+    const geometry = geom({
+      polygons: [
+        rectPoly('TOP', '1.8V', 0, 0, 60, 30),
+        // Full-height slot cutout splitting the ring into two islands.
+        rectPoly('TOP', '', 28, -5, 32, 35, { isHole: true }),
+      ],
+      pads: [
+        pad({ net: '1.8V', x: 5, y: 15, componentRef: 'Q8', pin: '1' }),
+        pad({ net: '1.8V', x: 20, y: 15, componentRef: 'L1', pin: '1' }),
+        pad({ net: '1.8V', x: 45, y: 15, componentRef: 'U9', pin: '1' }),
+        pad({ net: '1.8V', x: 55, y: 15, componentRef: 'U10', pin: '1' }),
+      ],
+    });
+    const left = findPinToPinPath(geometry, '1.8V', 'Q8.1', 'L1.1');
+    expect(left.found).toBe(true);
+    const leftPoly = left.hops.find((h) => h.viaPour)?.pourPolygon!;
+    expect(leftPoly).toBeDefined();
+    expect(leftPoly.componentApproximated).toBe(true);
+    // Left island only: nothing fills across the slot (one raster
+    // cell of boundary slack allowed).
+    expect(leftPoly.bboxMm.maxX).toBeLessThanOrEqual(28.5);
+    expect(left.diagnostics.join(' ')).toMatch(/split pour/);
+    const right = findPinToPinPath(geometry, '1.8V', 'U9.1', 'U10.1');
+    expect(right.found).toBe(true);
+    const rightPoly = right.hops.find((h) => h.viaPour)?.pourPolygon!;
+    expect(rightPoly.bboxMm.minX).toBeGreaterThanOrEqual(31.5);
+    // Across the slot is genuinely disconnected.
+    expect(findPinToPinPath(geometry, '1.8V', 'Q8.1', 'U9.1').found)
+      .toBe(false);
+  });
+
+  it('narrow long pour carries no polygon (dashed ribbon downstream)', () => {
+    const geometry = geom({
+      polygons: [rectPoly('TOP', '1.8V', 0, -1, 100, 1)],
+      pads: [
+        pad({ net: '1.8V', x: 5, y: 0, componentRef: 'Q8', pin: '1' }),
+        pad({ net: '1.8V', x: 95, y: 0, componentRef: 'L1', pin: '1' }),
+      ],
+    });
+    const result = findPinToPinPath(geometry, '1.8V', 'Q8.1', 'L1.1');
+    expect(result.found).toBe(true);
+    for (const hop of result.hops) expect(hop.pourPolygon).toBeUndefined();
+  });
+
+  it('via hop carries parsed pad/drill diameters for ring radius', () => {
+    const geometry = fourLayerGeom({
+      traces: [
+        trace({ layerName: 'L1', x1: 0, y1: 0, x2: 10, y2: 0 }),
+        trace({ layerName: 'L4', x1: 10, y1: 0, x2: 20, y2: 0 }),
+      ],
+      pads: [
+        pad({ layerName: 'L1', x: 0, y: 0, componentRef: 'U1', pin: '1' }),
+        pad({ layerName: 'L4', x: 20, y: 0, componentRef: 'U2', pin: '1' }),
+      ],
+      holes: [hole({
+        x: 10, y: 0, fromLayer: 'L1', toLayer: 'L4',
+        diameterMm: 0.3, padDiameterMm: 0.65,
+      })],
+    });
+    const result = findPinToPinPath(geometry, 'SIG', 'U1.1', 'U2.1');
+    const via = result.hops.find((h) => h.kind === 'via')!;
+    expect(via).toBeDefined();
+    expect(via.viaPadDiameterMm).toBeCloseTo(0.65);
+    expect(via.viaDrillDiameterMm).toBeCloseTo(0.3);
+  });
 });

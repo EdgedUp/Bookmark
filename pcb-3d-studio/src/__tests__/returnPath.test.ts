@@ -1123,3 +1123,256 @@ describe('returnPath fixture smoke (bounded sample boards)', () => {
   it('altium-ldo-pcb/LDO-PCB.cvg', () => smoke('ldo', 'altium-ldo-pcb/LDO-PCB.cvg'), 60_000);
   it('testcase10-RevC-Full.xml', () => smoke('testcase10', 'testcase10-RevC-Full.xml'), 120_000);
 });
+
+describe('via ring return path (antipad centre, split, power-rail)', () => {
+  const viaHop = (partial: Partial<CopperPathHop> = {}) => hop({
+    kind: 'via', layerName: 'TOP', toLayerName: 'BOTTOM',
+    from: { x: 5, y: 0 }, to: { x: 5, y: 0 }, lengthMm: 1.6,
+    ...partial,
+  });
+  // Solid GND above + solid GND below, each with the via's own
+  // centred antipad cutout: centre coverage would read 0% severe.
+  const antipadGeom = () => geom({
+    polygons: [
+      rect('GNDL', 'GND', -5, -5, 15, 5),
+      rect('GNDL', 'GND', 4.65, -0.35, 5.35, 0.35, { isHole: true }),
+      rect('PWRL', 'GND', -5, -5, 15, 5),
+      rect('PWRL', 'GND', 4.65, -0.35, 5.35, 0.35, { isHole: true }),
+    ],
+  });
+  // Reference plane ends at x=5: half the ring is over the void.
+  const splitGeom = () => geom({
+    polygons: [
+      rect('GNDL', 'GND', -5, -5, 5, 5),
+      rect('PWRL', 'GND', -5, -5, 5, 5),
+    ],
+  });
+
+  it('centred antipad ignored: ring covered 16/16 per side, no severe', () => {
+    const res = analyze(antipadGeom(), [viaHop()]);
+    const h = res.hops[0];
+    expect(h.coveragePct).toBe(100);
+    expect(h.severity).toBe('ok');
+    expect(h.sampleCount).toBe(32);
+    expect(h.viaSides).toHaveLength(2);
+    for (const side of h.viaSides!) {
+      expect(side.covered).toBe(true);
+      expect(side.coveredSamples).toBe(16);
+      expect(side.totalSamples).toBe(16);
+      expect(side.coveragePct).toBe(100);
+      // Radius just outside the parsed antipad (corner 0.495 + 0.05).
+      expect(side.ringRadiusMm).toBeCloseTo(Math.hypot(0.35, 0.35) + 0.05, 6);
+      expect(side.ringEstimated).toBe(false);
+    }
+    expect(res.summary.severeCount).toBe(0);
+    expect(res.summary.warningCount).toBe(0);
+  });
+
+  it('pad diameter sets ring radius; no pad/antipad uses 0.4mm estimated', () => {
+    const withPad = analyze(fullGnd(), [
+      viaHop({ viaPadDiameterMm: 0.65, viaDrillDiameterMm: 0.3 }),
+    ]).hops[0];
+    // One reference side only in fullGnd (PWRL has no pour): info,
+    // but the judged side still reports its ring.
+    expect(withPad.viaSides?.[0].ringRadiusMm).toBeCloseTo(0.65 / 2 + 0.05, 9);
+    expect(withPad.viaSides?.[0].ringEstimated).toBe(false);
+
+    const bare = analyze(splitGeom(), [viaHop()]).hops[0];
+    expect(bare.viaSides?.[0].ringRadiusMm).toBeCloseTo(0.4, 9);
+    expect(bare.viaSides?.[0].ringEstimated).toBe(true);
+    expect(bare.estimated).toBe(true);
+    expect(bare.estimatedReasons.join(' ')).toMatch(/ring radius estimated/);
+  });
+
+  it('genuine split warns for signal; void severe; clock/diff unchanged', () => {
+    // Split edge 0.2 mm past the via centre: 11/16 ring samples per
+    // side covered (68.8%) — warning, not severe.
+    const offsetSplit = geom({
+      polygons: [
+        rect('GNDL', 'GND', -5, -5, 5.2, 5),
+        rect('PWRL', 'GND', -5, -5, 5.2, 5),
+      ],
+    });
+    for (const net of ['SIG', 'CLK_100M', 'USB_P']) {
+      const h = analyze(offsetSplit, [viaHop()], net).hops[0];
+      expect(h.powerRailVia).toBe(false);
+      expect(h.coveragePct).toBeCloseTo(68.75, 6);
+      expect(h.severity).toBe('warning');
+    }
+    // Via centred exactly on the split edge: 7/16 per side (43.8%)
+    // is severe for a signal via.
+    const edge = analyze(splitGeom(), [viaHop()], 'SIG').hops[0];
+    expect(edge.coveragePct).toBeCloseTo(43.75, 6);
+    expect(edge.severity).toBe('severe');
+    const voidGeom = geom({
+      polygons: [
+        rect('GNDL', 'GND', -5, -5, 0, 5),
+        rect('PWRL', 'GND', -5, -5, 0, 5),
+      ],
+    });
+    const severe = analyze(voidGeom, [viaHop()], 'SIG');
+    expect(severe.hops[0].coveragePct).toBe(0);
+    expect(severe.hops[0].severity).toBe('severe');
+    expect(severe.summary.severeCount).toBe(1);
+  });
+
+  it('power-rail via gap is info, excluded from counts and tint', () => {
+    for (const net of ['1.8V', '+3V3', 'VCC']) {
+      const res = analyze(splitGeom(), [viaHop()], net);
+      const h = res.hops[0];
+      expect(h.powerRailVia).toBe(true);
+      expect(h.severity).toBe('info');
+      expect(h.coveragePct).toBeLessThan(90);
+      expect(h.diagnostics.join(' ')).toContain('power-rail via');
+      expect(res.summary.warningCount).toBe(0);
+      expect(res.summary.severeCount).toBe(0);
+      expect(res.summary.infoCount).toBe(1);
+      expect(res.summary.worstSeverity).toBe('info');
+    }
+    // GND via against a split +3V3 reference is likewise info
+    // (GND reference itself is self-excluded, tested elsewhere).
+    const gndVia = analyze(geom({
+      polygons: [
+        rect('GNDL', '+3V3', -5, -5, 5, 5),
+        rect('PWRL', '+3V3', -5, -5, 5, 5),
+      ],
+    }), [viaHop()], 'GND').hops[0];
+    expect(gndVia.powerRailVia).toBe(true);
+    expect(gndVia.severity).toBe('info');
+    // Route wiring: one info note, no tint, not counted.
+    const net = '1.8V';
+    const copper: PinToPinMetrics = {
+      found: true, netName: net,
+      from: { componentRef: 'Q8', pin: '1' },
+      to: { componentRef: 'L1', pin: '1' },
+      metric: 'length', lengthMm: 1.6, delayPs: 10, resistanceOhm: 0.01,
+      hops: [viaHop()], confidence: 'exact', estimated: false,
+      diagnostics: [],
+      returnPath: analyze(splitGeom(), [viaHop()], net),
+    };
+    const warnings = returnPathWarnings(copper);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].severity).toBe('info');
+    expect(warnings[0].message).toContain('power-rail via');
+    const graph = buildConnectivity({
+      nets: [{ id: `net/${net}`, name: net, pinCount: 2 }],
+      pins: [
+        {
+          id: 'pin/Q8.1', number: '1', name: '', componentId: 'comp/Q8',
+          refDes: 'Q8', netId: `net/${net}`, netName: net,
+        },
+        {
+          id: 'pin/L1.1', number: '1', name: '', componentId: 'comp/L1',
+          refDes: 'L1', netId: `net/${net}`, netName: net,
+        },
+      ],
+      bomRows: [], ipcGeometry: null, rawXml: null,
+    });
+    const leg = buildLogicalRouteOverlay(
+      graph, findPath(graph, 'Q8.1', 'L1.1'),
+      new Map([[routeOverlayNetEdgeKey(net, 'Q8.1', 'L1.1'), copper]]),
+    ).legs.find((l) => l.netName === net)!;
+    expect(leg.tintOverride).toBeNull();
+    expect(leg.segments[0].tintOverride).toBeNull();
+    expect(leg.metrics?.returnPath?.warningCount).toBe(0);
+    expect(leg.metrics?.returnPath?.severeCount).toBe(0);
+    expect(leg.metrics?.returnPath?.infoCount).toBe(1);
+    expect(leg.metrics?.returnPath?.worstSeverity).toBe('info');
+  });
+
+  it('reference transition unchanged for power-rail via', () => {
+    const g = geom({
+      polygons: [
+        rect('GNDL', 'GND', -5, -5, 15, 5),
+        rect('PWRL', '+3V3', -5, -5, 15, 5),
+      ],
+    });
+    const h = analyze(g, [viaHop()], '1.8V').hops[0];
+    expect(h.powerRailVia).toBe(true);
+    expect(h.coveragePct).toBe(100);
+    expect(h.referenceTransition?.changed).toBe(true);
+    expect(h.severity).toBe('warning');
+  });
+
+  it('via ring fields serialize and scrub clean (redaction audit)', () => {
+    const REF_NET = 'GND_SECRET_REF';
+    const REF_LAYER = 'REF_LAYER_SECRET';
+    const g = geom({
+      conductorLayers: ['TOP', REF_LAYER, 'BOTTOM'],
+      polygons: [rect(REF_LAYER, REF_NET, -5, -5, 5, 5)],
+    });
+    const su = stackup([
+      ['TOP', 'SIGNAL'], [REF_LAYER, 'GROUND'], ['BOTTOM', 'SIGNAL'],
+    ]);
+    const hops = [viaHop({
+      viaPadDiameterMm: 0.65,
+      pourPolygon: {
+        outer: [
+          { x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 30 }, { x: 0, y: 30 },
+        ],
+        cutouts: [], layerName: REF_LAYER, netName: 'SIG_SECRET',
+        stepInstance: 'STEP_SECRET', areaMm2: 1200,
+        bboxMm: { minX: 0, minY: 0, maxX: 40, maxY: 30 },
+        truncated: false,
+      },
+    })];
+    const copper: PinToPinMetrics = {
+      found: true, netName: 'SIG_SECRET',
+      from: { componentRef: 'U1', pin: '1' },
+      to: { componentRef: 'U2', pin: '1' },
+      metric: 'length', lengthMm: 1.6, delayPs: 10, resistanceOhm: 0.01,
+      hops, confidence: 'exact', estimated: false, diagnostics: [],
+      returnPath: analyzeReturnPath(
+        hops, 'SIG_SECRET', buildReferencePourIndex(g, su),
+      ),
+    };
+    const result: SignalAnalysisResult = {
+      nets: [{
+        netId: 'net/SIG_SECRET', netName: 'SIG_SECRET', pinCount: 2,
+        segmentCount: 1, totalLengthMm: 10, avgWidthMm: 0.2,
+        minWidthMm: 0.2, viaCount: 1, dcResistanceOhm: 0.01,
+        propDelayPs: 60, perLayer: [], isEstimated: false,
+      }],
+      diffPairs: [], planeCrossings: [], totalTraceLengthMm: 10,
+      totalVias: 1, isEstimated: false, source: 'ipc-total-copper',
+    };
+    const query = {
+      path: copper,
+      timing: {
+        tier: 'small' as const, segmentCount: 1, budgetMs: 5,
+        buildMs: 1, queryMs: 1, cacheHit: false,
+      },
+    };
+    const json = serializeSignalReportJson(result, { pinPath: query });
+    expect(json).toContain('"viaSides"');
+    expect(json).toContain('"coveredSamples"');
+    expect(json).toContain('"ringRadiusMm"');
+    expect(json).toContain('"powerRailVia"');
+    expect(json).toContain('"planeHop"');
+    expect(json).toContain(REF_NET);
+    expect(json).toContain('STEP_SECRET');
+    // Polygon coordinates are never serialized.
+    expect(json).not.toContain('"outer"');
+    const csv = serializeSignalReportCsvExtended(result, { pinPath: query });
+    const summary = serializePinPathSummary(query, 10);
+    for (const [text, format] of [
+      [json, 'json'], [csv, 'csv'], [summary, 'txt'],
+    ] as const) {
+      const prepared = prepareTextExport({
+        format, label: 'via-ring-test',
+        policy: {
+          redacted: true, classification: '',
+          forbiddenTokens: [
+            'SIG_SECRET', REF_NET, REF_LAYER, 'STEP_SECRET', 'U1', 'U2',
+          ],
+        },
+        boardIdentity: { boardName: 'SECRET_BOARD', sourceSha256: null },
+      }, text);
+      if (!prepared.ok) throw new Error(prepared.reason);
+      expect(prepared.content).not.toContain('SIG_SECRET');
+      expect(prepared.content).not.toContain(REF_NET);
+      expect(prepared.content).not.toContain(REF_LAYER);
+      expect(prepared.content).not.toContain('STEP_SECRET');
+    }
+  });
+});

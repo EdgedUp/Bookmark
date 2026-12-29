@@ -32,6 +32,7 @@ import {
   serializeSignalReportJson,
 } from './signalExport';
 import { formatReferenceSides } from './returnPath';
+import { PLANE_HOP_LEGEND_LABEL } from './planeFill';
 import { useViewerStore } from '../../state/viewerStore';
 import {
   buildCopperPathOverlayData, copperPathLayerColor,
@@ -1369,6 +1370,15 @@ export function SignalPathPanel({
                         {layer}
                       </span>
                     ))}
+                    {pinPath.hops.some((h) => h.pourPolygon) && (
+                      <span className="inline-flex items-center gap-0.5">
+                        <span
+                          className="inline-block h-2 w-3 rounded-sm bg-cyan-400/25"
+                          aria-hidden="true"
+                        />
+                        {PLANE_HOP_LEGEND_LABEL}
+                      </span>
+                    )}
                     <span>hover a hop to highlight</span>
                   </span>
                 )}

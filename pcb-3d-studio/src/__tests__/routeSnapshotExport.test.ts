@@ -645,10 +645,13 @@ describe('legend strip capping', () => {
     expect(wide.visibleSteps).toHaveLength(8);
     expect(wide.moreText).toBe('+12 more — full list in MD/PDF');
     expect(wide.legendItems.map((i) => i.key))
-      .toEqual(['copper', 'pour', 'fallback', 'component', 'warning']);
+      .toEqual(['copper', 'pour', 'plane', 'fallback', 'component', 'warning']);
+    expect(wide.legendItems.find((i) => i.key === 'plane')?.label)
+      .toBe('plane hop — distributed copper, no single path');
     const narrow = planRouteSnapshotLegend(model(legs), 800);
     expect(narrow.fontPx).toBeLessThan(wide.fontPx);
-    expect(wide.legendRows).toBe(1);
+    // Long plane-hop legend label wraps the strip to two rows.
+    expect(wide.legendRows).toBe(2);
     expect(planRouteSnapshotLegend(model(legs), 420).legendRows).toBeGreaterThan(1);
     expect(narrow.footerHeightPx).toBeGreaterThan(0);
   });
@@ -816,5 +819,43 @@ describe('routeSnapshotCanvas capture behavior', () => {
     await captureRouteSnapshotView(viewer, simpleModel(), { background: '#f1f5f9' });
     expect(light.drawnTexts.length).toBeGreaterThan(0);
     expect(light.drawnTexts.every((t) => t.fillStyle === '#0f172a')).toBe(true);
+  });
+});
+
+describe('power-rail via info consistency', () => {
+  it('info note excluded from warning counts; plane legend present', () => {
+    const infoWarning = {
+      kind: 'return-path-gap' as const,
+      subject: '1.8V',
+      severity: 'info' as const,
+      message: 'power-rail via on 1.8V hop 1 (via TOP); '
+        + 'reference coverage 56.3%; info only',
+    };
+    const m = model([
+      leg({
+        legId: 'rail', netName: '1.8V', warnings: [infoWarning],
+        metrics: {
+          ...metrics(10, 60, 0.01),
+          returnPath: {
+            worstSeverity: 'info', minCoveragePct: 56.3,
+            totalUncoveredMm: 0, worstGapMm: 0,
+            warningCount: 0, severeCount: 0, infoCount: 1,
+            crossesSplitCount: 0, referenceTransitionCount: 0,
+            estimated: true, diagnostics: [],
+          },
+        },
+      }),
+    ]);
+    expect(m.warningCount).toBe(0);
+    expect(m.warningLegCount).toBe(0);
+    const md = serializeRouteSnapshotMarkdown(m, { includeImages: false });
+    expect(md).toContain('Warnings: 0');
+    expect(md).toContain('1 info note(s)');
+    expect(md).toContain('power-rail via');
+    expect(md).toContain(
+      'plane hop — distributed copper, no single path',
+    );
+    const deckJson = JSON.stringify(buildRouteSnapshotPdfDeck(m, null));
+    expect(deckJson).toContain('[info] return-path-gap');
   });
 });

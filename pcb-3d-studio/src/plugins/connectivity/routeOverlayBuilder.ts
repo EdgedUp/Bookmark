@@ -20,7 +20,9 @@
 import type { ConnectivityGraph } from './connectivity';
 import type { PathResult } from './connectivityPaths';
 import type { PowerTreeEdge, PowerTreeResult } from './powerTree';
-import type { CopperPathHop, PinToPinMetrics } from '../signals/copperPathGraph';
+import type {
+  CopperPathHop, CopperPourPolygon, PinToPinMetrics,
+} from '../signals/copperPathGraph';
 
 /* ------------------------------------------------------------------ types */
 
@@ -129,6 +131,13 @@ export interface RouteOverlaySegment {
   lengthMm: number | null;
   widthMm: number | null;
   viaPour: boolean;
+  /**
+   * Plane-sized pour segments only: bounded connected-pour polygon
+   * for the plane-hop fill (shared by reference across segments in
+   * the same pour). Optional/backwards-compatible; absent segments
+   * keep the capped dashed ribbon. Visual only.
+   */
+  pourPolygon?: CopperPourPolygon | null;
 }
 
 /** Resolved pin-to-pin electrical metrics for one net leg. Present only
@@ -146,6 +155,8 @@ export interface RouteOverlayReturnPathSummary {
   worstGapMm: number;
   warningCount: number;
   severeCount: number;
+  /** Info hops (incl. power-rail via gaps); never in warning counts. */
+  infoCount?: number;
   crossesSplitCount: number;
   referenceTransitionCount: number;
   estimated: boolean;
@@ -356,10 +367,13 @@ interface NetSegmentSpec {
 }
 
 /** Return-path warnings for one resolved leg, worst hops first (capped).
- *  Exhaustive over severity: only warning/severe hops (coverage, gap, or
- *  reference-transition breaches) become route warnings; info/ok/na
- *  never do. Messages carry reference net/layer for the unredacted
- *  reader and are scrubbed downstream in redacted exports. */
+ *  Exhaustive over severity: warning/severe hops (coverage, gap, or
+ *  reference-transition breaches) become counted route warnings;
+ *  a power-rail via ring gap (severity info, powerRailVia) becomes ONE
+ *  representative info note per leg — excluded from warning counts
+ *  and tint by severity. Other info/ok/na hops never surface.
+ *  Messages carry reference net/layer for the unredacted reader and
+ *  are scrubbed downstream in redacted exports. */
 function returnPathHopWarnings(
   copper: PinToPinMetrics,
 ): Array<{ hopIndex: number; warning: RouteOverlayWarning }> {
@@ -375,14 +389,25 @@ function returnPathHopWarnings(
       default: return 0;
     }
   };
-  return rp.hops
+  const isPowerRailInfo = (h: (typeof rp.hops)[number]): boolean =>
+    h.severity === 'info' && h.powerRailVia === true
+    && h.coveragePct !== null && h.coveragePct < 90
+    && !h.referenceTransition?.changed;
+  const counted = rp.hops
     .filter((h) => h.severity === 'warning' || h.severity === 'severe')
     .sort((a, b) => rank(b.severity) - rank(a.severity)
       || (a.coveragePct ?? Infinity) - (b.coveragePct ?? Infinity))
-    .slice(0, 3)
+    .slice(0, 3);
+  const powerRailInfo = rp.hops.filter(isPowerRailInfo)
+    .sort((a, b) => (a.coveragePct ?? Infinity) - (b.coveragePct ?? Infinity))
+    .slice(0, 1);
+  return [...counted, ...powerRailInfo]
     .map((h) => {
+      const info = isPowerRailInfo(h);
       const parts: string[] = [
-        `Return-path ${h.severity} on ${copper.netName} hop ${h.hopIndex + 1} (${h.kind} ${h.layerName})`,
+        info
+          ? `power-rail via on ${copper.netName} hop ${h.hopIndex + 1} (${h.kind} ${h.layerName})`
+          : `Return-path ${h.severity} on ${copper.netName} hop ${h.hopIndex + 1} (${h.kind} ${h.layerName})`,
       ];
       if (h.coveragePct !== null) {
         parts.push(`reference coverage ${h.coveragePct.toFixed(1)}%`);
@@ -408,6 +433,7 @@ function returnPathHopWarnings(
           `reference ${h.referenceNet}${h.referenceLayer ? ` on ${h.referenceLayer}` : ''}`,
         );
       }
+      if (info) parts.push('info only; not counted as a signal return-path warning');
       if (h.estimated) parts.push('estimated');
       return {
         hopIndex: h.hopIndex,
@@ -415,6 +441,7 @@ function returnPathHopWarnings(
           kind: 'return-path-gap' as const,
           subject: copper.netName,
           message: `${parts.join('; ')}.`,
+          ...(info ? { severity: 'info' as const } : {}),
         },
       };
     });
@@ -467,6 +494,7 @@ function buildNetLeg(
         lengthMm: hop.lengthMm,
         widthMm: hop.widthMm,
         viaPour: hop.viaPour,
+        ...(hop.pourPolygon ? { pourPolygon: hop.pourPolygon } : {}),
       });
     });
   } else {
@@ -523,14 +551,16 @@ function buildNetLeg(
     });
   }
 
+  // Info notes (open-rail, power-rail via) never tint.
   const tintOverride = warnings.some(
-    (w) => w.kind === 'shortcut-net' || w.kind === 'capacitor-component'
-      || w.kind === 'return-path-gap',
+    (w) => isCountedRouteWarning(w)
+      && (w.kind === 'shortcut-net' || w.kind === 'capacitor-component'
+        || w.kind === 'return-path-gap'),
   ) ? 'warning' as const : null;
   if (tintOverride) {
     for (const seg of segments) {
-      if (seg.warnings.length > 0
-        || warnings.some((w) => w.severity !== 'info'
+      if (seg.warnings.some(isCountedRouteWarning)
+        || warnings.some((w) => isCountedRouteWarning(w)
           && w.kind !== 'return-path-gap')) {
         seg.tintOverride = tintOverride;
       }
@@ -562,6 +592,7 @@ function buildNetLeg(
             worstGapMm: copper.returnPath.summary.worstGapMm,
             warningCount: copper.returnPath.summary.warningCount,
             severeCount: copper.returnPath.summary.severeCount,
+            infoCount: copper.returnPath.summary.infoCount,
             crossesSplitCount: copper.returnPath.summary.crossesSplitCount,
             referenceTransitionCount:
               copper.returnPath.summary.referenceTransitionCount,

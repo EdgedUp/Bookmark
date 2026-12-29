@@ -33,6 +33,7 @@ import {
   type RouteOverlayWarning,
 } from './routeOverlayBuilder';
 import type { RouteOverlayOutcome } from './routeOverlayOrchestration';
+import { PLANE_HOP_LEGEND_LABEL } from '../signals/planeFill';
 
 export type RouteSnapshotSelectionKind = 'logical' | 'power-tree' | 'power-edge';
 
@@ -299,6 +300,7 @@ function totalsSummary(model: RouteSnapshotModel): string {
 const LEGEND_ITEMS: Array<{ key: string; label: string; color: string }> = [
   { key: 'copper', label: 'copper (start → end)', color: '#38bdf8' },
   { key: 'pour', label: 'pour hop', color: '#22d3ee' },
+  { key: 'plane', label: PLANE_HOP_LEGEND_LABEL, color: '#22d3ee' },
   { key: 'fallback', label: 'estimated chord', color: '#94a3b8' },
   { key: 'component', label: 'component hop (assumed)', color: '#a78bfa' },
   { key: 'warning', label: 'shortcut / capacitor warning', color: '#facc15' },

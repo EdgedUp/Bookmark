@@ -1310,3 +1310,235 @@ describe('slender pour visuals / open-rail marker / hidden-layer ghost', () => {
     expect(signal).toBeNull();
   });
 });
+
+describe('plane-hop fill (distributed copper, no single path)', () => {
+  const planePoly = (
+    x1: number, y1: number, x2: number, y2: number,
+    extra: Partial<import('../plugins/signals/planeFill').CopperPourPolygon> = {},
+  ): import('../plugins/signals/planeFill').CopperPourPolygon => ({
+    outer: [
+      { x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 },
+    ],
+    cutouts: [],
+    layerName: 'In1.Cu',
+    netName: '1.8V',
+    areaMm2: Math.abs(x2 - x1) * Math.abs(y2 - y1),
+    bboxMm: {
+      minX: Math.min(x1, x2), minY: Math.min(y1, y2),
+      maxX: Math.max(x1, x2), maxY: Math.max(y1, y2),
+    },
+    truncated: false,
+    ...extra,
+  });
+  const planeSeg = (
+    poly: import('../plugins/signals/planeFill').CopperPourPolygon,
+    partial: Partial<RouteOverlaySegment> = {},
+  ) => seg({
+    kind: 'pour', viaPour: true, layerName: 'In1.Cu', widthMm: 20,
+    from: { x: 5, y: 5 }, to: { x: 35, y: 25 }, lengthMm: 36,
+    pourPolygon: poly, ...partial,
+  });
+
+  it('plane fill: translucent material, zero ribbon/chevron, rings, pick', () => {
+    const poly = planePoly(0, 0, 40, 30, {
+      cutouts: [[
+        { x: 18, y: 13 }, { x: 22, y: 13 }, { x: 22, y: 17 }, { x: 18, y: 17 },
+      ]],
+      areaMm2: 40 * 30 - 16,
+    });
+    const mesh = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({ legId: 'plane', segments: [planeSeg(poly)] }),
+    ]))!, opts)!;
+    expect(mesh).not.toBeNull();
+    // Separate translucent fill material group, depthWrite off.
+    expect(Array.isArray(mesh.material)).toBe(true);
+    const mats = mesh.material as import('three').MeshBasicMaterial[];
+    expect(mats).toHaveLength(2);
+    expect(mats[1].opacity).toBeCloseTo(0.25);
+    expect(mats[1].depthWrite).toBe(false);
+    expect(mats[1].transparent).toBe(true);
+    expect(mesh.geometry.groups).toHaveLength(2);
+    // Zero ribbon/chevron: every vertex is a polygon corner/cutout
+    // vertex or within ring radius of the entry/exit attachments.
+    const corners = [...poly.outer, ...poly.cutouts[0]];
+    const pos = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) * 1000;
+      const y = -pos.getZ(i) * 1000;
+      const nearCorner = corners.some(
+        (c) => Math.hypot(c.x - x, c.y - y) < 1e-3,
+      );
+      const nearRing = Math.hypot(x - 5, y - 5) <= 0.43
+        || Math.hypot(x - 35, y - 25) <= 0.43;
+      expect(nearCorner || nearRing).toBe(true);
+      // Actual inner-layer Z (mid-plane + lift), not top/bottom.
+      expect(Math.abs(pos.getY(i) * 1000)).toBeLessThan(0.2);
+    }
+    // Pick segments are entry/exit points only — no chord centreline.
+    const picks = copperPathOverlayPickSegments(mesh);
+    expect(picks.length).toBeGreaterThanOrEqual(2);
+    for (const p of picks) expect(p.from).toEqual(p.to);
+    // Exact raycast pick in the middle of the fill (off the chord).
+    const camera = new PerspectiveCamera(35, 1, 1e-4, 10);
+    camera.up.set(0, 1, 0);
+    camera.position.set(0.02, 0.08, 0.01);
+    camera.lookAt(0.02, 0, -0.015);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    const v = new Vector3(0.01, 0, -0.025).project(camera);
+    expect(pickCopperPathOverlay(mesh, camera, v.x, v.y))
+      .toEqual({ legId: 'plane', hopIndex: 0 });
+    // Hover brightens from baseColor; clearing restores exactly.
+    const base = Array.from(
+      mesh.geometry.getAttribute('color').array as Float32Array,
+    );
+    applyCopperPathOverlayHover(mesh, { legId: 'plane', hopIndex: 0 });
+    const hovered = Array.from(
+      mesh.geometry.getAttribute('color').array as Float32Array,
+    );
+    expect(Math.max(...hovered)).toBeGreaterThan(Math.max(...base));
+    applyCopperPathOverlayHover(mesh, null);
+    expect(Array.from(
+      mesh.geometry.getAttribute('color').array as Float32Array,
+    )).toEqual(base);
+    // X-ray/Occluded toggles both materials, geometry untouched.
+    applyCopperPathOverlayDepthMode(mesh, 'occluded');
+    expect(mats.every((m) => m.depthTest && !m.depthWrite)).toBe(true);
+    applyCopperPathOverlayDepthMode(mesh, 'xray');
+    expect(mats.every((m) => !m.depthTest && !m.depthWrite)).toBe(true);
+    disposeCopperPathOverlayMesh(mesh);
+  });
+
+  it('repeated hops in same pour fill once; hover any member highlights', async () => {
+    const { copperPathOverlayPlaneHopGroups } = await import(
+      '../plugins/signals/CopperPathOverlay'
+    );
+    const poly = planePoly(0, 0, 40, 30);
+    const mesh = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({
+        legId: 'snake',
+        segments: [
+          planeSeg(poly, { segmentIndex: 0, from: { x: 5, y: 5 }, to: { x: 15, y: 10 } }),
+          planeSeg(poly, { segmentIndex: 1, from: { x: 15, y: 10 }, to: { x: 25, y: 20 } }),
+          planeSeg(poly, { segmentIndex: 2, from: { x: 25, y: 20 }, to: { x: 35, y: 25 } }),
+        ],
+      }),
+    ]))!, opts)!;
+    const groups = copperPathOverlayPlaneHopGroups(mesh);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].members).toEqual([0, 1, 2]);
+    // One fill (4 outer vertices) + entry/exit rings only.
+    const pos = mesh.geometry.getAttribute('position');
+    let cornerVerts = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) * 1000;
+      const y = -pos.getZ(i) * 1000;
+      if (poly.outer.some((c) => Math.hypot(c.x - x, c.y - y) < 1e-3)) {
+        cornerVerts++;
+      }
+    }
+    expect(cornerVerts).toBe(4);
+    // Hovering the middle snake hop brightens the shared fill range.
+    const range = copperPathOverlayColorRanges(mesh)
+      .find((r) => r.hopIndex === 0)!;
+    const col = mesh.geometry.getAttribute('color');
+    const before = col.getX(range.start);
+    applyCopperPathOverlayHover(mesh, { legId: 'snake', hopIndex: 1 });
+    expect(col.getX(range.start)).toBeGreaterThan(before);
+    disposeCopperPathOverlayMesh(mesh);
+  });
+
+  it('narrow long pour stays capped dashed ribbon (area alone insufficient)', () => {
+    // 100 x 2 mm: area 200 mm² clears the area threshold, min bbox
+    // dimension 2 mm does not — ribbon, single material, chord pick.
+    const poly = planePoly(0, -1, 100, 1);
+    const mesh = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({
+        legId: 'narrow',
+        segments: [planeSeg(poly, {
+          from: { x: 0, y: 0 }, to: { x: 100, y: 0 }, lengthMm: 100,
+        })],
+      }),
+    ]))!, opts)!;
+    expect(Array.isArray(mesh.material)).toBe(false);
+    const picks = copperPathOverlayPickSegments(mesh);
+    expect(picks.some((p) => p.from[0] !== p.to[0])).toBe(true);
+    // Ribbon stays slender despite widthMm=20 electrical width.
+    const pos = mesh.geometry.getAttribute('position');
+    let maxAbsZMm = 0;
+    for (let i = 0; i < pos.count; i++) {
+      maxAbsZMm = Math.max(maxAbsZMm, Math.abs(pos.getZ(i) * 1000));
+    }
+    expect(maxAbsZMm).toBeLessThanOrEqual(0.6);
+    disposeCopperPathOverlayMesh(mesh);
+  });
+
+  it('hidden inner plane ghosts at actual Z (route + signal), pickable', () => {
+    const hiddenOpts = {
+      ...opts,
+      viewerLayers: [
+        { id: 'f.cu', name: 'F.Cu', visible: true },
+        { id: 'in1.cu', name: 'In1.Cu', visible: false },
+        { id: 'b.cu', name: 'B.Cu', visible: true },
+      ],
+    };
+    const poly = planePoly(0, 0, 40, 30);
+    const routeMesh = buildCopperPathOverlayMesh(
+      buildRouteOverlayData(result([
+        leg({ legId: 'plane', segments: [planeSeg(poly)] }),
+      ]))!,
+      hiddenOpts,
+    )!;
+    const range = copperPathOverlayColorRanges(routeMesh)
+      .find((r) => r.hopIndex === 0)!;
+    const ghost = ghostedRouteColor(new ThreeColor('#22d3ee'));
+    expect(range.baseColor[0]).toBeCloseTo(ghost.r, 5);
+    expect(range.baseColor[1]).toBeCloseTo(ghost.g, 5);
+    expect(copperPathOverlayPickSegments(routeMesh).length)
+      .toBeGreaterThanOrEqual(2);
+    disposeCopperPathOverlayMesh(routeMesh);
+
+    // Signal plane hop on a hidden layer ghosts instead of skipping.
+    const signalMesh = buildCopperPathOverlayMesh(
+      buildCopperPathOverlayData([{
+        id: 'pin', label: '1.8V', colorMode: 'layer', color: '#22d3ee',
+        path: path('1.8V', [hop({
+          kind: 'pour', viaPour: true, layerName: 'In1.Cu',
+          from: { x: 5, y: 5 }, to: { x: 35, y: 25 },
+          lengthMm: 36, widthMm: 20, pourPolygon: poly,
+        })]),
+      }])!,
+      hiddenOpts,
+    )!;
+    expect(signalMesh).not.toBeNull();
+    expect(Array.isArray(signalMesh.material)).toBe(true);
+    const sRange = copperPathOverlayColorRanges(signalMesh)
+      .find((r) => r.hopIndex === 0)!;
+    const layerGhost = ghostedRouteColor(
+      new ThreeColor(copperPathLayerColor('In1.Cu', opts.conductorLayers)),
+    );
+    expect(sRange.baseColor[0]).toBeCloseTo(layerGhost.r, 5);
+    disposeCopperPathOverlayMesh(signalMesh);
+  });
+
+  it('vertex cap enforced at overlay with diagnostic', async () => {
+    const { copperPathOverlayPlaneFillDiagnostics } = await import(
+      '../plugins/signals/CopperPathOverlay'
+    );
+    const many = Array.from({ length: 6000 }, (_, i) => {
+      const a = (i / 6000) * Math.PI * 2;
+      return { x: 20 + Math.cos(a) * 20, y: 15 + Math.sin(a) * 15 };
+    });
+    const poly = planePoly(0, 0, 40, 30, { outer: many });
+    const mesh = buildCopperPathOverlayMesh(buildRouteOverlayData(result([
+      leg({ legId: 'big', segments: [planeSeg(poly)] }),
+    ]))!, opts)!;
+    const range = copperPathOverlayColorRanges(mesh)
+      .find((r) => r.hopIndex === 0)!;
+    // Fill vertices capped (plus entry/exit ring vertices).
+    expect(range.count).toBeLessThanOrEqual(4096 + 200);
+    expect(copperPathOverlayPlaneFillDiagnostics(mesh).join(' '))
+      .toMatch(/truncated/);
+    disposeCopperPathOverlayMesh(mesh);
+  });
+});
