@@ -171,6 +171,20 @@ export function effectiveRemovedIds(
   return out;
 }
 
+/**
+ * True when a part is hidden solely by Rework DNP sync (in the
+ * effective set but not manually removed). Context menus must not
+ * offer a manual remove toggle for such parts — clicking it would
+ * add a manual removal that survives turning sync OFF.
+ */
+export function isReworkSyncOnlyRemoved(
+  id: string,
+  manualRemovedIds: ReadonlySet<string>,
+  effectiveIds: ReadonlySet<string>,
+): boolean {
+  return effectiveIds.has(id) && !manualRemovedIds.has(id);
+}
+
 /** Session-only sync toggle, scoped to one board identity. */
 export interface ReworkDnpSyncState {
   boardKey: string;

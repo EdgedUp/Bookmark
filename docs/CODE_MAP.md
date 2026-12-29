@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3664 lines)
-- L253:App
+### pcb-3d-studio/src/App.tsx (3671 lines)
+- L254:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -641,8 +641,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L56:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (411 lines)
-- L78:ComponentContextMenu
+### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (420 lines)
+- L80:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (559 lines)
@@ -774,9 +774,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L416:isChipPassivePackage, L441:resolveWireSpec, L491:buildReworkRoute, L642:buildReworkFilletedCenterline, L714:computeEffectiveBendRadii, L726:autoFixModBendRadius, L756:checkNetBridgeWarning
 - L783:unresolvedReworkTargets, L797:visibleReworkMods, L801:reworkTravelerBlockers, L815:validateBusReworkPairs, L827:evaluateReworkCompliance, L1194:validateReworkModsArray, L1288:loadReworkMods
 - L1296:saveReworkMods, L1301:exportReworkMarkdown, L1365:exportReworkCsv, L1402:isModPlaced, L1414:isExactPadOrViaTarget, L1431:formatReworkTarget, L1444:createDefaultReworkMod
-### pcb-3d-studio/src/plugins/rework/reworkDnpSync.ts (198 lines)
+### pcb-3d-studio/src/plugins/rework/reworkDnpSync.ts (212 lines)
 - L31:isActiveRemoveComponentMod, L36:removeComponentModRefDes, L57:resolveRemoveComponentModId, L75:reworkDnpComponentIds, L87:findActiveRemoveComponentMod, L131:promoteToReworkDnp, L163:effectiveRemovedIds
-- L180:emptyReworkDnpSync, L185:reworkDnpSyncForBoard, L192:isReworkDnpSyncOn
+- L180:isReworkSyncOnlyRemoved, L194:emptyReworkDnpSync, L199:reworkDnpSyncForBoard, L206:isReworkDnpSyncOn
 ### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (419 lines)
 - L40:ReworkExportTab
 ### pcb-3d-studio/src/plugins/rework/reworkHistory.ts (88 lines)
@@ -2169,22 +2169,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L647: hidden unresolved mods do not block; visible unresolved do; mixed blocks only…
 - L658: traveler exports exclude hidden mods entirely
 - L681: all-hidden traveler is empty, not blocked
-### pcb-3d-studio/src/__tests__/reworkDnpSync.test.ts (293 lines, 15 cases)
-- L45: promote to Rework DNP
-- L46: creates a valid remove-component mod matching remove-part fields
-- L75: manual removal and undo stack are untouched by promotion
-- L92: dedupes active mods by component id and by refDes
-- L116: hidden or non-remove mods neither dedupe nor depopulate
-- L131: resolves ids via target, refDes label, and pin label; junk is null
-- L148: DNP sync toggle + effective set
-- L152: defaults OFF; OFF is manual-only, ON is the union
-- L161: OFF restores rework-only parts; manual stays
-- L169: overlap: both sources must clear, in both directions
-- L189: board swap resets toggle OFF with no stale ids
-- L202: effective set drives path/power/banners
-- L227: pathfinding banned only while sync ON
-- L238: power tree terminator + WHAT-IF note only while sync ON
-- L255: BOM + route snapshot banners carry the synced removal, redacted
+### pcb-3d-studio/src/__tests__/reworkDnpSync.test.ts (306 lines, 16 cases)
+- L46: promote to Rework DNP
+- L47: creates a valid remove-component mod matching remove-part fields
+- L76: manual removal and undo stack are untouched by promotion
+- L93: dedupes active mods by component id and by refDes
+- L117: hidden or non-remove mods neither dedupe nor depopulate
+- L132: resolves ids via target, refDes label, and pin label; junk is null
+- L149: DNP sync toggle + effective set
+- L153: defaults OFF; OFF is manual-only, ON is the union
+- L162: OFF restores rework-only parts; manual stays
+- L170: overlap: both sources must clear, in both directions
+- L190: sync-only detection drives context menu (no manual toggle)
+- L202: board swap resets toggle OFF with no stale ids
+- L215: effective set drives path/power/banners
+- L240: pathfinding banned only while sync ON
+- L251: power tree terminator + WHAT-IF note only while sync ON
+- L268: BOM + route snapshot banners carry the synced removal, redacted
 ### pcb-3d-studio/src/__tests__/reworkRouterCamera.test.ts (189 lines, 13 cases)
 - L22: reworkRouterCamera
 - L23: zoom-to-cursor keeps the anchor mm point invariant on screen (non-square view…

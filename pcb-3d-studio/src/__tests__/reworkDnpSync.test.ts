@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { BomRow, NetSummary, PinSummary } from '../core/pluginTypes';
 import {
   effectiveRemovedIds, emptyReworkDnpSync, findActiveRemoveComponentMod,
-  isActiveRemoveComponentMod, isReworkDnpSyncOn, promoteToReworkDnp,
+  isActiveRemoveComponentMod, isReworkDnpSyncOn, isReworkSyncOnlyRemoved,
+  promoteToReworkDnp,
   removeComponentModRefDes, resolveRemoveComponentModId,
   reworkDnpComponentIds, reworkDnpSyncForBoard,
 } from '../plugins/rework/reworkDnpSync';
@@ -184,6 +185,18 @@ describe('DNP sync toggle + effective set', () => {
     expect(effectiveRemovedIds(
       new Set(state.removedIds), new Set(['comp/Q8']), true,
     ).has('comp/Q8')).toBe(true);
+  });
+
+  it('sync-only detection drives context menu (no manual toggle)', () => {
+    const on = effectiveRemovedIds(manual, rework, true);
+    // Q8 hidden solely via sync; C1 manual (+rework overlap).
+    expect(isReworkSyncOnlyRemoved('comp/Q8', manual, on)).toBe(true);
+    expect(isReworkSyncOnlyRemoved('comp/C1', manual, on)).toBe(false);
+    expect(isReworkSyncOnlyRemoved('comp/U9', manual, on)).toBe(false);
+    // Sync OFF: Q8 no longer effective, manual C1 unchanged.
+    const off = effectiveRemovedIds(manual, rework, false);
+    expect(isReworkSyncOnlyRemoved('comp/Q8', manual, off)).toBe(false);
+    expect(isReworkSyncOnlyRemoved('comp/C1', manual, off)).toBe(false);
   });
 
   it('board swap resets toggle OFF with no stale ids', () => {

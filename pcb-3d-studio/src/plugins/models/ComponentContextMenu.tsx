@@ -64,6 +64,8 @@ interface Props {
   onReworkAction?: (action: ReworkContextAction, targetIdOverride?: string) => void;
   /** Virtual depopulate (what-if) state for this component. */
   isVirtuallyRemoved?: boolean;
+  /** Hidden solely via Rework DNP sync; no manual toggle offered. */
+  reworkSyncOnly?: boolean;
   onToggleVirtualDepop?: () => void;
 }
 
@@ -151,7 +153,14 @@ export function ComponentContextMenu(p: Props) {
       <button type="button" className={item} onClick={() => { p.onFocus(); p.onClose(); }}>
         Focus / frame component
       </button>
-      {p.onToggleVirtualDepop && (
+      {p.reworkSyncOnly ? (
+        <div
+          className="px-3 py-1.5 text-xs text-amber-300"
+          data-testid="ctx-rework-sync-only"
+        >
+          Removed via Rework DNP sync (turn off in Rework)
+        </div>
+      ) : p.onToggleVirtualDepop && (
         <button
           type="button"
           className={`${item} ${p.isVirtuallyRemoved ? 'text-emerald-300' : 'text-rose-300'}`}

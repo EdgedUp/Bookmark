@@ -80,7 +80,8 @@ import {
 import { Rework3DOverlay } from './plugins/rework/Rework3DOverlay';
 import {
   emptyReworkDnpSync, findActiveRemoveComponentMod, isReworkDnpSyncOn,
-  promoteToReworkDnp, reworkDnpComponentIds, reworkDnpSyncForBoard,
+  isReworkSyncOnlyRemoved, promoteToReworkDnp, reworkDnpComponentIds,
+  reworkDnpSyncForBoard,
 } from './plugins/rework/reworkDnpSync';
 import {
   addBondPointSeededWithVerdict,
@@ -1015,7 +1016,10 @@ export default function App() {
       for (const id of ids) {
         if (byId.has(id)) continue;
         const row = useViewerStore.getState().bomRows.find((r) => r.id === id);
-        const box = resolveLiveBox(id);
+        // Geometry-index fallback: a mod added while sync is ON may
+        // already be hidden before its live box resolves.
+        const box = resolveLiveBox(id)
+          ?? useViewerStore.getState().geometryIndex?.getBox(id) ?? null;
         if (row && box) {
           byId.set(id, {
             componentId: id,
@@ -1796,6 +1800,9 @@ export default function App() {
                   (m.scope === 'package' && m.match === contextMenu.component.packageName))}
                 onClose={() => setContextMenu(null)}
                 isVirtuallyRemoved={depopRemovedIds.has(contextMenu.component.id)}
+                reworkSyncOnly={isReworkSyncOnlyRemoved(
+                  contextMenu.component.id, depopRemovedIds, effectiveRemovedIds,
+                )}
                 onToggleVirtualDepop={() => {
                   const comp = contextMenu.component;
                   const wasRemoved = depopRemovedIds.has(comp.id);
