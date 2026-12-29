@@ -12,6 +12,7 @@ import {
   planRouteSnapshotLegend, serializeRouteSnapshotMarkdown,
   type RouteSnapshotIdentity, type RouteSnapshotModel,
 } from '../plugins/connectivity/routeSnapshotExport';
+import { captureRouteSnapshotView } from '../plugins/connectivity/routeSnapshotCanvas';
 import { deckToPdf } from '../plugins/presentation/exporters';
 import {
   prepareBinaryExport, prepareTextExport,
@@ -581,5 +582,170 @@ describe('legend strip capping', () => {
     expect(wide.legendRows).toBe(1);
     expect(planRouteSnapshotLegend(model(legs), 420).legendRows).toBeGreaterThan(1);
     expect(narrow.footerHeightPx).toBeGreaterThan(0);
+  });
+});
+
+describe('power-edge parallelIndex totals and capped titles', () => {
+  it('power-edge with parallelIndex > 0 counts resolved legs in series totals', () => {
+    const m = model([
+      leg({ legId: 'e1', netName: 'VBUS', fromPin: 'J1.1', toPin: 'F1.1', parallelIndex: 1, metrics: metrics(10, 60, 0.01) }),
+      leg({ legId: 'e2', kind: 'component-hop', netName: null, refDes: 'F1', fromPin: 'F1.1', toPin: 'F1.2', parallelIndex: 1, estimated: true }),
+      leg({ legId: 'e3', netName: 'VCC', fromPin: 'F1.2', toPin: 'U1.1', parallelIndex: 1, metrics: metrics(5, 30, 0.005) }),
+    ], 'power-edge');
+    expect(m.totals.branching).toBe(false);
+    expect(m.totals.seriesLengthMm).toBeCloseTo(15);
+    expect(m.totals.seriesDelayPs).toBeCloseTo(90);
+    expect(m.totals.seriesResistanceOhm).toBeCloseTo(0.015);
+    expect(m.totals.partial).toBe(false);
+    expect(m.counts.branchLegCount).toBe(0);
+    expect(m.steps.map((s) => s.branch)).toEqual([false, false, false]);
+    expect(m.steps.map((s) => s.countedInTotals)).toEqual([true, false, true]);
+  });
+
+  it('caps long power-edge titles while keeping <= 6 chains intact', () => {
+    const six = outcome(Array.from({ length: 6 }, (_, i) => leg({
+      legId: `s${i}`, netName: `N${i}`,
+    })));
+    expect(deriveRouteSnapshotTitle('power-edge', six))
+      .toBe('N0 → N1 → N2 → N3 → N4 → N5');
+
+    const ten = outcome(Array.from({ length: 10 }, (_, i) => leg({
+      legId: `l${i}`, netName: `N${i}`,
+    })));
+    expect(deriveRouteSnapshotTitle('power-edge', ten))
+      .toBe('N0 → … → N9 (10 legs)');
+  });
+});
+
+describe('routeSnapshotCanvas capture behavior', () => {
+  const origImage = globalThis.Image;
+  const origDocument = globalThis.document;
+
+  function installDomStubs(opts: {
+    naturalWidth: number;
+    naturalHeight: number;
+    toBlobResult?: Blob | null;
+    pngDataUrl?: string;
+    jpegDataUrl?: string;
+  }) {
+    const drawnTexts: Array<{ text: string; fillStyle: string }> = [];
+    const createdCanvases: Array<{ width: number; height: number }> = [];
+    let currentFillStyle = '';
+
+    const ctx = {
+      get fillStyle() { return currentFillStyle; },
+      set fillStyle(v: string) { currentFillStyle = v; },
+      globalAlpha: 1,
+      textBaseline: 'alphabetic',
+      textAlign: 'left',
+      font: '',
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+      measureText: (t: string) => ({ width: t.length * 6 }),
+      fillText: vi.fn((text: string) => {
+        drawnTexts.push({ text, fillStyle: currentFillStyle });
+      }),
+    };
+
+    const pngUrl = opts.pngDataUrl
+      ?? `data:image/png;base64,${btoa(String.fromCharCode(137, 80, 78, 71, 9, 8))}`;
+    const jpegUrl = opts.jpegDataUrl ?? 'data:image/jpeg;base64,/9j/2Q==';
+
+    class FakeImage {
+      naturalWidth = opts.naturalWidth;
+      naturalHeight = opts.naturalHeight;
+      width = opts.naturalWidth;
+      height = opts.naturalHeight;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_v: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+
+    vi.stubGlobal('Image', FakeImage);
+    vi.stubGlobal('document', {
+      createElement: (tag: string) => {
+        if (tag !== 'canvas') throw new Error(`unexpected tag ${tag}`);
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ctx,
+          toBlob: (cb: (b: Blob | null) => void) => cb(opts.toBlobResult ?? null),
+          toDataURL: (mime: string) => (mime === 'image/jpeg' ? jpegUrl : pngUrl),
+        };
+        createdCanvases.push(canvas);
+        return canvas;
+      },
+    });
+    return { drawnTexts, createdCanvases, ctx };
+  }
+
+  afterEach(() => {
+    globalThis.Image = origImage;
+    globalThis.document = origDocument;
+  });
+
+  it('clamps capture scale to [0.25, 2], downscales oversized image, and falls back when toBlob returns null', async () => {
+    const stub = installDomStubs({
+      naturalWidth: 3840,
+      naturalHeight: 2160,
+      toBlobResult: null,
+    });
+    const scales: number[] = [];
+    const m = simpleModel();
+
+    const smallViewer = {
+      loaded: true,
+      clientWidth: 200,
+      clientHeight: 100,
+      capturePng: (o: { scale?: number; includeOverlays?: boolean; transparent?: boolean }) => {
+        expect(o.includeOverlays).toBe(true);
+        expect(o.transparent).toBe(false);
+        scales.push(o.scale ?? 0);
+        return 'data:image/png;base64,iVBORw0KGgo=';
+      },
+    };
+    const res1 = await captureRouteSnapshotView(smallViewer, m, { background: '#0f172a', maxLongEdge: 1920 });
+    expect(scales[0]).toBe(2);
+    expect(stub.createdCanvases[0].width).toBe(1920);
+    expect(res1.pngBytes).toEqual(new Uint8Array([137, 80, 78, 71, 9, 8]));
+    expect(res1.jpegDataUrl.startsWith('data:image/jpeg')).toBe(true);
+
+    const hugeViewer = {
+      loaded: true,
+      clientWidth: 10000,
+      clientHeight: 5000,
+      capturePng: (o: { scale?: number }) => {
+        scales.push(o.scale ?? 0);
+        return 'data:image/png;base64,iVBORw0KGgo=';
+      },
+    };
+    await captureRouteSnapshotView(hugeViewer, m, { background: '#0f172a', maxLongEdge: 1920 });
+    expect(scales[1]).toBe(0.25);
+  });
+
+  it('chooses readable footer text contrast for dark vs light backgrounds and restores overlay visibility', async () => {
+    const dark = installDomStubs({ naturalWidth: 800, naturalHeight: 600, toBlobResult: new Blob([new Uint8Array([137, 80, 78, 71])]) });
+    let overlayVisible = false;
+    const viewer = {
+      loaded: true,
+      clientWidth: 800,
+      clientHeight: 600,
+      getOverlaysVisible: () => overlayVisible,
+      setOverlaysVisible: (v: boolean) => { overlayVisible = v; },
+      capturePng: () => 'data:image/png;base64,iVBORw0KGgo=',
+    };
+    await captureRouteSnapshotView(viewer, simpleModel(), { background: '#0f172a' });
+    expect(overlayVisible).toBe(false);
+    expect(dark.drawnTexts.length).toBeGreaterThan(0);
+    expect(dark.drawnTexts.every((t) => t.fillStyle === '#e2e8f0')).toBe(true);
+
+    const light = installDomStubs({ naturalWidth: 800, naturalHeight: 600, toBlobResult: new Blob([new Uint8Array([137, 80, 78, 71])]) });
+    await captureRouteSnapshotView(viewer, simpleModel(), { background: '#f1f5f9' });
+    expect(light.drawnTexts.length).toBeGreaterThan(0);
+    expect(light.drawnTexts.every((t) => t.fillStyle === '#0f172a')).toBe(true);
   });
 });

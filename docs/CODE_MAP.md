@@ -579,9 +579,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L315:shouldHandleRouteEscape
 ### pcb-3d-studio/src/plugins/connectivity/routeSnapshotCanvas.ts (294 lines)
 - L136:captureRouteSnapshotView
-### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (772 lines)
-- L124:buildRouteSnapshotModel, L241:deriveRouteSnapshotTitle, L264:formatMm, L267:formatPs, L270:formatOhm, L308:serializeRouteSnapshotMarkdown, L374:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE
-- L375:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L376:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L395:chunkRouteSnapshotPdfSteps, L414:buildRouteSnapshotPdfDeck, L539:buildRouteSnapshotBundle, L568:planRouteSnapshotLegend, L661:exportRouteSnapshot
+### pcb-3d-studio/src/plugins/connectivity/routeSnapshotExport.ts (775 lines)
+- L124:buildRouteSnapshotModel, L241:deriveRouteSnapshotTitle, L267:formatMm, L270:formatPs, L273:formatOhm, L311:serializeRouteSnapshotMarkdown, L377:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE
+- L378:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L379:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L398:chunkRouteSnapshotPdfSteps, L417:buildRouteSnapshotPdfDeck, L542:buildRouteSnapshotBundle, L571:planRouteSnapshotLegend, L664:exportRouteSnapshot
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
 - L199:computeBoardDiff, L473:createSyntheticRevBXml, L583:serializeDiffReportCsv
 ### pcb-3d-studio/src/plugins/diff/BoardDiffPanel.tsx (420 lines)
@@ -2012,33 +2012,39 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L275: shared signals worker client
 - L276: stampFor: stable geometryVersion per geometry identity
 - L289: local fallback reuses queryPinPath topology cache; accept drops stale
-### pcb-3d-studio/src/__tests__/routeSnapshotExport.test.ts (586 lines, 26 cases)
-- L75: route snapshot totals semantics
-- L76: logical: sums resolved series legs once, dedupes repeats, excludes fallback/c…
-- L110: power-tree: branching totals n/a, parallel legs labeled branch
-- L124: power-edge: chosen parallel edge still counts as the series path
-- L133: partial flag from truncation / query cap
-- L141: markdown carries every warning kind and step order
-- L159: builder metrics preservation (production path)
-- L160: resolved leg keeps delay/R/via/layers; endpoint and component legs null
-- L218: redaction, classification, binary gating
-- L219: zip format inferred and gated fail-closed when redacted
-- L237: classification monotonic: PUBLIC preserved, ITAR never lowered
-- L250: redacted export: MD only, no image refs, scrubbed clean, toast explains
-- L289: unredacted export downloads one gated zip with classification preserved
-- L317: PDF pagination and ZIP integrity
-- L318: many steps chunk across slides, PDF Count >= 2, no dropped rows
-- L337: zip deterministic, EOCD/central directory order, offsets, DOS time, CRC
-- L394: stale-state abort and atomicity
-- L432: PDF/ZIP/capture failure downloads zero files
-- L449: feedback fixes: chord length, titles, policy flip, PDF diagnostics
-- L458: open-ended multi-hop copper leg length n/a; single component chord kept
-- L476: titles: logical endpoints, power-edge chain, power-tree root rail
-- L488: redacted export scrubs identifiable title tokens, no leak
-- L523: redaction flipping on during capture aborts, zero downloads
-- L544: PDF diagnostics parity and long wrapped rows chunk without drops
-- L569: legend strip capping
-- L570: caps visible steps with +N more and scales fonts with width
+### pcb-3d-studio/src/__tests__/routeSnapshotExport.test.ts (752 lines, 32 cases)
+- L76: route snapshot totals semantics
+- L77: logical: sums resolved series legs once, dedupes repeats, excludes fallback/c…
+- L111: power-tree: branching totals n/a, parallel legs labeled branch
+- L125: power-edge: chosen parallel edge still counts as the series path
+- L134: partial flag from truncation / query cap
+- L142: markdown carries every warning kind and step order
+- L160: builder metrics preservation (production path)
+- L161: resolved leg keeps delay/R/via/layers; endpoint and component legs null
+- L219: redaction, classification, binary gating
+- L220: zip format inferred and gated fail-closed when redacted
+- L238: classification monotonic: PUBLIC preserved, ITAR never lowered
+- L251: redacted export: MD only, no image refs, scrubbed clean, toast explains
+- L290: unredacted export downloads one gated zip with classification preserved
+- L318: PDF pagination and ZIP integrity
+- L319: many steps chunk across slides, PDF Count >= 2, no dropped rows
+- L338: zip deterministic, EOCD/central directory order, offsets, DOS time, CRC
+- L395: stale-state abort and atomicity
+- L433: PDF/ZIP/capture failure downloads zero files
+- L450: feedback fixes: chord length, titles, policy flip, PDF diagnostics
+- L459: open-ended multi-hop copper leg length n/a; single component chord kept
+- L477: titles: logical endpoints, power-edge chain, power-tree root rail
+- L489: redacted export scrubs identifiable title tokens, no leak
+- L524: redaction flipping on during capture aborts, zero downloads
+- L545: PDF diagnostics parity and long wrapped rows chunk without drops
+- L570: legend strip capping
+- L571: caps visible steps with +N more and scales fonts with width
+- L588: power-edge parallelIndex totals and capped titles
+- L589: power-edge with parallelIndex > 0 counts resolved legs in series totals
+- L605: caps long power-edge titles while keeping <= 6 chains intact
+- L620: routeSnapshotCanvas capture behavior
+- L691: clamps capture scale to [0.25, 2], downscales oversized image, and falls back…
+- L730: chooses readable footer text contrast for dark vs light backgrounds and resto…
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

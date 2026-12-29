@@ -253,6 +253,9 @@ export function deriveRouteSnapshotTitle(
   }
   if (selectionKind === 'power-edge') {
     const chain = labels.filter((l, i) => i === 0 || l !== labels[i - 1]);
+    if (chain.length > 6) {
+      return `${chain[0]} → … → ${chain[chain.length - 1]} (${labels.length} legs)`;
+    }
     return chain.join(' → ');
   }
   const first = labels[0]; const last = labels[labels.length - 1];
