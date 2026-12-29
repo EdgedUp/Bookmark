@@ -108,8 +108,16 @@ import { CAMERA_NAV_HELP, poseForBoardBboxMm, VIEWER_CAMERA_FOV_DEG } from './co
 import { onBoardStorageError } from './utils/boardStorage';
 import {
   deriveBoardForbiddenTokens,
+  getActiveExportContext,
   registerActiveExportContextProvider,
+  sanitizeExportStem,
 } from './utils/exportGateway';
+import {
+  attemptScenarioExport, buildWhatIfScenario, parseWhatIfScenario,
+  resolveScenarioComponents, resolveScenarioImportGate,
+  scenarioLoadedSummary, serializeWhatIfScenario,
+  WHATIF_SCENARIO_MAX_BYTES,
+} from './plugins/bom/whatIfScenario';
 import { useViewportNavigation, type ContextMenuPayload } from './hooks/useViewportNavigation';
 import { BUNDLED_SAMPLES } from './core/samples';
 import {
@@ -1121,6 +1129,129 @@ export default function App() {
       captureDepopGhosts([...effectiveRemovedIds]);
     }
   }, [effectiveRemovedIds, captureDepopGhosts]);
+  // Stage 4 What-If scenario: session-only active name. Clears on
+  // board swap, restore-all, and any manual removal change (the
+  // manualKey snapshot no longer matching covers toggle/removeMany/
+  // undo from every call site; restore-all also clears explicitly
+  // so it clears even when the manual set was already empty).
+  const [activeScenario, setActiveScenario] = useState<{
+    name: string; boardKey: string; manualKey: string;
+  } | null>(null);
+  const manualKey = useMemo(
+    () => [...depopRemovedIds].sort().join('\n'), [depopRemovedIds],
+  );
+  useEffect(() => {
+    if (!activeScenario) return;
+    if (activeScenario.boardKey !== state.boardSha256
+      || activeScenario.manualKey !== manualKey) {
+      setActiveScenario(null);
+    }
+  }, [activeScenario, state.boardSha256, manualKey]);
+  const activeScenarioName = activeScenario
+    && activeScenario.boardKey === state.boardSha256
+    ? activeScenario.name : null;
+
+  const handleSaveScenario = useCallback((name: string, note: string) => {
+    // Redaction gate runs BEFORE building/downloading (fail-closed:
+    // no file is emitted while redaction is active).
+    const result = attemptScenarioExport({
+      redacted: getActiveExportContext().policy.redacted,
+      build: () => {
+        const refDesById = new Map(state.bomRows.map((r) => [r.id, r.refDes]));
+        const scenario = buildWhatIfScenario({
+          boardSha256: state.boardSha256,
+          // MANUAL removals only — never effective/rework-sync ids.
+          removedRefDes: virtualDepop.state.removedIds
+            .map((id) => refDesById.get(id))
+            .filter((r): r is string => Boolean(r)),
+          applyReworkDnp: reworkDnpSyncOn,
+          applyReworkJumpers: reworkJumperSyncOn,
+          name,
+          note,
+        });
+        return {
+          content: serializeWhatIfScenario(scenario),
+          filename: `${sanitizeExportStem(state.boardName || 'pcb-board')}-whatif-scenario.json`,
+        };
+      },
+      download: (content, filename) => downloadTextFile(
+        content, filename, 'application/json;charset=utf-8',
+        { sourceSha256: state.boardSha256 || null },
+      ),
+    });
+    showToast(result.ok
+      ? `Saved What-If scenario ${result.filename} (manual removals + sync toggles; Rework mods not embedded).`
+      : result.error);
+  }, [state.bomRows, state.boardName, state.boardSha256,
+    virtualDepop.state.removedIds, reworkDnpSyncOn, reworkJumperSyncOn,
+    showToast]);
+
+  const handleLoadScenarioFile = useCallback((file: File) => {
+    const boardKeyAtStart = state.boardSha256;
+    void (async () => {
+      if (file.size > WHATIF_SCENARIO_MAX_BYTES) {
+        showToast('Scenario load rejected: file exceeds 256 KiB limit — nothing changed.');
+        return;
+      }
+      let rawText: string;
+      try {
+        rawText = await file.text();
+      } catch {
+        showToast('Scenario load failed: file could not be read — nothing changed.');
+        return;
+      }
+      // Board swapped while reading: never apply to the new board.
+      if (useViewerStore.getState().boardSha256 !== boardKeyAtStart) {
+        showToast('Scenario load cancelled: board changed — nothing changed.');
+        return;
+      }
+      const parsed = parseWhatIfScenario(rawText);
+      if (!parsed.ok) {
+        showToast(`Scenario load rejected: ${parsed.error} Nothing changed.`);
+        return;
+      }
+      const { scenario } = parsed;
+      const gate = resolveScenarioImportGate({
+        redacted: getActiveExportContext().policy.redacted,
+        scenario,
+        currentBoardSha256: boardKeyAtStart,
+        confirm: (message) => typeof window !== 'undefined'
+          && window.confirm(message),
+      });
+      if (!gate.ok) {
+        showToast(gate.error);
+        return;
+      }
+      const resolution = resolveScenarioComponents(scenario, state.bomRows);
+      // Ghosts pre-captured (geometry-index fallback) BEFORE replace
+      // hides bodies; toggles + replace apply atomically in one batch.
+      // Undo restores removals only — toggles are not in the undo stack.
+      captureDepopGhosts(resolution.matchedIds);
+      if (scenario.applyReworkDnp) captureDepopGhosts([...reworkDnpIds]);
+      virtualDepop.controls.replace(resolution.matchedIds);
+      setReworkDnpSync({ boardKey: boardKeyAtStart, on: scenario.applyReworkDnp });
+      setReworkJumperSync({
+        boardKey: boardKeyAtStart, on: scenario.applyReworkJumpers,
+      });
+      setActiveScenario({
+        name: scenario.name ?? '(unnamed scenario)',
+        boardKey: boardKeyAtStart,
+        manualKey: [...resolution.matchedIds].sort().join('\n'),
+      });
+      let summary = scenarioLoadedSummary({ scenario, resolution });
+      if (scenario.applyReworkDnp && reworkDnpIds.size === 0) {
+        summary += ' No Rework DNP mods exist on this board yet — '
+          + 'DNP sync has no effect until they do.';
+      }
+      if (scenario.applyReworkJumpers && jumperResolution.jumpers.length === 0) {
+        summary += ' No white-wire jumper mods resolve on this board yet — '
+          + 'jumper sync has no effect until they do.';
+      }
+      showToast(summary);
+    })();
+  }, [state.boardSha256, state.bomRows, captureDepopGhosts, reworkDnpIds,
+    jumperResolution.jumpers.length, virtualDepop.controls, showToast]);
+
   const depopControls = useMemo(() => ({
     ...virtualDepop.controls,
     effectiveRemovedIds,
@@ -1128,6 +1259,9 @@ export default function App() {
     reworkDnpIds,
     reworkDnpSyncOn,
     onPromoteToRework: promoteDepopToRework,
+    scenarioName: activeScenarioName,
+    onSaveScenario: handleSaveScenario,
+    onLoadScenarioFile: handleLoadScenarioFile,
     toggle: (id: string) => {
       if (!depopRemovedIds.has(id)) captureDepopGhosts([id]);
       virtualDepop.controls.toggle(id);
@@ -1136,9 +1270,18 @@ export default function App() {
       captureDepopGhosts(ids);
       virtualDepop.controls.removeMany(ids);
     },
+    replace: (ids: readonly string[]) => {
+      captureDepopGhosts(ids);
+      virtualDepop.controls.replace(ids);
+    },
+    restoreAll: () => {
+      setActiveScenario(null);
+      virtualDepop.controls.restoreAll();
+    },
   }), [virtualDepop.controls, depopRemovedIds, captureDepopGhosts,
     effectiveRemovedIds, reworkDnpIds, reworkDnpSyncOn,
-    promoteDepopToRework]);
+    promoteDepopToRework, activeScenarioName, handleSaveScenario,
+    handleLoadScenarioFile]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!shouldHandleVirtualDepopUndo(e, e.target as HTMLElement | null)) return;
@@ -2619,8 +2762,11 @@ export default function App() {
                     : `${row?.refDes ?? id} restored.`);
                 }}
                 onDepopPromoteToRework={promoteDepopToRework}
+                depopScenarioName={activeScenarioName}
+                onDepopSaveScenario={handleSaveScenario}
+                onDepopLoadScenarioFile={handleLoadScenarioFile}
                 onDepopRestoreAll={() => {
-                  virtualDepop.controls.restoreAll();
+                  depopControls.restoreAll();
                   showToast(reworkDnpSyncOn && reworkDnpIds.size > 0
                     ? 'Restored all manual removals — Rework DNP parts stay removed while sync is on.'
                     : 'Restored all virtually removed parts.');

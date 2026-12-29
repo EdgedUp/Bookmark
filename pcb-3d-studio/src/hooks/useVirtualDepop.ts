@@ -4,6 +4,7 @@ import {
 import type { BoardViewerElement } from '@boardui/viewer';
 import {
   emptyVirtualDepop, virtualDepopForBoard, virtualDepopRemoveMany,
+  virtualDepopReplace,
   virtualDepopRestoreAll, virtualDepopToggle, virtualDepopUndo,
   type VirtualDepopState,
 } from '../plugins/bom/virtualDepop';
@@ -15,6 +16,8 @@ export interface VirtualDepopControls {
   canUndo: boolean;
   toggle: (componentId: string) => void;
   removeMany: (componentIds: readonly string[]) => void;
+  /** Atomic replace of the manual set (scenario load); one undo. */
+  replace: (componentIds: readonly string[]) => void;
   restoreAll: () => void;
   undo: () => void;
   /** Stage 3A: manual ∪ (sync ON ? active rework DNP : ∅). Display,
@@ -27,6 +30,13 @@ export interface VirtualDepopControls {
   reworkDnpSyncOn?: boolean;
   /** Promote a manually removed part to a remove-component mod. */
   onPromoteToRework?: (componentId: string) => void;
+  /** Stage 4: active scenario name (session-only; clears on board
+   *  swap, restore-all, or any manual removal change). */
+  scenarioName?: string | null;
+  /** Save current manual set + Rework sync toggles as scenario JSON. */
+  onSaveScenario?: (name: string, note: string) => void;
+  /** Load a scenario JSON file (allowed with zero removals). */
+  onLoadScenarioFile?: (file: File) => void;
 }
 
 /**
@@ -107,6 +117,11 @@ export function useVirtualDepop(
       virtualDepopForBoard(s, prevBoardRef.current), componentIds,
     ));
   }, []);
+  const replace = useCallback((componentIds: readonly string[]) => {
+    setState((s) => virtualDepopReplace(
+      virtualDepopForBoard(s, prevBoardRef.current), componentIds,
+    ));
+  }, []);
   const restoreAll = useCallback(() => {
     setState((s) => virtualDepopRestoreAll(s));
   }, []);
@@ -121,9 +136,9 @@ export function useVirtualDepop(
     removedIds,
     removedCount: state.removedIds.length,
     canUndo: state.undoStack.length > 0,
-    toggle, removeMany, restoreAll, undo,
+    toggle, removeMany, replace, restoreAll, undo,
   }), [removedIds, state.removedIds.length, state.undoStack.length,
-    toggle, removeMany, restoreAll, undo]);
+    toggle, removeMany, replace, restoreAll, undo]);
 
   const reapply = useCallback(() => {
     applyHide([...effectiveRef.current]);

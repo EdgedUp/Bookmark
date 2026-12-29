@@ -52,6 +52,15 @@ export function virtualDepopRemoveMany(
   return withUndo(state, next);
 }
 
+/** Atomic replace (scenario load): one undo snapshot, so a single
+ *  Ctrl+Z restores the prior manual set. Ids deduped, order kept.
+ *  Manual only — Rework-sync ids never enter through here. */
+export function virtualDepopReplace(
+  state: VirtualDepopState, componentIds: readonly string[],
+): VirtualDepopState {
+  return withUndo(state, [...new Set(componentIds)]);
+}
+
 export function virtualDepopRestoreAll(
   state: VirtualDepopState,
 ): VirtualDepopState {
@@ -85,6 +94,7 @@ export function virtualDepopForBoard(
 export function whatIfBanner(
   removedRefDes: readonly string[],
   jumperCount = 0,
+  scenarioName?: string | null,
 ): string | null {
   const jumpers = Math.max(0, Math.floor(jumperCount) || 0);
   if (removedRefDes.length === 0 && jumpers === 0) return null;
@@ -99,7 +109,14 @@ export function whatIfBanner(
   if (jumpers > 0) {
     parts.push(`${jumpers} white-wire jumper(s) assumed (estimated)`);
   }
-  return `WHAT-IF: ${parts.join(', ')} — not the as-built board`;
+  // Scenario name rides the banner so plain-text exports carry it;
+  // callers pass it through ExportGateway redaction scrubbing like
+  // every other serialized field (forbidden tokens in the name are
+  // aliased, and the leak scanner fails closed).
+  const name = (scenarioName ?? '').replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
+    .replace(/\s+/g, ' ').trim().slice(0, 80);
+  const label = name ? `WHAT-IF scenario "${name}": ` : 'WHAT-IF: ';
+  return `${label}${parts.join(', ')} — not the as-built board`;
 }
 
 export interface GhostRect {

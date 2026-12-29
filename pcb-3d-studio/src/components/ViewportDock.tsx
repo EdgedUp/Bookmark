@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { WhatIfScenarioControls } from '../plugins/bom/WhatIfScenarioControls';
 
 export interface ViewportDockProps {
   xray: boolean;
@@ -47,6 +48,12 @@ export interface ViewportDockProps {
   onDepopUndo?: () => void;
   /** Promote a manually removed part to a Rework DNP mod. */
   onDepopPromoteToRework?: (id: string) => void;
+  /** Stage 4 scenario: active name + Save/Load in the popover.
+   *  Badge/popover also show with zero removals while a scenario
+   *  is active, so its name stays visible and loadable. */
+  depopScenarioName?: string | null;
+  onDepopSaveScenario?: (name: string, note: string) => void;
+  onDepopLoadScenarioFile?: (file: File) => void;
 }
 
 const MOUSE_CONTROLS: Array<[string, string]> = [
@@ -92,6 +99,9 @@ export function ViewportDock({
   onDepopRestoreAll,
   onDepopUndo,
   onDepopPromoteToRework,
+  depopScenarioName = null,
+  onDepopSaveScenario,
+  onDepopLoadScenarioFile,
 }: ViewportDockProps) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [depopOpen, setDepopOpen] = useState(false);
@@ -264,7 +274,7 @@ export function ViewportDock({
         <MapPin className="h-3.5 w-3.5" />
         <span className="hidden lg:inline">Pin</span>
       </button>
-      {depopItems.length > 0 && (
+      {(depopItems.length > 0 || depopScenarioName) && (
         <>
           <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-slate-700/80" />
           <button
@@ -276,7 +286,9 @@ export function ViewportDock({
             className={`${baseBtn} bg-rose-950/75 font-semibold text-rose-200 ring-1 ring-inset ring-rose-500/70 hover:bg-rose-900/80`}
             title="What-if: virtually removed parts (Clear does not restore these)"
           >
-            What-If: {depopItems.length} removed
+            {depopItems.length > 0
+              ? `What-If: ${depopItems.length} removed`
+              : `What-If: ${depopScenarioName}`}
           </button>
         </>
       )}
@@ -331,7 +343,7 @@ export function ViewportDock({
         <HelpCircle className="h-3.5 w-3.5" />
       </button>
 
-      {depopOpen && depopItems.length > 0 && (
+      {depopOpen && (depopItems.length > 0 || depopScenarioName) && (
         <div
           id="virtualDepopPopover"
           role="dialog"
@@ -398,6 +410,13 @@ export function ViewportDock({
               onClick={() => onDepopRestoreAll?.()}>
               Restore all
             </button>
+          </div>
+          <div className="mt-2">
+            <WhatIfScenarioControls
+              activeName={depopScenarioName}
+              onSave={onDepopSaveScenario}
+              onLoadFile={onDepopLoadScenarioFile}
+            />
           </div>
         </div>
       )}

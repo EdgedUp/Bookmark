@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (3715 lines)
-- L262:App
+### pcb-3d-studio/src/App.tsx (3861 lines)
+- L270:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -421,8 +421,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (468 lines)
 - L65:TopToolbar
-### pcb-3d-studio/src/components/ViewportDock.tsx (460 lines)
-- L71:ViewportDock
+### pcb-3d-studio/src/components/ViewportDock.tsx (479 lines)
+- L78:ViewportDock
 ### pcb-3d-studio/src/components/ViewportOverlays.tsx (118 lines)
 - L47:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
@@ -529,8 +529,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L35:useSuperCommandDispatcher
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
-### pcb-3d-studio/src/hooks/useVirtualDepop.ts (133 lines)
-- L40:useVirtualDepop
+### pcb-3d-studio/src/hooks/useVirtualDepop.ts (148 lines)
+- L50:useVirtualDepop
 ### pcb-3d-studio/src/main.tsx (14 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
@@ -543,22 +543,28 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:AssemblyGuidePanel
 ### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (136 lines)
 - L30:buildAssemblyGroups, L95:loadAssemblyState, L108:saveAssemblyState, L117:serializeAssemblyChecklistCsv
-### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (545 lines)
-- L34:BomCrossProbePanel
-### pcb-3d-studio/src/plugins/bom/bomExport.ts (138 lines)
-- L26:serializeBomCsv, L48:exportBomCsv, L55:buildExcelSpreadsheetXml, L98:exportBomExcel, L104:serializeMeasurementsCsv
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (551 lines)
+- L35:BomCrossProbePanel
+### pcb-3d-studio/src/plugins/bom/bomExport.ts (139 lines)
+- L26:serializeBomCsv, L49:exportBomCsv, L56:buildExcelSpreadsheetXml, L99:exportBomExcel, L105:serializeMeasurementsCsv
 ### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (163 lines)
 - L5:parseDelimitedText, L81:mergeExternalBomTable, L141:parseExternalBomFile, L154:collectAttributeColumns
 ### pcb-3d-studio/src/plugins/bom/bomUtils.ts (50 lines)
 - L5:expandRefDesList, L47:isPopulatedValue
 ### pcb-3d-studio/src/plugins/bom/teamcenterBom.ts (125 lines)
 - L41:compareTeamcenterBom
-### pcb-3d-studio/src/plugins/bom/virtualDepop.ts (211 lines)
-- L10:VIRTUAL_DEPOP_UNDO_CAP, L12:GHOST_PICK_DRAG_THRESHOLD_PX, L22:emptyVirtualDepop, L39:virtualDepopToggle, L47:virtualDepopRemoveMany, L55:virtualDepopRestoreAll, L61:virtualDepopUndo
-- L74:virtualDepopForBoard, L85:whatIfBanner, L119:GHOST_DEPTH_TOLERANCE_M, L128:ghostHitTest, L152:isGhostPickDrag, L163:hasActivePowerTree, L170:shouldHandleVirtualDepopUndo
-- L187:virtualDepopImpactSummary
+### pcb-3d-studio/src/plugins/bom/virtualDepop.ts (228 lines)
+- L10:VIRTUAL_DEPOP_UNDO_CAP, L12:GHOST_PICK_DRAG_THRESHOLD_PX, L22:emptyVirtualDepop, L39:virtualDepopToggle, L47:virtualDepopRemoveMany, L58:virtualDepopReplace, L64:virtualDepopRestoreAll
+- L70:virtualDepopUndo, L83:virtualDepopForBoard, L94:whatIfBanner, L136:GHOST_DEPTH_TOLERANCE_M, L145:ghostHitTest, L169:isGhostPickDrag, L180:hasActivePowerTree
+- L187:shouldHandleVirtualDepopUndo, L204:virtualDepopImpactSummary
 ### pcb-3d-studio/src/plugins/bom/VirtualDepopGhostOverlay.tsx (228 lines)
 - L33:ghostRectCorners, L42:buildGhostLinePositions, L65:VirtualDepopGhostOverlay
+### pcb-3d-studio/src/plugins/bom/whatIfScenario.ts (346 lines)
+- L15:WHATIF_SCENARIO_KIND, L16:WHATIF_SCENARIO_SCHEMA_VERSION, L17:WHATIF_SCENARIO_MAX_BYTES, L18:WHATIF_SCENARIO_MAX_REMOVED, L19:WHATIF_SCENARIO_NAME_MAX, L20:WHATIF_SCENARIO_NOTE_MAX, L23:SCENARIO_EXPORT_REDACTED_MESSAGE
+- L26:SCENARIO_IMPORT_REDACTED_MESSAGE, L51:sanitizeScenarioText, L68:buildWhatIfScenario, L95:serializeWhatIfScenario, L113:parseWhatIfScenario, L223:resolveScenarioComponents, L252:formatScenarioRefDesList
+- L262:classifyScenarioBoard, L275:attemptScenarioExport, L293:resolveScenarioImportGate, L320:scenarioLoadedSummary
+### pcb-3d-studio/src/plugins/bom/WhatIfScenarioControls.tsx (122 lines)
+- L13:WhatIfScenarioControls
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (3043 lines)
@@ -2428,6 +2434,36 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L311: redacted policy WHAT-IF exports
 - L317: BOM CSV banner/status scrub refDes but keep WHAT-IF marking
 - L342: route snapshot MD banner scrubs; PDF withheld fail-closed
+### pcb-3d-studio/src/__tests__/whatIfScenario.test.ts (352 lines, 29 cases)
+- L44: what-if scenario build/serialize/parse round-trip
+- L45: round-trips manual-only removals; rework-sync-only parts never embedded
+- L66: dedupes removedRefDes case-insensitively, preserving order
+- L80: caps/sanitizes name and note on build; strips control chars
+- L101: strict parse rejections (zero throws, no partial apply)
+- L135: does not pollute Object.prototype
+- L143: resolveScenarioComponents
+- L145: matches case-insensitively in scenario order
+- L155: reports missing refDes and caps the UI list at 5 +N more
+- L166: duplicate refDes in BOM is ambiguous: matches NONE, reported
+- L176: empty BOM: everything missing, nothing matched
+- L183: virtualDepopReplace (atomic, single undo)
+- L184: one undo restores the prior manual set
+- L195: board guard: replace after board swap cannot resurrect old ids
+- L205: manual-only: rework-sync-only ids are not in the replaced set
+- L215: redaction fail-closed gates
+- L216: export blocked under redaction: nothing built, no file emitted
+- L225: export proceeds when not redacted
+- L236: import refused under redaction without asking to confirm
+- L246: scenario name in BOM CSV banner is scrubbed under redaction
+- L271: board SHA mismatch / unverified import gate
+- L272: classifies match, mismatch, unverified
+- L280: matching SHA applies with no confirm
+- L289: mismatch: explicit confirm, default reject applies nothing
+- L304: missing SHA either side: unverified warning + confirm
+- L320: loaded summary toast
+- L321: names scenario, counts, missing/ambiguous, toggles, undo scope
+- L338: guardrails in new scenario code
+- L339: no localStorage/fetch/innerHTML/eval in scenario module or controls
 ### pcb-3d-studio/src/__tests__/workspaces.test.ts (56 lines, 3 cases)
 - L31: workspace navigation taxonomy
 - L32: groups all 18 PluginTabId tools exactly once across 6 workspaces
