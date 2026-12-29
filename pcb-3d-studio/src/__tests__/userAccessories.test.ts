@@ -184,10 +184,11 @@ describe('userAccessories', () => {
       bom: { refDes: 'SP1', partNumber: 'SPACER-M2', populate: 'YES', qty: 2, manufacturer: 'Keystone' },
     });
 
-    expect(accessoryToBomRow(hiddenAcc)).toBeNull();
+    // Hide is view-only: BOM-included accessory stays in BOM while hidden.
+    expect(accessoryToBomRow(hiddenAcc)).not.toBeNull();
     expect(accessoryToBomRow(visualAcc)).toBeNull();
 
-    const merged = mergeBomWithAccessories(raw, [hiddenAcc, visualAcc, bomAcc]);
+    const merged = mergeBomWithAccessories(raw, [visualAcc, bomAcc]);
     expect(raw).toHaveLength(1);
     expect(merged).toHaveLength(2);
     const added = merged[1];

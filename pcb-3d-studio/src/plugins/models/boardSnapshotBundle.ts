@@ -31,7 +31,9 @@ import {
 
 export const ACCESSORIES_PACK_KIND = 'pcb3d-accessories-pack';
 export const BOARD_SNAPSHOT_KIND = 'pcb3d-board-snapshot';
-export const BUNDLE_SCHEMA_VERSION = 1;
+export const BUNDLE_SCHEMA_VERSION = 2;
+/** Highest manifest schema this build can open without a warning. */
+export const SUPPORTED_BUNDLE_SCHEMA_VERSION = 2;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -148,6 +150,24 @@ export interface ParsedBoardSnapshotPayload {
   conformanceReport?: ConformanceReport | null;
 }
 
+export interface SnapshotAccessoryCompat {
+  id: string;
+  /** Vault model id = SHA-256 hex of the model bytes. */
+  modelId: string;
+  modelHash: string;
+  side: string;
+  scale: number;
+  anchor: UserAccessory['anchor'];
+}
+
+export interface SnapshotModelCompat {
+  modelId: string;
+  /** SHA-256 hex of model bytes (vault ids are content hashes). */
+  modelHash: string;
+  format: string;
+  sizeBytes: number;
+}
+
 export interface BoardSnapshotManifest {
   kind: typeof BOARD_SNAPSHOT_KIND;
   schemaVersion: number;
@@ -159,6 +179,14 @@ export interface BoardSnapshotManifest {
   accessoryCount: number;
   modelCount: number;
   exportedAtIso: string;
+  /** v2 compatibility block: per-accessory transform/anchor + model hashes
+   *  so a mismatch is diagnosable before anything is restored. */
+  compatibility?: {
+    boardSha256: string;
+    accessorySchemaVersion: number;
+    accessories: SnapshotAccessoryCompat[];
+    models: SnapshotModelCompat[];
+  };
 }
 
 export interface BuiltBundleModel {
@@ -205,6 +233,39 @@ export interface ParsedAccessoriesPack {
   manifest: AccessoriesPackManifest;
   accessories: UserAccessory[];
   modelBytesById: Map<string, { meta: VaultModelMeta; bytes: Uint8Array }>;
+  compatibilityWarnings: string[];
+}
+
+/** Non-fatal compatibility diagnostics shared by pack + snapshot parsing. */
+export function bundleCompatibilityWarnings(args: {
+  schemaVersion: number;
+  manifestBoardSha256?: string;
+  payloadBoardSha256?: string;
+  accessories: readonly UserAccessory[];
+  models: readonly VaultModelMeta[];
+  modelBytesById: ReadonlyMap<string, { meta: VaultModelMeta; bytes: Uint8Array }>;
+}): string[] {
+  const warnings: string[] = [];
+  if (args.schemaVersion > SUPPORTED_BUNDLE_SCHEMA_VERSION) {
+    warnings.push(`Bundle manifest schema v${args.schemaVersion} is newer than supported v${SUPPORTED_BUNDLE_SCHEMA_VERSION}; some data may be ignored.`);
+  }
+  if (args.manifestBoardSha256 && args.payloadBoardSha256
+    && args.manifestBoardSha256 !== args.payloadBoardSha256) {
+    warnings.push('Manifest board SHA does not match the bundled board SHA; accessories may be anchored to a different board revision.');
+  }
+  const modelIds = new Set(args.models.map((m) => m.id));
+  for (const acc of args.accessories) {
+    if (!modelIds.has(acc.modelId) || !args.modelBytesById.has(acc.modelId)) {
+      warnings.push(`Accessory "${acc.label}" references model ${acc.modelId.slice(0, 12)}… which is missing from the bundle; it will not render until the model is re-uploaded.`);
+    }
+  }
+  for (const meta of args.models) {
+    const entry = args.modelBytesById.get(meta.id);
+    if (entry && meta.sizeBytes > 0 && entry.bytes.length !== meta.sizeBytes) {
+      warnings.push(`Model "${meta.name}" size mismatch (manifest ${meta.sizeBytes} B, bundle ${entry.bytes.length} B); content hash may not match.`);
+    }
+  }
+  return warnings;
 }
 
 export function parseAccessoriesPackZip(zipBytes: Uint8Array): ParsedAccessoriesPack {
@@ -223,7 +284,16 @@ export function parseAccessoriesPackZip(zipBytes: Uint8Array): ParsedAccessories
     const data = files.get(safeModelEntryName(meta));
     if (data) modelBytesById.set(meta.id, { meta, bytes: data });
   }
-  return { manifest, accessories, modelBytesById };
+  return {
+    manifest, accessories, modelBytesById,
+    compatibilityWarnings: bundleCompatibilityWarnings({
+      schemaVersion: manifest.schemaVersion,
+      manifestBoardSha256: manifest.boardSha256,
+      accessories,
+      models: manifest.models ?? [],
+      modelBytesById,
+    }),
+  };
 }
 
 export function buildBoardSnapshotZip(args: {
@@ -247,6 +317,18 @@ export function buildBoardSnapshotZip(args: {
     accessoryCount: args.accessories.length,
     modelCount: args.models.length,
     exportedAtIso: args.exportedAtIso,
+    compatibility: {
+      boardSha256: args.board.boardSha256,
+      accessorySchemaVersion: USER_ACCESSORIES_SCHEMA_VERSION,
+      accessories: args.accessories.map((a) => ({
+        id: a.id, modelId: a.modelId, modelHash: a.modelId,
+        side: a.side, scale: a.scale, anchor: a.anchor,
+      })),
+      models: args.models.map((m) => ({
+        modelId: m.meta.id, modelHash: m.meta.id,
+        format: m.meta.format, sizeBytes: m.bytes.length,
+      })),
+    },
   };
   const accManifest: AccessoriesPackManifest = {
     kind: ACCESSORIES_PACK_KIND,
@@ -281,6 +363,7 @@ export interface ParsedBoardSnapshotBundle {
   rawXmlText: string | null;
   accessories: UserAccessory[];
   modelBytesById: Map<string, { meta: VaultModelMeta; bytes: Uint8Array }>;
+  compatibilityWarnings: string[];
 }
 
 export function isBoardSnapshotZip(zipBytes: Uint8Array): boolean {
@@ -324,7 +407,21 @@ export function parseBoardSnapshotZip(zipBytes: Uint8Array): ParsedBoardSnapshot
       if (data) modelBytesById.set(meta.id, { meta, bytes: data });
     }
   }
-  return { manifest, board, glbBytes, rawXmlText, accessories, modelBytesById };
+  const compatModels: VaultModelMeta[] = accRaw
+    ? ((JSON.parse(dec.decode(accRaw)) as AccessoriesPackManifest).models ?? [])
+    : [];
+  const compatibilityWarnings = bundleCompatibilityWarnings({
+    schemaVersion: manifest.schemaVersion,
+    manifestBoardSha256: manifest.compatibility?.boardSha256 ?? manifest.boardSha256,
+    payloadBoardSha256: board.boardSha256,
+    accessories,
+    models: compatModels,
+    modelBytesById,
+  });
+  if (!manifest.compatibility) {
+    compatibilityWarnings.push('Legacy snapshot manifest (no compatibility block); model hashes/transforms were not verified.');
+  }
+  return { manifest, board, glbBytes, rawXmlText, accessories, modelBytesById, compatibilityWarnings };
 }
 
 /**

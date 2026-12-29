@@ -391,7 +391,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4496 lines)
+### pcb-3d-studio/src/App.tsx (4524 lines)
 - L296:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -419,8 +419,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L44:SectionPanel
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
-### pcb-3d-studio/src/components/TopToolbar.tsx (700 lines)
-- L83:TopToolbar
+### pcb-3d-studio/src/components/TopToolbar.tsx (732 lines)
+- L87:TopToolbar
 ### pcb-3d-studio/src/components/ui/Menu.tsx (111 lines)
 - L25:Menu
 ### pcb-3d-studio/src/components/ui/navKeys.ts (128 lines)
@@ -513,8 +513,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13:useCinematicTour
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (181 lines)
 - L38:useCommandPaletteEntries
-### pcb-3d-studio/src/hooks/useExportActions.ts (205 lines)
-- L39:useExportActions
+### pcb-3d-studio/src/hooks/useExportActions.ts (210 lines)
+- L41:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
 ### pcb-3d-studio/src/hooks/useHighlightControls.ts (153 lines)
@@ -533,8 +533,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:useShareStateRestore
 ### pcb-3d-studio/src/hooks/useSuperCommandDispatcher.ts (261 lines)
 - L35:useSuperCommandDispatcher
-### pcb-3d-studio/src/hooks/useUserAccessories.ts (334 lines)
-- L39:useUserAccessories
+### pcb-3d-studio/src/hooks/useUserAccessories.ts (448 lines)
+- L50:useUserAccessories
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
 ### pcb-3d-studio/src/hooks/useVirtualDepop.ts (155 lines)
@@ -555,8 +555,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L30:buildAssemblyGroups, L95:loadAssemblyState, L108:saveAssemblyState, L117:serializeAssemblyChecklistCsv
 ### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (704 lines)
 - L43:BomCrossProbePanel
-### pcb-3d-studio/src/plugins/bom/bomExport.ts (139 lines)
-- L26:serializeBomCsv, L49:exportBomCsv, L56:buildExcelSpreadsheetXml, L99:exportBomExcel, L105:serializeMeasurementsCsv
+### pcb-3d-studio/src/plugins/bom/bomExport.ts (152 lines)
+- L29:withAccessoryBomColumns, L37:serializeBomCsv, L61:exportBomCsv, L68:buildExcelSpreadsheetXml, L112:exportBomExcel, L118:serializeMeasurementsCsv
 ### pcb-3d-studio/src/plugins/bom/bomExtractor.ts (163 lines)
 - L5:parseDelimitedText, L81:mergeExternalBomTable, L141:parseExternalBomFile, L154:collectAttributeColumns
 ### pcb-3d-studio/src/plugins/bom/bomUtils.ts (199 lines)
@@ -671,9 +671,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L56:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/boardSnapshotBundle.ts (360 lines)
-- L32:ACCESSORIES_PACK_KIND, L33:BOARD_SNAPSHOT_KIND, L34:BUNDLE_SCHEMA_VERSION, L46:crc32Bytes, L61:zipReadStore, L178:buildAccessoriesPackZip, L210:parseAccessoriesPackZip
-- L229:buildBoardSnapshotZip, L286:isBoardSnapshotZip, L298:parseBoardSnapshotZip, L334:gateBundleExport
+### pcb-3d-studio/src/plugins/models/accessoryFit.ts (483 lines)
+- L40:ESTIMATED_LOCAL_BOUNDS_MM, L68:accessoryWorldBoxMm, L107:geometryBoxToBoardMm, L119:boardMmBoxToGeometryBox, L175:FIT_CAVEAT, L201:boardEdgeClearanceMm, L234:evaluateAccessoryFit
+- L315:buildSnapTargets, L381:normalizeYawDeg, L392:snapAccessoryToTarget, L437:accessoryBoardXyMm, L459:measureAccessoryToBox
+### pcb-3d-studio/src/plugins/models/boardSnapshotBundle.ts (457 lines)
+- L32:ACCESSORIES_PACK_KIND, L33:BOARD_SNAPSHOT_KIND, L34:BUNDLE_SCHEMA_VERSION, L36:SUPPORTED_BUNDLE_SCHEMA_VERSION, L48:crc32Bytes, L63:zipReadStore, L206:buildAccessoriesPackZip
+- L240:bundleCompatibilityWarnings, L271:parseAccessoriesPackZip, L299:buildBoardSnapshotZip, L369:isBoardSnapshotZip, L381:parseBoardSnapshotZip, L431:gateBundleExport
 ### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (420 lines)
 - L80:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
@@ -735,14 +738,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/stepMeshCache.ts (211 lines)
 - L3:STEP_MESH_CACHE_DB, L4:DEFAULT_STEP_CACHE_MAX_ENTRIES, L5:DEFAULT_STEP_CACHE_MAX_BYTES, L19:estimateStepMeshesBytes, L31:planStepMeshCacheEvictions, L100:getCachedStepMeshes, L124:putCachedStepMeshes
 - L183:clearStepMeshCache, L206:defaultStepMeshCache
-### pcb-3d-studio/src/plugins/models/userAccessories.ts (402 lines)
-- L16:USER_ACCESSORIES_NAMESPACE, L17:USER_ACCESSORIES_SCHEMA_VERSION, L84:createAccessoryId, L89:clampFinite, L94:normalizeVec3, L103:normalizeUserAccessory, L160:loadUserAccessories
-- L172:saveUserAccessories, L182:rotateOffsetMm, L203:resolveAccessoryTransform, L270:duplicateAccessory, L304:nextAvailableRefDes, L321:validateUserAccessory, L351:USER_ACCESSORY_BOM_ID_PREFIX
-- L353:isUserAccessoryBomId, L357:userAccessoryIdFromBomId, L365:accessoryToBomRow, L392:mergeBomWithAccessories
-### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (378 lines)
-- L133:UserAccessoriesOverlay
-### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (537 lines)
-- L51:UserAccessoriesSection
+### pcb-3d-studio/src/plugins/models/userAccessories.ts (481 lines)
+- L16:USER_ACCESSORIES_NAMESPACE, L17:USER_ACCESSORIES_SCHEMA_VERSION, L88:createAccessoryId, L93:clampFinite, L98:normalizeVec3, L107:normalizeUserAccessory, L166:loadUserAccessories
+- L178:saveUserAccessories, L188:rotateOffsetMm, L209:resolveAccessoryTransform, L276:duplicateAccessory, L312:nextAvailableRefDes, L329:validateUserAccessory, L359:USER_ACCESSORY_BOM_ID_PREFIX
+- L361:isUserAccessoryBomId, L365:userAccessoryIdFromBomId, L373:accessoryToBomRow, L403:mergeBomWithAccessories, L414:ACCESSORY_NUDGE_STEPS_MM, L417:resetAccessoryTransform, L425:nudgeAccessory
+- L448:arrayAccessory
+### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (430 lines)
+- L122:accessoryMaterialState, L170:localBoundsMmFromGroup, L179:UserAccessoriesOverlay
+### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (866 lines)
+- L82:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
@@ -903,8 +907,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:buildStackupModel
 ### pcb-3d-studio/src/state/hoverCoalesce.ts (142 lines)
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
-### pcb-3d-studio/src/state/viewerStore.ts (695 lines)
-- L36:asBoardKey, L43:computeSha256Hex, L284:DEFAULT_APPEARANCE, L295:drawerOpenOnLoad, L352:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (707 lines)
+- L36:asBoardKey, L43:computeSha256Hex, L293:DEFAULT_APPEARANCE, L304:drawerOpenOnLoad, L362:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
 - L3:ACTIVE_BOM_STORAGE_KEY, L32:escapeCsvCell, L50:serializePcbBomToCsv, L69:saveActiveProjectBom, L88:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/asyncTask.ts (86 lines)
@@ -1088,6 +1092,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
+### tests/pcb-3d-accessories-e2e.test.js (141 lines, 1 cases)
+- L18: Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reopen …
 ### tests/pcb-3d-e2e.test.js (1299 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/pcb-3d-ui-smoke-e2e.test.js (345 lines, 2 cases)
@@ -1201,6 +1207,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: maps Finder light and parchment presets to light mode
 - L10: maps Finder dark presets to dark mode
 - L17: falls back to system preference when unset or system
+### pcb-3d-studio/src/__tests__/accessoryFit.test.ts (174 lines, 6 cases)
+- L48: accessoryFit
+- L49: world AABB from local bounds + scale + yaw rotation
+- L66: clearance, collision, anchor exclusion, spatial bound, edge overhang
+- L104: snap targets from pins/pads/edges and exact snap incl. component anchor inver…
+- L139: nudge steps, reset, array with RefDes allocation, measure
+- L160: BOM export carries accessory qty/part/category; hidden stays in BOM
 ### pcb-3d-studio/src/__tests__/analysisIdbCache.test.ts (120 lines, 2 cases)
 - L70: analysis IDB cache schema version
 - L76: v5 entries are invalidated and v6 round-trips (connectivity + conformance)
@@ -1290,13 +1303,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L179: retains up to 4 boards across switches and evicts the least-recently-used ent…
 - L208: prepare -> analyzeConformance with prepared inputs matches direct analysis
 - L245: prepare carries drillPrimitiveRefsUnresolved into prepared conformance
-### pcb-3d-studio/src/__tests__/boardSnapshotBundle.test.ts (170 lines, 6 cases)
+### pcb-3d-studio/src/__tests__/boardSnapshotBundle.test.ts (192 lines, 8 cases)
 - L52: boardSnapshotBundle
 - L53: round-trips deterministic STORE ZIP entries and verifies CRC32
 - L69: rejects path traversal entries inside ZIP central directory
 - L74: round-trips Accessories Pack (.zip) with model binaries
 - L96: round-trips Reusable Board Snapshot (.zip) without and with optional source.x…
-- L138: fails closed on binary ZIP export when redaction policy is active or board ch…
+- L143: fails closed on binary ZIP export when redaction policy is active or board ch…
+- L176: bundle compatibility warnings
+- L177: warns on missing model bytes and legacy manifest
 ### pcb-3d-studio/src/__tests__/boarduiPatch.test.ts (493 lines, 7 cases)
 - L200: @boardui/viewer §11 overlay patch contract
 - L201: patch-boardui-viewer.mjs has valid syntax and avoids bare Three types in elem…
@@ -2571,7 +2586,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L111: round-trips bareBoard and lighting preset while omitting defaults
 - L122: round-trips polarityOverrides and filters invalid keys
 - L135: redacted share omits sample/nets/layer names/selection/polarity and query
-### pcb-3d-studio/src/__tests__/userAccessories.test.ts (212 lines, 8 cases)
+### pcb-3d-studio/src/__tests__/userAccessories.test.ts (213 lines, 8 cases)
 - L64: userAccessories
 - L65: rotates 2D offsets cleanly at 0/90/180/270 and mirrors X on BOTTOM
 - L87: resolves board-absolute and component-anchored transforms in world metres
@@ -2579,7 +2594,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L134: enforces RefDes collision only when includeInBom is true
 - L163: duplicates with X mirroring and allocates next available RefDes
 - L176: merges opt-in visible accessories into derived BOM without mutating raw rows
-- L203: normalizes malformed records safely and classifies SP/HW as mechanical
+- L204: normalizes malformed records safely and classifies SP/HW as mechanical
 ### pcb-3d-studio/src/__tests__/virtualDepop.test.ts (373 lines, 32 cases)
 - L59: virtual depop state
 - L60: toggle/removeMany/restoreAll/undo with immutable snapshots

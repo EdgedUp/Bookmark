@@ -40,6 +40,10 @@ export interface TopToolbarProps {
   onSelectSample: (sample: BundledSample) => void;
   onExport: (kind: ExportKind) => void;
   onExportStandalone?: () => void;
+  /** Save reusable Board Snapshot (.zip) — same action as Explore > 3D Models. */
+  onSaveSnapshot?: () => void;
+  /** Non-null when current board was opened from a snapshot bundle. */
+  snapshotSource?: { fileName: string; includesRawXml: boolean } | null;
   onShareView: () => void;
   onOpenCommandPalette: () => void;
   onToggleTheme: () => void;
@@ -91,6 +95,8 @@ export function TopToolbar({
   onSelectSample,
   onExport,
   onExportStandalone,
+  onSaveSnapshot,
+  snapshotSource,
   onShareView,
   onOpenCommandPalette,
   onToggleTheme,
@@ -269,6 +275,16 @@ export function TopToolbar({
           >
             <span className="truncate">{boardName}</span>
           </button>
+        )}
+
+        {snapshotSource && (
+          <span
+            data-testid="snapshot-source-indicator"
+            className="hidden max-w-[190px] shrink-0 items-center truncate rounded-md border border-violet-500/50 bg-violet-950/50 px-2 py-1 text-[11px] font-medium text-violet-200 md:inline-flex"
+            title={`Opened from snapshot bundle ${snapshotSource.fileName}${snapshotSource.includesRawXml ? ' (includes source.xml)' : ' (no source.xml — parsed data only)'}`}
+          >
+            Snapshot{snapshotSource.includesRawXml ? '' : ' · no source.xml'}
+          </span>
         )}
 
         {(warningUniqueCount > 0 || exceptionCount > 0) && (
@@ -567,6 +583,22 @@ export function TopToolbar({
                   </div>
                 );
               })}
+              {onSaveSnapshot && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="toolbar-save-snapshot-btn"
+                  disabled={!hasBoard}
+                  onClick={() => {
+                    setExportOpen(false);
+                    onSaveSnapshot();
+                  }}
+                  className="flex min-h-[28px] w-full items-center justify-between px-3 py-1.5 text-left text-slate-200 hover:bg-slate-800 hover:text-cyan-200 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
+                  title="Save parsed board + GLB + accessories as a reusable snapshot bundle (.zip)"
+                >
+                  <span>Save Snapshot (.zip)</span>
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -59,6 +59,13 @@ export interface BoardSession {
   sourceKind: BoardSourceKind;
 }
 
+export interface SnapshotSourceInfo {
+  fileName: string;
+  includesRawXml: boolean;
+  exportedAtIso: string | null;
+  manifestSchemaVersion: number;
+}
+
 export interface ActiveNetHighlight {
   netId: string;
   netName: string;
@@ -84,6 +91,8 @@ export interface PcbViewerState {
   rawXmlName: string | null;
   rawXmlText: string | null;
   rawOriginalXmlText: string | null;
+  /** Set only when the board came from a .zip snapshot bundle. */
+  snapshotSource: SnapshotSourceInfo | null;
   stackupSanitization: StackupSanitizationSummary | null;
   autoRepairStackup: boolean;
   conversionDiagnostics: ConversionDiagnosticBundle | null;
@@ -310,6 +319,7 @@ const EMPTY_BOARD_SCOPED_STATE = {
   rawXmlName: null,
   rawXmlText: null,
   rawOriginalXmlText: null,
+  snapshotSource: null as SnapshotSourceInfo | null,
   stackupSanitization: null,
   conversionDiagnostics: null,
   lastException: null,
@@ -366,6 +376,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   rawXmlName: null,
   rawXmlText: null,
   rawOriginalXmlText: null,
+  snapshotSource: null,
   stackupSanitization: null,
   autoRepairStackup: true,
   conversionDiagnostics: null,
@@ -475,6 +486,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
       progressText: '',
       progressFraction: 1,
       errorText: null,
+      snapshotSource: null,
       warningsPanelOpen: false,
       externalBomColumns: [],
       externalBomFileName: null,

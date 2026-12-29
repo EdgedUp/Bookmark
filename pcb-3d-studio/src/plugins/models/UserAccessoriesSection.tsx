@@ -5,23 +5,45 @@
  * BOM reflection, and exporting/importing portable bundles.
  * Uses semantic .pcb-* design tokens for dark/light WCAG AA parity.
  */
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Copy,
   Download,
   Eye,
   EyeOff,
   FlipHorizontal2,
+  Grid2x2,
+  Lock,
+  LockOpen,
+  Magnet,
   Plus,
+  RotateCcw,
+  ScanEye,
   Trash2,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import type { BomRow } from '../../core/pluginTypes';
+import type { GeometryIndex } from '../../core/geometryIndex';
+import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
+import {
+  accessoryBoardXyMm,
+  buildSnapTargets,
+  geometryBoxToBoardMm,
+  measureAccessoryToBox,
+  snapAccessoryToTarget,
+  type AccessoryFitReport,
+  type AccessoryLocalBoundsMm,
+} from './accessoryFit';
 import type { VaultModelMeta } from './modelVaultTypes';
 import {
+  ACCESSORY_NUDGE_STEPS_MM,
+  arrayAccessory,
   createAccessoryId,
   duplicateAccessory,
   nextAvailableRefDes,
+  nudgeAccessory,
+  resetAccessoryTransform,
   resolveAccessoryTransform,
   validateUserAccessory,
   type AnchorLookup,
@@ -37,7 +59,16 @@ export interface UserAccessoriesSectionProps {
   anchorLookup: AnchorLookup;
   /** Optional pre-selected anchor RefDes (e.g., user picked J1 in 3D). */
   suggestedAnchorRefDes?: string | null;
-  onChangeAccessories: (next: UserAccessory[]) => void;
+  onChangeAccessories: (next: UserAccessory[], opts?: { recordUndo?: boolean }) => void;
+  fitByAccessoryId?: ReadonlyMap<string, AccessoryFitReport>;
+  ipcGeometry?: IpcBoardGeometry | null;
+  geometryIndex?: GeometryIndex | null;
+  modelBoundsMm?: ReadonlyMap<string, AccessoryLocalBoundsMm>;
+  isolatedAccessoryId?: string | null;
+  onIsolateAccessory?: (id: string | null) => void;
+  undoDepth?: number;
+  onUndoAccessories?: () => void;
+  onFocusComponent?: (componentId: string) => void;
   onSelectAccessory: (id: string | null) => void;
   onUploadModelFiles: (files: FileList | File[]) => Promise<VaultModelMeta[]>;
   onExportAccessoriesPack?: () => void;
@@ -57,6 +88,15 @@ export function UserAccessoriesSection({
   anchorLookup,
   suggestedAnchorRefDes,
   onChangeAccessories,
+  fitByAccessoryId,
+  ipcGeometry,
+  geometryIndex,
+  modelBoundsMm,
+  isolatedAccessoryId,
+  onIsolateAccessory,
+  undoDepth = 0,
+  onUndoAccessories,
+  onFocusComponent,
   onSelectAccessory,
   onUploadModelFiles,
   onExportAccessoriesPack,
@@ -66,6 +106,14 @@ export function UserAccessoriesSection({
   const uploadRef = useRef<HTMLInputElement>(null);
   const importPackRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [nudgeStep, setNudgeStep] = useState<number>(0.1);
+  const [snapAlignRotation, setSnapAlignRotation] = useState(true);
+  const [snapChoice, setSnapChoice] = useState('');
+  const [arrayRows, setArrayRows] = useState(2);
+  const [arrayCols, setArrayCols] = useState(2);
+  const [arrayPitchX, setArrayPitchX] = useState(10);
+  const [arrayPitchY, setArrayPitchY] = useState(10);
+  const [measureRefDes, setMeasureRefDes] = useState('');
 
   const selected = accessories.find((a) => a.id === selectedAccessoryId) ?? null;
   const takenRefs = new Set([
@@ -79,6 +127,23 @@ export function UserAccessoriesSection({
     ));
     onChangeAccessories(next);
   };
+
+  const selectedFit = selected ? fitByAccessoryId?.get(selected.id) : undefined;
+  const snapTargets = useMemo(() => {
+    if (!selected) return [];
+    const xy = accessoryBoardXyMm(selected, anchorLookup);
+    return buildSnapTargets(ipcGeometry ?? null, { nearXMm: xy.xMm, nearYMm: xy.yMm, radiusMm: 40, limit: 120 });
+  }, [anchorLookup, ipcGeometry, selected]);
+  const measureResult = useMemo(() => {
+    if (!selected || !measureRefDes) return null;
+    const row = boardBomRows.find((r) => r.refDes === measureRefDes);
+    const box = row ? geometryIndex?.getBox(row.id) : null;
+    if (!row || !box) return null;
+    return measureAccessoryToBox(
+      selected, anchorLookup, modelBoundsMm?.get(selected.modelId) ?? null,
+      row.refDes, geometryBoxToBoardMm(box),
+    );
+  }, [anchorLookup, boardBomRows, geometryIndex, measureRefDes, modelBoundsMm, selected]);
 
   const addFromModel = (model: VaultModelMeta) => {
     const anchorRef = suggestedAnchorRefDes?.trim() || '';
@@ -165,6 +230,18 @@ export function UserAccessoriesSection({
             <Upload className="h-3.5 w-3.5" />
             {busy ? 'Importing…' : 'Add .stp / Model'}
           </button>
+          {onUndoAccessories && (
+            <button
+              type="button"
+              disabled={undoDepth === 0}
+              data-testid="accessory-undo-btn"
+              className={btnCls}
+              title="Undo last accessory change (snap/array/delete/reset)"
+              onClick={onUndoAccessories}
+            >
+              <Undo2 className="h-3.5 w-3.5" /> Undo
+            </button>
+          )}
           {onExportAccessoriesPack && (
             <button
               type="button"
@@ -258,6 +335,44 @@ export function UserAccessoriesSection({
                 <span className="pcb-text-muted text-[11px]">
                   {acc.anchor.kind === 'component' ? `@${acc.anchor.refDes}` : 'board'} · {acc.side}
                 </span>
+                {(() => {
+                  const fit = fitByAccessoryId?.get(acc.id);
+                  if (!fit) return null;
+                  if (fit.collisionCount > 0 || fit.overhangsBoard) {
+                    return (
+                      <span data-testid="accessory-fit-badge" className="pcb-badge-danger rounded px-1.5 py-0.5 text-[11px]">
+                        {fit.collisionCount > 0 ? `⚠ ${fit.collisionCount} collision${fit.collisionCount > 1 ? 's' : ''}` : '⚠ overhang'}
+                      </span>
+                    );
+                  }
+                  return fit.minClearanceMm !== null ? (
+                    <span data-testid="accessory-fit-badge" className="pcb-badge-info rounded px-1.5 py-0.5 text-[11px]">
+                      clr {fit.minClearanceMm.toFixed(2)}mm
+                    </span>
+                  ) : null;
+                })()}
+                <button
+                  type="button"
+                  className={btnCls}
+                  aria-pressed={Boolean(acc.locked)}
+                  aria-label={acc.locked ? `Unlock ${acc.label}` : `Lock ${acc.label}`}
+                  title={acc.locked ? 'Unlock (allow transform edits)' : 'Lock transform'}
+                  onClick={() => updateOne(acc.id, { locked: !acc.locked })}
+                >
+                  {acc.locked ? <Lock className="h-3.5 w-3.5" /> : <LockOpen className="h-3.5 w-3.5" />}
+                </button>
+                {onIsolateAccessory && (
+                  <button
+                    type="button"
+                    className={btnCls}
+                    aria-pressed={isolatedAccessoryId === acc.id}
+                    aria-label={isolatedAccessoryId === acc.id ? `Show all accessories` : `Isolate ${acc.label}`}
+                    title="Isolate (show only this accessory)"
+                    onClick={() => onIsolateAccessory(isolatedAccessoryId === acc.id ? null : acc.id)}
+                  >
+                    <ScanEye className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   className={btnCls}
@@ -297,7 +412,7 @@ export function UserAccessoriesSection({
                   className={btnCls}
                   aria-label={`Delete ${acc.label}`}
                   onClick={() => {
-                    onChangeAccessories(accessories.filter((x) => x.id !== acc.id));
+                    onChangeAccessories(accessories.filter((x) => x.id !== acc.id), { recordUndo: true });
                     if (isSel) onSelectAccessory(null);
                   }}
                 >
@@ -308,6 +423,12 @@ export function UserAccessoriesSection({
           })}
         </ul>
       )}
+
+      <datalist id="accessory-anchor-refdes-list">
+        {boardBomRows.map((r) => (
+          <option key={r.id} value={r.refDes}>{r.partNumber}</option>
+        ))}
+      </datalist>
 
       {selected && (
         <div className="space-y-2 border-t border-[var(--pcb-border)] pt-2" data-testid="user-accessory-editor">
@@ -347,6 +468,7 @@ export function UserAccessoriesSection({
               <span className="pcb-text-muted">Placement mode</span>
               <select
                 className={inputCls}
+                disabled={selected.locked}
                 value={selected.anchor.kind}
                 onChange={(e) => {
                   const kind = e.target.value === 'component' ? 'component' : 'board';
@@ -368,6 +490,9 @@ export function UserAccessoriesSection({
                 <input
                   className={`${inputCls} font-mono`}
                   placeholder="e.g. J1"
+                  list="accessory-anchor-refdes-list"
+                  data-testid="accessory-anchor-refdes"
+                  disabled={selected.locked}
                   value={selected.anchor.refDes}
                   onChange={(e) => selected.anchor.kind === 'component' && updateOne(selected.id, {
                     anchor: { ...selected.anchor, refDes: e.target.value },
@@ -404,6 +529,7 @@ export function UserAccessoriesSection({
                   <span className="pcb-text-muted">{lbl}</span>
                   <input
                     type="number"
+                    disabled={selected.locked}
                     step={0.1}
                     className={`${inputCls} font-mono`}
                     value={val}
@@ -420,6 +546,7 @@ export function UserAccessoriesSection({
                 <span className="pcb-text-muted">{lbl}</span>
                 <input
                   type="number"
+                  disabled={selected.locked}
                   step={5}
                   className={`${inputCls} font-mono`}
                   value={selected.anchor.rotationDeg[idx]}
@@ -435,6 +562,7 @@ export function UserAccessoriesSection({
               <span className="pcb-text-muted">Scale</span>
               <input
                 type="number"
+                disabled={selected.locked}
                 step={0.01}
                 min={0.01}
                 className={`${inputCls} font-mono`}
@@ -442,6 +570,207 @@ export function UserAccessoriesSection({
                 onChange={(e) => updateOne(selected.id, { scale: Math.max(0.001, Number(e.target.value) || 1) })}
               />
             </label>
+          </div>
+
+
+          <div className="space-y-1.5 rounded border border-[var(--pcb-border)] p-2" data-testid="accessory-transform-tools">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="pcb-text-muted">Nudge</span>
+              <select
+                aria-label="Nudge step (mm)"
+                data-testid="accessory-nudge-step"
+                className={inputCls}
+                value={nudgeStep}
+                onChange={(e) => setNudgeStep(Number(e.target.value))}
+              >
+                {ACCESSORY_NUDGE_STEPS_MM.map((v) => (
+                  <option key={v} value={v}>{v} mm</option>
+                ))}
+              </select>
+              {(['X', 'Y', 'Z'] as const).map((axisLabel, axis) => (
+                <span key={axisLabel} className="inline-flex items-center gap-0.5">
+                  <button
+                    type="button" className={btnCls} disabled={selected.locked}
+                    data-testid={`accessory-nudge-${axisLabel.toLowerCase()}-minus`}
+                    aria-label={`Nudge ${axisLabel} by -${nudgeStep} mm`}
+                    onClick={() => onChangeAccessories(accessories.map((a) => (a.id === selected.id ? nudgeAccessory(a, axis as 0 | 1 | 2, -nudgeStep) : a)))}
+                  >{axisLabel}−</button>
+                  <button
+                    type="button" className={btnCls} disabled={selected.locked}
+                    data-testid={`accessory-nudge-${axisLabel.toLowerCase()}-plus`}
+                    aria-label={`Nudge ${axisLabel} by +${nudgeStep} mm`}
+                    onClick={() => onChangeAccessories(accessories.map((a) => (a.id === selected.id ? nudgeAccessory(a, axis as 0 | 1 | 2, nudgeStep) : a)))}
+                  >{axisLabel}+</button>
+                </span>
+              ))}
+              <button
+                type="button" className={btnCls} disabled={selected.locked}
+                data-testid="accessory-reset-transform-btn"
+                title="Reset offsets, rotation and scale (undoable)"
+                onClick={() => onChangeAccessories(
+                  accessories.map((a) => (a.id === selected.id ? resetAccessoryTransform(a) : a)),
+                  { recordUndo: true },
+                )}
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Reset transform
+              </button>
+            </div>
+            <label className="flex items-center gap-2">
+              <span className="pcb-text-muted">Opacity</span>
+              <input
+                type="range" min={0.05} max={1} step={0.05}
+                data-testid="accessory-opacity"
+                aria-label="Accessory opacity"
+                value={selected.opacity ?? 1}
+                onChange={(e) => updateOne(selected.id, { opacity: Number(e.target.value) })}
+              />
+              <span className="pcb-text-muted font-mono">{Math.round((selected.opacity ?? 1) * 100)}%</span>
+              <span className="pcb-text-muted">(multiplies X-ray)</span>
+            </label>
+            <div className="flex flex-wrap items-center gap-1">
+              <Magnet className="h-3.5 w-3.5" />
+              <select
+                aria-label="Snap target (pin / pad / board edge)"
+                data-testid="accessory-snap-target"
+                className={`${inputCls} max-w-[220px]`}
+                value={snapChoice}
+                onChange={(e) => setSnapChoice(e.target.value)}
+              >
+                <option value="">Snap to pin/pad/edge…</option>
+                {snapTargets.map((t, i) => (
+                  <option key={`${t.kind}-${t.label}-${i}`} value={i}>
+                    {t.kind}: {t.label} ({t.xMm.toFixed(2)}, {t.yMm.toFixed(2)})
+                  </option>
+                ))}
+              </select>
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox" checked={snapAlignRotation}
+                  onChange={(e) => setSnapAlignRotation(e.target.checked)}
+                />
+                <span className="pcb-text-muted">align rotation</span>
+              </label>
+              <button
+                type="button" className={btnCls}
+                data-testid="accessory-snap-apply-btn"
+                disabled={selected.locked || snapChoice === '' || !snapTargets[Number(snapChoice)]}
+                onClick={() => {
+                  const target = snapTargets[Number(snapChoice)];
+                  if (!target) return;
+                  onChangeAccessories(
+                    accessories.map((a) => (a.id === selected.id
+                      ? snapAccessoryToTarget(a, target, anchorLookup, { alignRotation: snapAlignRotation })
+                      : a)),
+                    { recordUndo: true },
+                  );
+                  onToast?.(`Snapped "${selected.label}" to ${target.kind} ${target.label} (undo available).`);
+                }}
+              >Snap</button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <Grid2x2 className="h-3.5 w-3.5" />
+              <span className="pcb-text-muted">Array</span>
+              {([
+                ['Rows', arrayRows, setArrayRows, 'accessory-array-rows'],
+                ['Cols', arrayCols, setArrayCols, 'accessory-array-cols'],
+                ['Pitch X mm', arrayPitchX, setArrayPitchX, 'accessory-array-pitch-x'],
+                ['Pitch Y mm', arrayPitchY, setArrayPitchY, 'accessory-array-pitch-y'],
+              ] as const).map(([lbl, val, setter, testId]) => (
+                <label key={testId} className="flex items-center gap-0.5">
+                  <span className="pcb-text-muted">{lbl}</span>
+                  <input
+                    type="number" className={`${inputCls} w-16 font-mono`}
+                    data-testid={testId} value={val}
+                    onChange={(e) => setter(Number(e.target.value) || 0)}
+                  />
+                </label>
+              ))}
+              <button
+                type="button" className={btnCls}
+                data-testid="accessory-array-apply-btn"
+                onClick={() => {
+                  const copies = arrayAccessory(selected, {
+                    rows: arrayRows, cols: arrayCols,
+                    pitchXMm: arrayPitchX, pitchYMm: arrayPitchY,
+                    existingRefDes: takenRefs,
+                  });
+                  if (copies.length === 0) { onToast?.('Array needs rows×cols > 1.'); return; }
+                  onChangeAccessories([...accessories, ...copies], { recordUndo: true });
+                  onToast?.(`Created ${copies.length} array copie(s) of "${selected.label}" (undo available).`);
+                }}
+              >Create array</button>
+            </div>
+          </div>
+
+          {selectedFit && (
+            <div className="space-y-1 rounded border border-[var(--pcb-border)] p-2" data-testid="accessory-fit-panel">
+              <div className="pcb-text-primary font-medium">
+                Fit / clearance{selectedFit.estimated ? ' (estimated bounds — model not loaded yet)' : ''}
+              </div>
+              <div className="pcb-text-muted">
+                {selectedFit.collisionCount > 0
+                  ? `⚠ ${selectedFit.collisionCount} estimated collision(s). `
+                  : 'No estimated collisions. '}
+                {selectedFit.minClearanceMm !== null
+                  ? `Min clearance ${selectedFit.minClearanceMm.toFixed(3)} mm${selectedFit.nearestRefDes ? ` to ${selectedFit.nearestRefDes}` : ''}. `
+                  : 'No components within search radius. '}
+                {selectedFit.boardEdgeClearanceMm !== null
+                  ? selectedFit.overhangsBoard
+                    ? `⚠ Overhangs board edge by ${Math.abs(selectedFit.boardEdgeClearanceMm).toFixed(3)} mm.`
+                    : `Board-edge clearance ${selectedFit.boardEdgeClearanceMm.toFixed(3)} mm.`
+                  : 'Board outline unavailable.'}
+              </div>
+              {selectedFit.entries.length > 0 && (
+                <ul className="space-y-0.5" aria-label="Nearest components">
+                  {selectedFit.entries.map((e) => (
+                    <li key={e.componentId}>
+                      <button
+                        type="button"
+                        className={`${btnCls} w-full justify-between ${e.collision && !e.isAnchor ? 'pcb-badge-danger' : ''}`}
+                        data-testid="accessory-fit-entry"
+                        title="Highlight this component in 3D"
+                        onClick={() => onFocusComponent?.(e.componentId)}
+                      >
+                        <span className="font-mono">{e.refDes}{e.isAnchor ? ' (anchor)' : ''}</span>
+                        <span className="font-mono">
+                          {e.collision
+                            ? `overlap ${e.overlapDepthMm.toFixed(3)} mm`
+                            : `clr ${e.clearance3dMm.toFixed(3)} mm (XY ${e.clearanceXyMm.toFixed(3)})`}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {selectedFit.truncated && (
+                <div className="pcb-text-muted">List capped; more components within search radius.</div>
+              )}
+              <div className="pcb-text-muted">{selectedFit.caveat}</div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1" data-testid="accessory-measure-panel">
+            <span className="pcb-text-muted">Measure to part</span>
+            <select
+              aria-label="Measure accessory to component"
+              data-testid="accessory-measure-target"
+              className={inputCls}
+              value={measureRefDes}
+              onChange={(e) => setMeasureRefDes(e.target.value)}
+            >
+              <option value="">Select RefDes…</option>
+              {boardBomRows.map((r) => (
+                <option key={r.id} value={r.refDes}>{r.refDes}</option>
+              ))}
+            </select>
+            {measureResult && (
+              <span className="pcb-text-primary font-mono" data-testid="accessory-measure-result">
+                {measureResult.label}: centre {measureResult.centerDistanceMm.toFixed(3)} mm,
+                XY {measureResult.xyDistanceMm.toFixed(3)} mm,
+                clearance {measureResult.clearance3dMm.toFixed(3)} mm
+                {measureResult.estimated ? ' (estimated)' : ''}
+              </span>
+            )}
           </div>
 
           <label className="flex min-h-[28px] cursor-pointer items-center gap-2 pt-1">

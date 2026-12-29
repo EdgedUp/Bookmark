@@ -3,10 +3,17 @@
  * loaded from modelVault IDB. Caches parsed geometry per modelId so nudging
  * dx/dy/dz/rotation/scale updates transforms in O(1) without re-tessellating.
  * Camera-locked transparent WebGL canvas matching VirtualDepopGhostOverlay.
+ *
+ * LIMITATION (overlay depth): accessories render on a separate transparent
+ * canvas composited above the board viewer, so there is no shared depth
+ * buffer — an accessory behind the board/components still draws on top
+ * (mitigated only by opacity/X-ray). True occlusion would require injecting
+ * meshes into the board viewer's scene, which its API does not expose.
  */
 import { useEffect, useRef } from 'react';
 import {
   AmbientLight,
+  Box3,
   BufferGeometry,
   DirectionalLight,
   Group,
@@ -30,12 +37,17 @@ import {
   type AnchorLookup,
   type UserAccessory,
 } from './userAccessories';
+import type { AccessoryLocalBoundsMm } from './accessoryFit';
 
 export interface UserAccessoriesOverlayProps {
   visible: boolean;
   accessories: readonly UserAccessory[];
   selectedAccessoryId: string | null;
   xrayActive?: boolean;
+  /** When set, only this accessory renders (isolate). */
+  isolatedAccessoryId?: string | null;
+  /** Accessories with estimated collision/overhang get a red emissive tint. */
+  collidingAccessoryIds?: ReadonlySet<string>;
   lookup: AnchorLookup;
   getCameraPose: () => {
     position: [number, number, number];
@@ -43,6 +55,8 @@ export interface UserAccessoriesOverlayProps {
   } | null;
   onSelectAccessory?: (id: string) => void;
   onError?: (msg: string) => void;
+  /** Reports model-local bounds in mm once geometry is parsed (fit checks). */
+  onModelBounds?: (modelId: string, bounds: AccessoryLocalBoundsMm) => void;
 }
 
 async function parseModelToGroup(
@@ -105,29 +119,61 @@ function disposeGroup(group: Group): void {
   });
 }
 
-function cloneWithMaterial(proto: Group, selected: boolean, xray: boolean): Group {
+export function accessoryMaterialState(args: {
+  selected: boolean;
+  colliding: boolean;
+  xray: boolean;
+  opacity?: number;
+}): { emissiveHex: number; emissiveIntensity: number; transparent: boolean; opacity: number; depthWrite: boolean } {
+  const base = Math.min(1, Math.max(0.05, args.opacity ?? 1));
+  const xrayFactor = args.xray ? (args.selected ? 0.8 : 0.4) : 1;
+  const opacity = base * xrayFactor;
+  return {
+    emissiveHex: args.colliding ? 0xef4444 : args.selected ? 0x06b6d4 : 0x000000,
+    emissiveIntensity: args.colliding ? 0.45 : args.selected ? 0.35 : 0,
+    transparent: opacity < 0.999,
+    opacity,
+    depthWrite: opacity >= 0.999,
+  };
+}
+
+function applyMaterialState(group: Group, state: ReturnType<typeof accessoryMaterialState>): void {
+  group.traverse((obj) => {
+    const m = obj as Mesh;
+    if (!m.isMesh || !m.material) return;
+    const mat = m.material as MeshStandardMaterial;
+    if ('emissive' in mat) {
+      mat.emissive.setHex(state.emissiveHex);
+      mat.emissiveIntensity = state.emissiveIntensity;
+    }
+    mat.transparent = state.transparent;
+    mat.opacity = state.opacity;
+    mat.depthWrite = state.depthWrite;
+  });
+}
+
+function cloneWithMaterial(
+  proto: Group, selected: boolean, xray: boolean, colliding: boolean, opacity?: number,
+): Group {
   const clone = proto.clone(true);
   clone.traverse((obj) => {
     const m = obj as Mesh;
     if (!m.isMesh || !m.material) return;
     const orig = (Array.isArray(m.material) ? m.material[0] : m.material) as MeshStandardMaterial;
-    const mat = orig.clone();
-    if (selected && 'emissive' in mat) {
-      mat.emissive.setHex(0x06b6d4);
-      mat.emissiveIntensity = 0.35;
-    }
-    if (xray) {
-      mat.transparent = true;
-      mat.opacity = selected ? 0.8 : 0.4;
-      mat.depthWrite = false;
-    } else {
-      mat.transparent = false;
-      mat.opacity = 1;
-      mat.depthWrite = true;
-    }
-    m.material = mat;
+    m.material = orig.clone();
   });
+  applyMaterialState(clone, accessoryMaterialState({ selected, colliding, xray, opacity }));
   return clone;
+}
+
+/** Model-local AABB in mm from parsed geometry (world units are metres). */
+export function localBoundsMmFromGroup(group: Group): AccessoryLocalBoundsMm | null {
+  const box = new Box3().setFromObject(group);
+  if (!Number.isFinite(box.min.x) || box.isEmpty()) return null;
+  return {
+    min: [box.min.x * 1000, box.min.y * 1000, box.min.z * 1000],
+    max: [box.max.x * 1000, box.max.y * 1000, box.max.z * 1000],
+  };
 }
 
 export function UserAccessoriesOverlay({
@@ -135,10 +181,13 @@ export function UserAccessoriesOverlay({
   accessories,
   selectedAccessoryId,
   xrayActive = false,
+  isolatedAccessoryId = null,
+  collidingAccessoryIds,
   lookup,
   getCameraPose,
   onSelectAccessory,
   onError,
+  onModelBounds,
 }: UserAccessoriesOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<Scene | null>(null);
@@ -158,6 +207,10 @@ export function UserAccessoriesOverlay({
   onSelectRef.current = onSelectAccessory;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const onModelBoundsRef = useRef(onModelBounds);
+  onModelBoundsRef.current = onModelBounds;
+  const collidingRef = useRef(collidingAccessoryIds);
+  collidingRef.current = collidingAccessoryIds;
   const cameraRef = useRef<PerspectiveCamera | null>(null);
 
   // Sync WebGL renderer + animation loop
@@ -269,7 +322,8 @@ export function UserAccessoriesOverlay({
     if (!scene || !visible) return;
     let cancelled = false;
 
-    const activeIds = new Set(accessories.filter((a) => a.visible).map((a) => a.id));
+    const isShown = (a: UserAccessory) => a.visible && (!isolatedAccessoryId || a.id === isolatedAccessoryId);
+    const activeIds = new Set(accessories.filter(isShown).map((a) => a.id));
     for (const [id, inst] of instancesRef.current) {
       if (!activeIds.has(id)) {
         scene.remove(inst.group);
@@ -310,7 +364,7 @@ export function UserAccessoriesOverlay({
     };
 
     for (const acc of accessories) {
-      if (!acc.visible) continue;
+      if (!isShown(acc)) continue;
       const applyTransform = (group: Group) => {
         const tf = resolveAccessoryTransform(acc, lookupRef.current);
         group.position.set(tf.positionM[0], tf.positionM[1], tf.positionM[2]);
@@ -320,20 +374,13 @@ export function UserAccessoriesOverlay({
       const existing = instancesRef.current.get(acc.id);
       if (existing && existing.modelId === acc.modelId) {
         applyTransform(existing.group);
-        // Update highlight/xray state cheaply without re-parsing
-        const selected = acc.id === selectedAccessoryId;
-        existing.group.traverse((obj) => {
-          const m = obj as Mesh;
-          if (!m.isMesh || !m.material) return;
-          const mat = m.material as MeshStandardMaterial;
-          if ('emissive' in mat) {
-            mat.emissive.setHex(selected ? 0x06b6d4 : 0x000000);
-            mat.emissiveIntensity = selected ? 0.35 : 0;
-          }
-          mat.transparent = xrayActive;
-          mat.opacity = xrayActive ? (selected ? 0.8 : 0.4) : 1;
-          mat.depthWrite = !xrayActive;
-        });
+        // Update highlight/xray/opacity state cheaply without re-parsing
+        applyMaterialState(existing.group, accessoryMaterialState({
+          selected: acc.id === selectedAccessoryId,
+          colliding: Boolean(collidingAccessoryIds?.has(acc.id)),
+          xray: xrayActive,
+          opacity: acc.opacity,
+        }));
         continue;
       }
       if (existing) {
@@ -346,7 +393,12 @@ export function UserAccessoriesOverlay({
           if (cancelled || !sceneRef.current) return;
           const latest = accessoriesRef.current.find((a) => a.id === acc.id);
           if (!latest || !latest.visible || latest.modelId !== acc.modelId) return;
-          const instGroup = cloneWithMaterial(proto, acc.id === selectedRef.current, xrayRef.current);
+          const bounds = localBoundsMmFromGroup(proto);
+          if (bounds) onModelBoundsRef.current?.(acc.modelId, bounds);
+          const instGroup = cloneWithMaterial(
+            proto, acc.id === selectedRef.current, xrayRef.current,
+            Boolean(collidingRef.current?.has(acc.id)), latest.opacity,
+          );
           const tf = resolveAccessoryTransform(latest, lookupRef.current);
           instGroup.position.set(tf.positionM[0], tf.positionM[1], tf.positionM[2]);
           instGroup.rotation.set(tf.rotationRad[0], tf.rotationRad[1], tf.rotationRad[2], 'XYZ');
@@ -364,7 +416,7 @@ export function UserAccessoriesOverlay({
       cancelled = true;
       abortCtrl.abort();
     };
-  }, [visible, accessories, selectedAccessoryId, xrayActive, lookup]);
+  }, [visible, accessories, selectedAccessoryId, xrayActive, isolatedAccessoryId, collidingAccessoryIds, lookup]);
 
   if (!visible || accessories.length === 0) return null;
   return (

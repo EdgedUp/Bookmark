@@ -23,6 +23,17 @@ function triggerDownload(content: string, filename: string, mime: string, source
 const isRemoved = (row: BomRow, removed?: ReadonlySet<string>): boolean =>
   Boolean(removed && (removed.has(row.id) || removed.has(row.refDes)));
 
+/** Accessory (non-PCB) rows carry Quantity/Category/Source in extras;
+ *  surface those columns automatically so qty/part survive every export
+ *  path. Values still pass through downloadTextFile redaction scrubbing. */
+export function withAccessoryBomColumns(
+  rows: readonly BomRow[],
+  extraColumns: readonly string[],
+): string[] {
+  if (!rows.some((r) => r.extras?._source === 'user-accessory')) return [...extraColumns];
+  return [...extraColumns, ...['Quantity', 'Category', 'Source'].filter((c) => !extraColumns.includes(c))];
+}
+
 export function serializeBomCsv(
   rows: readonly BomRow[],
   extraColumns: readonly string[],
@@ -30,6 +41,7 @@ export function serializeBomCsv(
   jumperCount = 0,
   scenarioName?: string | null,
 ): string {
+  extraColumns = withAccessoryBomColumns(rows, extraColumns);
   const removedRows = rows.filter((r) => isRemoved(r, removedComponentIds));
   const banner = whatIfBanner(removedRows.map((r) => r.refDes), jumperCount, scenarioName);
   if (!banner) return serializePcbBomToCsv(rows, extraColumns);
@@ -54,6 +66,7 @@ export function exportBomCsv(rows: readonly BomRow[], extraColumns: readonly str
 
 /** Build an Excel-compatible SpreadsheetML 2003 `.xls` file with zero external dependencies. */
 export function buildExcelSpreadsheetXml(rows: readonly BomRow[], extraColumns: readonly string[], removedComponentIds?: ReadonlySet<string>, jumperCount = 0, scenarioName?: string | null): string {
+  extraColumns = withAccessoryBomColumns(rows, extraColumns);
   const removedRows = rows.filter((r) => isRemoved(r, removedComponentIds));
   const banner = whatIfBanner(removedRows.map((r) => r.refDes), jumperCount, scenarioName);
   const headers = ['RefDes', 'Part Number', 'Package', 'Side', 'Mount', 'Populate', 'Pins',

@@ -55,6 +55,10 @@ export interface UserAccessory {
   anchor: AccessoryAnchor;
   scale: number;
   visible: boolean;
+  /** Locked accessories ignore transform edits/nudges/snap (still selectable). */
+  locked?: boolean;
+  /** Per-accessory opacity 0.05..1 (multiplied by X-ray opacity in overlay). */
+  opacity?: number;
   /** Opt-in BOM inclusion (defaults false so purely visual items stay out). */
   includeInBom: boolean;
   bom?: AccessoryBomMeta;
@@ -150,6 +154,8 @@ export function normalizeUserAccessory(raw: Partial<UserAccessory> | null | unde
     anchor,
     scale,
     visible: raw.visible !== false,
+    locked: Boolean(raw.locked),
+    opacity: Math.min(1, Math.max(0.05, clampFinite(raw.opacity, 1) || 1)),
     includeInBom,
     ...(bom ? { bom } : {}),
     createdAt: clampFinite(raw.createdAt, now),
@@ -293,6 +299,8 @@ export function duplicateAccessory(
   return {
     ...acc,
     id: createAccessoryId(),
+    locked: false,
+    visible: true,
     label: mirror ? `${acc.label} (Mirrored)` : `${acc.label} Copy`,
     anchor: nextAnchor,
     ...(nextBom ? { bom: nextBom } : {}),
@@ -363,15 +371,18 @@ export function userAccessoryIdFromBomId(bomId: string): string {
  * Carries zero pins and zero nets so connectivity/DRC ignore it cleanly.
  */
 export function accessoryToBomRow(acc: UserAccessory): BomRow | null {
-  if (!acc.includeInBom || !acc.visible || !acc.bom?.refDes.trim()) return null;
+  // Hide is a view state only; a BOM-included accessory stays in the BOM
+  // (and exports) while hidden. Remove includeInBom to drop it.
+  if (!acc.includeInBom || !acc.bom?.refDes.trim()) return null;
   const attrs: Record<string, string> = {
     Source: 'user-accessory',
+    Category: 'Mechanical (non-PCB)',
+    Quantity: String(acc.bom.qty),
   };
   if (acc.bom.description) attrs.Description = acc.bom.description;
   if (acc.bom.manufacturer) attrs.Manufacturer = acc.bom.manufacturer;
   if (acc.anchor.kind === 'component') attrs.AnchorRefDes = acc.anchor.refDes;
   if (acc.bom.notes) attrs.Notes = acc.bom.notes;
-  if (acc.bom.qty > 1) attrs.Quantity = String(acc.bom.qty);
   return {
     id: `${USER_ACCESSORY_BOM_ID_PREFIX}${acc.id}`,
     refDes: acc.bom.refDes.trim(),
@@ -383,12 +394,12 @@ export function accessoryToBomRow(acc: UserAccessory): BomRow | null {
     pinCount: 0,
     nets: [],
     attributes: attrs,
-    extras: { _source: 'user-accessory', _accessoryId: acc.id, _modelId: acc.modelId },
+    extras: { _source: 'user-accessory', _accessoryId: acc.id, _modelId: acc.modelId, Quantity: String(acc.bom.qty), Category: 'Mechanical (non-PCB)', Source: 'user-accessory' },
     matchedExternal: false,
   };
 }
 
-/** Merge raw parsed board BOM rows with opt-in visible user accessories. */
+/** Merge raw parsed board BOM rows with opt-in user accessories (hidden included). */
 export function mergeBomWithAccessories(
   rawRows: readonly BomRow[],
   accessories: readonly UserAccessory[],
@@ -398,4 +409,72 @@ export function mergeBomWithAccessories(
     .filter((r): r is BomRow => r !== null);
   if (extras.length === 0) return rawRows as BomRow[];
   return [...rawRows, ...extras];
+}
+
+export const ACCESSORY_NUDGE_STEPS_MM = [0.05, 0.1, 0.5, 1] as const;
+
+/** Reset placement offsets/rotation/scale, keeping anchor identity + BOM meta. */
+export function resetAccessoryTransform(acc: UserAccessory): UserAccessory {
+  const anchor: AccessoryAnchor = acc.anchor.kind === 'component'
+    ? { ...acc.anchor, dxMm: 0, dyMm: 0, dzMm: 0, rotationDeg: [0, 0, 0] }
+    : { ...acc.anchor, xMm: 0, yMm: 0, zOffsetMm: 0, rotationDeg: [0, 0, 0] };
+  return { ...acc, anchor, scale: 1, updatedAt: Date.now() };
+}
+
+/** Nudge along board/anchor-local axis 0=X 1=Y 2=Z by stepMm (signed). Locked = no-op. */
+export function nudgeAccessory(acc: UserAccessory, axis: 0 | 1 | 2, stepMm: number): UserAccessory {
+  if (acc.locked || !Number.isFinite(stepMm)) return acc;
+  const anchor: AccessoryAnchor = acc.anchor.kind === 'component'
+    ? {
+      ...acc.anchor,
+      dxMm: acc.anchor.dxMm + (axis === 0 ? stepMm : 0),
+      dyMm: acc.anchor.dyMm + (axis === 1 ? stepMm : 0),
+      dzMm: acc.anchor.dzMm + (axis === 2 ? stepMm : 0),
+    }
+    : {
+      ...acc.anchor,
+      xMm: acc.anchor.xMm + (axis === 0 ? stepMm : 0),
+      yMm: acc.anchor.yMm + (axis === 1 ? stepMm : 0),
+      zOffsetMm: acc.anchor.zOffsetMm + (axis === 2 ? stepMm : 0),
+    };
+  return { ...acc, anchor, updatedAt: Date.now() };
+}
+
+/**
+ * Rectangular array: rows x cols copies spaced pitchXMm/pitchYMm from the
+ * source (source cell skipped). Bounded to 64 copies; RefDes allocated
+ * sequentially against existingRefDes + already-allocated copies.
+ */
+export function arrayAccessory(
+  acc: UserAccessory,
+  opts: { rows: number; cols: number; pitchXMm: number; pitchYMm: number; existingRefDes?: ReadonlySet<string> },
+): UserAccessory[] {
+  const rows = Math.min(8, Math.max(1, Math.round(opts.rows) || 1));
+  const cols = Math.min(8, Math.max(1, Math.round(opts.cols) || 1));
+  const taken = new Set(opts.existingRefDes ?? []);
+  if (acc.bom?.refDes) taken.add(acc.bom.refDes);
+  const out: UserAccessory[] = [];
+  for (let r = 0; r < rows && out.length < 64; r++) {
+    for (let c = 0; c < cols && out.length < 64; c++) {
+      if (r === 0 && c === 0) continue;
+      const dx = c * (Number.isFinite(opts.pitchXMm) ? opts.pitchXMm : 0);
+      const dy = r * (Number.isFinite(opts.pitchYMm) ? opts.pitchYMm : 0);
+      const anchor: AccessoryAnchor = acc.anchor.kind === 'component'
+        ? { ...acc.anchor, dxMm: acc.anchor.dxMm + dx, dyMm: acc.anchor.dyMm + dy, rotationDeg: [...acc.anchor.rotationDeg] as AccessoryVec3 }
+        : { ...acc.anchor, xMm: acc.anchor.xMm + dx, yMm: acc.anchor.yMm + dy, rotationDeg: [...acc.anchor.rotationDeg] as AccessoryVec3 };
+      let bom: AccessoryBomMeta | undefined;
+      if (acc.bom) {
+        const ref = nextAvailableRefDes(acc.bom.refDes || 'SP1', taken);
+        taken.add(ref);
+        bom = { ...acc.bom, refDes: ref };
+      }
+      const now = Date.now();
+      out.push({
+        ...acc, id: createAccessoryId(), locked: false, visible: true,
+        label: `${acc.label} [${r + 1},${c + 1}]`, anchor,
+        ...(bom ? { bom } : {}), createdAt: now, updatedAt: now,
+      });
+    }
+  }
+  return out;
 }

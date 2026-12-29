@@ -1177,6 +1177,11 @@ export default function App() {
     viewerRef,
     removedComponentIds: effectiveRemovedIds,
     showToast,
+    vaultModels: vaultSnapshot.models,
+    onVaultSnapshotChange: (snap) => {
+      vaultSnapshotRef.current = snap;
+      setVaultSnapshot(snap);
+    },
   });
   const snapshotFileInputRef = useRef<HTMLInputElement>(null);
   // Resolution is removed-aware: lifted-lead ends on virtually
@@ -1892,6 +1897,7 @@ export default function App() {
     disableBareBoard,
     showToast,
     removedComponentIds: effectiveRemovedIds,
+    effectiveBomRows: userAccessories.effectiveBomRows,
     jumperCount: virtualJumpers.length,
     scenarioName: activeScenarioName,
   });
@@ -2212,6 +2218,8 @@ export default function App() {
         onSelectSample={(s) => void loadSampleBoard(s)}
         onExport={handleExport}
         onExportStandalone={handleExportStandalone}
+        onSaveSnapshot={() => void userAccessories.handleExportBoardSnapshot()}
+        snapshotSource={state.snapshotSource}
         onShareView={() => void handleShareView()}
         onOpenCommandPalette={() => state.setCommandPaletteOpen(true)}
         onToggleTheme={() => setThemeMode(togglePcbTheme())}
@@ -3328,6 +3336,9 @@ export default function App() {
                 accessories={userAccessories.accessories}
                 selectedAccessoryId={userAccessories.selectedAccessoryId}
                 xrayActive={state.xray}
+                isolatedAccessoryId={userAccessories.isolatedAccessoryId}
+                collidingAccessoryIds={userAccessories.collidingAccessoryIds}
+                onModelBounds={userAccessories.handleModelBounds}
                 lookup={userAccessories.anchorLookup}
                 getCameraPose={() => {
                   const v = viewerRef.current;
@@ -3875,7 +3886,16 @@ export default function App() {
                         boardSha256={state.boardSha256}
                         accessories={userAccessories.accessories}
                         selectedAccessoryId={userAccessories.selectedAccessoryId}
-                        vaultModels={userAccessories.vaultModels.length > 0 ? userAccessories.vaultModels : vaultSnapshot.models}
+                        vaultModels={vaultSnapshot.models}
+                        fitByAccessoryId={userAccessories.fitByAccessoryId}
+                        ipcGeometry={state.ipcGeometry}
+                        geometryIndex={state.geometryIndex}
+                        modelBoundsMm={userAccessories.modelBoundsMm}
+                        isolatedAccessoryId={userAccessories.isolatedAccessoryId}
+                        onIsolateAccessory={userAccessories.setIsolatedAccessoryId}
+                        undoDepth={userAccessories.undoDepth}
+                        onUndoAccessories={userAccessories.handleUndoAccessories}
+                        onFocusComponent={(id) => selectAndFocus(id, true)}
                         boardBomRows={state.bomRows}
                         anchorLookup={userAccessories.anchorLookup}
                         suggestedAnchorRefDes={
@@ -3898,6 +3918,14 @@ export default function App() {
                       >
                         <div>
                           <div className="font-semibold pcb-text-primary">Reusable Board Snapshot (.zip)</div>
+                          {state.snapshotSource && (
+                            <div data-testid="snapshot-source-indicator-explore" className="pcb-badge-info rounded px-2 py-1">
+                              Current board opened from snapshot {state.snapshotSource.fileName}
+                              {state.snapshotSource.includesRawXml
+                                ? ' (includes source.xml)'
+                                : ' — no source.xml in bundle (parsed data only; raw-XML exports unavailable)'}
+                            </div>
+                          )}
                           <div className="pcb-text-muted">
                             Saves parsed board data, 3D GLB, cached graphs, and positioned accessories. Source XML stays untouched and is omitted unless checked.
                           </div>

@@ -123,6 +123,11 @@ describe('boardSnapshotBundle', () => {
     const snapNoXml = buildBoardSnapshotZip(baseArgs);
     expect(isBoardSnapshotZip(snapNoXml)).toBe(true);
     const parsedNoXml = parseBoardSnapshotZip(snapNoXml);
+    expect(parsedNoXml.manifest.schemaVersion).toBe(2);
+    expect(parsedNoXml.manifest.compatibility?.boardSha256).toBe(SAMPLE_SHA);
+    expect(parsedNoXml.manifest.compatibility?.models[0].modelHash).toBe(model.meta.id);
+    expect(parsedNoXml.manifest.compatibility?.accessories[0].anchor).toEqual(acc.anchor);
+    expect(parsedNoXml.compatibilityWarnings).toEqual([]);
     expect(parsedNoXml.manifest.includesRawXml).toBe(false);
     expect(parsedNoXml.rawXmlText).toBeNull();
     expect(parsedNoXml.glbBytes?.length).toBe(glbBytes.length);
@@ -165,5 +170,22 @@ describe('boardSnapshotBundle', () => {
 
     // Cross-board export abort guard
     expect(() => gateBundleExport('board-snapshot', zip, 'OtherBoard', SAMPLE_SHA)).toThrow(/board changed/i);
+  });
+});
+
+describe('bundle compatibility warnings', () => {
+  it('warns on missing model bytes and legacy manifest', () => {
+    const acc = makeAccessory('missing-model-id');
+    const zip = buildBoardSnapshotZip({
+      board: {
+        schemaVersion: 1, boardSha256: SAMPLE_SHA, boardName: 'B',
+        boardThicknessMm: 1.6, exportedBy: null, functionMode: null,
+        ipcGeometry: null, ipcStackup: null, bomRows: [], pins: [], nets: [],
+      },
+      sourceFileName: null, glbBytes: null,
+      accessories: [acc], models: [], exportedAtIso: SAMPLE_DATE,
+    });
+    const parsed = parseBoardSnapshotZip(zip);
+    expect(parsed.compatibilityWarnings.some((w) => /missing from the bundle/.test(w))).toBe(true);
   });
 });

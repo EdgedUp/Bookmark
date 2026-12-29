@@ -3,7 +3,7 @@
  * persistent boardStorage saving, optional BOM merging, Accessories Pack
  * export/import (.zip), and Reusable Board Snapshot export/re-open (.zip).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
 import type { BomRow } from '../core/pluginTypes';
 import {
@@ -13,14 +13,20 @@ import {
   savePersistedConnectivityGraph,
 } from '../core/analysisIdbCache';
 import { buildGeometryIndexFromGlb } from '../core/geometryIndex';
-import { drawerOpenOnLoad, useViewerStore } from '../state/viewerStore';
+import { useViewerStore } from '../state/viewerStore';
 import { downloadBlobFile } from '../utils/exportPipeline';
 import {
   importVaultFiles,
   loadVaultModelBytes,
-  loadVaultSnapshot,
 } from '../plugins/models/modelVault';
-import type { VaultModelMeta } from '../plugins/models/modelVaultTypes';
+import type { VaultModelMeta, VaultSnapshot } from '../plugins/models/modelVaultTypes';
+import {
+  evaluateAccessoryFit,
+  geometryBoxToBoardMm,
+  type AccessoryFitReport,
+  type AccessoryLocalBoundsMm,
+  type FitComponent,
+} from '../plugins/models/accessoryFit';
 import {
   loadUserAccessories,
   mergeBomWithAccessories,
@@ -34,12 +40,19 @@ export interface UseUserAccessoriesOptions {
   viewerRef: React.RefObject<BoardViewerElement | null>;
   removedComponentIds?: ReadonlySet<string>;
   showToast: (msg: string) => void;
+  /** App's vault snapshot is the single source of truth for vault models;
+   *  this hook never keeps a second copy. Uploads/imports report the new
+   *  snapshot back through onVaultSnapshotChange. */
+  vaultModels: readonly VaultModelMeta[];
+  onVaultSnapshotChange: (snap: VaultSnapshot) => void;
 }
 
 export function useUserAccessories({
   viewerRef,
   removedComponentIds,
   showToast,
+  vaultModels,
+  onVaultSnapshotChange,
 }: UseUserAccessoriesOptions) {
   const boardSha256 = useViewerStore((s) => s.boardSha256);
   const boardName = useViewerStore((s) => s.boardName);
@@ -50,29 +63,63 @@ export function useUserAccessories({
 
   const [accessories, setAccessories] = useState<UserAccessory[]>([]);
   const [selectedAccessoryId, setSelectedAccessoryId] = useState<string | null>(null);
-  const [vaultModels, setVaultModels] = useState<VaultModelMeta[]>([]);
+  const [isolatedAccessoryId, setIsolatedAccessoryId] = useState<string | null>(null);
   const [includeRawXmlInSnapshot, setIncludeRawXmlInSnapshot] = useState(false);
+  /** Model-local bounds (mm) reported by the overlay once geometry loads. */
+  const [modelBoundsMm, setModelBoundsMm] = useState<ReadonlyMap<string, AccessoryLocalBoundsMm>>(new Map());
+  const undoStackRef = useRef<UserAccessory[][]>([]);
+  const [undoDepth, setUndoDepth] = useState(0);
+  const vaultModelsRef = useRef(vaultModels);
+  vaultModelsRef.current = vaultModels;
 
   // Load saved accessories for active board
   useEffect(() => {
     setSelectedAccessoryId(null);
+    setIsolatedAccessoryId(null);
+    undoStackRef.current = [];
+    setUndoDepth(0);
     if (!boardSha256) {
       setAccessories([]);
       return;
     }
     setAccessories(loadUserAccessories(boardSha256));
-    void loadVaultSnapshot().then((snap) => setVaultModels(snap.models)).catch(() => {});
   }, [boardSha256]);
 
-  const handleChangeAccessories = useCallback((next: UserAccessory[]) => {
+  const handleChangeAccessories = useCallback((next: UserAccessory[], opts?: { recordUndo?: boolean }) => {
+    if (opts?.recordUndo) {
+      undoStackRef.current = [...undoStackRef.current.slice(-49), accessories];
+      setUndoDepth(undoStackRef.current.length);
+    }
     setAccessories(next);
     if (boardSha256) saveUserAccessories(boardSha256, next);
-  }, [boardSha256]);
+  }, [accessories, boardSha256]);
+
+  /** Undo the last recorded accessory change (snap / array / delete / reset). */
+  const handleUndoAccessories = useCallback(() => {
+    const prev = undoStackRef.current[undoStackRef.current.length - 1];
+    if (!prev) return;
+    undoStackRef.current = undoStackRef.current.slice(0, -1);
+    setUndoDepth(undoStackRef.current.length);
+    setAccessories(prev);
+    if (boardSha256) saveUserAccessories(boardSha256, prev);
+    showToast('Undid last accessory change.');
+  }, [boardSha256, showToast]);
+
+  const handleModelBounds = useCallback((modelId: string, bounds: AccessoryLocalBoundsMm) => {
+    setModelBoundsMm((prev) => {
+      const cur = prev.get(modelId);
+      if (cur && cur.min.every((v, i) => Math.abs(v - bounds.min[i]) < 1e-6)
+        && cur.max.every((v, i) => Math.abs(v - bounds.max[i]) < 1e-6)) return prev;
+      const next = new Map(prev);
+      next.set(modelId, bounds);
+      return next;
+    });
+  }, []);
 
   const handleUploadAccessoryModels = useCallback(async (files: FileList | File[]): Promise<VaultModelMeta[]> => {
     const fileArray = Array.from(files);
     const res = await importVaultFiles(fileArray);
-    setVaultModels(res.snapshot.models);
+    onVaultSnapshotChange(res.snapshot);
     const byId = new Map(res.snapshot.models.map((m) => [m.id, m]));
     const imported: VaultModelMeta[] = [];
     let firstErr: string | null = null;
@@ -87,7 +134,7 @@ export function useUserAccessories({
       showToast(`Model import warning: ${firstErr}`);
     }
     return imported;
-  }, [showToast]);
+  }, [onVaultSnapshotChange, showToast]);
 
   const anchorLookup = useMemo<AnchorLookup>(() => ({
     getComponentBox: (compId: string) => geometryIndex?.getBox(compId) ?? null,
@@ -110,6 +157,39 @@ export function useUserAccessories({
     boardThicknessMm,
   }), [bomRows, boardThicknessMm, geometryIndex, ipcGeometry, removedComponentIds]);
 
+  /** Fit/clearance per accessory (estimated AABB; see accessoryFit caveat). */
+  const fitByAccessoryId = useMemo<ReadonlyMap<string, AccessoryFitReport>>(() => {
+    const out = new Map<string, AccessoryFitReport>();
+    if (accessories.length === 0) return out;
+    const components: FitComponent[] = [];
+    for (const row of bomRows) {
+      const box = geometryIndex?.getBox(row.id);
+      if (box) components.push({ id: row.id, refDes: row.refDes, box: geometryBoxToBoardMm(box) });
+    }
+    const outlines = ipcGeometry
+      ? (ipcGeometry.profileOutlines?.length ? ipcGeometry.profileOutlines : [ipcGeometry.profileOutline])
+      : [];
+    for (const acc of accessories) {
+      out.set(acc.id, evaluateAccessoryFit({
+        accessory: acc,
+        lookup: anchorLookup,
+        localBounds: modelBoundsMm.get(acc.modelId) ?? null,
+        components,
+        outlines,
+        cutouts: ipcGeometry?.profileCutouts ?? [],
+      }));
+    }
+    return out;
+  }, [accessories, anchorLookup, bomRows, geometryIndex, ipcGeometry, modelBoundsMm]);
+
+  const collidingAccessoryIds = useMemo<ReadonlySet<string>>(() => {
+    const out = new Set<string>();
+    for (const [id, fit] of fitByAccessoryId) {
+      if (fit.collisionCount > 0 || fit.overhangsBoard) out.add(id);
+    }
+    return out;
+  }, [fitByAccessoryId]);
+
   /** Derived BOM rows with opt-in accessories appended (raw store bomRows stays immutable). */
   const effectiveBomRows = useMemo<BomRow[]>(
     () => mergeBomWithAccessories(bomRows, accessories),
@@ -117,8 +197,7 @@ export function useUserAccessories({
   );
 
   const collectReferencedModels = useCallback(async (items: readonly UserAccessory[]): Promise<BuiltBundleModel[]> => {
-    const snap = await loadVaultSnapshot();
-    const metaById = new Map(snap.models.map((m) => [m.id, m]));
+    const metaById = new Map(vaultModelsRef.current.map((m) => [m.id, m]));
     const seen = new Set<string>();
     const models: BuiltBundleModel[] = [];
     for (const acc of items) {
@@ -181,8 +260,9 @@ export function useUserAccessories({
       }
       if (filesToImport.length > 0) {
         const imported = await importVaultFiles(filesToImport);
-        setVaultModels(imported.snapshot.models);
+        onVaultSnapshotChange(imported.snapshot);
       }
+      for (const w of parsed.compatibilityWarnings) showToast(`Accessories pack: ${w}`);
       const normalized = parsed.accessories.map((a) => ({
         ...a,
         boardSha256: boardSha256 || a.boardSha256,
@@ -192,7 +272,7 @@ export function useUserAccessories({
     } catch (err) {
       showToast(`Accessories pack import failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }, [boardName, boardSha256, handleChangeAccessories, showToast]);
+  }, [boardName, boardSha256, handleChangeAccessories, onVaultSnapshotChange, showToast]);
 
   const handleExportBoardSnapshot = useCallback(async (includeRawXml = includeRawXmlInSnapshot) => {
     const s = useViewerStore.getState();
@@ -246,6 +326,7 @@ export function useUserAccessories({
   }, [accessories, collectReferencedModels, includeRawXmlInSnapshot, showToast]);
 
   const handleOpenBoardSnapshotZip = useCallback(async (file: File) => {
+    let sessionToken: number | null = null;
     try {
       const [{ parseBoardSnapshotZip }, rawBuf] = await Promise.all([
         import('../plugins/models/boardSnapshotBundle'),
@@ -261,7 +342,7 @@ export function useUserAccessories({
       }
       if (modelFiles.length > 0) {
         const res = await importVaultFiles(modelFiles);
-        setVaultModels(res.snapshot.models);
+        onVaultSnapshotChange(res.snapshot);
       }
       if (board.boardSha256) {
         if (board.connectivityGraph) {
@@ -274,52 +355,85 @@ export function useUserAccessories({
       }
       const store = useViewerStore.getState();
       const glbBuffer = glbBytes ? (glbBytes.slice().buffer as ArrayBuffer) : null;
-      const sessionToken = store.beginSession('glb', board.boardName);
+      sessionToken = store.beginSession('glb', board.boardName);
       store.setBoardLoading(true, 'Opening reusable snapshot...', 0.25);
+      let layers = store.layers;
       if (glbBuffer && viewerRef.current) {
         await viewerRef.current.load(glbBuffer.slice(0));
-        if (useViewerStore.getState().session.id !== sessionToken) return;
-        store.setLayers(viewerRef.current.layers);
+        if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
+        layers = viewerRef.current.layers;
       }
       const geometryIndex = glbBuffer ? buildGeometryIndexFromGlb(glbBuffer.slice(0)) : null;
-      useViewerStore.setState({
+      // Single commit path: sets session ready + contentHash, clears error,
+      // selection, measure, DRC/diff and other board-scoped state.
+      const committed = useViewerStore.getState().commitBoardLoaded(sessionToken, {
         boardName: board.boardName,
         boardSha256: board.boardSha256,
         boardThicknessMm: board.boardThicknessMm,
         exportedBy: board.exportedBy,
         functionMode: board.functionMode,
         sampleId: null,
+        conversion: null,
         glbBytes: glbBuffer,
         rawXmlName: parsed.manifest.sourceFileName,
         rawXmlText,
         rawOriginalXmlText: rawXmlText,
+        stackupSanitization: null,
+        conversionDiagnostics: null,
+        lastException: null,
         geometryIndex,
-        ipcGeometry: board.ipcGeometry,
         ipcStackup: board.ipcStackup,
+        ipcGeometry: board.ipcGeometry,
+        layers,
         bomRows: board.bomRows,
-        pins: board.pins,
         nets: board.nets,
-        sidebarOpen: drawerOpenOnLoad(),
-        errorText: null,
-        loading: false,
-        progressText: '',
-        progressFraction: 1,
+        pins: board.pins,
+        annotations: [],
+        assemblyPlaced: {},
       });
+      if (!committed) return;
+      useViewerStore.setState({
+        snapshotSource: {
+          fileName: file.name,
+          includesRawXml: Boolean(rawXmlText),
+          exportedAtIso: parsed.manifest.exportedAtIso ?? null,
+          manifestSchemaVersion: parsed.manifest.schemaVersion,
+        },
+      });
+      for (const w of parsed.compatibilityWarnings) showToast(`Snapshot compatibility: ${w}`);
       setAccessories(snapAccs);
       showToast(
         `Opened snapshot "${board.boardName}" (${board.bomRows.length} BOM rows, ${snapAccs.length} accessory item(s)${rawXmlText ? '' : '; no source XML'}).`,
       );
     } catch (err) {
-      showToast(`Failed to open board snapshot: ${err instanceof Error ? err.message : String(err)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (sessionToken !== null) {
+        // Reset session to error (contentHash cleared) instead of leaving
+        // the viewer stuck in loading with the previous board's identity.
+        useViewerStore.getState().failBoardLoad(sessionToken, {
+          errorText: `Failed to open board snapshot: ${msg}`,
+          rawXmlName: null, rawXmlText: null, rawOriginalXmlText: null,
+          stackupSanitization: null, conversionDiagnostics: null, lastException: null,
+        });
+      }
+      showToast(`Failed to open board snapshot: ${msg}`);
     }
-  }, [showToast, viewerRef]);
+  }, [onVaultSnapshotChange, showToast, viewerRef]);
 
   return {
     accessories,
     selectedAccessoryId,
     setSelectedAccessoryId,
+    isolatedAccessoryId,
+    setIsolatedAccessoryId,
+    modelBoundsMm,
+    handleModelBounds,
+    undoDepth,
+    handleUndoAccessories,
     vaultModels,
     anchorLookup,
+    fitByAccessoryId,
+    collidingAccessoryIds,
     effectiveBomRows,
     includeRawXmlInSnapshot,
     setIncludeRawXmlInSnapshot,
