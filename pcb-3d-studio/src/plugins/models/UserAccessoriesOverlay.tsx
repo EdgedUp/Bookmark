@@ -176,6 +176,24 @@ export function localBoundsMmFromGroup(group: Group): AccessoryLocalBoundsMm | n
   };
 }
 
+/**
+ * Whether an async-loaded accessory instance may be added to the scene.
+ * Checked against the LATEST props (refs) when loadProto resolves, so an
+ * accessory isolated-out / hidden / re-modelled while its geometry was
+ * loading does not pop in afterwards.
+ */
+export function shouldShowAccessoryInstance(args: {
+  accessoryId: string;
+  modelId: string;
+  latest: Pick<UserAccessory, 'visible' | 'modelId'> | null | undefined;
+  isolatedAccessoryId: string | null | undefined;
+}): boolean {
+  if (!args.latest || !args.latest.visible) return false;
+  if (args.latest.modelId !== args.modelId) return false;
+  if (args.isolatedAccessoryId && args.isolatedAccessoryId !== args.accessoryId) return false;
+  return true;
+}
+
 export function UserAccessoriesOverlay({
   visible,
   accessories,
@@ -211,6 +229,8 @@ export function UserAccessoriesOverlay({
   onModelBoundsRef.current = onModelBounds;
   const collidingRef = useRef(collidingAccessoryIds);
   collidingRef.current = collidingAccessoryIds;
+  const isolatedRef = useRef(isolatedAccessoryId);
+  isolatedRef.current = isolatedAccessoryId;
   const cameraRef = useRef<PerspectiveCamera | null>(null);
 
   // Sync WebGL renderer + animation loop
@@ -392,7 +412,10 @@ export function UserAccessoriesOverlay({
         .then((proto) => {
           if (cancelled || !sceneRef.current) return;
           const latest = accessoriesRef.current.find((a) => a.id === acc.id);
-          if (!latest || !latest.visible || latest.modelId !== acc.modelId) return;
+          if (!shouldShowAccessoryInstance({
+            accessoryId: acc.id, modelId: acc.modelId, latest,
+            isolatedAccessoryId: isolatedRef.current,
+          }) || !latest) return;
           const bounds = localBoundsMmFromGroup(proto);
           if (bounds) onModelBoundsRef.current?.(acc.modelId, bounds);
           const instGroup = cloneWithMaterial(

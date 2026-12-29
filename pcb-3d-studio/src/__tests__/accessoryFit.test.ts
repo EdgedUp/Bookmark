@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { SpatialIndex } from '../core/spatialIndex';
 import type { GeometryBox } from '../core/geometryIndex';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import {
   accessoryWorldBoxMm,
   boardEdgeClearanceMm,
+  buildFitComponentIndex,
   buildSnapTargets,
   evaluateAccessoryFit,
   measureAccessoryToBox,
@@ -101,6 +103,72 @@ describe('accessoryFit', () => {
     expect(edge.clearanceMm).toBeLessThan(0);
   });
 
+  it('cutout clearance: corner-in-cutout, spanning slot, enclosed cutout, clear, touching', () => {
+    const box = { min: [40, 40, 0], max: [60, 60, 2], center: [50, 50, 1] } as BoxMm;
+    // Corner (40,40) inside cutout 35..45 x 35..45: depth to cutout edge = 5.
+    const corner = boardEdgeClearanceMm(box, outline, [
+      [{ x: 35, y: 35 }, { x: 45, y: 35 }, { x: 45, y: 45 }, { x: 35, y: 45 }],
+    ]);
+    expect(corner.overhangs).toBe(true);
+    expect(corner.clearanceMm).toBeLessThan(0);
+    expect(corner.clearanceMm).toBeCloseTo(-5, 6);
+
+    // Vertical slot 44..46 spanning the footprint: no corner/centre inside.
+    const slot = boardEdgeClearanceMm(box, outline, [
+      [{ x: 44, y: 30 }, { x: 46, y: 30 }, { x: 46, y: 70 }, { x: 44, y: 70 }],
+    ]);
+    expect(slot.overhangs).toBe(true);
+    expect(slot.clearanceMm).toBeLessThan(0);
+    expect(slot.clearanceMm).toBeCloseTo(-1, 6); // ~half slot width
+
+    // Small cutout wholly inside the footprint.
+    const enclosed = boardEdgeClearanceMm(box, outline, [
+      [{ x: 48, y: 48 }, { x: 52, y: 48 }, { x: 52, y: 52 }, { x: 48, y: 52 }],
+    ]);
+    expect(enclosed.overhangs).toBe(true);
+    expect(enclosed.clearanceMm).toBeLessThan(0);
+
+    // Clear and separated: nearest cutout edge 5 mm from footprint side.
+    const clear = boardEdgeClearanceMm(box, outline, [
+      [{ x: 65, y: 45 }, { x: 75, y: 45 }, { x: 75, y: 55 }, { x: 65, y: 55 }],
+    ]);
+    expect(clear.overhangs).toBe(false);
+    expect(clear.clearanceMm).toBeCloseTo(5, 6);
+
+    // Exactly touching a cutout edge: clearance 0, not an overhang.
+    const touching = boardEdgeClearanceMm(box, outline, [
+      [{ x: 60, y: 45 }, { x: 70, y: 45 }, { x: 70, y: 55 }, { x: 60, y: 55 }],
+    ]);
+    expect(touching.overhangs).toBe(false);
+    expect(touching.clearanceMm).toBe(0);
+
+    // Concave outline notch intruding into the footprint (corners inside).
+    const lOutline = [[
+      { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 55, y: 100 },
+      { x: 55, y: 55 }, { x: 45, y: 55 }, { x: 45, y: 100 }, { x: 0, y: 100 },
+    ]];
+    const notch = boardEdgeClearanceMm(box, lOutline);
+    expect(notch.overhangs).toBe(true);
+    expect(notch.clearanceMm).toBeLessThan(0);
+  });
+
+  it('shared component index is built once for many fit evaluations', () => {
+    const components = Array.from({ length: 64 }, (_, i) => comp(`U${i}`, 10 + i, 50));
+    const spy = vi.spyOn(SpatialIndex, 'bulkLoad');
+    try {
+      const index = buildFitComponentIndex(components);
+      for (let i = 0; i < 64; i++) {
+        evaluateAccessoryFit({
+          accessory: makeAcc({ id: `acc-${i}` }), lookup, localBounds: local,
+          components, componentIndex: index, outlines: outline,
+        });
+      }
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('snap targets from pins/pads/edges and exact snap incl. component anchor inversion', () => {
     const ipc = {
       profileOutline: outline[0], profileOutlines: outline, profileCutouts: [],
@@ -115,6 +183,12 @@ describe('accessoryFit', () => {
     expect(pin?.yMm).toBeCloseTo(55, 6);
     expect(targets.some((t) => t.kind === 'pad')).toBe(true);
     expect(targets.some((t) => t.kind === 'board-edge')).toBe(true);
+    const pinsOnly = buildSnapTargets(ipc, { nearXMm: 50, nearYMm: 55, radiusMm: 80, kinds: ['pin'] });
+    expect(pinsOnly.length).toBeGreaterThan(0);
+    expect(pinsOnly.every((t) => t.kind === 'pin')).toBe(true);
+    const searched = buildSnapTargets(ipc, { nearXMm: 50, nearYMm: 55, radiusMm: 80, query: 'j1.2' });
+    expect(searched.map((t) => t.label)).toContain('J1.2');
+    expect(buildSnapTargets(ipc, { query: 'no-such-ref' })).toEqual([]);
 
     const boardSnap = snapAccessoryToTarget(makeAcc(), pin!, lookup, { alignRotation: true });
     expect(boardSnap.anchor.kind).toBe('board');

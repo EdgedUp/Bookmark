@@ -3920,7 +3920,9 @@ export default function App() {
                           <div className="font-semibold pcb-text-primary">Reusable Board Snapshot (.zip)</div>
                           {state.snapshotSource && (
                             <div data-testid="snapshot-source-indicator-explore" className="pcb-badge-info rounded px-2 py-1">
-                              Current board opened from snapshot {state.snapshotSource.fileName}
+                              Current board opened from snapshot {state.redactionEnabled
+                                ? '(file name hidden while redaction is active)'
+                                : state.snapshotSource.fileName}
                               {state.snapshotSource.includesRawXml
                                 ? ' (includes source.xml)'
                                 : ' — no source.xml in bundle (parsed data only; raw-XML exports unavailable)'}

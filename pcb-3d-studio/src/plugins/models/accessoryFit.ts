@@ -198,6 +198,116 @@ function distToSegment(
   return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
 }
 
+const EDGE_EPS_MM = 1e-9;
+
+function distToPolygon(x: number, y: number, pts: ReadonlyArray<{ x: number; y: number }>): number {
+  let d = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    d = Math.min(d, distToSegment(x, y, pts[i], pts[(i + 1) % pts.length]));
+  }
+  return d;
+}
+
+/** Signed distance to a polygon: +depth inside, -distance outside. */
+function signedDistToPolygon(x: number, y: number, pts: ReadonlyArray<{ x: number; y: number }>): number {
+  const d = distToPolygon(x, y, pts);
+  return pointInPolygon(x, y, pts) ? d : -d;
+}
+
+type Pt = { x: number; y: number };
+
+function segmentIntersectsRectInterior(a: Pt, b: Pt, rect: { minX: number; minY: number; maxX: number; maxY: number }): boolean {
+  // Liang-Barsky against the eps-shrunk rect: touching the boundary alone
+  // (clearance 0) does not count as intrusion.
+  const minX = rect.minX + EDGE_EPS_MM;
+  const maxX = rect.maxX - EDGE_EPS_MM;
+  const minY = rect.minY + EDGE_EPS_MM;
+  const maxY = rect.maxY - EDGE_EPS_MM;
+  if (minX > maxX || minY > maxY) return false;
+  let t0 = 0;
+  let t1 = 1;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-15) return q >= 0;
+    const t = q / p;
+    if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+    else { if (t < t0) return false; if (t < t1) t1 = t; }
+    return true;
+  };
+  return clip(-dx, a.x - minX) && clip(dx, maxX - a.x)
+    && clip(-dy, a.y - minY) && clip(dy, maxY - a.y) && t0 <= t1;
+}
+
+function polygonEdgesIntersectRect(
+  pts: ReadonlyArray<Pt>,
+  rect: { minX: number; minY: number; maxX: number; maxY: number },
+): boolean {
+  for (let i = 0; i < pts.length; i++) {
+    if (segmentIntersectsRectInterior(pts[i], pts[(i + 1) % pts.length], rect)) return true;
+  }
+  return false;
+}
+
+/** Sutherland-Hodgman clip of a polygon by the footprint rect. */
+function clipPolygonToRect(
+  pts: ReadonlyArray<Pt>,
+  rect: { minX: number; minY: number; maxX: number; maxY: number },
+): Pt[] {
+  const clipEdge = (poly: Pt[], inside: (p: Pt) => boolean, cross: (a: Pt, b: Pt) => Pt): Pt[] => {
+    if (poly.length === 0) return poly;
+    const out: Pt[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const cur = poly[i];
+      const prev = poly[(i + poly.length - 1) % poly.length];
+      const curIn = inside(cur);
+      const prevIn = inside(prev);
+      if (curIn && !prevIn) out.push(cross(prev, cur), cur);
+      else if (curIn) out.push(cur);
+      else if (prevIn) out.push(cross(prev, cur));
+    }
+    return out;
+  };
+  const lerpAt = (a: Pt, b: Pt, axis: 'x' | 'y', v: number): Pt => {
+    const d = b[axis] - a[axis];
+    const t = Math.abs(d) < 1e-15 ? 0 : (v - a[axis]) / d;
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  };
+  let poly = pts.map((p) => ({ ...p }));
+  poly = clipEdge(poly, (p) => p.x >= rect.minX, (a, b) => lerpAt(a, b, 'x', rect.minX));
+  poly = clipEdge(poly, (p) => p.x <= rect.maxX, (a, b) => lerpAt(a, b, 'x', rect.maxX));
+  poly = clipEdge(poly, (p) => p.y >= rect.minY, (a, b) => lerpAt(a, b, 'y', rect.minY));
+  poly = clipEdge(poly, (p) => p.y <= rect.maxY, (a, b) => lerpAt(a, b, 'y', rect.maxY));
+  return poly;
+}
+
+function segmentSegmentDist(a: Pt, b: Pt, c: Pt, d: Pt): number {
+  const orient = (p: Pt, q: Pt, r: Pt) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const o1 = orient(a, b, c);
+  const o2 = orient(a, b, d);
+  const o3 = orient(c, d, a);
+  const o4 = orient(c, d, b);
+  if (((o1 > 0) !== (o2 > 0)) && ((o3 > 0) !== (o4 > 0))) return 0;
+  return Math.min(
+    distToSegment(c.x, c.y, a, b), distToSegment(d.x, d.y, a, b),
+    distToSegment(a.x, a.y, c, d), distToSegment(b.x, b.y, c, d),
+  );
+}
+
+/**
+ * Board-edge clearance for the accessory footprint rect.
+ *
+ * Semantics: clearanceMm > 0 = footprint fully on board material, that far
+ * from the nearest outline/cutout edge. clearanceMm < 0 = overhang: part of
+ * the footprint lies outside the outline or over a cutout, and |value| is
+ * the estimated intrusion depth. clearanceMm = 0 = exactly touching an
+ * edge (not an overhang). `overhangs` is true iff clearanceMm < 0.
+ *
+ * Detection is polygon/rect based, not corner sampling alone: a cutout or
+ * outline notch/slot wholly or partly inside the footprint (spanning slot,
+ * small cutout under the accessory) is caught via edge/rect intersection
+ * and polygon clipping even when every corner and the centre are clear.
+ */
 export function boardEdgeClearanceMm(
   box: BoxMm,
   outlines: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>,
@@ -205,30 +315,106 @@ export function boardEdgeClearanceMm(
 ): { clearanceMm: number | null; overhangs: boolean } {
   const rings = outlines.filter((r) => r.length >= 3);
   if (rings.length === 0) return { clearanceMm: null, overhangs: false };
-  const corners: Array<[number, number]> = [
-    [box.min[0], box.min[1]], [box.max[0], box.min[1]],
-    [box.max[0], box.max[1]], [box.min[0], box.max[1]],
+  const cuts = cutouts.filter((r) => r.length >= 3);
+  const rect = { minX: box.min[0], minY: box.min[1], maxX: box.max[0], maxY: box.max[1] };
+  const signedAt = (x: number, y: number): number => {
+    // Inside any outline ring counts as on-board; a cutout interior is
+    // forbidden with negative depth, its exterior gives +distance to edge.
+    let signed = -Infinity;
+    for (const ring of rings) signed = Math.max(signed, signedDistToPolygon(x, y, ring));
+    for (const cut of cuts) signed = Math.min(signed, -signedDistToPolygon(x, y, cut));
+    return signed;
+  };
+  const samples: Array<[number, number]> = [
+    [rect.minX, rect.minY], [rect.maxX, rect.minY],
+    [rect.maxX, rect.maxY], [rect.minX, rect.maxY],
     [box.center[0], box.center[1]],
+    [(rect.minX + rect.maxX) / 2, rect.minY], [(rect.minX + rect.maxX) / 2, rect.maxY],
+    [rect.minX, (rect.minY + rect.maxY) / 2], [rect.maxX, (rect.minY + rect.maxY) / 2],
   ];
   let worst = Infinity;
-  let overhangs = false;
-  for (const [x, y] of corners) {
-    let bestSigned = -Infinity;
-    for (const ring of rings) {
-      let d = Infinity;
-      for (let i = 0; i < ring.length; i++) {
-        d = Math.min(d, distToSegment(x, y, ring[i], ring[(i + 1) % ring.length]));
+  for (const [x, y] of samples) worst = Math.min(worst, signedAt(x, y));
+
+  // Intrusion detection beyond samples.
+  let intrusionDepth = 0;
+  for (const cut of cuts) {
+    const cornerInCut = samples.slice(0, 4).some(([x, y]) => signedDistToPolygon(x, y, cut) > EDGE_EPS_MM);
+    const vertexInRect = cut.some((p) => p.x > rect.minX + EDGE_EPS_MM && p.x < rect.maxX - EDGE_EPS_MM
+      && p.y > rect.minY + EDGE_EPS_MM && p.y < rect.maxY - EDGE_EPS_MM);
+    if (cornerInCut || vertexInRect || polygonEdgesIntersectRect(cut, rect)) {
+      const overlap = clipPolygonToRect(cut, rect);
+      if (overlap.length >= 3) {
+        const xs = overlap.map((p) => p.x);
+        const ys = overlap.map((p) => p.y);
+        const w = Math.max(...xs) - Math.min(...xs);
+        const h = Math.max(...ys) - Math.min(...ys);
+        // Estimated depth: half the overlap's smaller extent (a spanning
+        // slot reports ~half its width). Only used when no sample already
+        // measured a deeper signed intrusion.
+        if (w > EDGE_EPS_MM && h > EDGE_EPS_MM) {
+          intrusionDepth = Math.max(intrusionDepth, Math.min(w, h) / 2);
+        }
       }
-      const signed = pointInPolygon(x, y, ring) ? d : -d;
-      if (signed > bestSigned) bestSigned = signed;
     }
-    for (const cut of cutouts) {
-      if (cut.length >= 3 && pointInPolygon(x, y, cut)) bestSigned = Math.min(bestSigned, 0);
-    }
-    if (bestSigned < 0) overhangs = true;
-    if (bestSigned < worst) worst = bestSigned;
   }
-  return { clearanceMm: Number.isFinite(worst) ? worst : null, overhangs };
+  // Outline notch / board edge crossing the footprint interior while all
+  // corners remain inside (concave outline), or spanning two outlines.
+  const outlineCrosses = rings.some((ring) => polygonEdgesIntersectRect(ring, rect));
+  if (outlineCrosses && worst >= 0) {
+    // Rare path: grid-sample the footprint for the deepest intrusion.
+    const N = 24;
+    for (let i = 0; i <= N; i++) {
+      for (let j = 0; j <= N; j++) {
+        const x = rect.minX + ((rect.maxX - rect.minX) * i) / N;
+        const y = rect.minY + ((rect.maxY - rect.minY) * j) / N;
+        worst = Math.min(worst, signedAt(x, y));
+      }
+    }
+    if (worst >= 0) intrusionDepth = Math.max(intrusionDepth, EDGE_EPS_MM);
+  }
+  if (intrusionDepth > 0) worst = Math.min(worst, -intrusionDepth);
+
+  if (worst > 0) {
+    // Fully clear: true clearance is the rect-boundary distance to the
+    // containing outline ring and to every cutout edge (samples alone can
+    // overstate it when an edge passes near a footprint side).
+    const rectEdges: Array<[Pt, Pt]> = [
+      [{ x: rect.minX, y: rect.minY }, { x: rect.maxX, y: rect.minY }],
+      [{ x: rect.maxX, y: rect.minY }, { x: rect.maxX, y: rect.maxY }],
+      [{ x: rect.maxX, y: rect.maxY }, { x: rect.minX, y: rect.maxY }],
+      [{ x: rect.minX, y: rect.maxY }, { x: rect.minX, y: rect.minY }],
+    ];
+    const containing = rings.filter((ring) => pointInPolygon(box.center[0], box.center[1], ring));
+    let best = worst;
+    for (const ring of [...containing, ...cuts]) {
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i];
+        const b = ring[(i + 1) % ring.length];
+        // Bbox prefilter: edge farther than current best cannot improve it.
+        const dx = Math.max(rect.minX - Math.max(a.x, b.x), Math.min(a.x, b.x) - rect.maxX, 0);
+        const dy = Math.max(rect.minY - Math.max(a.y, b.y), Math.min(a.y, b.y) - rect.maxY, 0);
+        if (Math.hypot(dx, dy) >= best) continue;
+        for (const [c, d] of rectEdges) best = Math.min(best, segmentSegmentDist(a, b, c, d));
+      }
+    }
+    worst = best;
+  }
+  if (!Number.isFinite(worst)) return { clearanceMm: null, overhangs: false };
+  const clearanceMm = Math.abs(worst) <= EDGE_EPS_MM ? 0 : worst;
+  return { clearanceMm, overhangs: clearanceMm < 0 };
+}
+
+export type FitComponentIndex = SpatialIndex<FitComponent>;
+
+/**
+ * Build the component R-tree ONCE per board/component set and pass it to
+ * every evaluateAccessoryFit call. Rebuilding per accessory made fit cost
+ * O(accessories x components) on every nudge.
+ */
+export function buildFitComponentIndex(components: readonly FitComponent[]): FitComponentIndex {
+  return SpatialIndex.bulkLoad(components.map((c) => ({
+    minX: c.box.min[0], minY: c.box.min[1], maxX: c.box.max[0], maxY: c.box.max[1], item: c,
+  })));
 }
 
 export function evaluateAccessoryFit(args: {
@@ -236,6 +422,9 @@ export function evaluateAccessoryFit(args: {
   lookup: AnchorLookup;
   localBounds?: AccessoryLocalBoundsMm | null;
   components: readonly FitComponent[];
+  /** Prebuilt index over `components` (see buildFitComponentIndex). When
+   *  omitted one is built for this call only. */
+  componentIndex?: FitComponentIndex;
   outlines?: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>;
   cutouts?: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>;
   /** Neighbourhood search radius beyond the accessory box (mm). */
@@ -245,9 +434,7 @@ export function evaluateAccessoryFit(args: {
   const { box, estimated, warning } = accessoryWorldBoxMm(args.accessory, args.lookup, args.localBounds);
   const limit = Math.min(50, Math.max(1, args.limit ?? 12));
   const radius = Math.max(1, args.searchRadiusMm ?? 15);
-  const index = SpatialIndex.bulkLoad(args.components.map((c) => ({
-    minX: c.box.min[0], minY: c.box.min[1], maxX: c.box.max[0], maxY: c.box.max[1], item: c,
-  })));
+  const index = args.componentIndex ?? buildFitComponentIndex(args.components);
   const candidates = index.search({
     minX: box.min[0] - radius, minY: box.min[1] - radius,
     maxX: box.max[0] + radius, maxY: box.max[1] + radius,
@@ -314,7 +501,13 @@ export interface SnapTarget {
  */
 export function buildSnapTargets(
   ipc: IpcBoardGeometry | null,
-  opts: { nearXMm?: number; nearYMm?: number; radiusMm?: number; limit?: number } = {},
+  opts: {
+    nearXMm?: number; nearYMm?: number; radiusMm?: number; limit?: number;
+    /** Restrict to these kinds BEFORE the limit cap applies. */
+    kinds?: readonly SnapTargetKind[];
+    /** Case-insensitive substring match on label/refDes, before the cap. */
+    query?: string;
+  } = {},
 ): SnapTarget[] {
   if (!ipc) return [];
   const out: SnapTarget[] = [];
@@ -358,8 +551,14 @@ export function buildSnapTargets(
       });
     }
   }
+  const query = opts.query?.trim().toLowerCase() ?? '';
+  const filtered = out.filter((t) => (
+    (!opts.kinds || opts.kinds.length === 0 || opts.kinds.includes(t.kind))
+    && (!query || t.label.toLowerCase().includes(query)
+      || (t.refDes ?? '').toLowerCase().includes(query))
+  ));
   const seen = new Set<string>();
-  const deduped = out.filter((t) => {
+  const deduped = filtered.filter((t) => {
     const key = `${t.kind}|${t.label}|${t.xMm.toFixed(4)}|${t.yMm.toFixed(4)}`;
     if (seen.has(key)) return false;
     seen.add(key);

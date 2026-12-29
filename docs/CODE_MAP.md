@@ -391,7 +391,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4524 lines)
+### pcb-3d-studio/src/App.tsx (4526 lines)
 - L296:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -419,7 +419,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L44:SectionPanel
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
-### pcb-3d-studio/src/components/TopToolbar.tsx (732 lines)
+### pcb-3d-studio/src/components/TopToolbar.tsx (734 lines)
 - L87:TopToolbar
 ### pcb-3d-studio/src/components/ui/Menu.tsx (111 lines)
 - L25:Menu
@@ -533,8 +533,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:useShareStateRestore
 ### pcb-3d-studio/src/hooks/useSuperCommandDispatcher.ts (261 lines)
 - L35:useSuperCommandDispatcher
-### pcb-3d-studio/src/hooks/useUserAccessories.ts (448 lines)
-- L50:useUserAccessories
+### pcb-3d-studio/src/hooks/useUserAccessories.ts (464 lines)
+- L51:useUserAccessories
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
 ### pcb-3d-studio/src/hooks/useVirtualDepop.ts (155 lines)
@@ -671,12 +671,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L56:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
-### pcb-3d-studio/src/plugins/models/accessoryFit.ts (483 lines)
-- L40:ESTIMATED_LOCAL_BOUNDS_MM, L68:accessoryWorldBoxMm, L107:geometryBoxToBoardMm, L119:boardMmBoxToGeometryBox, L175:FIT_CAVEAT, L201:boardEdgeClearanceMm, L234:evaluateAccessoryFit
-- L315:buildSnapTargets, L381:normalizeYawDeg, L392:snapAccessoryToTarget, L437:accessoryBoardXyMm, L459:measureAccessoryToBox
-### pcb-3d-studio/src/plugins/models/boardSnapshotBundle.ts (457 lines)
-- L32:ACCESSORIES_PACK_KIND, L33:BOARD_SNAPSHOT_KIND, L34:BUNDLE_SCHEMA_VERSION, L36:SUPPORTED_BUNDLE_SCHEMA_VERSION, L48:crc32Bytes, L63:zipReadStore, L206:buildAccessoriesPackZip
-- L240:bundleCompatibilityWarnings, L271:parseAccessoriesPackZip, L299:buildBoardSnapshotZip, L369:isBoardSnapshotZip, L381:parseBoardSnapshotZip, L431:gateBundleExport
+### pcb-3d-studio/src/plugins/models/accessoryFit.ts (682 lines)
+- L40:ESTIMATED_LOCAL_BOUNDS_MM, L68:accessoryWorldBoxMm, L107:geometryBoxToBoardMm, L119:boardMmBoxToGeometryBox, L175:FIT_CAVEAT, L311:boardEdgeClearanceMm, L414:buildFitComponentIndex
+- L420:evaluateAccessoryFit, L502:buildSnapTargets, L580:normalizeYawDeg, L591:snapAccessoryToTarget, L636:accessoryBoardXyMm, L658:measureAccessoryToBox
+### pcb-3d-studio/src/plugins/models/boardSnapshotBundle.ts (488 lines)
+- L33:ACCESSORIES_PACK_KIND, L34:BOARD_SNAPSHOT_KIND, L35:BUNDLE_SCHEMA_VERSION, L37:SUPPORTED_BUNDLE_SCHEMA_VERSION, L49:crc32Bytes, L64:zipReadStore, L207:buildAccessoriesPackZip
+- L241:bundleCompatibilityWarnings, L302:parseAccessoriesPackZip, L330:buildBoardSnapshotZip, L400:isBoardSnapshotZip, L412:parseBoardSnapshotZip, L462:gateBundleExport
 ### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (420 lines)
 - L80:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
@@ -697,13 +697,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
 - L104:buildPackageDiagnostics, L225:formatModelDiagnosticsText, L260:filterDiagnosticsConflictsOnly, L280:exportModelDiagnosticsCsv, L286:exportModelDiagnosticsJson, L296:exportModelDiagnosticsMarkdown, L324:wrapModelSource
 - L347:wrapModelRef
-### pcb-3d-studio/src/plugins/models/modelVault.ts (1841 lines)
-- L223:validateVaultImport, L321:validateVaultModelBytes, L375:hashModelBytes, L385:resolveVaultMapping, L424:vaultTeachingConfirmedIndexes, L490:filterVaultModels, L513:searchVaultModels
-- L518:sortVaultModels, L534:collectVaultTags, L546:filterVaultMappings, L560:searchVaultMappings, L563:sortVaultMappings, L584:createVaultMappingId, L594:cloneVaultMapping
-- L609:getVaultStorageEstimate, L705:suggestVaultTransform, L758:groupUnresolvedQueue, L829:filterUnresolvedQueue, L843:searchUnresolvedQueue, L848:applyQueueDecision, L853:clearQueueDecision
-- L858:applyQueueDecisionsToGroups, L868:serializeVaultQueueDecisions, L872:parseVaultQueueDecisions, L907:loadVaultQueueDecisions, L916:saveVaultQueueDecisions, L926:recordVaultQueueDecision, L931:forgetVaultQueueDecision
-- L938:createSuggestedVaultMapping, L958:acceptUnresolvedGroup, L972:rejectUnresolvedGroup, L983:createPackageMappingFromMapping, L1005:applyVaultMappingToSamePackage, L1133:loadVaultSnapshot, L1177:listVaultBlobIds
-- L1189:loadVaultModelBytes, L1207:checkVaultHealthWithBlobs, L1217:importVaultFiles, L1317:replaceVaultMappings, L1358:saveVaultMapping
+### pcb-3d-studio/src/plugins/models/modelVault.ts (1794 lines)
+- L224:validateVaultImport, L322:validateVaultModelBytes, L328:hashModelBytes, L338:resolveVaultMapping, L377:vaultTeachingConfirmedIndexes, L443:filterVaultModels, L466:searchVaultModels
+- L471:sortVaultModels, L487:collectVaultTags, L499:filterVaultMappings, L513:searchVaultMappings, L516:sortVaultMappings, L537:createVaultMappingId, L547:cloneVaultMapping
+- L562:getVaultStorageEstimate, L658:suggestVaultTransform, L711:groupUnresolvedQueue, L782:filterUnresolvedQueue, L796:searchUnresolvedQueue, L801:applyQueueDecision, L806:clearQueueDecision
+- L811:applyQueueDecisionsToGroups, L821:serializeVaultQueueDecisions, L825:parseVaultQueueDecisions, L860:loadVaultQueueDecisions, L869:saveVaultQueueDecisions, L879:recordVaultQueueDecision, L884:forgetVaultQueueDecision
+- L891:createSuggestedVaultMapping, L911:acceptUnresolvedGroup, L925:rejectUnresolvedGroup, L936:createPackageMappingFromMapping, L958:applyVaultMappingToSamePackage, L1086:loadVaultSnapshot, L1130:listVaultBlobIds
+- L1142:loadVaultModelBytes, L1160:checkVaultHealthWithBlobs, L1170:importVaultFiles, L1270:replaceVaultMappings, L1311:saveVaultMapping
 ### pcb-3d-studio/src/plugins/models/modelVaultBundle.ts (337 lines)
 - L53:estimateVaultStorage, L103:estimateVaultBundleSize, L141:isRecord, L151:validateVaultBundle, L299:serializeVaultBundle, L312:serializeSelectedVaultBundle, L316:parseVaultBundle
 - L331:extractVaultBundleBinaries
@@ -733,6 +733,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1465:getOrBuildProceduralGeometry, L1595:registerProceduralModelLoader, L1614:createProceduralModelSource, L1654:yieldToMain
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (682 lines)
 - L76:RuntimeModelsPanel
+### pcb-3d-studio/src/plugins/models/sha256Hex.ts (58 lines)
+- L17:sha256HexSync, L55:isSha256Hex
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
 - L8:STEP_DETAIL_STORAGE_KEY, L10:STEP_DETAIL_PRESETS, L60:loadStepDetailPreset, L70:saveStepDetailPreset, L80:stepCacheVersionForPreset, L84:resolveStepTessellation, L133:readStepOptimized
 ### pcb-3d-studio/src/plugins/models/stepMeshCache.ts (211 lines)
@@ -743,10 +745,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L178:saveUserAccessories, L188:rotateOffsetMm, L209:resolveAccessoryTransform, L276:duplicateAccessory, L312:nextAvailableRefDes, L329:validateUserAccessory, L359:USER_ACCESSORY_BOM_ID_PREFIX
 - L361:isUserAccessoryBomId, L365:userAccessoryIdFromBomId, L373:accessoryToBomRow, L403:mergeBomWithAccessories, L414:ACCESSORY_NUDGE_STEPS_MM, L417:resetAccessoryTransform, L425:nudgeAccessory
 - L448:arrayAccessory
-### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (430 lines)
-- L122:accessoryMaterialState, L170:localBoundsMmFromGroup, L179:UserAccessoriesOverlay
-### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (866 lines)
-- L82:UserAccessoriesSection
+### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (453 lines)
+- L122:accessoryMaterialState, L170:localBoundsMmFromGroup, L185:shouldShowAccessoryInstance, L197:UserAccessoriesOverlay
+### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (932 lines)
+- L89:buildAccessoriesFromModels, L129:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
@@ -1207,13 +1209,24 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: maps Finder light and parchment presets to light mode
 - L10: maps Finder dark presets to dark mode
 - L17: falls back to system preference when unset or system
-### pcb-3d-studio/src/__tests__/accessoryFit.test.ts (174 lines, 6 cases)
-- L48: accessoryFit
-- L49: world AABB from local bounds + scale + yaw rotation
-- L66: clearance, collision, anchor exclusion, spatial bound, edge overhang
-- L104: snap targets from pins/pads/edges and exact snap incl. component anchor inver…
-- L139: nudge steps, reset, array with RefDes allocation, measure
-- L160: BOM export carries accessory qty/part/category; hidden stays in BOM
+### pcb-3d-studio/src/__tests__/accessoriesFindings.test.ts (108 lines, 8 cases)
+- L17: accessories findings fixes
+- L18: sha256HexSync matches the known SHA-256 test vector
+- L25: multi-file upload batch builds every accessory with distinct RefDes
+- L43: isolate race: async-loaded non-isolated accessory must not pop in
+- L64: snapshot open persists only after viewer load + commit, with session checks
+- L83: fit index is hoisted in the hook (built per geometry, not per accessory)
+- L90: snapshot chip uses semantic token; filename scrubbed under redaction
+- L100: undo scope + locked-delete notes and snap filter are wired
+### pcb-3d-studio/src/__tests__/accessoryFit.test.ts (248 lines, 8 cases)
+- L50: accessoryFit
+- L51: world AABB from local bounds + scale + yaw rotation
+- L68: clearance, collision, anchor exclusion, spatial bound, edge overhang
+- L106: cutout clearance: corner-in-cutout, spanning slot, enclosed cutout, clear, to…
+- L155: shared component index is built once for many fit evaluations
+- L172: snap targets from pins/pads/edges and exact snap incl. component anchor inver…
+- L213: nudge steps, reset, array with RefDes allocation, measure
+- L234: BOM export carries accessory qty/part/category; hidden stays in BOM
 ### pcb-3d-studio/src/__tests__/analysisIdbCache.test.ts (120 lines, 2 cases)
 - L70: analysis IDB cache schema version
 - L76: v5 entries are invalidated and v6 round-trips (connectivity + conformance)
@@ -1303,15 +1316,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L179: retains up to 4 boards across switches and evicts the least-recently-used ent…
 - L208: prepare -> analyzeConformance with prepared inputs matches direct analysis
 - L245: prepare carries drillPrimitiveRefsUnresolved into prepared conformance
-### pcb-3d-studio/src/__tests__/boardSnapshotBundle.test.ts (192 lines, 8 cases)
-- L52: boardSnapshotBundle
-- L53: round-trips deterministic STORE ZIP entries and verifies CRC32
-- L69: rejects path traversal entries inside ZIP central directory
-- L74: round-trips Accessories Pack (.zip) with model binaries
-- L96: round-trips Reusable Board Snapshot (.zip) without and with optional source.x…
-- L143: fails closed on binary ZIP export when redaction policy is active or board ch…
-- L176: bundle compatibility warnings
-- L177: warns on missing model bytes and legacy manifest
+### pcb-3d-studio/src/__tests__/boardSnapshotBundle.test.ts (267 lines, 10 cases)
+- L53: boardSnapshotBundle
+- L54: round-trips deterministic STORE ZIP entries and verifies CRC32
+- L70: rejects path traversal entries inside ZIP central directory
+- L75: round-trips Accessories Pack (.zip) with model binaries
+- L97: round-trips Reusable Board Snapshot (.zip) without and with optional source.x…
+- L144: fails closed on binary ZIP export when redaction policy is active or board ch…
+- L177: bundle compatibility warnings
+- L178: detects a same-length model byte swap via SHA-256 (v2 manifest)
+- L214: warns on missing model bytes
+- L229: parses a real legacy v1 manifest (no compatibility block) with a warning
 ### pcb-3d-studio/src/__tests__/boarduiPatch.test.ts (493 lines, 7 cases)
 - L200: @boardui/viewer §11 overlay patch contract
 - L201: patch-boardui-viewer.mjs has valid syntax and avoids bare Three types in elem…

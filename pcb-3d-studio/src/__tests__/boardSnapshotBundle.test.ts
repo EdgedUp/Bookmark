@@ -12,6 +12,7 @@ import {
   type BuiltBundleModel,
 } from '../plugins/models/boardSnapshotBundle';
 import type { UserAccessory } from '../plugins/models/userAccessories';
+import { sha256HexSync } from '../plugins/models/sha256Hex';
 
 const SAMPLE_SHA = 'c'.repeat(64);
 const SAMPLE_DATE = '2026-12-29T12:00:00.000Z';
@@ -174,7 +175,43 @@ describe('boardSnapshotBundle', () => {
 });
 
 describe('bundle compatibility warnings', () => {
-  it('warns on missing model bytes and legacy manifest', () => {
+  it('detects a same-length model byte swap via SHA-256 (v2 manifest)', () => {
+    const good = new TextEncoder().encode('STEP-DATA-AAAA');
+    const swapped = new TextEncoder().encode('STEP-DATA-BBBB');
+    expect(swapped.length).toBe(good.length);
+    const model = makeModel(sha256HexSync(good), good);
+    const acc = makeAccessory(model.meta.id);
+    const board = {
+      schemaVersion: 1, boardSha256: SAMPLE_SHA, boardName: 'B',
+      boardThicknessMm: 1.6, exportedBy: null, functionMode: null,
+      ipcGeometry: null, ipcStackup: null, bomRows: [], pins: [], nets: [],
+    };
+    const okZip = buildBoardSnapshotZip({
+      board, sourceFileName: null, glbBytes: null,
+      accessories: [acc], models: [model], exportedAtIso: SAMPLE_DATE,
+    });
+    expect(parseBoardSnapshotZip(okZip).compatibilityWarnings).toEqual([]);
+
+    // Same manifest (hash + size), different bytes of identical length.
+    const badZip = buildBoardSnapshotZip({
+      board, sourceFileName: null, glbBytes: null,
+      accessories: [acc], models: [{ meta: model.meta, bytes: swapped }],
+      exportedAtIso: SAMPLE_DATE,
+    });
+    const parsed = parseBoardSnapshotZip(badZip);
+    expect(parsed.compatibilityWarnings.some((w) => /content hash mismatch/.test(w))).toBe(true);
+    expect(parsed.compatibilityWarnings.some((w) => /size mismatch/.test(w))).toBe(false);
+
+    // Accessories pack path verifies meta.id the same way.
+    const badPack = buildAccessoriesPackZip({
+      boardSha256: SAMPLE_SHA, boardName: 'B', exportedAtIso: SAMPLE_DATE,
+      accessories: [acc], models: [{ meta: model.meta, bytes: swapped }],
+    });
+    expect(parseAccessoriesPackZip(badPack).compatibilityWarnings
+      .some((w) => /content hash mismatch/.test(w))).toBe(true);
+  });
+
+  it('warns on missing model bytes', () => {
     const acc = makeAccessory('missing-model-id');
     const zip = buildBoardSnapshotZip({
       board: {
@@ -187,5 +224,43 @@ describe('bundle compatibility warnings', () => {
     });
     const parsed = parseBoardSnapshotZip(zip);
     expect(parsed.compatibilityWarnings.some((w) => /missing from the bundle/.test(w))).toBe(true);
+  });
+
+  it('parses a real legacy v1 manifest (no compatibility block) with a warning', () => {
+    const enc = new TextEncoder();
+    const acc = makeAccessory('legacy-model');
+    const zip = zipStore([
+      {
+        name: 'manifest.json',
+        data: enc.encode(JSON.stringify({
+          kind: 'pcb3d-board-snapshot', schemaVersion: 1,
+          boardSha256: SAMPLE_SHA, boardName: 'LegacyBoard',
+          sourceFileName: null, includesRawXml: false, hasGlb: false,
+          accessoryCount: 1, modelCount: 0, exportedAtIso: SAMPLE_DATE,
+          // deliberately NO compatibility block: this is the v1 shape
+        })),
+      },
+      {
+        name: 'parsed-board.json',
+        data: enc.encode(JSON.stringify({
+          schemaVersion: 1, boardSha256: SAMPLE_SHA, boardName: 'LegacyBoard',
+          boardThicknessMm: 1.6, exportedBy: null, functionMode: null,
+          ipcGeometry: null, ipcStackup: null, bomRows: [], pins: [], nets: [],
+        })),
+      },
+      {
+        name: 'accessories.json',
+        data: enc.encode(JSON.stringify({
+          kind: 'pcb3d-accessories-pack', schemaVersion: 1,
+          boardSha256: SAMPLE_SHA, boardName: 'LegacyBoard',
+          exportedAtIso: SAMPLE_DATE, accessories: [acc], models: [],
+        })),
+      },
+    ], SAMPLE_DATE);
+    const parsed = parseBoardSnapshotZip(zip);
+    expect(parsed.manifest.schemaVersion).toBe(1);
+    expect(parsed.manifest.compatibility).toBeUndefined();
+    expect(parsed.accessories).toHaveLength(1);
+    expect(parsed.compatibilityWarnings.some((w) => /Legacy snapshot manifest/.test(w))).toBe(true);
   });
 });

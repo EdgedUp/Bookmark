@@ -34,6 +34,7 @@ import {
   snapAccessoryToTarget,
   type AccessoryFitReport,
   type AccessoryLocalBoundsMm,
+  type SnapTargetKind,
 } from './accessoryFit';
 import type { VaultModelMeta } from './modelVaultTypes';
 import {
@@ -79,6 +80,52 @@ export interface UserAccessoriesSectionProps {
 const inputCls = 'pcb-control min-h-[28px] rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400';
 const btnCls = 'pcb-control inline-flex min-h-[28px] items-center gap-1 rounded px-2 py-1 text-[11px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-40';
 
+/**
+ * Build one accessory per model in a batch, allocating distinct BOM
+ * RefDes as it goes. Pure so multi-file upload can accumulate the whole
+ * batch and commit with a single onChange (per-file onChange against the
+ * stale `accessories` prop dropped all but the last file).
+ */
+export function buildAccessoriesFromModels(
+  models: readonly VaultModelMeta[],
+  args: {
+    boardSha256: string;
+    anchorRefDes?: string | null;
+    takenRefDes: ReadonlySet<string>;
+    now?: number;
+  },
+): UserAccessory[] {
+  const anchorRef = args.anchorRefDes?.trim() || '';
+  const taken = new Set(args.takenRefDes);
+  const now = args.now ?? Date.now();
+  return models.map((model) => {
+    const refDes = nextAvailableRefDes('SP1', taken);
+    taken.add(refDes);
+    return {
+      id: createAccessoryId(),
+      boardSha256: args.boardSha256,
+      label: model.displayName || model.stem || model.name,
+      modelId: model.id,
+      side: 'TOP' as const,
+      anchor: anchorRef
+        ? { kind: 'component' as const, refDes: anchorRef, dxMm: 0, dyMm: 0, dzMm: 0, rotationDeg: [0, 0, 0] as [number, number, number] }
+        : { kind: 'board' as const, xMm: 0, yMm: 0, zOffsetMm: 0, rotationDeg: [0, 0, 0] as [number, number, number] },
+      scale: 1,
+      visible: true,
+      includeInBom: false,
+      bom: {
+        refDes,
+        partNumber: model.stem || model.name,
+        description: model.displayName || model.name,
+        populate: 'YES' as const,
+        qty: 1,
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+  });
+}
+
 export function UserAccessoriesSection({
   boardSha256,
   accessories,
@@ -109,6 +156,8 @@ export function UserAccessoriesSection({
   const [nudgeStep, setNudgeStep] = useState<number>(0.1);
   const [snapAlignRotation, setSnapAlignRotation] = useState(true);
   const [snapChoice, setSnapChoice] = useState('');
+  const [snapKindFilter, setSnapKindFilter] = useState<'all' | SnapTargetKind>('all');
+  const [snapSearch, setSnapSearch] = useState('');
   const [arrayRows, setArrayRows] = useState(2);
   const [arrayCols, setArrayCols] = useState(2);
   const [arrayPitchX, setArrayPitchX] = useState(10);
@@ -132,8 +181,12 @@ export function UserAccessoriesSection({
   const snapTargets = useMemo(() => {
     if (!selected) return [];
     const xy = accessoryBoardXyMm(selected, anchorLookup);
-    return buildSnapTargets(ipcGeometry ?? null, { nearXMm: xy.xMm, nearYMm: xy.yMm, radiusMm: 40, limit: 120 });
-  }, [anchorLookup, ipcGeometry, selected]);
+    return buildSnapTargets(ipcGeometry ?? null, {
+      nearXMm: xy.xMm, nearYMm: xy.yMm, radiusMm: 40, limit: 120,
+      kinds: snapKindFilter === 'all' ? undefined : [snapKindFilter],
+      query: snapSearch,
+    });
+  }, [anchorLookup, ipcGeometry, selected, snapKindFilter, snapSearch]);
   const measureResult = useMemo(() => {
     if (!selected || !measureRefDes) return null;
     const row = boardBomRows.find((r) => r.refDes === measureRefDes);
@@ -145,44 +198,29 @@ export function UserAccessoriesSection({
     );
   }, [anchorLookup, boardBomRows, geometryIndex, measureRefDes, modelBoundsMm, selected]);
 
-  const addFromModel = (model: VaultModelMeta) => {
+  const addModelsBatch = (models: readonly VaultModelMeta[]) => {
+    if (models.length === 0) return;
     const anchorRef = suggestedAnchorRefDes?.trim() || '';
-    const now = Date.now();
-    const acc: UserAccessory = {
-      id: createAccessoryId(),
-      boardSha256,
-      label: model.displayName || model.stem || model.name,
-      modelId: model.id,
-      side: 'TOP',
-      anchor: anchorRef
-        ? { kind: 'component', refDes: anchorRef, dxMm: 0, dyMm: 0, dzMm: 0, rotationDeg: [0, 0, 0] }
-        : { kind: 'board', xMm: 0, yMm: 0, zOffsetMm: 0, rotationDeg: [0, 0, 0] },
-      scale: 1,
-      visible: true,
-      includeInBom: false,
-      bom: {
-        refDes: nextAvailableRefDes('SP1', takenRefs),
-        partNumber: model.stem || model.name,
-        description: model.displayName || model.name,
-        populate: 'YES',
-        qty: 1,
-      },
-      createdAt: now,
-      updatedAt: now,
-    };
-    onChangeAccessories([...accessories, acc]);
-    onSelectAccessory(acc.id);
-    onToast?.(anchorRef
-      ? `Added accessory "${acc.label}" anchored to ${anchorRef}. Adjust position below.`
-      : `Added accessory "${acc.label}" at board origin. Adjust position below.`);
+    const added = buildAccessoriesFromModels(models, {
+      boardSha256, anchorRefDes: anchorRef, takenRefDes: takenRefs,
+    });
+    // Single commit for the whole batch (see buildAccessoriesFromModels).
+    onChangeAccessories([...accessories, ...added]);
+    onSelectAccessory(added[added.length - 1].id);
+    onToast?.(added.length === 1
+      ? (anchorRef
+        ? `Added accessory "${added[0].label}" anchored to ${anchorRef}. Adjust position below.`
+        : `Added accessory "${added[0].label}" at board origin. Adjust position below.`)
+      : `Added ${added.length} accessories${anchorRef ? ` anchored to ${anchorRef}` : ' at board origin'}. Adjust positions below.`);
   };
+  const addFromModel = (model: VaultModelMeta) => addModelsBatch([model]);
 
   const handleUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setBusy(true);
     try {
       const imported = await onUploadModelFiles(files);
-      for (const m of imported) addFromModel(m);
+      addModelsBatch(imported);
     } finally {
       setBusy(false);
       if (uploadRef.current) uploadRef.current.value = '';
@@ -236,7 +274,7 @@ export function UserAccessoriesSection({
               disabled={undoDepth === 0}
               data-testid="accessory-undo-btn"
               className={btnCls}
-              title="Undo last accessory change (snap/array/delete/reset)"
+              title="Undo last snap/array/delete/reset. Nudge and raw field edits are not undoable."
               onClick={onUndoAccessories}
             >
               <Undo2 className="h-3.5 w-3.5" /> Undo
@@ -410,6 +448,9 @@ export function UserAccessoriesSection({
                 <button
                   type="button"
                   className={btnCls}
+                  title={acc.locked
+                    ? 'Delete (undoable; lock only prevents transform edits, not deletion)'
+                    : 'Delete (undoable)'}
                   aria-label={`Delete ${acc.label}`}
                   onClick={() => {
                     onChangeAccessories(accessories.filter((x) => x.id !== acc.id), { recordUndo: true });
@@ -630,13 +671,38 @@ export function UserAccessoriesSection({
             <div className="flex flex-wrap items-center gap-1">
               <Magnet className="h-3.5 w-3.5" />
               <select
+                aria-label="Snap target kind filter"
+                data-testid="accessory-snap-kind-filter"
+                className={inputCls}
+                value={snapKindFilter}
+                onChange={(e) => {
+                  setSnapKindFilter(e.target.value as 'all' | SnapTargetKind);
+                  setSnapChoice('');
+                }}
+              >
+                <option value="all">All kinds</option>
+                <option value="pin">Pins</option>
+                <option value="pad">Pads</option>
+                <option value="component">Components</option>
+                <option value="board-edge">Board edge</option>
+              </select>
+              <input
+                type="search"
+                aria-label="Search snap targets"
+                data-testid="accessory-snap-search"
+                className={`${inputCls} w-28`}
+                placeholder="Search RefDes…"
+                value={snapSearch}
+                onChange={(e) => { setSnapSearch(e.target.value); setSnapChoice(''); }}
+              />
+              <select
                 aria-label="Snap target (pin / pad / board edge)"
                 data-testid="accessory-snap-target"
                 className={`${inputCls} max-w-[220px]`}
                 value={snapChoice}
                 onChange={(e) => setSnapChoice(e.target.value)}
               >
-                <option value="">Snap to pin/pad/edge…</option>
+                <option value="">Snap to pin/pad/edge… ({snapTargets.length} within 40 mm)</option>
                 {snapTargets.map((t, i) => (
                   <option key={`${t.kind}-${t.label}-${i}`} value={i}>
                     {t.kind}: {t.label} ({t.xMm.toFixed(2)}, {t.yMm.toFixed(2)})

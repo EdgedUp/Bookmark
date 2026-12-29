@@ -280,8 +280,10 @@ export function TopToolbar({
         {snapshotSource && (
           <span
             data-testid="snapshot-source-indicator"
-            className="hidden max-w-[190px] shrink-0 items-center truncate rounded-md border border-violet-500/50 bg-violet-950/50 px-2 py-1 text-[11px] font-medium text-violet-200 md:inline-flex"
-            title={`Opened from snapshot bundle ${snapshotSource.fileName}${snapshotSource.includesRawXml ? ' (includes source.xml)' : ' (no source.xml — parsed data only)'}`}
+            className="pcb-badge-special hidden max-w-[190px] shrink-0 items-center truncate rounded-md px-2 py-1 text-[11px] font-medium md:inline-flex"
+            title={redactionEnabled
+              ? `Opened from snapshot bundle (file name hidden while redaction is active)${snapshotSource.includesRawXml ? ' (includes source.xml)' : ' (no source.xml — parsed data only)'}`
+              : `Opened from snapshot bundle ${snapshotSource.fileName}${snapshotSource.includesRawXml ? ' (includes source.xml)' : ' (no source.xml — parsed data only)'}`}
           >
             Snapshot{snapshotSource.includesRawXml ? '' : ' · no source.xml'}
           </span>

@@ -21,6 +21,7 @@ import {
 } from '../plugins/models/modelVault';
 import type { VaultModelMeta, VaultSnapshot } from '../plugins/models/modelVaultTypes';
 import {
+  buildFitComponentIndex,
   evaluateAccessoryFit,
   geometryBoxToBoardMm,
   type AccessoryFitReport,
@@ -157,15 +158,21 @@ export function useUserAccessories({
     boardThicknessMm,
   }), [bomRows, boardThicknessMm, geometryIndex, ipcGeometry, removedComponentIds]);
 
-  /** Fit/clearance per accessory (estimated AABB; see accessoryFit caveat). */
-  const fitByAccessoryId = useMemo<ReadonlyMap<string, AccessoryFitReport>>(() => {
-    const out = new Map<string, AccessoryFitReport>();
-    if (accessories.length === 0) return out;
+  /** Component boxes + R-tree built once per board geometry, shared by
+   *  every accessory fit evaluation (nudges must not rebuild it). */
+  const fitComponents = useMemo(() => {
     const components: FitComponent[] = [];
     for (const row of bomRows) {
       const box = geometryIndex?.getBox(row.id);
       if (box) components.push({ id: row.id, refDes: row.refDes, box: geometryBoxToBoardMm(box) });
     }
+    return { components, index: buildFitComponentIndex(components) };
+  }, [bomRows, geometryIndex]);
+
+  /** Fit/clearance per accessory (estimated AABB; see accessoryFit caveat). */
+  const fitByAccessoryId = useMemo<ReadonlyMap<string, AccessoryFitReport>>(() => {
+    const out = new Map<string, AccessoryFitReport>();
+    if (accessories.length === 0) return out;
     const outlines = ipcGeometry
       ? (ipcGeometry.profileOutlines?.length ? ipcGeometry.profileOutlines : [ipcGeometry.profileOutline])
       : [];
@@ -174,13 +181,14 @@ export function useUserAccessories({
         accessory: acc,
         lookup: anchorLookup,
         localBounds: modelBoundsMm.get(acc.modelId) ?? null,
-        components,
+        components: fitComponents.components,
+        componentIndex: fitComponents.index,
         outlines,
         cutouts: ipcGeometry?.profileCutouts ?? [],
       }));
     }
     return out;
-  }, [accessories, anchorLookup, bomRows, geometryIndex, ipcGeometry, modelBoundsMm]);
+  }, [accessories, anchorLookup, fitComponents, ipcGeometry, modelBoundsMm]);
 
   const collidingAccessoryIds = useMemo<ReadonlySet<string>>(() => {
     const out = new Set<string>();
@@ -335,24 +343,9 @@ export function useUserAccessories({
       const bytes = new Uint8Array(rawBuf);
       const parsed = parseBoardSnapshotZip(bytes);
       const { board, glbBytes, rawXmlText, accessories: snapAccs, modelBytesById } = parsed;
-      // Restore accessory model binaries into vault first
-      const modelFiles: File[] = [];
-      for (const { meta, bytes: data } of modelBytesById.values()) {
-        modelFiles.push(new File([data.slice().buffer as ArrayBuffer], meta.name));
-      }
-      if (modelFiles.length > 0) {
-        const res = await importVaultFiles(modelFiles);
-        onVaultSnapshotChange(res.snapshot);
-      }
-      if (board.boardSha256) {
-        if (board.connectivityGraph) {
-          void savePersistedConnectivityGraph(board.boardSha256, board.connectivityGraph).catch(() => {});
-        }
-        if (board.conformanceReport) {
-          void savePersistedConformanceReport(board.boardSha256, board.conformanceReport).catch(() => {});
-        }
-        saveUserAccessories(board.boardSha256, snapAccs);
-      }
+      // Load FIRST, persist only after the board commits: a GLB failure or
+      // a superseded session must not leave vault/IDB/storage writes from
+      // a snapshot that never opened.
       const store = useViewerStore.getState();
       const glbBuffer = glbBytes ? (glbBytes.slice().buffer as ArrayBuffer) : null;
       sessionToken = store.beginSession('glb', board.boardName);
@@ -364,6 +357,7 @@ export function useUserAccessories({
         layers = viewerRef.current.layers;
       }
       const geometryIndex = glbBuffer ? buildGeometryIndexFromGlb(glbBuffer.slice(0)) : null;
+      if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
       // Single commit path: sets session ready + contentHash, clears error,
       // selection, measure, DRC/diff and other board-scoped state.
       const committed = useViewerStore.getState().commitBoardLoaded(sessionToken, {
@@ -392,6 +386,28 @@ export function useUserAccessories({
         assemblyPlaced: {},
       });
       if (!committed) return;
+      // Board is live; now stage the persisted side-effects, re-checking
+      // the session token before each write batch so a newer board load
+      // superseding us mid-import does not inherit this snapshot's state.
+      if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
+      const modelFiles: File[] = [];
+      for (const { meta, bytes: data } of modelBytesById.values()) {
+        modelFiles.push(new File([data.slice().buffer as ArrayBuffer], meta.name));
+      }
+      if (modelFiles.length > 0) {
+        const res = await importVaultFiles(modelFiles);
+        onVaultSnapshotChange(res.snapshot);
+      }
+      if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
+      if (board.boardSha256) {
+        if (board.connectivityGraph) {
+          void savePersistedConnectivityGraph(board.boardSha256, board.connectivityGraph).catch(() => {});
+        }
+        if (board.conformanceReport) {
+          void savePersistedConformanceReport(board.boardSha256, board.conformanceReport).catch(() => {});
+        }
+        saveUserAccessories(board.boardSha256, snapAccs);
+      }
       useViewerStore.setState({
         snapshotSource: {
           fileName: file.name,

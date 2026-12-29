@@ -23,6 +23,7 @@ import {
 } from '../../utils/exportPipeline';
 import { prepareBinaryExport } from '../../utils/exportGateway';
 import type { VaultModelMeta } from './modelVaultTypes';
+import { isSha256Hex, sha256HexSync } from './sha256Hex';
 import {
   USER_ACCESSORIES_SCHEMA_VERSION,
   normalizeUserAccessory,
@@ -244,6 +245,8 @@ export function bundleCompatibilityWarnings(args: {
   accessories: readonly UserAccessory[];
   models: readonly VaultModelMeta[];
   modelBytesById: ReadonlyMap<string, { meta: VaultModelMeta; bytes: Uint8Array }>;
+  /** v2 snapshot compatibility block models (modelHash = SHA-256 of bytes). */
+  compatModels?: readonly SnapshotModelCompat[];
 }): string[] {
   const warnings: string[] = [];
   if (args.schemaVersion > SUPPORTED_BUNDLE_SCHEMA_VERSION) {
@@ -264,6 +267,34 @@ export function bundleCompatibilityWarnings(args: {
     if (entry && meta.sizeBytes > 0 && entry.bytes.length !== meta.sizeBytes) {
       warnings.push(`Model "${meta.name}" size mismatch (manifest ${meta.sizeBytes} B, bundle ${entry.bytes.length} B); content hash may not match.`);
     }
+  }
+  // Content-hash verification: vault model ids and the v2 compatibility
+  // modelHash are SHA-256 of the model bytes. A same-length byte swap
+  // passes the size check above, so verify the digest itself. Non-fatal
+  // (same pattern as the warnings above): the model still imports under
+  // its true content hash, but the user is told it is not the manifest's
+  // model. Legacy/non-hash ids are skipped (nothing to verify against).
+  const hashChecked = new Set<string>();
+  const verifyHash = (modelId: string, expectedHash: string, label: string) => {
+    if (!isSha256Hex(expectedHash)) return;
+    const key = `${modelId}|${expectedHash.toLowerCase()}`;
+    if (hashChecked.has(key)) return;
+    hashChecked.add(key);
+    const entry = args.modelBytesById.get(modelId);
+    if (!entry) return;
+    const actual = sha256HexSync(entry.bytes);
+    if (actual !== expectedHash.toLowerCase()) {
+      warnings.push(`Model "${label}" content hash mismatch (manifest SHA-256 ${expectedHash.slice(0, 12)}…, bundle ${actual.slice(0, 12)}…); model bytes may have been swapped or corrupted — re-export the bundle or re-upload the model.`);
+    }
+  };
+  for (const meta of args.models) verifyHash(meta.id, meta.id, meta.name);
+  for (const compat of args.compatModels ?? []) {
+    const entry = args.modelBytesById.get(compat.modelId);
+    if (entry && compat.sizeBytes > 0 && entry.bytes.length !== compat.sizeBytes
+      && !warnings.some((w) => w.includes('size mismatch') && w.includes(entry.meta.name))) {
+      warnings.push(`Model "${entry.meta.name}" size mismatch (manifest ${compat.sizeBytes} B, bundle ${entry.bytes.length} B); content hash may not match.`);
+    }
+    verifyHash(compat.modelId, compat.modelHash, entry?.meta.name ?? compat.modelId.slice(0, 12));
   }
   return warnings;
 }
@@ -397,8 +428,10 @@ export function parseBoardSnapshotZip(zipBytes: Uint8Array): ParsedBoardSnapshot
   let accessories: UserAccessory[] = [];
   const modelBytesById = new Map<string, { meta: VaultModelMeta; bytes: Uint8Array }>();
   const accRaw = files.get('accessories.json');
-  if (accRaw) {
-    const accManifest = JSON.parse(dec.decode(accRaw)) as AccessoriesPackManifest;
+  const accManifest = accRaw
+    ? (JSON.parse(dec.decode(accRaw)) as AccessoriesPackManifest)
+    : null;
+  if (accManifest) {
     accessories = (accManifest.accessories ?? [])
       .map((a) => normalizeUserAccessory(a, board.boardSha256))
       .filter((a): a is UserAccessory => a !== null);
@@ -407,16 +440,14 @@ export function parseBoardSnapshotZip(zipBytes: Uint8Array): ParsedBoardSnapshot
       if (data) modelBytesById.set(meta.id, { meta, bytes: data });
     }
   }
-  const compatModels: VaultModelMeta[] = accRaw
-    ? ((JSON.parse(dec.decode(accRaw)) as AccessoriesPackManifest).models ?? [])
-    : [];
   const compatibilityWarnings = bundleCompatibilityWarnings({
     schemaVersion: manifest.schemaVersion,
     manifestBoardSha256: manifest.compatibility?.boardSha256 ?? manifest.boardSha256,
     payloadBoardSha256: board.boardSha256,
     accessories,
-    models: compatModels,
+    models: accManifest?.models ?? [],
     modelBytesById,
+    compatModels: manifest.compatibility?.models ?? [],
   });
   if (!manifest.compatibility) {
     compatibilityWarnings.push('Legacy snapshot manifest (no compatibility block); model hashes/transforms were not verified.');
