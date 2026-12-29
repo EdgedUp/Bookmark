@@ -810,8 +810,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L322:resolveStableViewerHost, L343:detachCopperPathOverlayMesh, L361:CopperPathOverlay, L655:disposeCopperPathOverlayMesh, L712:copperPathOverlayColorRanges, L719:copperPathOverlayPickSegments, L727:copperPathOverlayPickTargets
 - L756:lookupCopperPathRangeForFace, L785:COPPER_PATH_PICK_MAX_FALLBACK_CANDIDATES, L823:perspectiveCorrectPickSegmentT, L841:pickCopperPathOverlay, L1071:createLegacyOcclusionPredicate, L1087:createCopperPathOverlayPickAttempt, L1161:applyCopperPathOverlayHover
 - L1193:applyCopperPathOverlayDepthMode, L1210:buildCopperPathBoardOccluder, L1235:buildCopperPathOverlayMesh
-### pcb-3d-studio/src/plugins/signals/pourGridRouter.ts (798 lines)
-- L62:POUR_GRID_MAX_CELLS, L64:POUR_GRID_MAX_PASSES, L66:POUR_GRID_TIME_BUDGET_MS, L68:POUR_GRID_SNAP_MAX_MM, L70:POUR_GRID_MIN_CELL_MM, L136:segmentCrossesCutout, L659:routePourGrid
+### pcb-3d-studio/src/plugins/signals/pourGridRouter.ts (828 lines)
+- L62:POUR_GRID_MAX_CELLS, L64:POUR_GRID_MAX_PASSES, L66:POUR_GRID_TIME_BUDGET_MS, L68:POUR_GRID_SNAP_MAX_MM, L70:POUR_GRID_MIN_CELL_MM, L136:segmentCrossesCutout, L689:routePourGrid
 ### pcb-3d-studio/src/plugins/signals/returnPath.ts (1278 lines)
 - L71:RETURN_PATH_SAMPLE_STEP_MM, L73:RETURN_PATH_MAX_SAMPLES_PER_HOP, L75:RETURN_PATH_WARN_COVERAGE_PCT, L77:RETURN_PATH_SEVERE_COVERAGE_PCT, L79:RETURN_PATH_WARN_GAP_MM, L81:RETURN_PATH_MAX_REFERENCE_CANDIDATES, L106:computeReferencePolyBox
 - L136:isCoveredByReferencePlane, L163:normalizeReturnPathNet, L173:classifyReferenceNet, L239:selectReferenceVariant, L360:buildReferencePourIndex, L584:resolveReferenceOptions, L690:formatReferenceSides
@@ -1861,7 +1861,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L20: polarityOverrides
 - L21: toggles, persists, and restores per-package/component polarity overrides
 - L38: inverts procedural MELF cathode band when polarityFlipped is true
-### pcb-3d-studio/src/__tests__/pourGridRouter.test.ts (314 lines, 10 cases)
+### pcb-3d-studio/src/__tests__/pourGridRouter.test.ts (368 lines, 12 cases)
 - L111: pourGridRouter via buildCopperPathGraph (production path)
 - L112: swiss-cheese dense pour: >150 attachments, >100 anti-pads, grid joins
 - L146: true full-width split stays disconnected with grid diagnostic
@@ -1871,7 +1871,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L222: concave L pour: path stays inside the L and clear of the wall
 - L254: sub-cell gap: no path, grid-resolution diagnostic
 - L267: attachment inside an anti-pad cannot snap within 0.5 mm
-- L279: worst case 373x250 mm, 446 anti-pads, full split: bounded
+- L279: thin horizontal split on a grid-row boundary: no false short
+- L297: snap to adjacent cell when centre is 0.597 mm away (rect-edge budget)
+- L333: worst case 373x250 mm, 446 anti-pads, full split: bounded
 ### pcb-3d-studio/src/__tests__/powerTreeModal.test.ts (190 lines, 10 cases)
 - L64: PowerTreeModal quick actions wiring
 - L65: renders Peek, Show Route in 3D, and Export Snapshot for the selected rail
@@ -2183,40 +2185,40 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L275: shared signals worker client
 - L276: stampFor: stable geometryVersion per geometry identity
 - L289: local fallback reuses queryPinPath topology cache; accept drops stale
-### pcb-3d-studio/src/__tests__/routeSnapshotExport.test.ts (817 lines, 33 cases)
+### pcb-3d-studio/src/__tests__/routeSnapshotExport.test.ts (821 lines, 33 cases)
 - L76: route snapshot totals semantics
 - L77: logical: sums resolved series legs once, dedupes repeats, excludes fallback/c…
 - L111: power-tree: branching totals n/a, parallel legs labeled branch
 - L125: power-edge: chosen parallel edge still counts as the series path
 - L134: partial flag from truncation / query cap
 - L142: markdown carries every warning kind and step order; info excluded from counts
-- L176: redaction: diagnostic snippet net/layer scrubbed in MD, PDF withheld
-- L225: builder metrics preservation (production path)
-- L226: resolved leg keeps delay/R/via/layers; endpoint and component legs null
-- L284: redaction, classification, binary gating
-- L285: zip format inferred and gated fail-closed when redacted
-- L303: classification monotonic: PUBLIC preserved, ITAR never lowered
-- L316: redacted export: MD only, no image refs, scrubbed clean, toast explains
-- L355: unredacted export downloads one gated zip with classification preserved
-- L383: PDF pagination and ZIP integrity
-- L384: many steps chunk across slides, PDF Count >= 2, no dropped rows
-- L403: zip deterministic, EOCD/central directory order, offsets, DOS time, CRC
-- L460: stale-state abort and atomicity
-- L498: PDF/ZIP/capture failure downloads zero files
-- L515: feedback fixes: chord length, titles, policy flip, PDF diagnostics
-- L524: open-ended multi-hop copper leg length n/a; single component chord kept
-- L542: titles: logical endpoints, power-edge chain, power-tree root rail
-- L554: redacted export scrubs identifiable title tokens, no leak
-- L589: redaction flipping on during capture aborts, zero downloads
-- L610: PDF diagnostics parity and long wrapped rows chunk without drops
-- L635: legend strip capping
-- L636: caps visible steps with +N more and scales fonts with width
-- L653: power-edge parallelIndex totals and capped titles
-- L654: power-edge with parallelIndex > 0 counts resolved legs in series totals
-- L670: caps long power-edge titles while keeping <= 6 chains intact
-- L685: routeSnapshotCanvas capture behavior
-- L756: clamps capture scale to [0.25, 2], downscales oversized image, and falls back…
-- L795: chooses readable footer text contrast for dark vs light backgrounds and resto…
+- L180: redaction: diagnostic snippet net/layer scrubbed in MD, PDF withheld
+- L229: builder metrics preservation (production path)
+- L230: resolved leg keeps delay/R/via/layers; endpoint and component legs null
+- L288: redaction, classification, binary gating
+- L289: zip format inferred and gated fail-closed when redacted
+- L307: classification monotonic: PUBLIC preserved, ITAR never lowered
+- L320: redacted export: MD only, no image refs, scrubbed clean, toast explains
+- L359: unredacted export downloads one gated zip with classification preserved
+- L387: PDF pagination and ZIP integrity
+- L388: many steps chunk across slides, PDF Count >= 2, no dropped rows
+- L407: zip deterministic, EOCD/central directory order, offsets, DOS time, CRC
+- L464: stale-state abort and atomicity
+- L502: PDF/ZIP/capture failure downloads zero files
+- L519: feedback fixes: chord length, titles, policy flip, PDF diagnostics
+- L528: open-ended multi-hop copper leg length n/a; single component chord kept
+- L546: titles: logical endpoints, power-edge chain, power-tree root rail
+- L558: redacted export scrubs identifiable title tokens, no leak
+- L593: redaction flipping on during capture aborts, zero downloads
+- L614: PDF diagnostics parity and long wrapped rows chunk without drops
+- L639: legend strip capping
+- L640: caps visible steps with +N more and scales fonts with width
+- L657: power-edge parallelIndex totals and capped titles
+- L658: power-edge with parallelIndex > 0 counts resolved legs in series totals
+- L674: caps long power-edge titles while keeping <= 6 chains intact
+- L689: routeSnapshotCanvas capture behavior
+- L760: clamps capture scale to [0.25, 2], downscales oversized image, and falls back…
+- L799: chooses readable footer text contrast for dark vs light backgrounds and resto…
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

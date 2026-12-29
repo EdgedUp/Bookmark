@@ -166,6 +166,10 @@ describe('route snapshot totals semantics', () => {
     expect(m.steps.map((s) => s.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     const deck = buildRouteSnapshotPdfDeck(m, null, { classification: 'PUBLIC' });
     expect(JSON.stringify(deck)).toContain('open-rail');
+    // PDF Warning details prefixes info notes so the slide list
+    // reconciles with the summary warning count (7, not 8).
+    expect(JSON.stringify(deck)).toContain('[info] open-rail');
+    expect(JSON.stringify(deck)).not.toContain('[info] disconnected-copper');
     const cover = deck.slides[0].elements.find(
       (e) => e.kind === 'metrics',
     );

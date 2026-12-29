@@ -276,6 +276,60 @@ describe('routePourGrid direct', () => {
     expect(result.diagnostics.some((d) => d.includes('could not snap'))).toBe(true);
   });
 
+  it('thin horizontal split on a grid-row boundary: no false short', () => {
+    // Full-pour pass on 373x250: cell ~0.597 mm, rows of 250/419.
+    // A 0.15 mm split centred exactly on a row boundary sits between
+    // the inset erosion bands of both adjacent rows; the row cutout
+    // index must span full cell height or the vertical BFS step
+    // skips segmentCrossesCutout and bridges the split.
+    const pour = rectPoly(0, 0, 373, 250);
+    const boundaryY = 210 * (250 / 419);
+    const split = rectPoly(-5, boundaryY - 0.075, 378, boundaryY + 0.075);
+    const result = routePourGrid(pour, [split], [
+      { x: 10, y: 10, group: 0 },
+      { x: 363, y: 240, group: 1 },
+    ]);
+    expect(result.cellMm).toBeCloseTo(0.597, 2);
+    expect(result.remainingGroups).toBe(2);
+    expect(result.paths).toHaveLength(0);
+  });
+
+  it('snap to adjacent cell when centre is 0.597 mm away (rect-edge budget)', () => {
+    // Attachment at its (blocked) cell centre: adjacent walkable
+    // centre is one full 0.597 mm cell away, beyond the 0.5 mm
+    // budget, but the adjacent cell rect edge is ~0.30 mm away.
+    // Snap must measure to the rect edge, validating
+    // att -> entry and entry -> centre.
+    const pour = rectPoly(0, 0, 373, 250);
+    const cellW = 373 / 625;
+    const attX = 312.5 * cellW; // centre of column 312
+    const attY = 209.5 * (250 / 419); // centre of row 209 (=125)
+    // Anti-pad inside the attachment cell's inset band (blocks the
+    // cell) but not covering the attachment point itself.
+    const blocker = rectPoly(attX + 0.10, attY - 0.1, attX + 0.15, attY + 0.1);
+    const result = routePourGrid(pour, [blocker], [
+      { x: attX, y: attY, group: 0 },
+      { x: 363, y: 240, group: 1 },
+      { x: 10, y: 10, group: 1 },
+    ]);
+    expect(result.cellMm).toBeCloseTo(0.597, 2);
+    expect(result.unsnappedCount).toBe(0);
+    expect(result.remainingGroups).toBe(1);
+    // No emitted segment crosses the blocker anti-pad.
+    for (const path of result.paths) {
+      for (let k = 0; k + 1 < path.points.length; k++) {
+        for (let s = 1; s < 20; s++) {
+          const x = path.points[k].x
+            + ((path.points[k + 1].x - path.points[k].x) * s) / 20;
+          const y = path.points[k].y
+            + ((path.points[k + 1].y - path.points[k].y) * s) / 20;
+          expect(x > attX + 0.101 && x < attX + 0.149
+            && y > attY - 0.099 && y < attY + 0.099).toBe(false);
+        }
+      }
+    }
+  });
+
   it('worst case 373x250 mm, 446 anti-pads, full split: bounded', () => {
     const pour = rectPoly(0, 0, 373, 250);
     const cutouts: PourGridPolygon[] = [rectPoly(186, -5, 188, 255)];

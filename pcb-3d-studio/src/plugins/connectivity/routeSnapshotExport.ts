@@ -532,7 +532,7 @@ export function buildRouteSnapshotPdfDeck(
       title: 'Warning details',
       elements: [{
         kind: 'bullets',
-        items: chunk.map((w) => `${w.kind}${w.subject ? ` (${w.subject})` : ''}: ${w.message}`),
+        items: chunk.map((w) => `${w.severity === 'info' ? '[info] ' : ''}${w.kind}${w.subject ? ` (${w.subject})` : ''}: ${w.message}`),
       }],
       notes: '',
     });

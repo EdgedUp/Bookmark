@@ -360,8 +360,14 @@ function buildGrid(
     const cy = region.minY + (j + 0.5) * cellH;
     const sampleYs = [cy - dy, cy, cy + dy];
     const intervals = sampleYs.map((y) => scanlineIntervals(ctx, y));
+    // Index band spans the FULL cell height, not just the inset
+    // erosion band: stepValid reuses rowCutouts for vertical steps,
+    // and a thin horizontal split sitting between the inset bands of
+    // adjacent rows must still be indexed or the step would skip
+    // segmentCrossesCutout and false-short across the split. The
+    // walkable test below keeps INSET_FRACTION erosion unchanged.
     const candidates = ctx.cutoutIndex.search({
-      minX: region.minX, minY: cy - dy, maxX: region.maxX, maxY: cy + dy,
+      minX: region.minX, minY: cy - cellH / 2, maxX: region.maxX, maxY: cy + cellH / 2,
     }).map((e) => e.item);
     rowCutouts[j] = candidates;
     const pointers = [0, 0, 0];
@@ -540,36 +546,56 @@ function runPass(
 ): PassOutcome {
   const { cols, rows, cellW, cellH, originX, originY } = grid;
   const cells = cols * rows;
-  const snapRadius = Math.min(cellW, cellH, POUR_GRID_SNAP_MAX_MM);
   const centre = (idx: number) => ({
     x: originX + ((idx % cols) + 0.5) * cellW,
     y: originY + (Math.floor(idx / cols) + 0.5) * cellH,
   });
 
-  // Snap each attachment to its nearest walkable cell centre within
-  // one cell / 0.5 mm, snap segment verified.
+  // Snap each attachment to a walkable cell in its own or an
+  // adjacent cell (<= 1 cell each axis). The 0.5 mm budget is
+  // measured to the nearest point on the cell rect, not the cell
+  // centre: on a 0.597 mm cell the adjacent centre is 0.597 mm
+  // away even when solid copper starts 0.05 mm from the pin.
+  // Both att -> entry and entry -> centre are segment-validated,
+  // and the entry point rides along in emitted paths so the
+  // simplification fallback never assumes att -> centre is clear.
   const seedCell = new Int32Array(attachments.length).fill(-1);
+  const seedEntry: Array<{ x: number; y: number } | null> =
+    attachments.map(() => null);
   const unsnapped: number[] = [];
   attachments.forEach((att, ai) => {
-    const i0 = Math.max(0, Math.floor((att.x - snapRadius - originX) / cellW));
-    const i1 = Math.min(cols - 1, Math.floor((att.x + snapRadius - originX) / cellW));
-    const j0 = Math.max(0, Math.floor((att.y - snapRadius - originY) / cellH));
-    const j1 = Math.min(rows - 1, Math.floor((att.y + snapRadius - originY) / cellH));
+    const ai0 = Math.floor((att.x - originX) / cellW);
+    const aj0 = Math.floor((att.y - originY) / cellH);
     let best = -1;
-    let bestDist = Infinity;
-    for (let j = j0; j <= j1; j++) {
-      for (let i = i0; i <= i1; i++) {
+    let bestEntryDist = Infinity;
+    let bestCentreDist = Infinity;
+    let bestEntry: { x: number; y: number } | null = null;
+    for (let j = Math.max(0, aj0 - 1); j <= Math.min(rows - 1, aj0 + 1); j++) {
+      for (let i = Math.max(0, ai0 - 1); i <= Math.min(cols - 1, ai0 + 1); i++) {
         const idx = j * cols + i;
         if (!grid.walkable[idx]) continue;
+        const minX = originX + i * cellW, maxX = minX + cellW;
+        const minY = originY + j * cellH, maxY = minY + cellH;
+        const entry = {
+          x: Math.min(maxX, Math.max(minX, att.x)),
+          y: Math.min(maxY, Math.max(minY, att.y)),
+        };
+        const entryDist = Math.hypot(entry.x - att.x, entry.y - att.y);
+        if (entryDist > POUR_GRID_SNAP_MAX_MM + EPS) continue;
         const c = centre(idx);
-        const dist = Math.hypot(c.x - att.x, c.y - att.y);
-        if (dist > snapRadius + EPS || dist >= bestDist) continue;
-        if (!segmentValid(ctx, att.x, att.y, c.x, c.y)) continue;
+        const centreDist = Math.hypot(c.x - att.x, c.y - att.y);
+        if (entryDist > bestEntryDist + EPS
+          || (entryDist >= bestEntryDist - EPS && centreDist >= bestCentreDist)) continue;
+        if (!segmentValid(ctx, att.x, att.y, entry.x, entry.y)) continue;
+        if (!segmentValid(ctx, entry.x, entry.y, c.x, c.y)) continue;
         best = idx;
-        bestDist = dist;
+        bestEntryDist = entryDist;
+        bestCentreDist = centreDist;
+        bestEntry = entry;
       }
     }
     seedCell[ai] = best;
+    seedEntry[ai] = bestEntry;
     if (best < 0) unsnapped.push(ai);
   });
 
@@ -585,9 +611,13 @@ function runPass(
     chainA.reverse();
     const chainB: Array<{ x: number; y: number }> = [];
     for (let c = cellB; c >= 0; c = parent[c]) chainB.push(centre(c));
+    const entryA = seedEntry[attA];
+    const entryB = seedEntry[attB];
     const raw = [
       { x: attachments[attA].x, y: attachments[attA].y },
+      ...(entryA ? [entryA] : []),
       ...chainA, ...chainB,
+      ...(entryB ? [entryB] : []),
       { x: attachments[attB].x, y: attachments[attB].y },
     ];
     const points = simplifyPath(ctx, raw);
