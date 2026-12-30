@@ -18,7 +18,9 @@ import {
   LARGE_XML_WARN_BYTES,
   classifyImportError,
   preflightValidateIpc2581,
+  readPreflightSlices,
 } from '../utils/importErrors';
+import { restorePreviousBoardScene } from '../utils/importTransaction';
 import { resolveBoardImportFailure } from '../utils/importTransaction';
 
 function makeStackupSummary(overrides: Partial<StackupSanitizationSummary> = {}): StackupSanitizationSummary {
@@ -440,5 +442,112 @@ describe('transactional board import preservation', () => {
     expect(after.bomRows).toEqual([]);
     expect(after.nets).toEqual([]);
     expect(after.lastImportError?.kind).toBe('not-ipc2581');
+  });
+});
+
+describe('import review fixes', () => {
+  it('does not false-reject huge header/trailing comments', async () => {
+    const header = `<!--${'x'.repeat(70 * 1024)}-->`;
+    const trailing = `<!--${'y'.repeat(20 * 1024)}-->`;
+    const xml = `${header}${VALID_XML}${trailing}`;
+    const file = new File([xml], 'commented.xml', { type: 'application/xml' });
+    const slices = await readPreflightSlices(file);
+    expect(preflightValidateIpc2581({ name: file.name, size: file.size }, slices.head, slices.tail).ok).toBe(true);
+    // Even unexpanded slices defer instead of hard-rejecting.
+    expect(preflightValidateIpc2581(
+      { name: 'commented.xml', size: xml.length },
+      xml.slice(0, 64 * 1024),
+      xml.slice(-16 * 1024),
+    ).ok).toBe(true);
+  });
+
+  it('aggregates drill rewrites as one repair category', () => {
+    const report = buildImportReport({
+      boardName: 'Xpedition', fileName: 'x.xml',
+      conversionDiagnostics: null, stackupSanitization: makeStackupSummary(),
+      drillPadsRewritten: 3971, drillNonPlated: 32,
+    });
+    expect(report.categories.repairedFeatures.drill).toBe(1);
+    expect(report.categories.totalRepaired).toBe(1);
+    expect(report.summaryChipText).toContain('1 repair');
+    expect(report.confidenceReasons.join(' ')).toContain('3971 drill Pad');
+  });
+
+  it('reports Unknown (not Clean/High) when diagnostics unavailable (GLB)', () => {
+    const report = buildImportReport({
+      boardName: 'GlbBoard', fileName: null,
+      conversionDiagnostics: null, stackupSanitization: null,
+      diagnosticsUnavailable: true,
+    });
+    expect(report.confidence).toBe('Unknown');
+    expect(report.summaryChipText).toContain('unknown');
+  });
+
+  it('rollback reloads snapshot GLB and reapplies view state', async () => {
+    const calls: string[] = [];
+    const viewer = {
+      layers: [{ id: 'TOP', visible: true }],
+      selection: null,
+      load: async (glb: ArrayBuffer) => { calls.push(`load:${glb.byteLength}`); },
+      getCameraState: () => null,
+      setCameraState: () => { calls.push('camera'); },
+      setLayerVisible: (id: string, v: boolean) => { calls.push(`layer:${id}:${v}`); },
+      select: (id: string) => { calls.push(`select:${id}`); },
+      setAppearance: () => { calls.push('appearance'); },
+      setLighting: () => {},
+      setExplode: () => {},
+      setClippingPlane: () => {},
+      setSilkscreenLabelsVisible: () => {},
+    };
+    const ok = await restorePreviousBoardScene({
+      viewer: viewer as never,
+      glbBytes: new ArrayBuffer(16),
+      viewSnapshot: {
+        camera: { position: [0, 0, 1], target: [0, 0, 0] },
+        layers: [{ id: 'TOP', visible: false }],
+        selectionId: 'cmp/U1',
+        appearance: {} as never,
+        lighting: null,
+        explodeFactor: 0,
+        clippingPlane: null,
+        silkscreenLabelsVisible: true,
+        highlightedNets: [{ netId: 'net/VCC', netName: 'VCC', color: '#f00' }],
+      },
+      reapplyHighlights: (h) => { calls.push(`hl:${h.length}`); },
+    });
+    expect(ok).toBe(true);
+    expect(calls).toEqual(expect.arrayContaining(['load:16', 'layer:TOP:false', 'select:cmp/U1', 'camera', 'hl:1']));
+    await expect(restorePreviousBoardScene({
+      viewer: viewer as never, glbBytes: null, viewSnapshot: null,
+    })).resolves.toBe(false);
+  });
+
+  it('snapshot capture/restore carries import report inputs transactionally', () => {
+    const store = useViewerStore.getState();
+    const t = store.beginSession('ipc2581', 'Good');
+    const tol = resolveConversionToleranceDetails(10_000_000, 500_000);
+    store.commitBoardLoaded(t, {
+      ...makeLoadedPayload('Good', SHA_A),
+      glbBytes: new ArrayBuffer(8),
+      importTolerance: tol,
+      importCompatibility: {
+        pinRefCaseNormalizations: 3, ordinalPinPackages: 1,
+        ordinalPinsNormalized: 2, drillPrimitiveRefsUnresolved: 0,
+      },
+      importDrillPadsRewritten: 3971,
+      importDrillNonPlated: 32,
+    });
+    const snap = useViewerStore.getState().captureBoardSnapshot();
+    expect(snap?.glbBytes?.byteLength).toBe(8);
+    const t2 = useViewerStore.getState().beginSession('ipc2581', 'Bad');
+    // beginSession resets drill/tolerance (no stale inheritance, e.g. GLB)
+    expect(useViewerStore.getState().importDrillPadsRewritten).toBe(0);
+    expect(useViewerStore.getState().importTolerance).toBeNull();
+    const err = classifyImportError(new Error('worker crashed'));
+    useViewerStore.getState().restoreBoardSnapshotAfterFailure(t2, snap!, err, 'Bad.xml');
+    const after = useViewerStore.getState();
+    expect(after.importDrillPadsRewritten).toBe(3971);
+    expect(after.importTolerance?.tierIndex).toBe(tol.tierIndex);
+    expect(after.importCompatibility?.pinRefCaseNormalizations).toBe(3);
   });
 });

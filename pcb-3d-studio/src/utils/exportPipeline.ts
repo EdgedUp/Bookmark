@@ -153,6 +153,9 @@ export interface DownloadTextOptions {
   format?: ExportFormat;
   /** Real binary bytes for embedded-text leak scanning and FNV-1a manifest hashing. */
   rawBytes?: Uint8Array;
+  /** Content already passed ExportGateway (e.g. redacted JSON); copy
+   *  verbatim instead of re-gating/wrapping in a second manifest. */
+  preGated?: boolean;
 }
 
 export function inferExportFormat(filename: string, explicit?: ExportFormat): ExportFormat {
@@ -375,7 +378,7 @@ export async function copyToClipboard(text: string, opts?: DownloadTextOptions):
     throw err;
   }
   let toCopy = text;
-  if (ctx.policy.redacted) {
+  if (ctx.policy.redacted && !opts?.preGated) {
     const prepared = prepareTextExport(
       {
         format: 'txt',

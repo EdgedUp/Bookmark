@@ -1048,6 +1048,7 @@ export default function App() {
     isRecoveringGpuRef,
     handleOverlayContextLost,
     handleOverlayContextRestored,
+    notifyViewerSceneRestored,
   } = useGpuRecovery({
     viewerRef,
     overlayHostRef,
@@ -1688,6 +1689,11 @@ export default function App() {
     modelResolutionMsRef,
     isFileProtocol,
     onBeforeBoardLoad: handleBeforeBoardLoad,
+    onSceneRestored: (highlights) => {
+      clearHighlightDisposers();
+      reapplyHighlightsForGpuRestore(highlights);
+      notifyViewerSceneRestored();
+    },
     applyShareStateIfPending,
     showToast,
   });
@@ -1700,8 +1706,11 @@ export default function App() {
       conversionDiagnostics: state.conversionDiagnostics,
       stackupSanitization: state.stackupSanitization,
       tolerance: state.importTolerance,
-      drillPadsRewritten,
-      drillNonPlated,
+      conformanceReport: state.importConformanceReport,
+      compatibility: state.importCompatibility,
+      drillPadsRewritten: state.importDrillPadsRewritten,
+      drillNonPlated: state.importDrillNonPlated,
+      diagnosticsUnavailable: !state.rawXmlText && !state.conversionDiagnostics,
     });
   }, [
     hasBoard,
@@ -1710,9 +1719,27 @@ export default function App() {
     state.conversionDiagnostics,
     state.stackupSanitization,
     state.importTolerance,
-    drillPadsRewritten,
-    drillNonPlated,
+    state.importConformanceReport,
+    state.importCompatibility,
+    state.importDrillPadsRewritten,
+    state.importDrillNonPlated,
+    state.rawXmlText,
+    state.conversionDiagnostics,
   ]);
+
+  const scrubImportBannerText = useCallback(
+    (text: string): string => {
+      if (!state.redactionEnabled) return text;
+      let out = text;
+      for (const raw of [state.lastImportFileName, state.boardName, state.rawXmlName]) {
+        if (raw && raw.length >= 2) out = out.split(raw).join('REDACTED');
+      }
+      // Quoted tokens in classified messages are usually file/board names.
+      out = out.replace(/"[^"]{2,}"/g, '"REDACTED"');
+      return out;
+    },
+    [state.redactionEnabled, state.lastImportFileName, state.boardName, state.rawXmlName],
+  );
 
   const handleOpenOrDropFile = useCallback(async (file: File) => {
     if (file.name.toLowerCase().endsWith('.zip')) {
@@ -2932,7 +2959,7 @@ export default function App() {
           )}
 
           {/* Specific import failure banner (never blocks a preserved board) */}
-          {!isFileProtocol && !state.loading && state.lastImportError && (
+          {!state.loading && state.lastImportError && (
             <div
               id="importErrorBanner"
               data-testid="import-error-banner"
@@ -2944,17 +2971,17 @@ export default function App() {
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="font-semibold text-rose-100">
                     {state.lastImportError.title}
-                    {state.lastImportFileName ? ` — ${state.lastImportFileName}` : ''}
+                    {state.lastImportFileName ? ` — ${state.redactionEnabled ? 'REDACTED' : state.lastImportFileName}` : ''}
                   </div>
                   <div className="text-[11px] leading-relaxed text-rose-200">
-                    {state.lastImportError.message}
+                    {scrubImportBannerText(state.lastImportError.message)}
                   </div>
                   <div className="text-[11px] leading-relaxed text-rose-200/80">
-                    {state.lastImportError.detail}
+                    {scrubImportBannerText(state.lastImportError.detail)}
                   </div>
                   {hasBoard && (
                     <div className="font-mono text-[10px] text-emerald-300">
-                      Previous board preserved: {state.boardName}
+                      Previous board preserved: {state.redactionEnabled ? 'REDACTED' : state.boardName}
                     </div>
                   )}
                 </div>

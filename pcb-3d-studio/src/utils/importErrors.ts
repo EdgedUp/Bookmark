@@ -13,6 +13,8 @@ export const HARD_MAX_XML_BYTES = 150 * 1024 * 1024;
 
 export const PREFLIGHT_HEAD_BYTES = 64 * 1024;
 export const PREFLIGHT_TAIL_BYTES = 16 * 1024;
+/** Adaptive slice expansion cap for huge header/trailing comments. */
+export const PREFLIGHT_MAX_SLICE_BYTES = 8 * 1024 * 1024;
 
 export const SUPPORTED_IPC2581_REVISIONS = ['A', 'B', 'C', 'D'] as const;
 
@@ -122,6 +124,16 @@ export function preflightValidateIpc2581(
 
   const rootMatch = IPC_ROOT_OPEN_RE.exec(cleanHead);
   if (!rootMatch) {
+    // Slice may end inside a huge header comment/PI/CDATA before the root;
+    // that is not proof of a non-IPC file. Defer to full parse (which will
+    // classify a genuinely truncated comment) instead of false-rejecting.
+    const unclosedHeader =
+      xmlHead.lastIndexOf('<!--') > xmlHead.lastIndexOf('-->') ||
+      xmlHead.lastIndexOf('<![CDATA[') > xmlHead.lastIndexOf(']]>') ||
+      xmlHead.lastIndexOf('<?') > xmlHead.lastIndexOf('?>');
+    if (unclosedHeader && fileMeta.size > xmlHead.length) {
+      return { ok: true, revision: null, warnLargeFile };
+    }
     const looksTruncatedBeforeRootEnd = /<(?:[A-Za-z_][\w.-]*:)?IPC-2581\b/.test(cleanHead) && !cleanHead.includes('>', cleanHead.indexOf('IPC-2581'));
     if (looksTruncatedBeforeRootEnd) {
       return {
@@ -173,6 +185,16 @@ export function preflightValidateIpc2581(
     const unclosedComment = cleanTail.lastIndexOf('<!--') > cleanTail.lastIndexOf('-->');
     const unclosedCdata = cleanTail.lastIndexOf('<![CDATA[') > cleanTail.lastIndexOf(']]>');
     const trailingOpenAngle = cleanTail.lastIndexOf('<') > cleanTail.lastIndexOf('>');
+    // Tail slice may start inside a huge trailing comment/CDATA whose
+    // closing root tag lies before the slice. Defer to full parse rather
+    // than false-rejecting as truncated.
+    const tailStartsInsideComment =
+      !hasClosingTag &&
+      (cleanTail.includes('-->') || cleanTail.includes(']]>')) &&
+      !/<\/?[A-Za-z_]/.test(cleanTail.slice(0, Math.max(cleanTail.indexOf('-->'), cleanTail.indexOf(']]>'))));
+    if (tailStartsInsideComment && fileMeta.size > (xmlTail?.length ?? 0)) {
+      return { ok: true, revision: revision ? revision.toUpperCase() : null, warnLargeFile };
+    }
     if (!hasClosingTag || unclosedComment || unclosedCdata || trailingOpenAngle) {
       return {
         ok: false,
@@ -197,15 +219,35 @@ export function preflightValidateIpc2581(
 export async function readPreflightSlices(
   file: Pick<Blob, 'size' | 'slice'>,
 ): Promise<{ head: string; tail: string }> {
-  const headEnd = Math.min(file.size, PREFLIGHT_HEAD_BYTES);
-  const tailStart = Math.max(0, file.size - PREFLIGHT_TAIL_BYTES);
-  const [head, tail] = await Promise.all([
-    file.slice(0, headEnd).text(),
-    tailStart === 0 && headEnd === file.size
-      ? Promise.resolve('')
-      : file.slice(tailStart, file.size).text(),
-  ]);
-  return { head, tail: tailStart === 0 && headEnd === file.size ? head : tail };
+  if (file.size <= PREFLIGHT_HEAD_BYTES) {
+    const head = await file.slice(0, file.size).text();
+    return { head, tail: head };
+  }
+  // Expand adaptively (doubling, capped) while the head slice ends inside
+  // a comment/PI/CDATA with no root yet, or the tail slice shows no root
+  // close (huge trailing comment) — valid files must not false-reject.
+  let headEnd = PREFLIGHT_HEAD_BYTES;
+  let head = await file.slice(0, headEnd).text();
+  while (
+    headEnd < Math.min(file.size, PREFLIGHT_MAX_SLICE_BYTES) &&
+    !IPC_ROOT_OPEN_RE.test(stripCommentsAndCdataPrefix(head)) &&
+    (head.lastIndexOf('<!--') > head.lastIndexOf('-->') ||
+      head.lastIndexOf('<?') > head.lastIndexOf('?>') ||
+      head.lastIndexOf('<![CDATA[') > head.lastIndexOf(']]>'))
+  ) {
+    headEnd = Math.min(file.size, PREFLIGHT_MAX_SLICE_BYTES, headEnd * 2);
+    head = await file.slice(0, headEnd).text();
+  }
+  let tailBytes = PREFLIGHT_TAIL_BYTES;
+  let tail = await file.slice(file.size - tailBytes, file.size).text();
+  while (
+    tailBytes < Math.min(file.size, PREFLIGHT_MAX_SLICE_BYTES) &&
+    !IPC_ROOT_CLOSE_RE.test(stripCommentsAndCdataPrefix(tail))
+  ) {
+    tailBytes = Math.min(file.size, PREFLIGHT_MAX_SLICE_BYTES, tailBytes * 2);
+    tail = await file.slice(file.size - tailBytes, file.size).text();
+  }
+  return { head, tail };
 }
 
 export function isWorkerCrashError(err: unknown): boolean {

@@ -14,7 +14,7 @@ import {
   type ExportPolicy,
 } from '../utils/exportGateway';
 
-export type ImportConfidence = 'High' | 'Medium' | 'Low';
+export type ImportConfidence = 'High' | 'Medium' | 'Low' | 'Unknown';
 
 export interface ImportReportCategoryCounts {
   droppedFeatures: Record<string, number>;
@@ -64,6 +64,8 @@ export interface BuildImportReportInput {
   tolerance?: ConversionToleranceDetails | null;
   drillPadsRewritten?: number;
   drillNonPlated?: number;
+  /** True when source had no IPC diagnostics (e.g. pre-converted GLB). */
+  diagnosticsUnavailable?: boolean;
   generatedAt?: string;
 }
 
@@ -148,7 +150,9 @@ export function buildImportReport(input: BuildImportReportInput): ImportReport {
 
   // 1. Repaired features from compatibility & drill transforms
   if (input.drillPadsRewritten && input.drillPadsRewritten > 0) {
-    addCount(repairedFeatures, 'drill', input.drillPadsRewritten);
+    // One aggregate category: a normal Xpedition export rewrites thousands
+    // of drill Pads to Holes; that is one normalization, not 3971 repairs.
+    addCount(repairedFeatures, 'drill', 1);
   }
   if (compat) {
     addCount(repairedFeatures, 'pinref-case', compat.pinRefCaseNormalizations ?? 0);
@@ -254,18 +258,30 @@ export function buildImportReport(input: BuildImportReportInput): ImportReport {
   if (input.tolerance && input.tolerance.tierIndex >= 2) {
     mark('Medium', `Coarser tessellation tolerance used: ${input.tolerance.tierLabel}.`);
   }
+  if (input.drillPadsRewritten && input.drillPadsRewritten > 0) {
+    reasons.push(
+      `${input.drillPadsRewritten} drill Pad element(s) normalized to Hole (counted as one repair category)` +
+        (input.drillNonPlated ? `, including ${input.drillNonPlated} non-plated.` : '.'),
+    );
+  }
+  if (input.diagnosticsUnavailable && reasons.length === 0) {
+    confidence = 'Unknown';
+    reasons.push('No IPC-2581 conversion diagnostics for this source (e.g. pre-converted GLB); import quality is unknown, not verified clean.');
+  }
   if (reasons.length === 0) {
     reasons.push('No conversion errors, dropped features, or automatic repairs recorded.');
   }
 
-  const summaryChipText = formatImportSummaryChip({
+  const summaryChipText = confidence === 'Unknown'
+    ? 'Import quality unknown (no IPC diagnostics)'
+    : formatImportSummaryChip({
     confidence,
     totalRepaired,
     totalDropped,
     unsupportedCount: unsupportedElements.length,
     warningCount: warningUniqueCount,
-    exceptionCount,
-  });
+      exceptionCount,
+    });
 
   return {
     version: 1,

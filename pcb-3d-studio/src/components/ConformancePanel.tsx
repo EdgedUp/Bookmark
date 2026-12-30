@@ -35,7 +35,9 @@ const confidenceBadgeClass = (c: ImportReport['confidence']) =>
     ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-200'
     : c === 'Medium'
       ? 'border-amber-500/50 bg-amber-950/60 text-amber-200'
-      : 'border-rose-500/60 bg-rose-950/60 text-rose-200';
+      : c === 'Unknown'
+        ? 'border-slate-500/50 bg-slate-800/60 text-slate-200'
+        : 'border-rose-500/60 bg-rose-950/60 text-rose-200';
 
 function ImportReportCard({ report, onToast }: { report: ImportReport; onToast: (msg: string) => void }) {
   const droppedEntries = Object.entries(report.categories.droppedFeatures).sort((a, b) => b[1] - a[1]);
@@ -46,7 +48,7 @@ function ImportReportCard({ report, onToast }: { report: ImportReport; onToast: 
       onToast(exported.reason);
       return;
     }
-    void copyToClipboard(exported.json, { policy: { redacted: false, classification: 'Internal' } }).then((res) => {
+    void copyToClipboard(exported.json, { preGated: true, policy: { redacted: true, classification: 'Internal' } }).then((res) => {
       onToast(res.ok ? 'Copied redacted import report JSON.' : (res.message || 'Copy failed.'));
     });
   };

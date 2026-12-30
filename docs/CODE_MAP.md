@@ -391,7 +391,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4843 lines)
+### pcb-3d-studio/src/App.tsx (4870 lines)
 - L328:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -403,8 +403,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L24:selectTopFootprints, L129:BoardMiniMapHud
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
 - L39:BoardStatsPanel
-### pcb-3d-studio/src/components/ConformancePanel.tsx (453 lines)
-- L150:ConformancePanel
+### pcb-3d-studio/src/components/ConformancePanel.tsx (455 lines)
+- L152:ConformancePanel
 ### pcb-3d-studio/src/components/ElementDetailsCard.tsx (252 lines)
 - L35:ElementDetailsCard
 ### pcb-3d-studio/src/components/FeaturesPanel.tsx (141 lines)
@@ -472,8 +472,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
-### pcb-3d-studio/src/core/importReport.ts (389 lines)
-- L108:formatImportSummaryChip, L138:buildImportReport, L307:redactImportReport, L352:serializeRedactedImportReportJson
+### pcb-3d-studio/src/core/importReport.ts (405 lines)
+- L110:formatImportSummaryChip, L140:buildImportReport, L323:redactImportReport, L368:serializeRedactedImportReportJson
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (703 lines)
 - L143:transformDrillPadsToHoles, L516:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryHelpers.ts (412 lines)
@@ -515,8 +515,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (1085 lines)
-- L102:warmBoardAnalyses, L158:useBoardLoader
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (1130 lines)
+- L103:warmBoardAnalyses, L161:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCinematicTour.ts (69 lines)
 - L13:useCinematicTour
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (181 lines)
@@ -525,7 +525,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L41:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
-### pcb-3d-studio/src/hooks/useGpuRecovery.ts (460 lines)
+### pcb-3d-studio/src/hooks/useGpuRecovery.ts (466 lines)
 - L50:useGpuRecovery
 ### pcb-3d-studio/src/hooks/useHighlightControls.ts (153 lines)
 - L19:useHighlightControls
@@ -946,8 +946,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:buildStackupModel
 ### pcb-3d-studio/src/state/hoverCoalesce.ts (142 lines)
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
-### pcb-3d-studio/src/state/viewerStore.ts (816 lines)
-- L38:asBoardKey, L45:computeSha256Hex, L313:DEFAULT_APPEARANCE, L324:drawerOpenOnLoad, L386:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (839 lines)
+- L39:asBoardKey, L46:computeSha256Hex, L323:DEFAULT_APPEARANCE, L334:drawerOpenOnLoad, L400:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
 - L3:ACTIVE_BOM_STORAGE_KEY, L32:escapeCsvCell, L50:serializePcbBomToCsv, L69:saveActiveProjectBom, L88:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/asyncTask.ts (86 lines)
@@ -970,18 +970,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/utils/exportGateway.ts (490 lines)
 - L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L230:scanExportForLeaks, L264:sanitizeExportStem
 - L345:scrubExportTokens, L379:prepareTextExport, L453:prepareBinaryExport
-### pcb-3d-studio/src/utils/exportPipeline.ts (414 lines)
-- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L158:inferExportFormat, L178:stricterClassification
-- L210:CrossBoardExportError, L217:mergePolicy, L277:downloadDataUrl, L299:downloadBlobFile, L324:downloadTextFile, L361:copyResultToast, L367:copyToClipboard
+### pcb-3d-studio/src/utils/exportPipeline.ts (417 lines)
+- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L161:inferExportFormat, L181:stricterClassification
+- L213:CrossBoardExportError, L220:mergePolicy, L280:downloadDataUrl, L302:downloadBlobFile, L327:downloadTextFile, L364:copyResultToast, L370:copyToClipboard
 ### pcb-3d-studio/src/utils/gpuRecovery.ts (846 lines)
 - L79:createGpuRecoveryStateMachine, L304:attachWebglContextListeners, L328:getWebglLoseContextExt, L365:restoreWebglContextAndWait, L418:waitForRemountedViewer, L446:waitForRendererReady, L548:installWebGpuDeviceTracker
 - L573:subscribeWebGpuDeviceLoss, L580:getActiveWebGpuDevices, L588:markIntentionalWebGpuTeardown, L598:simulateWebGpuDeviceLoss, L615:resetWebGpuDeviceTrackerForTests, L680:captureViewerSnapshot, L737:restoreViewerSnapshot
 - L841:GPU_DEBUG_ENABLED, L843:isGpuDebugEnabled
-### pcb-3d-studio/src/utils/importErrors.ts (319 lines)
-- L10:LARGE_XML_WARN_BYTES, L12:HARD_MAX_XML_BYTES, L14:PREFLIGHT_HEAD_BYTES, L15:PREFLIGHT_TAIL_BYTES, L17:SUPPORTED_IPC2581_REVISIONS, L38:BoardImportError, L81:preflightValidateIpc2581
-- L197:readPreflightSlices, L211:isWorkerCrashError, L216:isOutOfMemoryError, L224:classifyImportError
-### pcb-3d-studio/src/utils/importTransaction.ts (128 lines)
-- L37:prepareImportTransaction, L115:resolveBoardImportFailure
+### pcb-3d-studio/src/utils/importErrors.ts (361 lines)
+- L10:LARGE_XML_WARN_BYTES, L12:HARD_MAX_XML_BYTES, L14:PREFLIGHT_HEAD_BYTES, L15:PREFLIGHT_TAIL_BYTES, L17:PREFLIGHT_MAX_SLICE_BYTES, L19:SUPPORTED_IPC2581_REVISIONS, L40:BoardImportError
+- L83:preflightValidateIpc2581, L219:readPreflightSlices, L253:isWorkerCrashError, L258:isOutOfMemoryError, L266:classifyImportError
+### pcb-3d-studio/src/utils/importTransaction.ts (156 lines)
+- L37:prepareImportTransaction, L115:resolveBoardImportFailure, L143:restorePreviousBoardScene
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
@@ -1794,22 +1794,28 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L198: clears immediately, cancelling a pending hover
 - L211: flushes pending hover synchronously on selection
 - L223: cancels pending hover on board session change
-### pcb-3d-studio/src/__tests__/importReportAndErrors.test.ts (445 lines, 15 cases)
-- L93: ImportReport builder and chip formatting
-- L94: produces High confidence and "Clean import" when diagnostics are clean
-- L111: produces Medium confidence with repairs chip when auto-repairs and unsupporte…
-- L153: produces Low confidence when features are dropped, dielectrics synthesized, o…
-- L188: formats singular/plural chip labels accurately
-- L207: redacts proprietary identifiers and exports valid JSON via ExportGateway
-- L253: preflightValidateIpc2581 and classifyImportError
-- L254: accepts valid 21 MB IPC-2581 files and rejects files above hard limit
-- L281: rejects non-IPC-2581 files with a clear specific message
-- L302: rejects truncated XML (missing closing tag or unclosed comment/tag)
-- L315: rejects unsupported IPC-2581 revisions
-- L328: classifies worker crash (retryable), out-of-memory, converter busy, and Board…
-- L354: transactional board import preservation
-- L370: preserves previous board when replacement import fails
-- L410: leaves app in clean no-board state when initial import fails
+### pcb-3d-studio/src/__tests__/importReportAndErrors.test.ts (554 lines, 21 cases)
+- L95: ImportReport builder and chip formatting
+- L96: produces High confidence and "Clean import" when diagnostics are clean
+- L113: produces Medium confidence with repairs chip when auto-repairs and unsupporte…
+- L155: produces Low confidence when features are dropped, dielectrics synthesized, o…
+- L190: formats singular/plural chip labels accurately
+- L209: redacts proprietary identifiers and exports valid JSON via ExportGateway
+- L255: preflightValidateIpc2581 and classifyImportError
+- L256: accepts valid 21 MB IPC-2581 files and rejects files above hard limit
+- L283: rejects non-IPC-2581 files with a clear specific message
+- L304: rejects truncated XML (missing closing tag or unclosed comment/tag)
+- L317: rejects unsupported IPC-2581 revisions
+- L330: classifies worker crash (retryable), out-of-memory, converter busy, and Board…
+- L356: transactional board import preservation
+- L372: preserves previous board when replacement import fails
+- L412: leaves app in clean no-board state when initial import fails
+- L448: import review fixes
+- L449: does not false-reject huge header/trailing comments
+- L464: aggregates drill rewrites as one repair category
+- L476: reports Unknown (not Clean/High) when diagnostics unavailable (GLB)
+- L486: rollback reloads snapshot GLB and reapplies view state
+- L525: snapshot capture/restore carries import report inputs transactionally
 ### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
 - L45: IPC-2581 20k-trace / 10-layer benchmark regression
 - L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…

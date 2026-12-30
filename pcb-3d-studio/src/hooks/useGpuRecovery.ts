@@ -455,5 +455,11 @@ export function useGpuRecovery({
     handleOverlayContextLost,
     handleOverlayContextRestored,
     requestRestore: useCallback(() => ensureController().requestRestore(), [ensureController]),
+    // Import rollback reloads the previous GLB into the same viewer;
+    // bump ready generation so hide disposers reapply on restored scene.
+    notifyViewerSceneRestored: useCallback(() => {
+      setViewerReadyGeneration((g) => g + 1);
+      overlayHostRef.current?.notifyDirty();
+    }, [overlayHostRef]),
   };
 }

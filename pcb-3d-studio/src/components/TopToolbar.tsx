@@ -55,7 +55,7 @@ export interface TopToolbarProps {
   warningTotalOccurrences: number;
   exceptionCount: number;
   onOpenWarnings: () => void;
-  importQualityChip?: { label: string; confidence: 'High' | 'Medium' | 'Low' } | null;
+  importQualityChip?: { label: string; confidence: 'High' | 'Medium' | 'Low' | 'Unknown' } | null;
   onOpenImportReport?: () => void;
   redactionEnabled?: boolean;
   redactionClassification?: string;

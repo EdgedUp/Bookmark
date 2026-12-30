@@ -125,3 +125,31 @@ export function resolveBoardImportFailure<TSnapshot>(params: {
   return { mode: 'cleared-empty', snapshot: null };
 }
 
+
+import {
+  restoreViewerSnapshot,
+  type RestorableViewer,
+  type SavedNetHighlight,
+  type ViewerViewSnapshot,
+} from './gpuRecovery';
+
+/**
+ * Reloads the previous board's GLB into the viewer and reapplies view
+ * state (layers/camera/selection/appearance/highlights). Store-only
+ * rollback is not enough: a failed conversion may already have replaced
+ * or cleared the 3D scene. Returns false when there is no GLB to reload
+ * (caller must not claim the scene was preserved).
+ */
+export async function restorePreviousBoardScene(params: {
+  viewer: RestorableViewer & { load: (glb: ArrayBuffer) => Promise<unknown> };
+  glbBytes: ArrayBuffer | null | undefined;
+  viewSnapshot: ViewerViewSnapshot | null;
+  reapplyHighlights?: (highlights: SavedNetHighlight[]) => void;
+}): Promise<boolean> {
+  if (!params.glbBytes || params.glbBytes.byteLength === 0) return false;
+  await params.viewer.load(params.glbBytes.slice(0));
+  if (params.viewSnapshot) {
+    restoreViewerSnapshot(params.viewer, params.viewSnapshot, params.reapplyHighlights);
+  }
+  return true;
+}

@@ -53,7 +53,8 @@ import {
   preflightValidateIpc2581,
   readPreflightSlices,
 } from '../utils/importErrors';
-import { resolveBoardImportFailure } from '../utils/importTransaction';
+import { resolveBoardImportFailure, restorePreviousBoardScene } from '../utils/importTransaction';
+import { captureViewerSnapshot, type SavedNetHighlight } from '../utils/gpuRecovery';
 import type { ShareableViewState } from '../utils/urlState';
 
 function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
@@ -147,6 +148,8 @@ export interface UseBoardLoaderOptions {
   modelResolutionMsRef: RefObject<number | null>;
   isFileProtocol: boolean;
   onBeforeBoardLoad: () => void;
+  /** Reapply net highlights + hide disposers after rollback scene reload. */
+  onSceneRestored?: (highlights: SavedNetHighlight[]) => void;
   applyShareStateIfPending: (viewer: BoardViewerElement) => void;
   showToast: (msg: string) => void;
 }
@@ -162,6 +165,7 @@ export function useBoardLoader({
   modelResolutionMsRef,
   isFileProtocol,
   onBeforeBoardLoad,
+  onSceneRestored,
   applyShareStateIfPending,
   showToast,
 }: UseBoardLoaderOptions) {
@@ -201,8 +205,8 @@ export function useBoardLoader({
     modelResolutionMs: null,
     totalMs: null,
   });
-  const [drillPadsRewritten, setDrillPadsRewritten] = useState(0);
-  const [drillNonPlated, setDrillNonPlated] = useState(0);
+  const drillPadsRewritten = useViewerStore((s) => s.importDrillPadsRewritten);
+  const drillNonPlated = useViewerStore((s) => s.importDrillNonPlated);
 
   const cancelPendingBoardParse = useCallback((reason = 'Board load superseded') => {
     boardParseGenerationRef.current++;
@@ -327,6 +331,7 @@ export function useBoardLoader({
         return;
       }
       loadInProgressRef.current = true;
+      lastFailedFileRef.current = null;
       if (isFileProtocol) {
         loadInProgressRef.current = false;
         showToast('Serve over HTTP (npm run serve) to run WASM conversion workers.');
@@ -338,6 +343,10 @@ export function useBoardLoader({
       const lower = file.name.toLowerCase();
       const sourceKind = lower.endsWith('.glb') ? 'glb' : sampleId ? 'sample' : 'ipc2581';
       const previousSnapshot = store.captureBoardSnapshot();
+      const previousViewSnapshot = previousSnapshot
+        ? captureViewerSnapshot(viewer, store)
+        : null;
+      let viewerMutated = false;
       let xmlTextForDiagnostics: string | null = null;
       let stackupSanitization: StackupSanitizationSummary | null = null;
       let toleranceDetails: ConversionToleranceDetails | null = null;
@@ -430,7 +439,7 @@ export function useBoardLoader({
           }
         } catch (preflightErr) {
           const classified = classifyImportError(preflightErr, { fileName: file.name, fileSize: file.size, stage: 'Preflight validation' });
-          if (classified.retryable) lastFailedFileRef.current = { file, sampleId, sampleModels };
+          lastFailedFileRef.current = classified.retryable ? { file, sampleId, sampleModels } : null;
           const exception = createConversionExceptionRecord(preflightErr, xmlTextForDiagnostics, 'Preflight validation');
           const diag = buildConversionDiagnosticBundle({
             rawXmlText: xmlTextForDiagnostics,
@@ -505,6 +514,7 @@ export function useBoardLoader({
             glbBytes: buf,
             sourceSha256,
           };
+          viewerMutated = true;
           await viewer.load(buf.slice(0));
         } else {
           const loadStarted = performance.now();
@@ -585,8 +595,6 @@ export function useBoardLoader({
             parseMs = performance.now() - loadStarted;
           }
           if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
-          setDrillPadsRewritten(padsRewritten);
-          setDrillNonPlated(nonPlated);
           pendingXmlRef.current = effectiveXmlText;
           const conversionStarted = performance.now();
           // Overlap IPC stackup/geometry XML parsing with WASM conversion in parallel.
@@ -620,6 +628,7 @@ export function useBoardLoader({
             effectiveXmlText.length,
             estimateFeatureCount(effectiveXmlText),
           );
+          viewerMutated = true;
           const [result, parsedIpc] = await Promise.all([
             viewer.loadIpc2581(
               new Blob([effectiveXmlText], { type: 'application/xml' }),
@@ -748,8 +757,13 @@ export function useBoardLoader({
             pins: data.pins,
             annotations,
             assemblyPlaced,
+            importTolerance: toleranceDetails,
+            importCompatibility: compatCounts,
+            importDrillPadsRewritten: padsRewritten,
+            importDrillNonPlated: nonPlated,
           });
           if (!committed) return;
+          lastFailedFileRef.current = null;
           pendingMetaRef.current = null;
           setLoadTimings({
             parseMs,
@@ -783,7 +797,12 @@ export function useBoardLoader({
                 : Promise.resolve(null),
               hasNets: data.nets.length > 0,
               isCurrentGeneration: () => boardParseGenerationRef.current === loadGen,
-              cacheReport: (report) => setCachedConformanceReport(boardKey, xmlText, report),
+              cacheReport: (report) => {
+                setCachedConformanceReport(boardKey, xmlText, report);
+                if (useViewerStore.getState().isSessionCurrent(sessionToken)) {
+                  useViewerStore.getState().setImportConformanceReport(report);
+                }
+              },
               cacheGraph: (graph) => setCachedConnectivityMemo({
                 boardKey,
                 nets: data.nets,
@@ -839,9 +858,9 @@ export function useBoardLoader({
           stage: conversionStage,
           xmlText: xmlTextForDiagnostics,
         });
-        if (classified.retryable) {
-          lastFailedFileRef.current = { file, sampleId, sampleModels };
-        }
+        lastFailedFileRef.current = classified.retryable
+          ? { file, sampleId, sampleModels }
+          : null;
         const exception = createConversionExceptionRecord(
           err,
           xmlTextForDiagnostics,
@@ -854,8 +873,26 @@ export function useBoardLoader({
           fileName: lower.endsWith('.glb') ? null : file.name,
           boardName: baseName,
         });
+        // Scene rollback: conversion/GLB load may already have replaced
+        // or cleared the viewer scene. Reload previous GLB + view state
+        // before claiming preservation; store-only restore is not enough.
+        let sceneRestored = !viewerMutated;
+        if (previousSnapshot && viewerMutated) {
+          try {
+            sceneRestored = await restorePreviousBoardScene({
+              viewer,
+              glbBytes: previousSnapshot.glbBytes ?? null,
+              viewSnapshot: previousViewSnapshot,
+              reapplyHighlights: onSceneRestored,
+            });
+          } catch {
+            sceneRestored = false;
+          }
+        }
+        if (!useViewerStore.getState().isSessionCurrent(sessionToken)) return;
+        const preserved = Boolean(previousSnapshot && sceneRestored);
         resolveBoardImportFailure({
-          previousSnapshot,
+          previousSnapshot: preserved ? previousSnapshot : null,
           onPreservePrevious: (snap) => {
             useViewerStore.getState().restoreBoardSnapshotAfterFailure(
               sessionToken,
@@ -864,6 +901,7 @@ export function useBoardLoader({
               lower.endsWith('.glb') ? null : file.name,
               conversionDiagnostics,
             );
+            if (viewerMutated) useViewerStore.getState().setLayers(viewer.layers);
           },
           onClearToNoBoard: () => {
             useViewerStore.getState().failBoardLoad(sessionToken, {
@@ -883,9 +921,11 @@ export function useBoardLoader({
           },
         });
         showToast(
-          previousSnapshot
+          preserved
             ? `${classified.title} — previous board kept.`
-            : `${classified.title}: ${classified.message}`,
+            : previousSnapshot
+              ? `${classified.title} — previous board could not be restored.`
+              : `${classified.title}: ${classified.message}`,
         );
       } finally {
         loadInProgressRef.current = false;
@@ -897,6 +937,7 @@ export function useBoardLoader({
       isFileProtocol,
       modelResolutionMsRef,
       onBeforeBoardLoad,
+      onSceneRestored,
       pendingXmlRef,
       runBoardParseTask,
       showToast,
@@ -933,6 +974,7 @@ export function useBoardLoader({
         if (isAbortError(err) || controller.signal.aborted) {
           return;
         }
+        lastFailedFileRef.current = null;
         const classified = classifyImportError(err, {
           fileName: sample.name,
           stage: `Fetching ${sample.name}`,
@@ -979,11 +1021,13 @@ export function useBoardLoader({
   const retryLastImport = useCallback(async () => {
     const failed = lastFailedFileRef.current;
     if (!failed) return;
+    lastFailedFileRef.current = null;
     useViewerStore.getState().setLastImportError(null);
     await loadIpcFile(failed.file, failed.sampleId, failed.sampleModels);
   }, [loadIpcFile]);
 
   const dismissImportError = useCallback(() => {
+    lastFailedFileRef.current = null;
     useViewerStore.getState().setLastImportError(null);
   }, []);
 
@@ -1065,6 +1109,7 @@ export function useBoardLoader({
       assemblyPlaced,
     });
     if (!committed) return;
+    lastFailedFileRef.current = null;
     applyShareStateIfPending(viewer);
     showToast(`Loaded ${meta.boardName} (${data.bomRows.length} components, ${data.nets.length} nets).`);
   }, [applyShareStateIfPending, pendingXmlRef, showToast, viewerRef]);

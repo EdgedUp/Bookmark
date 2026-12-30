@@ -9,6 +9,7 @@ import type {
   ModelStatus,
 } from '@boardui/viewer';
 import type { ConversionDiagnosticBundle, ConversionExceptionRecord } from '../core/conversionDiagnostics';
+import type { ConformanceReport, PreparedConformanceInputs } from '../core/conformance';
 import type { GeometryIndex } from '../core/geometryIndex';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { IpcStackupData } from '../core/ipcStackupParser';
@@ -100,6 +101,10 @@ export interface PcbViewerState {
   conversionDiagnostics: ConversionDiagnosticBundle | null;
   lastException: ConversionExceptionRecord | null;
   importTolerance: ConversionToleranceDetails | null;
+  importCompatibility: PreparedConformanceInputs['compatibility'] | null;
+  importConformanceReport: ConformanceReport | null;
+  importDrillPadsRewritten: number;
+  importDrillNonPlated: number;
   lastImportError: ClassifiedImportError | null;
   lastImportErrorDiagnostics: ConversionDiagnosticBundle | null;
   lastImportFileName: string | null;
@@ -215,6 +220,7 @@ export interface PcbViewerState {
     diagnostics?: ConversionDiagnosticBundle | null,
   ) => boolean;
   setImportTolerance: (tolerance: ConversionToleranceDetails | null) => void;
+  setImportConformanceReport: (report: ConformanceReport | null) => void;
   setLastImportError: (
     error: ClassifiedImportError | null,
     fileName?: string | null,
@@ -259,6 +265,10 @@ export interface PcbViewerState {
     pins: PinSummary[];
     annotations: ReviewAnnotation[];
     assemblyPlaced: AssemblyPlacedMap;
+    importTolerance?: ConversionToleranceDetails | null;
+    importCompatibility?: PreparedConformanceInputs['compatibility'] | null;
+    importDrillPadsRewritten?: number;
+    importDrillNonPlated?: number;
   }) => void;
   setLayers: (layers: LayerState[]) => void;
   setXray: (xray: boolean) => void;
@@ -344,6 +354,10 @@ const EMPTY_BOARD_SCOPED_STATE = {
   conversionDiagnostics: null,
   lastException: null,
   importTolerance: null as ConversionToleranceDetails | null,
+  importCompatibility: null as PreparedConformanceInputs['compatibility'] | null,
+  importConformanceReport: null as ConformanceReport | null,
+  importDrillPadsRewritten: 0,
+  importDrillNonPlated: 0,
   lastImportError: null as ClassifiedImportError | null,
   lastImportErrorDiagnostics: null as ConversionDiagnosticBundle | null,
   lastImportFileName: null as string | null,
@@ -406,6 +420,10 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   conversionDiagnostics: null,
   lastException: null,
   importTolerance: null,
+  importCompatibility: null,
+  importConformanceReport: null,
+  importDrillPadsRewritten: 0,
+  importDrillNonPlated: 0,
   lastImportError: null,
   lastImportErrorDiagnostics: null,
   lastImportFileName: null,
@@ -582,6 +600,10 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
       conversionDiagnostics: s.conversionDiagnostics,
       lastException: s.lastException,
       importTolerance: s.importTolerance,
+      importCompatibility: s.importCompatibility,
+      importConformanceReport: s.importConformanceReport,
+      importDrillPadsRewritten: s.importDrillPadsRewritten,
+      importDrillNonPlated: s.importDrillNonPlated,
       geometryIndex: s.geometryIndex,
       ipcStackup: s.ipcStackup,
       ipcGeometry: s.ipcGeometry,
@@ -637,6 +659,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     return true;
   },
   setImportTolerance: (importTolerance) => set({ importTolerance }),
+  setImportConformanceReport: (importConformanceReport) => set({ importConformanceReport }),
   setLastImportError: (lastImportError, lastImportFileName = null, lastImportErrorDiagnostics = null) =>
     set({ lastImportError, lastImportFileName, lastImportErrorDiagnostics }),
   setBoardLoading: (loading, text = '', fraction = 0) =>
