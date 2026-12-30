@@ -1,4 +1,5 @@
 import { safeStorageSet } from './safeStorage';
+import { readRawAppStorage } from './appStorage';
 
 export const ACTIVE_BOM_STORAGE_KEY = 'dla-milspec-active-bom-v1';
 
@@ -87,7 +88,7 @@ export function saveActiveProjectBom(
 
 export function loadActiveProjectBom(): ActiveProjectBomRecord | null {
   try {
-    const raw = window.localStorage.getItem(ACTIVE_BOM_STORAGE_KEY);
+    const raw = readRawAppStorage(ACTIVE_BOM_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ActiveProjectBomRecord>;
     if (!parsed || typeof parsed.text !== 'string' || !parsed.text.trim()) return null;

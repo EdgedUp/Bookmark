@@ -337,10 +337,36 @@ export function buildImportReport(input: BuildImportReportInput): ImportReport {
  * Redacts proprietary identifiers (board name, file name, layer names,
  * quoted tokens) before passing the report through ExportGateway.
  */
+export type FieldRedactionDecision = 'redact' | 'scrub' | 'safe-metadata' | 'omit';
+
+/**
+ * Exhaustive redaction decision for every top-level field on `ImportReport`.
+ * Drift tests verify `Object.keys(buildImportReport(...))` matches this table
+ * so newly added fields cannot slip into redacted exports without a decision.
+ */
+export const IMPORT_REPORT_REDACTION_DECISIONS: Readonly<Record<keyof ImportReport, FieldRedactionDecision>> = Object.freeze({
+  version: 'safe-metadata',
+  boardName: 'redact',
+  fileName: 'redact',
+  generatedAt: 'safe-metadata',
+  confidence: 'safe-metadata',
+  confidenceReasons: 'scrub',
+  categories: 'scrub',
+  stackupRepaired: 'safe-metadata',
+  stackupActions: 'scrub',
+  unsupportedElements: 'scrub',
+  tolerance: 'safe-metadata',
+  warningUniqueCount: 'safe-metadata',
+  warningTotalOccurrences: 'safe-metadata',
+  exceptionCount: 'safe-metadata',
+  conformanceSummary: 'scrub',
+  summaryChipText: 'scrub',
+});
+
 export function redactImportReport(report: ImportReport): ImportReport {
-  const layerMap = new Map<string, string>();
   let idx = 0;
-  const registerLayer = (name: string) => {
+  const layerMap = new Map<string, string>();
+  const registerLayer = (name: string): string => {
     const existing = layerMap.get(name);
     if (existing) return existing;
     idx += 1;
@@ -351,29 +377,77 @@ export function redactImportReport(report: ImportReport): ImportReport {
   for (const a of report.stackupActions) {
     if (a.layerName) registerLayer(a.layerName);
   }
+  const fileStem = report.fileName ? report.fileName.replace(/\.[^.]+$/, '') : null;
   const redactMsg = (msg: string): string => {
     let out = msg;
     if (report.boardName) out = out.split(report.boardName).join('REDACTED_BOARD');
     if (report.fileName) out = out.split(report.fileName).join('REDACTED_FILE');
+    if (fileStem && fileStem.length >= 2) out = out.split(fileStem).join('REDACTED_FILE');
     for (const [raw, alias] of layerMap.entries()) {
       if (raw.length >= 2) out = out.split(raw).join(alias);
     }
     return out;
   };
 
+  const redactCountMap = (record: Record<string, number>): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(record)) {
+      const safeKey = redactMsg(k);
+      out[safeKey] = (out[safeKey] ?? 0) + v;
+    }
+    return out;
+  };
+
   const stackupActions = report.stackupActions.map((a) => ({
-    code: a.code,
+    code: redactMsg(a.code),
     message: redactMsg(a.message),
     ...(a.layerName ? { layerName: registerLayer(a.layerName) } : {}),
   }));
 
+  const tolerance = report.tolerance
+    ? {
+        tierIndex: report.tolerance.tierIndex,
+        tierLabel: redactMsg(report.tolerance.tierLabel),
+        toleranceM: report.tolerance.toleranceM,
+        toleranceUm: report.tolerance.toleranceUm,
+        maxBytes: report.tolerance.maxBytes,
+        maxFeatures: report.tolerance.maxFeatures,
+        xmlBytes: report.tolerance.xmlBytes,
+        estimatedFeatures: report.tolerance.estimatedFeatures,
+      }
+    : null;
+
+  const conformanceSummary = report.conformanceSummary
+    ? {
+        errors: report.conformanceSummary.errors,
+        warnings: report.conformanceSummary.warnings,
+        info: report.conformanceSummary.info,
+        vendorLabel: report.conformanceSummary.vendorLabel ? redactMsg(report.conformanceSummary.vendorLabel) : '',
+        revision: report.conformanceSummary.revision ? 'REDACTED_REV' : null,
+      }
+    : null;
+
   return {
-    ...report,
+    version: report.version,
     boardName: report.boardName ? 'REDACTED_BOARD' : null,
     fileName: report.fileName ? 'REDACTED_FILE' : null,
+    generatedAt: report.generatedAt,
+    confidence: report.confidence,
     confidenceReasons: report.confidenceReasons.map(redactMsg),
+    categories: {
+      droppedFeatures: redactCountMap(report.categories.droppedFeatures),
+      repairedFeatures: redactCountMap(report.categories.repairedFeatures),
+      totalDropped: report.categories.totalDropped,
+      totalRepaired: report.categories.totalRepaired,
+    },
+    stackupRepaired: report.stackupRepaired,
     stackupActions,
     unsupportedElements: report.unsupportedElements.map(redactMsg),
+    tolerance,
+    warningUniqueCount: report.warningUniqueCount,
+    warningTotalOccurrences: report.warningTotalOccurrences,
+    exceptionCount: report.exceptionCount,
+    conformanceSummary,
     summaryChipText: redactMsg(report.summaryChipText),
   };
 }
@@ -392,10 +466,15 @@ export function serializeRedactedImportReportJson(
   | { ok: true; json: string; fileName: string; scrubbedCount?: number }
   | { ok: false; reason: string; hits: string[] } {
   const active = getActiveExportContext();
+  // Always merge active board forbidden tokens with caller tokens (never drop active tokens).
+  const mergedTokens = [
+    ...(active.policy.forbiddenTokens ?? []),
+    ...(opts?.policy?.forbiddenTokens ?? []),
+  ];
   const policy: ExportPolicy = {
     redacted: true,
     classification: opts?.policy?.classification ?? active.policy.classification ?? 'Internal',
-    forbiddenTokens: opts?.policy?.forbiddenTokens ?? active.policy.forbiddenTokens ?? [],
+    forbiddenTokens: mergedTokens,
   };
   const boardIdentity: ExportBoardIdentity = opts?.boardIdentity ?? active.boardIdentity;
   const redacted = redactImportReport(report);

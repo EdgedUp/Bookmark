@@ -3,6 +3,12 @@
  * mesh extraction for occt-import-js.
  */
 
+import {
+  APP_STORAGE_KEYS,
+  readAppStorage,
+  writeAppStorage,
+} from '../../utils/appStorage';
+
 export type StepDetailPreset = 'fast' | 'balanced' | 'high' | 'ultra';
 
 export const STEP_DETAIL_STORAGE_KEY = 'dla-pcb3d-step-detail-v1';
@@ -57,24 +63,19 @@ function isStepDetailPreset(value: unknown): value is StepDetailPreset {
   return value === 'fast' || value === 'balanced' || value === 'high' || value === 'ultra';
 }
 
+const STEP_DETAIL_SPEC = {
+  version: 1,
+  defaultValue: 'balanced' as StepDetailPreset,
+  validate: isStepDetailPreset,
+  parseLegacy: (raw: string): StepDetailPreset | null => (isStepDetailPreset(raw) ? raw : null),
+};
+
 export function loadStepDetailPreset(): StepDetailPreset {
-  try {
-    const raw = globalThis.localStorage?.getItem(STEP_DETAIL_STORAGE_KEY);
-    if (isStepDetailPreset(raw)) return raw;
-  } catch {
-    // ignore storage errors
-  }
-  return 'balanced';
+  return readAppStorage(APP_STORAGE_KEYS.stepDetail, STEP_DETAIL_SPEC);
 }
 
 export function saveStepDetailPreset(preset: StepDetailPreset): boolean {
-  try {
-    if (!globalThis.localStorage) return false;
-    globalThis.localStorage.setItem(STEP_DETAIL_STORAGE_KEY, preset);
-    return true;
-  } catch {
-    return false;
-  }
+  return writeAppStorage(APP_STORAGE_KEYS.stepDetail, preset, 1).ok;
 }
 
 export function stepCacheVersionForPreset(preset: StepDetailPreset): string {

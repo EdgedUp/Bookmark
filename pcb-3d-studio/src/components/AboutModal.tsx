@@ -1,15 +1,85 @@
-import { useRef } from 'react';
-import { X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Trash2, X } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import {
+  clearAllAppSavedData,
+  getLocalStorageUsageSummary,
+  SHARED_CROSS_APP_STORAGE_KEYS,
+  type LocalStorageUsageSummary,
+} from '../utils/appStorage';
+import {
+  ANALYSIS_IDB_MAX_BYTES,
+  ANALYSIS_IDB_MAX_ENTRIES,
+  closeAnalysisCacheConnection,
+  getAnalysisCacheStats,
+  type AnalysisCacheStats,
+} from '../core/analysisIdbCache';
 
 export interface AboutModalProps {
   open: boolean;
   onClose: () => void;
 }
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export function AboutModal({ open, onClose }: AboutModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, open);
+
+  const [cacheStats, setCacheStats] = useState<AnalysisCacheStats | null>(null);
+  const [lsStats, setLsStats] = useState<LocalStorageUsageSummary | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [includeSharedKeys, setIncludeSharedKeys] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const refreshStats = useCallback(async () => {
+    setLsStats(getLocalStorageUsageSummary());
+    const stats = await getAnalysisCacheStats();
+    setCacheStats(stats);
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmOpen(false);
+      setIncludeSharedKeys(false);
+      setStatusMessage(null);
+      return;
+    }
+    void refreshStats();
+  }, [open, refreshStats]);
+
+  const handleConfirmClear = useCallback(async () => {
+    setClearing(true);
+    setStatusMessage(null);
+    try {
+      const result = await clearAllAppSavedData({
+        includeSharedKeys,
+        beforeDeleteDatabases: closeAnalysisCacheConnection,
+      });
+      const keyCount = result.localStorage.removedKeys.length;
+      const dbCount = result.deletedDatabases.length;
+      const cacheCount = result.deletedCaches.length;
+      const sharedNote =
+        !includeSharedKeys && result.localStorage.skippedSharedKeys.length > 0
+          ? ` Preserved ${result.localStorage.skippedSharedKeys.length} shared cross-app key(s).`
+          : '';
+      setStatusMessage(
+        `Cleared ${keyCount} saved key(s), ${dbCount} local database(s), and ${cacheCount} app cache(s).${sharedNote}`,
+      );
+      setConfirmOpen(false);
+      setIncludeSharedKeys(false);
+      await refreshStats();
+    } finally {
+      setClearing(false);
+    }
+  }, [includeSharedKeys, refreshStats]);
+
   if (!open) return null;
   return (
     <div
@@ -22,7 +92,7 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg rounded-lg border border-slate-700 bg-slate-900 p-5 text-xs text-slate-200 shadow-2xl">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-slate-700 bg-slate-900 p-5 text-xs text-slate-200 shadow-2xl">
         <div className="mb-3 flex items-center justify-between">
           <h2 id="pcbAboutTitle" className="text-sm font-semibold text-slate-100">
             About 3D IPC-2581 PCB Viewer
@@ -65,6 +135,129 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
               <code>./samples/</code>).
             </div>
           </div>
+
+          <section
+            aria-labelledby="pcbPrivacyHeading"
+            className="rounded border border-slate-800 bg-slate-950/60 p-3 space-y-2 text-[11px]"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 id="pcbPrivacyHeading" className="text-xs font-semibold text-slate-100">
+                Data &amp; privacy
+              </h3>
+              <span className="rounded bg-emerald-950/70 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                Stays in browser
+              </span>
+            </div>
+            <p className="text-slate-300">
+              Everything stays locally in your browser. No board files, analysis results,
+              workspaces, annotations, or model vault assets are sent to any server.
+            </p>
+            <ul className="space-y-1 text-slate-300">
+              <li className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong className="text-slate-100">IndexedDB analysis cache</strong>{' '}
+                  (LRU cap: {ANALYSIS_IDB_MAX_ENTRIES}/store, {formatBytes(ANALYSIS_IDB_MAX_BYTES)})
+                </span>
+                <span className="font-mono text-[10px] text-cyan-300" data-testid="analysis-cache-readout">
+                  {cacheStats === null
+                    ? 'Measuring…'
+                    : !cacheStats.available
+                      ? 'Unavailable'
+                      : `${formatBytes(cacheStats.totalBytes)} / ${formatBytes(cacheStats.maxBytes)} · ${cacheStats.entryCount} ${cacheStats.entryCount === 1 ? 'entry' : 'entries'}`}
+                </span>
+              </li>
+              <li className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong className="text-slate-100">Workspaces, annotations &amp; prefs</strong>{' '}
+                  (localStorage)
+                </span>
+                <span className="font-mono text-[10px] text-cyan-300" data-testid="local-storage-readout">
+                  {lsStats === null
+                    ? 'Measuring…'
+                    : !lsStats.available
+                      ? 'Unavailable'
+                      : `${formatBytes(lsStats.appBytes)} · ${lsStats.appKeyCount} ${lsStats.appKeyCount === 1 ? 'key' : 'keys'}`}
+                </span>
+              </li>
+              <li>
+                <strong className="text-slate-100">Model vault &amp; 3D caches</strong> (IndexedDB:
+                imported models, optional KiCad &amp; STEP mesh caches)
+              </li>
+            </ul>
+
+            {statusMessage && (
+              <div
+                role="status"
+                className="rounded border border-emerald-800/70 bg-emerald-950/50 px-2.5 py-1.5 text-[11px] text-emerald-200"
+              >
+                {statusMessage}
+              </div>
+            )}
+
+            {!confirmOpen ? (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusMessage(null);
+                    setConfirmOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded border border-rose-700/70 bg-rose-950/40 px-2.5 py-1.5 text-[11px] font-medium text-rose-200 hover:bg-rose-900/50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Clear all saved data…
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2 rounded border border-rose-800/70 bg-rose-950/30 p-2.5">
+                <p className="text-rose-100">
+                  Delete all saved workspaces, annotations, preferences, cached analyses, model
+                  vault data, and app-owned Cache Storage entries for this viewer? Other apps (DLA
+                  Finder, Lessons Learned, ECAD Studio) are never touched.
+                </p>
+                <label className="flex items-start gap-2 text-[11px] text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={includeSharedKeys}
+                    onChange={(e) => setIncludeSharedKeys(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-600 bg-slate-900"
+                  />
+                  <span>
+                    Also reset shared cross-app keys (
+                    {SHARED_CROSS_APP_STORAGE_KEYS.map((key, idx) => (
+                      <span key={key}>
+                        {idx > 0 ? ', ' : ''}
+                        <code>{key}</code>
+                      </span>
+                    ))}
+                    )
+                  </span>
+                </label>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={clearing}
+                    onClick={() => void handleConfirmClear()}
+                    className="rounded bg-rose-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-rose-600 disabled:opacity-50"
+                  >
+                    {clearing ? 'Clearing…' : 'Confirm clear'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={clearing}
+                    onClick={() => {
+                      setConfirmOpen(false);
+                      setIncludeSharedKeys(false);
+                    }}
+                    className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+
           <div className="rounded border border-slate-800 bg-slate-950/60 p-2.5 text-[11px] text-slate-400">
             <strong>Keyboard shortcuts:</strong> <code>T</code> Top · <code>B</code> Bottom ·{' '}
             <code>I</code> Iso · <code>X</code> X-Ray · <code>F</code> Focus · <code>M</code> Measure ·{' '}

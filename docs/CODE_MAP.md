@@ -399,10 +399,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4999 lines)
-- L332:App
-### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
-- L10:AboutModal
+### pcb-3d-studio/src/App.tsx (4998 lines)
+- L339:App
+### pcb-3d-studio/src/components/AboutModal.tsx (271 lines)
+- L30:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
 - L62:AppearancePanel
 ### pcb-3d-studio/src/components/AppGlobalOverlays.tsx (253 lines)
@@ -456,8 +456,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/core/analysisCache.ts (190 lines)
 - L47:setPreparedConformanceInputs, L79:clearAnalysisCache, L87:registerPendingConnectivityMemo, L106:getPendingConnectivityMemo, L114:clearPendingConnectivityMemo, L119:setCachedConnectivityMemo, L134:peekCachedConnectivityMemo
 - L145:getCachedConnectivityMemo, L160:setCachedConformanceReport, L172:getCachedConformanceReport
-### pcb-3d-studio/src/core/analysisIdbCache.ts (218 lines)
-- L40:ANALYSIS_IDB_SCHEMA_VERSION, L180:idbClearAnalysisCache, L197:loadPersistedConnectivityGraph, L201:savePersistedConnectivityGraph, L208:loadPersistedConformanceReport, L212:savePersistedConformanceReport
+### pcb-3d-studio/src/core/analysisIdbCache.ts (402 lines)
+- L40:ANALYSIS_IDB_SCHEMA_VERSION, L46:ANALYSIS_IDB_MAX_ENTRIES, L48:ANALYSIS_IDB_MAX_BYTES, L132:closeAnalysisCacheConnection, L329:getAnalysisCacheStats, L364:idbClearAnalysisCache, L381:loadPersistedConnectivityGraph
+- L385:savePersistedConnectivityGraph, L392:loadPersistedConformanceReport, L396:savePersistedConformanceReport
 ### pcb-3d-studio/src/core/boardData.ts (136 lines)
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
@@ -485,8 +486,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
-### pcb-3d-studio/src/core/importReport.ts (422 lines)
-- L113:formatImportSummaryChip, L143:buildImportReport, L340:redactImportReport, L385:serializeRedactedImportReportJson
+### pcb-3d-studio/src/core/importReport.ts (501 lines)
+- L113:formatImportSummaryChip, L143:buildImportReport, L347:IMPORT_REPORT_REDACTION_DECISIONS, L366:redactImportReport, L459:serializeRedactedImportReportJson
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (703 lines)
 - L143:transformDrillPadsToHoles, L516:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryHelpers.ts (413 lines)
@@ -546,8 +547,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L27:useLayerControls
 ### pcb-3d-studio/src/hooks/useModelPipeline.ts (334 lines)
 - L72:useModelPipeline
-### pcb-3d-studio/src/hooks/useModelVault.ts (505 lines)
-- L66:useModelVault
+### pcb-3d-studio/src/hooks/useModelVault.ts (502 lines)
+- L67:useModelVault
 ### pcb-3d-studio/src/hooks/useOverlaySlot.ts (69 lines)
 - L17:useOverlaySlot
 ### pcb-3d-studio/src/hooks/usePlanePeek.ts (110 lines)
@@ -805,8 +806,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L76:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/sha256Hex.ts (58 lines)
 - L17:sha256HexSync, L55:isSha256Hex
-### pcb-3d-studio/src/plugins/models/stepMesh.ts (279 lines)
-- L8:STEP_DETAIL_STORAGE_KEY, L10:STEP_DETAIL_PRESETS, L60:loadStepDetailPreset, L70:saveStepDetailPreset, L80:stepCacheVersionForPreset, L84:resolveStepTessellation, L133:readStepOptimized
+### pcb-3d-studio/src/plugins/models/stepMesh.ts (280 lines)
+- L14:STEP_DETAIL_STORAGE_KEY, L16:STEP_DETAIL_PRESETS, L73:loadStepDetailPreset, L77:saveStepDetailPreset, L81:stepCacheVersionForPreset, L85:resolveStepTessellation, L134:readStepOptimized
 ### pcb-3d-studio/src/plugins/models/stepMeshCache.ts (211 lines)
 - L3:STEP_MESH_CACHE_DB, L4:DEFAULT_STEP_CACHE_MAX_ENTRIES, L5:DEFAULT_STEP_CACHE_MAX_BYTES, L19:estimateStepMeshesBytes, L31:planStepMeshCacheEvictions, L100:getCachedStepMeshes, L124:putCachedStepMeshes
 - L183:clearStepMeshCache, L206:defaultStepMeshCache
@@ -992,8 +993,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L14:useAppStoreSelector, L18:useAppStoreShallow, L23:useSelectionState, L37:useLayerState, L42:useLoadProgressState, L58:pickAppRootState
 ### pcb-3d-studio/src/state/viewerStore.ts (845 lines)
 - L39:asBoardKey, L46:computeSha256Hex, L325:DEFAULT_APPEARANCE, L336:drawerOpenOnLoad, L403:useViewerStore
-### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
-- L3:ACTIVE_BOM_STORAGE_KEY, L32:escapeCsvCell, L50:serializePcbBomToCsv, L69:saveActiveProjectBom, L88:loadActiveProjectBom
+### pcb-3d-studio/src/utils/activeBomHandoff.ts (107 lines)
+- L4:ACTIVE_BOM_STORAGE_KEY, L33:escapeCsvCell, L51:serializePcbBomToCsv, L70:saveActiveProjectBom, L89:loadActiveProjectBom
+### pcb-3d-studio/src/utils/appStorage.ts (424 lines)
+- L16:THEME_SHARED_KEY, L17:ACTIVE_BOM_SHARED_KEY, L18:CROSS_PROBE_SHARED_KEY, L20:APP_STORAGE_KEYS, L27:SHARED_CROSS_APP_STORAGE_KEYS, L34:APP_STORAGE_PREFIXES, L41:APP_STORAGE_LEGACY_KEYS
+- L50:APP_IDB_DATABASES, L58:APP_CACHE_STORAGE_PREFIXES, L83:getDefaultLocalStorage, L93:isSharedCrossAppKey, L97:isAppOwnedStorageKey, L103:isAppOwnedCacheName, L119:readRawAppStorage
+- L132:readAppStorage, L166:writeAppStorage, L186:removeAppStorage, L199:isStringRecord, L219:loadModelSourcePrefs, L241:saveModelSourcePref, L253:removeModelSourcePref
+- L281:getLocalStorageUsageSummary, L316:clearAppLocalStorage, L350:clearAppCacheStorage, L371:deleteAppIndexedDb, L400:clearAllAppSavedData
 ### pcb-3d-studio/src/utils/asyncTask.ts (103 lines)
 - L22:isAbortError, L33:createAsyncTaskRunner, L91:yieldToMain
 ### pcb-3d-studio/src/utils/boardStorage.ts (129 lines)
@@ -1013,9 +1019,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/utils/drawerWidth.ts (71 lines)
 - L11:DRAWER_WIDTH_KEY, L12:DRAWER_COMPACT_WIDTH, L13:DRAWER_EXPANDED_WIDTH, L14:DRAWER_MIN_WIDTH, L15:DRAWER_MAX_WIDTH, L17:clampDrawerWidth, L23:toggledDrawerWidth
 - L28:isDrawerExpanded, L36:effectiveDrawerWidth, L52:loadDrawerWidth, L63:saveDrawerWidth
-### pcb-3d-studio/src/utils/exportGateway.ts (490 lines)
+### pcb-3d-studio/src/utils/exportGateway.ts (530 lines)
 - L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L230:scanExportForLeaks, L264:sanitizeExportStem
-- L345:scrubExportTokens, L379:prepareTextExport, L453:prepareBinaryExport
+- L345:scrubExportTokens, L388:detectOpaqueOrBinaryPayload, L411:prepareTextExport, L493:prepareBinaryExport
 ### pcb-3d-studio/src/utils/exportPipeline.ts (417 lines)
 - L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L161:inferExportFormat, L181:stricterClassification
 - L213:CrossBoardExportError, L220:mergePolicy, L280:downloadDataUrl, L302:downloadBlobFile, L327:downloadTextFile, L364:copyResultToast, L370:copyToClipboard
@@ -1384,6 +1390,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L268: renderPerf is dev/E2E-gated with cached query parsing
 - L279: storeSlices exports only hooks with production consumers
 - L294: tracks renders and commit durations cleanly in renderPerf when enabled
+### pcb-3d-studio/src/__tests__/appStorageAndPrivacy.test.ts (545 lines, 16 cases)
+- L204: appStorage
+- L205: keeps shared cross-app key constants identical to their owning modules
+- L211: writes and reads versioned { v, data } envelopes and validates schema
+- L243: reports quota errors cleanly via safeStorageSet
+- L260: upgrades legacy stepDetail plain-string value and writes versioned envelope
+- L270: migrates legacy pcb3d-model-source:* keys and cleans them up on update/remove
+- L283: clears only viewer-owned localStorage keys and preserves other apps & shared …
+- L323: clears only app-owned Cache Storage buckets and leaves suite-wide SW cache in…
+- L338: keeps direct localStorage. calls confined to themeSync.ts in source files
+- L365: analysisIdbCache LRU and byte cap
+- L366: evicts least-recently-used entry under entry cap and tracks byte stats
+- L396: evicts older entries when combined cache exceeds ANALYSIS_IDB_MAX_BYTES
+- L415: ExportGateway opaque guard & ImportReport redaction drift audit
+- L426: fails closed on binary formats, NUL bytes, data URLs, large base64 blobs, and…
+- L456: matches ImportReport top-level keys to IMPORT_REPORT_REDACTION_DECISIONS (dri…
+- L472: drops unmapped extra fields, scrubs filename stem/vendor/revision, and merges…
 ### pcb-3d-studio/src/__tests__/arcSegment.test.ts (110 lines, 7 cases)
 - L25: core/geometry/arcSegment
 - L26: passes non-arc segments through unchanged

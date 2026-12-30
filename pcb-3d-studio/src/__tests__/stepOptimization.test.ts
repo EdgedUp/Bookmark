@@ -117,7 +117,7 @@ describe('STEP tessellation presets & storage', () => {
 
     expect(loadStepDetailPreset()).toBe('balanced');
     expect(saveStepDetailPreset('high')).toBe(true);
-    expect(data.get(STEP_DETAIL_STORAGE_KEY)).toBe('high');
+    expect(JSON.parse(data.get(STEP_DETAIL_STORAGE_KEY)!)).toEqual({ v: 1, data: 'high' });
     expect(loadStepDetailPreset()).toBe('high');
 
     data.set(STEP_DETAIL_STORAGE_KEY, 'invalid-preset');

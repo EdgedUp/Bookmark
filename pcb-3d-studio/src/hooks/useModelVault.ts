@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { objLoader } from '@boardui/models';
 import { registerModelLoader, type BoardViewerElement } from '@boardui/viewer';
+import { removeModelSourcePref } from '../utils/appStorage';
 import {
   acquireSharedFastStepLoader,
   type FastStepLoader,
@@ -339,11 +340,7 @@ export function useModelVault({
           (mapping.scope !== 'component' || m.boardSha256 === mapping.boardSha256))
         .map((m) => m.id);
       if (comp0?.packageName && comp0.packageName in modelSourcePrefsRef.current) {
-        try {
-          localStorage.removeItem(`pcb3d-model-source:${comp0.packageName}`);
-        } catch {
-          /* ignore */
-        }
+        removeModelSourcePref(comp0.packageName);
         const nextPrefs = { ...modelSourcePrefsRef.current };
         delete nextPrefs[comp0.packageName];
         modelSourcePrefsRef.current = nextPrefs;

@@ -242,6 +242,13 @@ import {
   safeFileStem,
   type FormattedElementCoords,
 } from './utils/exportPipeline';
+import {
+  APP_STORAGE_KEYS,
+  loadModelSourcePrefs,
+  readAppStorage,
+  saveModelSourcePref,
+  writeAppStorage,
+} from './utils/appStorage';
 import { applyPcbTheme, subscribeToThemeSync, togglePcbTheme, type PcbThemeMode } from './utils/themeSync';
 import { decodeViewStateHash, replaceNavHash, type ShareableViewState } from './utils/urlState';
 import { formatSubTabLabel } from './components/ui/navKeys';
@@ -398,18 +405,17 @@ export default function App() {
   const [themeMode, setThemeMode] = useState<PcbThemeMode>(() => applyPcbTheme());
   const [dragActive, setDragActive] = useState(false);
   // Batch 2B first-run hint (dismissible, persisted).
-  const [firstRunHintDismissed, setFirstRunHintDismissed] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('dla-pcb3d-first-run-hint-v1') === 'dismissed';
-    } catch {
-      return false;
-    }
-  });
+  const [firstRunHintDismissed, setFirstRunHintDismissed] = useState<boolean>(() =>
+    readAppStorage(APP_STORAGE_KEYS.firstRunHint, {
+      version: 1,
+      defaultValue: false,
+      validate: (raw: unknown): raw is boolean => typeof raw === 'boolean',
+      parseLegacy: (raw: string): boolean | null => (raw === 'dismissed' ? true : null),
+    }),
+  );
   const dismissFirstRunHint = useCallback(() => {
     setFirstRunHintDismissed(true);
-    try {
-      window.localStorage.setItem('dla-pcb3d-first-run-hint-v1', 'dismissed');
-    } catch { /* file:// or private browsing */ }
+    writeAppStorage(APP_STORAGE_KEYS.firstRunHint, true, 1);
   }, []);
   const modelOutcomesRef = useRef(new Map<string, ComponentModelOutcome>());
   const modelDiagnosticsTimerRef = useRef<number | null>(null);
@@ -453,16 +459,7 @@ export default function App() {
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
   const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
   const [featuresOpen, setFeaturesOpen] = useState(false);
-  const [modelSourcePrefs, setModelSourcePrefs] = useState<Record<string, string>>(() => {
-    const prefs: Record<string, string> = {};
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k?.startsWith('pcb3d-model-source:')) prefs[k.slice('pcb3d-model-source:'.length)] = localStorage.getItem(k) ?? '';
-      }
-    } catch { /* ignore */ }
-    return prefs;
-  });
+  const [modelSourcePrefs, setModelSourcePrefs] = useState<Record<string, string>>(() => loadModelSourcePrefs());
   const modelSourcePrefsRef = useRef<Record<string, string>>(modelSourcePrefs);
   modelSourcePrefsRef.current = modelSourcePrefs;
   const packageSpecByIdRef = useRef<Map<string, PackageSpec>>(new Map());
@@ -2904,8 +2901,10 @@ export default function App() {
                 onChooseSource={(source) => {
                   const comp = contextMenu.component;
                   const pkg = comp.packageName || comp.partNumber;
-                  const key = `pcb3d-model-source:${pkg}`;
-                  try { localStorage.setItem(key, source); } catch { /* ignore */ }
+                  const saved = saveModelSourcePref(pkg, source);
+                  if (!saved.ok && saved.quotaExceeded) {
+                    showToast('Storage quota reached: model source preference could not be saved.');
+                  }
                   const nextPrefs = { ...modelSourcePrefsRef.current, [comp.packageName]: source };
                   modelSourcePrefsRef.current = nextPrefs;
                   setModelSourcePrefs(nextPrefs);

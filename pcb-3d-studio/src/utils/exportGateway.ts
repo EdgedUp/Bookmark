@@ -376,6 +376,38 @@ export function scrubExportTokens(
   return { text: out, replacements };
 }
 
+const BINARY_EXPORT_FORMATS = new Set<ExportFormat>(['pptx', 'pdf', 'png', 'glb', 'zip']);
+const EMBEDDED_BASE64_DATA_URL_RE = /data:[^;\s,]{1,64};base64,/i;
+const OPAQUE_BASE64_RUN_RE = /[A-Za-z0-9+/=_-]{512,}/;
+
+/**
+ * Returns a blocking reason when a redacted text export actually carries a
+ * binary format, NUL bytes, an embedded base64 data URL, a large opaque
+ * base64 blob, or unparseable JSON that cannot be audited/manifested.
+ */
+export function detectOpaqueOrBinaryPayload(format: ExportFormat, content: string): string | null {
+  if (BINARY_EXPORT_FORMATS.has(format)) {
+    return `opaque-binary-format:${format}`;
+  }
+  if (content.includes('\0')) {
+    return 'opaque-nul-bytes';
+  }
+  if (EMBEDDED_BASE64_DATA_URL_RE.test(content)) {
+    return 'opaque-data-url-base64';
+  }
+  if (OPAQUE_BASE64_RUN_RE.test(content)) {
+    return 'opaque-base64-blob';
+  }
+  if (format === 'json') {
+    try {
+      JSON.parse(content);
+    } catch {
+      return 'opaque-invalid-json';
+    }
+  }
+  return null;
+}
+
 export function prepareTextExport(
   req: ExportRequest,
   content: string,
@@ -396,6 +428,14 @@ export function prepareTextExport(
         contentHashFnv1a: contentHash,
         exportedAtIso: new Date().toISOString(),
       },
+    };
+  }
+  const opaqueReason = detectOpaqueOrBinaryPayload(req.format, content);
+  if (opaqueReason) {
+    return {
+      ok: false,
+      reason: `Export blocked by fail-closed opaque/binary payload guard (${opaqueReason}).`,
+      hits: [opaqueReason],
     };
   }
   const scrubbed = scrubExportTokens(content, req.policy);
