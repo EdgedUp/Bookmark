@@ -444,8 +444,6 @@ class UnionFind {
   }
 }
 
-const qKey = (x: number, y: number, cell = 0.1) => `${Math.round(x / cell)}:${Math.round(y / cell)}`;
-
 interface PhysicalNetInfo {
   layers: Map<string, number>;
   segments: number;
@@ -815,9 +813,20 @@ function analyzePhysical(
     }
   };
 
-  // Spatial index of trace and pad endpoints keyed per net (0.5 mm grid) with width/radius/oriented rect.
+  // Collision-free exact integer key for spatial grid cells within ±33M cells (>33 km at 1 mm).
+  // Falls back to string only for extreme out-of-range coordinates.
+  const cellKey = (ix: number, iy: number): number | string => {
+    const ox = ix + 0x2000000;
+    const oy = iy + 0x2000000;
+    if (ox >= 0 && ox < 0x4000000 && oy >= 0 && oy < 0x4000000) {
+      return ox * 0x4000000 + oy;
+    }
+    return `${ix}:${iy}`;
+  };
+
+  // Spatial index of trace and pad endpoints keyed per net|tier -> numeric cell (0.5 mm grid).
   const EP_CELL_MM = 0.5;
-  const endpointIndex = new Map<string, EndpointEntry[]>();
+  const endpointIndex = new Map<string, Map<number | string, EndpointEntry[]>>();
   const endpointsByNet = new Map<string, EndpointEntry[]>();
   const endpointTiersByNet = new Map<string, Set<number>>();
   const oversizedEndpointsByNet = new Map<string, EndpointEntry[]>();
@@ -836,10 +845,16 @@ function analyzePhysical(
       big.push(entry);
       oversizedEndpointsByNet.set(net, big);
     } else {
-      const k = `${net}|${tier}|${qKey(x, y, EP_CELL_MM)}`;
-      const list = endpointIndex.get(k) ?? [];
-      list.push(entry);
-      endpointIndex.set(k, list);
+      const bucketKey = `${net}|${tier}`;
+      let bucket = endpointIndex.get(bucketKey);
+      if (!bucket) {
+        bucket = new Map();
+        endpointIndex.set(bucketKey, bucket);
+      }
+      const ck = cellKey(Math.round(x / EP_CELL_MM), Math.round(y / EP_CELL_MM));
+      const list = bucket.get(ck);
+      if (list) list.push(entry);
+      else bucket.set(ck, [entry]);
     }
     const all = endpointsByNet.get(net) ?? [];
     all.push(entry);
@@ -855,22 +870,27 @@ function analyzePhysical(
     const out: EndpointEntry[] = [];
     for (const tier of tiers) {
       if (tier >= RADIUS_TIER_CAPS_MM.length) {
-        for (const e of oversizedEndpointsByNet.get(net) ?? []) out.push(e);
+        const big = oversizedEndpointsByNet.get(net);
+        if (big) for (let i = 0; i < big.length; i++) out.push(big[i]);
         continue;
       }
       const epRadius = Math.max(1, Math.ceil((searchRadiusMm + RADIUS_TIER_CAPS_MM[tier] + CONTACT_EPS_MM) / EP_CELL_MM));
       if (epRadius > 32) return endpointsByNet.get(net) ?? [];
+      const bucket = endpointIndex.get(`${net}|${tier}`);
+      if (!bucket) continue;
       for (let dx = -epRadius; dx <= epRadius; dx++) {
+        const ix = bx + dx;
         for (let dy = -epRadius; dy <= epRadius; dy++) {
-          for (const e of endpointIndex.get(`${net}|${tier}|${bx + dx}:${by + dy}`) ?? []) out.push(e);
+          const list = bucket.get(cellKey(ix, by + dy));
+          if (list) for (let i = 0; i < list.length; i++) out.push(list[i]);
         }
       }
     }
     return out;
   };
 
-  // 1 mm true-DDA spatial grid of trace segments (never drops long/diagonal or corner-clipped segments).
-  const traceGrid = new Map<string, TraceSegEntry[]>();
+  // 1 mm true-DDA spatial grid of trace segments keyed per net|tier -> numeric cell.
+  const traceGrid = new Map<string, Map<number | string, TraceSegEntry[]>>();
   const traceEntriesByNet = new Map<string, TraceSegEntry[]>();
   const traceTiersByNet = new Map<string, Set<number>>();
   let nextTraceId = 0;
@@ -973,13 +993,17 @@ function analyzePhysical(
         }
         continue;
       }
+      const bucket = traceGrid.get(`${t.net}|${tier}`);
+      if (!bucket) continue;
       for (let i = 0; i + 1 < pts.length; i++) {
         walkSegmentGridCells(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, TRACE_CELL_MM, (bx, by) => {
           for (let dx = -padCells; dx <= padCells; dx++) {
+            const ix = bx + dx;
             for (let dy = -padCells; dy <= padCells; dy++) {
-              const list = traceGrid.get(`${t.net}|${tier}|${bx + dx}:${by + dy}`);
+              const list = bucket.get(cellKey(ix, by + dy));
               if (!list) continue;
-              for (const other of list) {
+              for (let k = 0; k < list.length; k++) {
+                const other = list[k];
                 if (seenOther.has(other.id)) continue;
                 seenOther.add(other.id);
                 checkOther(other);
@@ -992,12 +1016,18 @@ function analyzePhysical(
     const segTiers = traceTiersByNet.get(t.net) ?? new Set<number>();
     segTiers.add(segTier);
     traceTiersByNet.set(t.net, segTiers);
+    const ownBucketKey = `${t.net}|${segTier}`;
+    let ownBucket = traceGrid.get(ownBucketKey);
+    if (!ownBucket) {
+      ownBucket = new Map();
+      traceGrid.set(ownBucketKey, ownBucket);
+    }
     for (let i = 0; i + 1 < pts.length; i++) {
       walkSegmentGridCells(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, TRACE_CELL_MM, (bx, by) => {
-        const gk = `${t.net}|${segTier}|${bx}:${by}`;
-        const own = traceGrid.get(gk) ?? [];
-        own.push(segEntry);
-        traceGrid.set(gk, own);
+        const ck = cellKey(bx, by);
+        const own = ownBucket.get(ck);
+        if (own) own.push(segEntry);
+        else ownBucket.set(ck, [segEntry]);
       });
     }
     prior.push(segEntry);
@@ -1033,9 +1063,15 @@ function analyzePhysical(
         }
         continue;
       }
+      const bucket = traceGrid.get(`${net}|${tier}`);
+      if (!bucket) continue;
       for (let dx = -cellRadius; dx <= cellRadius; dx++) {
+        const ix = bx + dx;
         for (let dy = -cellRadius; dy <= cellRadius; dy++) {
-          for (const seg of traceGrid.get(`${net}|${tier}|${bx + dx}:${by + dy}`) ?? []) {
+          const list = bucket.get(cellKey(ix, by + dy));
+          if (!list) continue;
+          for (let k = 0; k < list.length; k++) {
+            const seg = list[k];
             if (seen.has(seg.id)) continue;
             seen.add(seg.id);
             candidates.push(seg);

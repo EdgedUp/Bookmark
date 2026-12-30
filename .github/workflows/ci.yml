@@ -77,3 +77,27 @@ jobs:
             }
             console.log(`Verified ${entries.length} built bundle file(s) in ${dir}.`);
           '
+
+  perf-budget:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: pcb-3d-studio/package-lock.json
+      - name: Install PCB 3D Studio dependencies
+        run: cd pcb-3d-studio && npm ci
+      - name: Verify PCB 3D bundle-size budgets and whitelists
+        run: npm run assets:check
+      - name: Run large-board performance budget gate (median of 3 runs)
+        run: npm run bench:pcb3d:gate
+      - name: Upload benchmark JSON artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcb3d-bench-results
+          path: bench-results/latest.json
+          if-no-files-found: ignore

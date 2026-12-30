@@ -17,8 +17,39 @@ export const PCB3D_ASSET_BUDGETS = Object.freeze({
   maxAssetCount: 75,
   maxTotalBytes: 18 * 1024 * 1024,
   maxJsCssBytes: 7 * 1024 * 1024,
+  // Stricter than 800 KB decimal (786,432 bytes = 768 KiB).
   maxEntryJsBytes: 768 * 1024,
+  // Total JS eagerly fetched by pcb-3d-viewer/index.html (<script> + modulepreload).
+  maxEagerJsBytes: 3_000_000,
+  // Any single non-whitelisted JS/WASM asset above 800 KB fails fast.
+  maxUnwhitelistedAssetBytes: 800_000,
 });
+
+/**
+ * Known large WASM, worker, and vendor files intentionally allowed above
+ * maxUnwhitelistedAssetBytes (800 KB). New oversized files fail until audited.
+ */
+export const WHITELISTED_LARGE_ASSETS = Object.freeze([
+  { pattern: /^occt-import-js-[^/]+\.wasm$/i, reason: 'OpenCascade STEP importer WASM (~7.6 MB, lazy worker only)' },
+  { pattern: /^boardui_wasm_bg-[^/]+\.wasm$/i, reason: 'boardui geometry kernel WASM (~1.95 MB)' },
+  { pattern: /^procedural\.worker-[^/]+\.js$/i, reason: 'Procedural 3D package worker (~1.20 MB, lazy worker)' },
+  { pattern: /^three-[^/]+\.js$/i, reason: 'Three.js vendor manual chunk (~1.44 MB)' },
+]);
+
+/**
+ * Explicitly recognized Web Worker chunks in pcb-3d-viewer/assets/.
+ */
+export const WHITELISTED_WORKER_PATTERNS = Object.freeze([
+  /^worker-[^/]+\.js$/i,
+  /^drc\.worker-[^/]+\.js$/i,
+  /^fastStep\.worker-[^/]+\.js$/i,
+  /^connectivity\.worker-[^/]+\.js$/i,
+  /^diff\.worker-[^/]+\.js$/i,
+  /^signals\.worker-[^/]+\.js$/i,
+  /^bvh\.worker-[^/]+\.js$/i,
+  /^boardParse\.worker-[^/]+\.js$/i,
+  /^procedural\.worker-[^/]+\.js$/i,
+]);
 
 /**
  * Walk the reachability graph starting at pcb-3d-viewer/index.html and
@@ -100,11 +131,16 @@ export function pruneOrphanedPcb3dAssets(repoRoot = rootDir) {
 }
 
 export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASSET_BUDGETS) {
-  const assetsDir = path.join(repoRoot, 'pcb-3d-viewer', 'assets');
+  const viewerDir = path.join(repoRoot, 'pcb-3d-viewer');
+  const indexPath = path.join(viewerDir, 'index.html');
+  const assetsDir = path.join(viewerDir, 'assets');
   let count = 0;
   let totalBytes = 0;
   let jsCssBytes = 0;
   let entryJsBytes = 0;
+  let eagerJsBytes = 0;
+  const eagerJsFiles = [];
+  const oversizedUnwhitelisted = [];
 
   if (fs.existsSync(assetsDir)) {
     for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {
@@ -114,6 +150,32 @@ export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASS
       totalBytes += size;
       if (/\.(js|mjs|css)$/i.test(entry.name)) jsCssBytes += size;
       if (/^index-.*\.js$/i.test(entry.name)) entryJsBytes += size;
+      const isWhitelisted = WHITELISTED_LARGE_ASSETS.some((w) => w.pattern.test(entry.name));
+      if (
+        budgets.maxUnwhitelistedAssetBytes !== undefined &&
+        size > budgets.maxUnwhitelistedAssetBytes &&
+        !isWhitelisted
+      ) {
+        oversizedUnwhitelisted.push({ name: entry.name, size });
+      }
+    }
+  }
+
+  if (fs.existsSync(indexPath) && fs.existsSync(assetsDir)) {
+    const html = fs.readFileSync(indexPath, 'utf8');
+    const seen = new Set();
+    for (const match of html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="\.?\/?assets\/([^"'?#\s>]+)"[^>]*>/gi)) {
+      const tag = match[0];
+      const name = decodeURIComponent(match[1]);
+      if (!/\.(?:m?js)$/i.test(name)) continue;
+      if (/^<link\b/i.test(tag) && !/\brel=["']modulepreload["']/i.test(tag)) continue;
+      if (seen.has(name)) continue;
+      const fullPath = path.join(assetsDir, name);
+      if (!fs.existsSync(fullPath)) continue;
+      seen.add(name);
+      const size = fs.statSync(fullPath).size;
+      eagerJsBytes += size;
+      eagerJsFiles.push({ name, size });
     }
   }
 
@@ -136,8 +198,18 @@ export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASS
       `entry JS size ${(entryJsBytes / 1024).toFixed(1)} KiB > budget ${(budgets.maxEntryJsBytes / 1024).toFixed(1)} KiB`,
     );
   }
+  if (budgets.maxEagerJsBytes !== undefined && eagerJsBytes > budgets.maxEagerJsBytes) {
+    violations.push(
+      `eager JS size ${(eagerJsBytes / 1000).toFixed(1)} KB > budget ${(budgets.maxEagerJsBytes / 1000).toFixed(1)} KB`,
+    );
+  }
+  for (const item of oversizedUnwhitelisted) {
+    violations.push(
+      `non-whitelisted oversized asset ${item.name} (${(item.size / 1000).toFixed(1)} KB > ${(budgets.maxUnwhitelistedAssetBytes / 1000).toFixed(1)} KB)`,
+    );
+  }
 
-  return { count, totalBytes, jsCssBytes, entryJsBytes, violations };
+  return { count, totalBytes, jsCssBytes, entryJsBytes, eagerJsBytes, eagerJsFiles, oversizedUnwhitelisted, violations };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -188,6 +260,7 @@ if (isMain && process.argv.includes('--prune')) {
     `pcb-3d-viewer/assets/ is clean (${result.live.length} live reachable file(s), 0 orphaned; ` +
     `${(metrics.totalBytes / 1024 / 1024).toFixed(2)} MiB total, ` +
     `${(metrics.jsCssBytes / 1024 / 1024).toFixed(2)} MiB JS+CSS, ` +
-    `${(metrics.entryJsBytes / 1024).toFixed(1)} KiB entry JS).`,
+    `${(metrics.entryJsBytes / 1024).toFixed(1)} KiB entry JS, ` +
+    `${(metrics.eagerJsBytes / 1000).toFixed(1)} KB eager JS).`,
   );
 }

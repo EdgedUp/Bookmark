@@ -310,8 +310,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## Scripts (scripts/)
 
-### scripts/check-pcb3d-assets.mjs (194 lines)
-- L16:PCB3D_ASSET_BUDGETS, L28:findOrphanedPcb3dAssets, L85:pruneOrphanedPcb3dAssets, L102:measurePcb3dAssetBudgets
+### scripts/bench-pcb3d.mjs (578 lines)
+- L26:parseArgs, L44:median, L51:round2, L59:buildNodeDriverBundle, L77:deriveInputsFromGeometry, L194:runNodeBenchmark, L213:runSingleBrowserSample
+- L349:runBrowserBenchmark, L366:buildMetricsSummary, L413:formatValue, L420:compareWithBaseline, L468:renderMarkdownTable, L492:main
+### scripts/check-pcb3d-assets.mjs (267 lines)
+- L16:PCB3D_ASSET_BUDGETS, L32:WHITELISTED_LARGE_ASSETS, L42:WHITELISTED_WORKER_PATTERNS, L59:findOrphanedPcb3dAssets, L116:pruneOrphanedPcb3dAssets, L133:measurePcb3dAssetBudgets
 ### scripts/gen-index.mjs (268 lines)
 - L10:toPosix, L14:readLines, L18:listFiles, L28:listFilesRecursive, L49:wrapItems, L57:truncate, L62:collectHtmlSection
 - L98:extractSymbolsFromModule, L134:collectModulesSection, L165:collectCssSection, L201:collectTestsSection, L233:buildCodeMap
@@ -391,7 +394,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4870 lines)
+### pcb-3d-studio/src/App.tsx (4873 lines)
 - L328:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -507,7 +510,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25:boxToPointDistXy, L31:boxToBoxDistXy, L37:boxToBoxDist3d, L63:SpatialIndex
 ### pcb-3d-studio/src/hooks/accessoryCommandEntries.ts (79 lines)
 - L27:buildAccessoryCommandEntries
-### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (381 lines)
+### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (441 lines)
 - L30:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (87 lines)
 - L8:useBareBoardView
@@ -588,18 +591,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13:WhatIfScenarioControls
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2400 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2436 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
-- L1498:buildCopperIslandOverlay, L1711:buildConnectivity, L2158:articulationPoints, L2393:buildConnectivityMemo
+- L1534:buildCopperIslandOverlay, L1747:buildConnectivity, L2194:articulationPoints, L2429:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/connectivityChecks.ts (296 lines)
 - L37:findShortCandidates, L91:groundReturnDistances, L140:computeIntegrityChecks
-### pcb-3d-studio/src/plugins/connectivity/connectivityGeometry.ts (857 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivityGeometry.ts (887 lines)
 - L16:CONTACT_EPS_MM, L17:TRACE_CELL_MM, L37:padContactShape, L158:resolveSpanLayers, L303:distPointToRingBoundary, L322:pointToOrientedRectDist, L333:segmentToOrientedRectDist
-- L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
-- L518:RADIUS_TIER_CAPS_MM, L519:radiusTier, L526:pointExcludedByHole, L559:pointInOrNearPolygon, L639:segIntersectT, L656:polygonsOverlapOutsideCutouts, L720:resolveLayerIndexForCompat
-- L777:layersCompatible, L803:walkSegmentGridCells
+- L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L473:pointToSegEntryDistSq, L486:rectToSegEntryDist
+- L548:RADIUS_TIER_CAPS_MM, L549:radiusTier, L556:pointExcludedByHole, L589:pointInOrNearPolygon, L669:segIntersectT, L686:polygonsOverlapOutsideCutouts, L750:resolveLayerIndexForCompat
+- L807:layersCompatible, L833:walkSegmentGridCells
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1950 lines)
 - L201:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (628 lines)
@@ -674,19 +677,45 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/procrustes.ts (150 lines)
 - L25:computeProcrustes2D, L91:computeProcrustesRobust2D, L130:detectNetRenames
-### pcb-3d-studio/src/plugins/drc/drc.worker.ts (37 lines)
+### pcb-3d-studio/src/plugins/drc/drc.worker.ts (82 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (1441 lines)
-- L35:ALL_DRC_RULES, L51:isDummyNetName, L57:DRC_PRESETS, L125:pointToSegmentDist, L162:segmentToSegmentDist, L181:pointToPolygonEdgeDist, L197:pointInPolygon
-- L215:runDrcChecks, L1407:serializeDrcReportCsv
-### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (702 lines)
-- L49:DrcPanel
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (291 lines)
+- L51:ALL_DRC_RULES, L65:DRC_PRESETS, L107:selectActiveDrcRules, L177:runDrcChecks, L218:runDrcChecksAsync, L257:serializeDrcReportCsv
+### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (758 lines)
+- L52:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/drcWaivers.ts (53 lines)
 - L17:drcViolationKey, L28:loadDrcWaivers, L49:saveDrcWaivers
 ### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (102 lines)
 - L16:DrcWidgets
 ### pcb-3d-studio/src/plugins/drc/pourDrc.ts (67 lines)
 - L23:checkAnnularRings, L51:evaluatePointPourClearance
+### pcb-3d-studio/src/plugins/drc/rules/annularRing.ts (29 lines)
+- L4:annularRingRule
+### pcb-3d-studio/src/plugins/drc/rules/clearance.ts (20 lines)
+- L3:traceClearanceRule, L12:drillClearanceRule
+### pcb-3d-studio/src/plugins/drc/rules/componentOverlap.ts (66 lines)
+- L9:componentOverlapRule
+### pcb-3d-studio/src/plugins/drc/rules/context.ts (934 lines)
+- L130:createDrcContext
+### pcb-3d-studio/src/plugins/drc/rules/edgeClearance.ts (78 lines)
+- L3:edgeClearanceRule
+### pcb-3d-studio/src/plugins/drc/rules/floatingCopper.ts (37 lines)
+- L3:floatingCopperRule
+### pcb-3d-studio/src/plugins/drc/rules/holeClearance.ts (52 lines)
+- L3:holeClearanceRule
+### pcb-3d-studio/src/plugins/drc/rules/index.ts (44 lines)
+- L17:DRC_RULES
+### pcb-3d-studio/src/plugins/drc/rules/singlePinNet.ts (27 lines)
+- L3:singlePinNetRule
+### pcb-3d-studio/src/plugins/drc/rules/thermalRelief.ts (63 lines)
+- L3:thermalReliefRule
+### pcb-3d-studio/src/plugins/drc/rules/traceWidth.ts (32 lines)
+- L3:traceWidthRule
+### pcb-3d-studio/src/plugins/drc/rules/types.ts (390 lines)
+- L84:DrcCancelledError, L210:isDummyNetName, L216:pointToSegmentDist, L253:segmentToSegmentDist, L272:pointToPolygonEdgeDist, L288:pointInPolygon, L306:bboxOfPoints
+- L320:rectCorners, L332:pointToRectDist, L341:segmentToRectDist, L360:rectToRectDist, L387:nowMs
+### pcb-3d-studio/src/plugins/drc/rules/unroutedNet.ts (33 lines)
+- L3:unroutedNetRule
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)
 - L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances, L294:computeMinNetClearanceMm
 ### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (536 lines)
@@ -946,8 +975,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:buildStackupModel
 ### pcb-3d-studio/src/state/hoverCoalesce.ts (142 lines)
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
-### pcb-3d-studio/src/state/viewerStore.ts (839 lines)
-- L39:asBoardKey, L46:computeSha256Hex, L323:DEFAULT_APPEARANCE, L334:drawerOpenOnLoad, L400:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (845 lines)
+- L39:asBoardKey, L46:computeSha256Hex, L325:DEFAULT_APPEARANCE, L336:drawerOpenOnLoad, L403:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
 - L3:ACTIVE_BOM_STORAGE_KEY, L32:escapeCsvCell, L50:serializePcbBomToCsv, L69:saveActiveProjectBom, L88:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/asyncTask.ts (86 lines)
@@ -1694,6 +1723,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L655: alias encoding wins over appended conductor listing; layerless pad not intern…
 - L675: P1-10 DRC profile outlines/cutouts
 - L676: inside = any outline minus cutouts; edge clearance sees cutout and second-out…
+### pcb-3d-studio/src/__tests__/drcRuleModules.test.ts (172 lines, 11 cases)
+- L41: DRC rule modules golden snapshot parity (byte-for-byte)
+- L42: registers every rule in ALL_DRC_RULES exactly once with declared indexes
+- L53: reproduces golden violations byte-for-byte for ${fx.id}
+- L67: DrcContext lazy shared spatial indexes, filtering, progress, and cancellation
+- L68: builds zero spatial indexes when only non-spatial rules are enabled
+- L81: reuses a single holes R-tree across hole-clearance and thermal-relief
+- L91: emits per-rule progress and respects enabledRules / disabledRules
+- L112: cancels cooperatively between rules and inside hot loops
+- L123: supports async rule-stepped execution and cancellation
+- L149: DRC big-board benchmark (testcase10-RevC-Full.xml)
+- L153: runs faster than or equal to baseline median with shared spatial indexes
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly

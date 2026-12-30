@@ -16,6 +16,7 @@
     "test:pcb3d": "npm --prefix pcb-3d-studio test",
     "test:pcb3d:smoke": "node --test --test-concurrency=1 tests/pcb-3d-ui-smoke-e2e.test.js",
     "bench:pcb3d": "npm --prefix pcb-3d-studio exec -- vitest run src/__tests__/ipc2581Benchmark.test.ts src/__tests__/connectivity.test.ts src/__tests__/performance.test.ts --reporter=verbose",
+    "bench:pcb3d:gate": "node scripts/bench-pcb3d.mjs",
     "test:quiet": "npm run test:unit:quiet && npm --prefix ecad-studio test -- --reporter=dot && npm --prefix pcb-3d-studio test -- --reporter=dot",
     "build:ecad": "npm --prefix ecad-studio run build",
     "build:pcb3d": "npm --prefix pcb-3d-studio run build && npm run assets:check",

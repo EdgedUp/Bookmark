@@ -415,23 +415,53 @@ export function segEntryDistance(
   b: { x1: number; y1: number; x2: number; y2: number; points?: ReadonlyArray<{ x: number; y: number }> },
   maxDist = Infinity,
 ): number {
-  const pa = a.points ?? [{ x: a.x1, y: a.y1 }, { x: a.x2, y: a.y2 }];
-  const pb = b.points ?? [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y2 }];
+  const pa = a.points;
+  const pb = b.points;
+  if (!pa && !pb) {
+    if (Number.isFinite(maxDist)) {
+      const aMinX = a.x1 < a.x2 ? a.x1 : a.x2;
+      const aMaxX = a.x1 > a.x2 ? a.x1 : a.x2;
+      const bMinX = b.x1 < b.x2 ? b.x1 : b.x2;
+      const bMaxX = b.x1 > b.x2 ? b.x1 : b.x2;
+      if (aMaxX + maxDist < bMinX || bMaxX + maxDist < aMinX) return maxDist + 1;
+      const aMinY = a.y1 < a.y2 ? a.y1 : a.y2;
+      const aMaxY = a.y1 > a.y2 ? a.y1 : a.y2;
+      const bMinY = b.y1 < b.y2 ? b.y1 : b.y2;
+      const bMaxY = b.y1 > b.y2 ? b.y1 : b.y2;
+      if (aMaxY + maxDist < bMinY || bMaxY + maxDist < aMinY) return maxDist + 1;
+    }
+    return segmentToSegmentDistance(a, b);
+  }
+  const ptsA = pa ?? [{ x: a.x1, y: a.y1 }, { x: a.x2, y: a.y2 }];
+  const ptsB = pb ?? [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y2 }];
   if (Number.isFinite(maxDist)) {
-    const bb = (pts: ReadonlyArray<{ x: number; y: number }>) => ({
-      minX: Math.min(...pts.map((q) => q.x)), maxX: Math.max(...pts.map((q) => q.x)),
-      minY: Math.min(...pts.map((q) => q.y)), maxY: Math.max(...pts.map((q) => q.y)),
-    });
-    const ba = bb(pa), bbb = bb(pb);
-    if (ba.maxX + maxDist < bbb.minX || bbb.maxX + maxDist < ba.minX ||
-        ba.maxY + maxDist < bbb.minY || bbb.maxY + maxDist < ba.minY) return maxDist + 1;
+    let aMinX = Infinity, aMaxX = -Infinity, aMinY = Infinity, aMaxY = -Infinity;
+    for (let i = 0; i < ptsA.length; i++) {
+      const q = ptsA[i];
+      if (q.x < aMinX) aMinX = q.x;
+      if (q.x > aMaxX) aMaxX = q.x;
+      if (q.y < aMinY) aMinY = q.y;
+      if (q.y > aMaxY) aMaxY = q.y;
+    }
+    let bMinX = Infinity, bMaxX = -Infinity, bMinY = Infinity, bMaxY = -Infinity;
+    for (let i = 0; i < ptsB.length; i++) {
+      const q = ptsB[i];
+      if (q.x < bMinX) bMinX = q.x;
+      if (q.x > bMaxX) bMaxX = q.x;
+      if (q.y < bMinY) bMinY = q.y;
+      if (q.y > bMaxY) bMaxY = q.y;
+    }
+    if (aMaxX + maxDist < bMinX || bMaxX + maxDist < aMinX ||
+        aMaxY + maxDist < bMinY || bMaxY + maxDist < aMinY) return maxDist + 1;
   }
   let min = Infinity;
-  for (let i = 0; i + 1 < pa.length; i++) {
-    for (let j = 0; j + 1 < pb.length; j++) {
+  for (let i = 0; i + 1 < ptsA.length; i++) {
+    const a0 = ptsA[i], a1 = ptsA[i + 1];
+    for (let j = 0; j + 1 < ptsB.length; j++) {
+      const b0 = ptsB[j], b1 = ptsB[j + 1];
       const d = segmentToSegmentDistance(
-        { x1: pa[i].x, y1: pa[i].y, x2: pa[i + 1].x, y2: pa[i + 1].y },
-        { x1: pb[j].x, y1: pb[j].y, x2: pb[j + 1].x, y2: pb[j + 1].y },
+        { x1: a0.x, y1: a0.y, x2: a1.x, y2: a1.y },
+        { x1: b0.x, y1: b0.y, x2: b1.x, y2: b1.y },
       );
       if (d < min) min = d;
       if (min === 0) return 0;

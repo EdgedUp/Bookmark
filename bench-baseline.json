@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-30T17:33:33.274Z",
+  "fixture": "pcb-3d-studio/public/samples/testcase10-RevC-Full.xml",
+  "runs": 3,
+  "maxRegressionPct": 20,
+  "nodeVersion": "v22.23.5",
+  "metrics": {
+    "parseToGeometryMs": 963.58,
+    "normalizeMs": 169.67,
+    "sanitizeMs": 97.52,
+    "parseGeometryMs": 695.27,
+    "drcWallMs": 566.44,
+    "connectivityWallMs": 1204.45,
+    "peakNodeJsHeapMb": 155.15,
+    "entryJsBytes": 774851,
+    "eagerJsBytes": 2781180,
+    "jsCssBytes": 5984684,
+    "totalBytes": 15538016,
+    "timeToFirstRenderMs": 3978.84,
+    "peakBrowserJsHeapMb": 94.89,
+    "orbitLongTaskCount": 9,
+    "orbitLongTaskMaxMs": 25398
+  },
+  "profile": {
+    "xmlBytes": 20577089,
+    "counts": {
+      "layers": 18,
+      "traces": 27147,
+      "pads": 38406,
+      "holes": 1859,
+      "components": 56,
+      "drcErrors": 156,
+      "drcWarnings": 29684,
+      "connectivityNets": 514
+    },
+    "wasmOnInitialLoad": false,
+    "wasmOnModelsTab": false
+  }
+}
