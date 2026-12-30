@@ -27,6 +27,20 @@ const goldenFile = JSON.parse(fs.readFileSync(goldenPath, 'utf8')) as DrcGoldenF
 const golden = goldenFile.fixtures;
 const studioRoot = path.resolve(__dirname, '../..');
 
+async function waitForResponse<T>(
+  responses: readonly T[],
+  predicate: (r: T) => boolean,
+  timeoutMs = 10_000,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const hit = responses.find(predicate);
+    if (hit) return hit;
+    if (Date.now() > deadline) throw new Error('timed out waiting for worker response');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 function loadFixture(relPath: string) {
   const xml = fs.readFileSync(path.join(studioRoot, relPath), 'utf8');
   const geom = parseIpc2581Geometry(xml);
@@ -235,14 +249,12 @@ describe('DRC streaming caps, timing attribution, and worker bookkeeping', () =>
     const { geom, bomRows, nets, pins } = buildSyntheticAllRulesFixture();
     handler.handle({ type: 'run', id: 1, geometry: geom, bomRows, nets, pins, config: DRC_PRESETS.standard.config });
     handler.handle({ type: 'cancel', id: 1 });
-    await new Promise((r) => setTimeout(r, 50));
-    expect(responses.some((r) => r.type === 'cancelled')).toBe(true);
+    await waitForResponse(responses, (r) => r.type === 'cancelled');
     expect(handler.activeCount()).toBe(0);
     expect(handler.cancelledCount()).toBe(0);
 
     handler.handle({ type: 'run', id: 2, geometry: geom, bomRows, nets, pins, config: DRC_PRESETS.standard.config });
-    await new Promise((r) => setTimeout(r, 200));
-    expect(responses.some((r) => r.type === 'result')).toBe(true);
+    await waitForResponse(responses, (r) => r.type === 'result');
     expect(handler.activeCount()).toBe(0);
     expect(handler.cancelledCount()).toBe(0);
   });
@@ -289,10 +301,61 @@ describe('DRC streaming caps, timing attribution, and worker bookkeeping', () =>
     const afterSwap = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
     expect(afterSwap.indexTimingsMs?.copperByLayer).toBeGreaterThan(0);
     geom.traces[0] = origFirst;
+
+    // BOM identity change (same refDes, new ids) invalidates the component
+    // index, whose entries embed bom ids.
+    runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
+    const renamedBom = bomRows.map((b) => ({ ...b, id: `${b.id}-v2` }));
+    const afterBomChange = runDrcChecks(geom, renamedBom, nets, pins, DRC_PRESETS.standard.config);
+    expect(afterBomChange.indexTimingsMs?.components).toBeGreaterThan(0);
+    // Re-cloned but identical BOM still hits (worker structured-clone path).
+    const reclonedBom = renamedBom.map((b) => ({ ...b }));
+    const afterReclone = runDrcChecks(geom, reclonedBom, nets, pins, DRC_PRESETS.standard.config);
+    expect(afterReclone.indexTimingsMs?.components).toBe(0);
+
+    // Packages participate in the signature (component boxes derive from them).
+    if (geom.packages.length > 0) {
+      const origPkg = geom.packages[0];
+      geom.packages[0] = { ...origPkg };
+      const afterPkgSwap = runDrcChecks(geom, reclonedBom, nets, pins, DRC_PRESETS.standard.config);
+      expect(afterPkgSwap.indexTimingsMs?.components).toBeGreaterThan(0);
+      geom.packages[0] = origPkg;
+    }
+  });
+
+  it('keeps out-of-range numeric layer names unmapped instead of top/bot fallback', () => {
+    const mkTrace = (layerName: string, net: string, y: number) => ({
+      layerName, net, x1: 0, y1: y, x2: 5, y2: y, widthMm: 0.2, lengthMm: 5, isArc: false,
+    });
+    const geom = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['TOP', 'BOT'],
+      layerSides: { TOP: 'TOP', BOT: 'BOTTOM' },
+      profileOutline: [
+        { x: -10, y: -10 }, { x: 20, y: -10 }, { x: 20, y: 20 }, { x: -10, y: 20 },
+      ],
+      boardBoundsMm: { minX: -10, minY: -10, maxX: 20, maxY: 20 },
+      traces: [
+        mkTrace('top_layer_99', 'A', 0),
+        mkTrace('bot_pads_99', 'B', 2),
+        mkTrace('layer_99', 'C', 4),
+        mkTrace('top_copper', 'D', 6),
+        mkTrace('bottom_copper', 'E', 8),
+        mkTrace('top_layer_1', 'F', 10),
+      ],
+      pads: [],
+      holes: [],
+      components: [],
+      packages: [],
+      netPins: {},
+    } as Parameters<typeof runDrcChecks>[0];
+    const ctx = createDrcContext(geom, [], [], [], DRC_PRESETS.standard.config);
+    const keys = [...ctx.getCopperLayerData().itemsByLayer.keys()].sort();
+    expect(keys).toEqual(['L0', 'L1', 'N:bot_pads_99', 'N:layer_99', 'N:top_layer_99']);
   });
 
   it('worker handler caches keyed geometry across repeat runs and rejects unknown boardKey without geometry', async () => {
-    const responses: Array<{ id?: number; type?: string; error?: string; report?: { indexTimingsMs?: Record<string, number>; errorCount: number } }> = [];
+    const responses: Array<{ id?: number; type?: string; error?: string; code?: string; report?: { indexTimingsMs?: Record<string, number>; errorCount: number } }> = [];
     const handler = createDrcWorkerHandler((msg) => responses.push(msg));
 
     // Unknown boardKey without geometry fails explicitly instead of running empty DRC.
@@ -302,15 +365,40 @@ describe('DRC streaming caps, timing attribution, and worker bookkeeping', () =>
     const { geom, bomRows, nets, pins } = loadFixture(DRC_GOLDEN_FIXTURES[4].relPath);
     clearDrcIndexCache(geom);
     handler.handle({ type: 'run', id: 2, boardKey: 7, geometry: geom, bomRows, nets, pins, config: DRC_PRESETS.standard.config });
-    await new Promise((r) => setTimeout(r, 200));
-    const first = responses.find((r) => r.id === 2 && r.type === 'result');
+    const first = await waitForResponse(responses, (r) => r.id === 2 && r.type === 'result');
     expect(first?.report?.indexTimingsMs?.copperByLayer).toBeGreaterThan(0);
 
     // Repeat run omits geometry and reuses both cached geometry and WeakMap indexes.
     handler.handle({ type: 'run', id: 3, boardKey: 7, bomRows, nets, pins, config: DRC_PRESETS.advanced.config });
-    await new Promise((r) => setTimeout(r, 200));
-    const second = responses.find((r) => r.id === 3 && r.type === 'result');
+    const second = await waitForResponse(responses, (r) => r.id === 3 && r.type === 'result');
     expect(second?.report?.indexTimingsMs?.copperByLayer).toBe(0);
+
+    // Release drops retained geometry: same boardKey now misses explicitly
+    // with the machine-readable code the host uses to resend geometry once.
+    handler.handle({ type: 'release' });
+    expect(handler.cachedBoardKey()).toBeNull();
+    handler.handle({ type: 'run', id: 4, boardKey: 7, bomRows, nets, pins, config: DRC_PRESETS.standard.config });
+    const missed = responses.find((r) => r.id === 4);
+    expect(missed).toMatchObject({ type: 'error', code: 'missing-geometry' });
+  });
+});
+
+describe('DRC worker host recovery wiring (useAnalysisWorkers)', () => {
+  it('resends geometry once on missing-geometry, idle-releases, and clears cache on board swap', () => {
+    const src = fs.readFileSync(
+      path.resolve(__dirname, '../hooks/useAnalysisWorkers.ts'),
+      'utf8',
+    );
+    expect(src).toContain("ev.data.code === 'missing-geometry'");
+    expect(src).toContain('retriedMissingGeometry');
+    expect(src).toContain('drcWorkerBoardKeyRef.current = null');
+    expect(src).toContain('DRC_WORKER_IDLE_RELEASE_MS = 60_000');
+    expect(src).toContain('scheduleDrcWorkerIdleRelease');
+    // Board-swap subscription + before-load clear are the production
+    // callers of the index-cache eviction.
+    expect(src).toContain('useViewerStore.subscribe');
+    expect(src).toContain('drcIndexCacheRegistry.clear(prev.ipcGeometry)');
+    expect(src).toContain('drcIndexCacheRegistry.clear(outgoing)');
   });
 });
 

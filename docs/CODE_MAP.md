@@ -517,8 +517,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17:boxToPointDistXy, L23:boxToBoxDistXy, L29:boxToBoxDist3d, L88:SpatialIndex
 ### pcb-3d-studio/src/hooks/accessoryCommandEntries.ts (79 lines)
 - L27:buildAccessoryCommandEntries
-### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (455 lines)
-- L30:useAnalysisWorkers
+### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (554 lines)
+- L18:DRC_WORKER_IDLE_RELEASE_MS, L35:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (87 lines)
 - L8:useBareBoardView
 ### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (91 lines)
@@ -684,8 +684,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/procrustes.ts (150 lines)
 - L25:computeProcrustes2D, L91:computeProcrustesRobust2D, L130:detectNetRenames
-### pcb-3d-studio/src/plugins/drc/drc.worker.ts (134 lines)
-- L48:createDrcWorkerHandler
+### pcb-3d-studio/src/plugins/drc/drc.worker.ts (160 lines)
+- L58:createDrcWorkerHandler
 ### pcb-3d-studio/src/plugins/drc/drcEngine.ts (333 lines)
 - L54:ALL_DRC_RULES, L68:DRC_PRESETS, L110:selectActiveDrcRules, L262:runDrcChecks, L283:runDrcChecksAsync, L299:serializeDrcReportCsv
 ### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (783 lines)
@@ -702,8 +702,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:traceClearanceRule, L12:drillClearanceRule
 ### pcb-3d-studio/src/plugins/drc/rules/componentOverlap.ts (64 lines)
 - L9:componentOverlapRule
-### pcb-3d-studio/src/plugins/drc/rules/context.ts (1170 lines)
-- L210:clearDrcIndexCache, L218:createDrcContext
+### pcb-3d-studio/src/plugins/drc/rules/context.ts (1203 lines)
+- L239:clearDrcIndexCache, L243:createDrcContext
 ### pcb-3d-studio/src/plugins/drc/rules/edgeClearance.ts (76 lines)
 - L3:edgeClearanceRule
 ### pcb-3d-studio/src/plugins/drc/rules/floatingCopper.ts (35 lines)
@@ -712,6 +712,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:holeClearanceRule
 ### pcb-3d-studio/src/plugins/drc/rules/index.ts (45 lines)
 - L18:DRC_RULES
+### pcb-3d-studio/src/plugins/drc/rules/indexCacheRegistry.ts (34 lines)
+- L33:drcIndexCacheRegistry
 ### pcb-3d-studio/src/plugins/drc/rules/singlePinNet.ts (25 lines)
 - L3:singlePinNetRule
 ### pcb-3d-studio/src/plugins/drc/rules/thermalRelief.ts (60 lines)
@@ -1747,26 +1749,29 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L655: alias encoding wins over appended conductor listing; layerless pad not intern…
 - L675: P1-10 DRC profile outlines/cutouts
 - L676: inside = any outline minus cutouts; edge clearance sees cutout and second-out…
-### pcb-3d-studio/src/__tests__/drcRuleModules.test.ts (342 lines, 19 cases)
-- L37: DRC rule modules golden snapshots (exact stored order and IDs)
-- L38: registers every rule in ALL_DRC_RULES exactly once with declared indexes
-- L49: reproduces golden violations exactly (order + IDs) for ${fx.id}
-- L62: synthetic all-rules fixture triggers every rule in stored violations
-- L74: golden corpus covers every rule across fixtures
-- L85: DrcContext lazy shared spatial indexes, filtering, progress, and cancellation
-- L86: builds zero spatial indexes when only non-spatial rules are enabled
-- L99: reuses a single holes R-tree across hole-clearance and thermal-relief
-- L109: emits per-rule progress and respects enabledRules / disabledRules
-- L135: cancels cooperatively between rules and inside hot loops
-- L146: supports async rule-stepped execution and cancellation
-- L172: DRC streaming caps, timing attribution, and worker bookkeeping
-- L173: streams findings through caps with exact counts and first-stored IDs
-- L213: attributes index builds and shared clearance scan outside rule timings
-- L228: worker handler ignores idle cancels and cleans up after cancel/result
-- L250: reuses cached spatial indexes across configs, invalidates on mutation, and ho…
-- L294: worker handler caches keyed geometry across repeat runs and rejects unknown b…
-- L317: DRC big-board benchmark (testcase10-RevC-Full.xml, informational)
-- L321: logs a warmed median and exact counts
+### pcb-3d-studio/src/__tests__/drcRuleModules.test.ts (430 lines, 22 cases)
+- L51: DRC rule modules golden snapshots (exact stored order and IDs)
+- L52: registers every rule in ALL_DRC_RULES exactly once with declared indexes
+- L63: reproduces golden violations exactly (order + IDs) for ${fx.id}
+- L76: synthetic all-rules fixture triggers every rule in stored violations
+- L88: golden corpus covers every rule across fixtures
+- L99: DrcContext lazy shared spatial indexes, filtering, progress, and cancellation
+- L100: builds zero spatial indexes when only non-spatial rules are enabled
+- L113: reuses a single holes R-tree across hole-clearance and thermal-relief
+- L123: emits per-rule progress and respects enabledRules / disabledRules
+- L149: cancels cooperatively between rules and inside hot loops
+- L160: supports async rule-stepped execution and cancellation
+- L186: DRC streaming caps, timing attribution, and worker bookkeeping
+- L187: streams findings through caps with exact counts and first-stored IDs
+- L227: attributes index builds and shared clearance scan outside rule timings
+- L242: worker handler ignores idle cancels and cleans up after cancel/result
+- L262: reuses cached spatial indexes across configs, invalidates on mutation, and ho…
+- L326: keeps out-of-range numeric layer names unmapped instead of top/bot fallback
+- L357: worker handler caches keyed geometry across repeat runs and rejects unknown b…
+- L386: DRC worker host recovery wiring (useAnalysisWorkers)
+- L387: resends geometry once on missing-geometry, idle-releases, and clears cache on…
+- L405: DRC big-board benchmark (testcase10-RevC-Full.xml, informational)
+- L409: logs a warmed median and exact counts
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly

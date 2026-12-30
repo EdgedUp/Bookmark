@@ -2,6 +2,7 @@ import type { IpcBoardGeometry, IpcHoleFeature } from '../../../core/ipcGeometry
 import type { BomRow, NetSummary, PinSummary } from '../../../core/pluginTypes';
 import { SpatialIndex, type SpatialEntry } from '../../../core/spatialIndex';
 import { expandArcSegment } from '../../../core/geometry/arcSegment';
+import { drcIndexCacheRegistry } from './indexCacheRegistry';
 import {
   bboxOfPoints,
   DrcCancelledError,
@@ -140,14 +141,37 @@ interface CachedDrcIndexes {
   components?: { entries: SpatialEntry<ComponentIndexEntry>[]; tree: SpatialIndex<ComponentIndexEntry> | null };
 }
 
-let drcIndexCache = new WeakMap<IpcBoardGeometry, CachedDrcIndexes>();
+// Cache contract: keyed by geometry object identity. Parsed geometry is
+// treated as immutable after load (a new board is a new object); in-place
+// interior mutation is unsupported — call clearDrcIndexCache(geometry).
+// The signature below is a sanity net for length / first / last element /
+// packages / BOM-identity changes, not a deep content hash.
+const drcIndexCache = drcIndexCacheRegistry as unknown as WeakMap<IpcBoardGeometry, CachedDrcIndexes>;
 
 function arraySig<T>(arr: readonly T[] | undefined): string {
   if (!arr || arr.length === 0) return '0';
   return `${arr.length}`;
 }
 
-function geometryIndexSignature(g: IpcBoardGeometry): {
+function bomIdentitySignature(bomRows: readonly BomRow[]): string {
+  // Component index reads only bom id + refDes; hash exactly those so a
+  // re-cloned-but-identical BOM (worker boundary) still hits the cache,
+  // while changed ids invalidate.
+  let h = 0x811c9dc5;
+  for (const b of bomRows) {
+    const str = `${b.refDes}\0${b.id}\0`;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+  }
+  return `${bomRows.length}:${(h >>> 0).toString(36)}`;
+}
+
+function geometryIndexSignature(
+  g: IpcBoardGeometry,
+  bomRows: readonly BomRow[],
+): {
   lenKey: string;
   firstRefs: Array<unknown>;
   lastRefs: Array<unknown>;
@@ -159,6 +183,8 @@ function geometryIndexSignature(g: IpcBoardGeometry): {
     g.pads,
     g.holes,
     g.components,
+    g.packages,
+    g.slots,
     polys,
     g.profileOutline,
     g.profileOutlines,
@@ -173,10 +199,13 @@ function geometryIndexSignature(g: IpcBoardGeometry): {
       arraySig(g.pads),
       arraySig(g.holes),
       arraySig(g.components),
+      arraySig(g.packages),
+      arraySig(g.slots),
       arraySig(polys),
       arraySig(g.profileOutline),
       arraySig(g.profileOutlines),
       arraySig(g.profileCutouts),
+      bomIdentitySignature(bomRows),
     ].join('|'),
     firstRefs: arrays.map((a) => (a && a.length > 0 ? a[0] : undefined)),
     lastRefs: arrays.map((a) => (a && a.length > 0 ? a[a.length - 1] : undefined)),
@@ -191,8 +220,8 @@ function refsMatch(a: readonly unknown[], b: readonly unknown[]): boolean {
   return true;
 }
 
-function getGeometryCacheSlot(g: IpcBoardGeometry): CachedDrcIndexes {
-  const sig = geometryIndexSignature(g);
+function getGeometryCacheSlot(g: IpcBoardGeometry, bomRows: readonly BomRow[]): CachedDrcIndexes {
+  const sig = geometryIndexSignature(g, bomRows);
   let slot = drcIndexCache.get(g);
   if (
     !slot ||
@@ -208,11 +237,7 @@ function getGeometryCacheSlot(g: IpcBoardGeometry): CachedDrcIndexes {
 
 /** Evict cached geometry-derived DRC spatial indexes (single board or all). */
 export function clearDrcIndexCache(geometry?: IpcBoardGeometry): void {
-  if (geometry) {
-    drcIndexCache.delete(geometry);
-  } else {
-    drcIndexCache = new WeakMap<IpcBoardGeometry, CachedDrcIndexes>();
-  }
+  drcIndexCacheRegistry.clear(geometry);
 }
 
 export function createDrcContext(
@@ -231,7 +256,7 @@ export function createDrcContext(
     }
   };
 
-  const cacheSlot = getGeometryCacheSlot(geometry);
+  const cacheSlot = getGeometryCacheSlot(geometry, bomRows);
   const builtIndexes: DrcSpatialIndexId[] = [];
   const indexTimingsMs: Partial<Record<DrcSpatialIndexId, number>> = {};
   const recordBuild = <T>(id: DrcSpatialIndexId, fn: () => T): T => {
@@ -363,8 +388,11 @@ export function createDrcContext(
         let result: number | null = null;
         if (n > 0 && !/(?:mask|silk|paste|solder|legend|fab|assembly|courtyard)/.test(s)) {
           const aliasM = /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via)_?(\d+)(?:[^0-9]|$)/.exec(s);
-          if (aliasM && Number(aliasM[1]) >= 1 && Number(aliasM[1]) <= n) {
-            result = Number(aliasM[1]) - 1;
+          if (aliasM) {
+            // Numeric alias present: out-of-range stays unmapped (consistent
+            // with layer_99 / in_99); never fall through to top/bot prefix.
+            const num = Number(aliasM[1]);
+            result = num >= 1 && num <= n ? num - 1 : null;
           } else {
             const exact = conductorOrder.get(s);
             if (exact !== undefined) result = exact;
@@ -376,18 +404,23 @@ export function createDrcContext(
                 const num = Number(inM[1]);
                 result = num >= 1 && num < n ? num : null;
               } else {
+                let numericTokenMatched = false;
                 for (const re of [
                   /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via|layer|cu|sig|signal|plane)_?(\d+)(?:[^0-9]|$)/,
                   /(?:^|[^a-z])l(\d+)(?:\.cu|[^0-9]|$)/,
                 ]) {
                   const m = re.exec(s);
                   if (m) {
+                    numericTokenMatched = true;
                     const idx = Number(m[1]);
                     result = idx >= 1 && idx <= n ? idx - 1 : null;
                     break;
                   }
                 }
-                if (result === null) {
+                // Prefix fallback only when no numeric layer token was
+                // present: top_layer_99 on a 2-layer board is unmapped,
+                // not silently L0.
+                if (result === null && !numericTokenMatched) {
                   if (/^top(?:_|$)/.test(s)) result = 0;
                   else if (/^(?:bot|bottom)(?:_|$)/.test(s)) result = n - 1;
                 }

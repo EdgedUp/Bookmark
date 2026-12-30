@@ -1,6 +1,7 @@
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import {
+  clearDrcIndexCache,
   DrcCancelledError,
   runDrcChecksAsync,
   type DrcProgressEvent,
@@ -24,7 +25,12 @@ export interface DrcWorkerCancelRequest {
   id: number;
 }
 
-export type DrcWorkerRequest = DrcWorkerRunRequest | DrcWorkerCancelRequest;
+/** Drop retained board geometry + its cached indexes (board swap / idle). */
+export interface DrcWorkerReleaseRequest {
+  type: 'release';
+}
+
+export type DrcWorkerRequest = DrcWorkerRunRequest | DrcWorkerCancelRequest | DrcWorkerReleaseRequest;
 
 export interface DrcWorkerResponse {
   id: number;
@@ -33,6 +39,8 @@ export interface DrcWorkerResponse {
   report?: DrcReport;
   cancelled?: boolean;
   error?: string;
+  /** Machine-readable error kind so the host can recover (resend geometry). */
+  code?: 'missing-geometry';
 }
 
 /**
@@ -43,7 +51,9 @@ export interface DrcWorkerResponse {
  *
  * Also retains the single most recent keyed `geometry` so repeat DRC runs
  * on the same board reuse the worker's WeakMap spatial index cache without
- * re-cloning the full geometry across the worker boundary.
+ * re-cloning the full geometry across the worker boundary. Retention is
+ * bounded: a `release` message, a board swap, or host idle-termination
+ * drops the geometry and evicts its cached indexes.
  */
 export function createDrcWorkerHandler(postMessage: (msg: DrcWorkerResponse) => void) {
   const activeIds = new Set<number>();
@@ -51,7 +61,17 @@ export function createDrcWorkerHandler(postMessage: (msg: DrcWorkerResponse) => 
   let cachedBoardKey: number | null = null;
   let cachedGeometry: IpcBoardGeometry | null = null;
 
+  const releaseCachedGeometry = (): void => {
+    if (cachedGeometry) clearDrcIndexCache(cachedGeometry);
+    cachedBoardKey = null;
+    cachedGeometry = null;
+  };
+
   const handle = (data: DrcWorkerRequest): void => {
+    if (data.type === 'release') {
+      releaseCachedGeometry();
+      return;
+    }
     if (data.type === 'cancel') {
       if (activeIds.has(data.id)) cancelledIds.add(data.id);
       return;
@@ -60,6 +80,10 @@ export function createDrcWorkerHandler(postMessage: (msg: DrcWorkerResponse) => 
     const { id, boardKey, bomRows, nets, pins, config } = data;
     let geometry: IpcBoardGeometry | null = data.geometry ?? null;
     if (geometry) {
+      if (cachedGeometry && cachedGeometry !== geometry) {
+        // Board swap: evict the previous board's indexes immediately.
+        clearDrcIndexCache(cachedGeometry);
+      }
       if (boardKey !== undefined) {
         cachedBoardKey = boardKey;
         cachedGeometry = geometry;
@@ -75,6 +99,7 @@ export function createDrcWorkerHandler(postMessage: (msg: DrcWorkerResponse) => 
         id,
         type: 'error',
         error: 'DRC worker missing board geometry for cached boardKey',
+        code: 'missing-geometry',
       });
       return;
     }
@@ -117,6 +142,7 @@ export function createDrcWorkerHandler(postMessage: (msg: DrcWorkerResponse) => 
     handle,
     activeCount: () => activeIds.size,
     cancelledCount: () => cancelledIds.size,
+    cachedBoardKey: () => cachedBoardKey,
   };
 }
 
