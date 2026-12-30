@@ -323,7 +323,7 @@ test('Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped do
     const menuPe = await evalJs(`getComputedStyle(document.querySelector('[data-testid="dock-mobile-display-menu"]')).pointerEvents`);
     assert.equal(menuPe, 'auto', 'Mobile dock display menu must accept pointer events');
 
-    const xrayItemSelector = '[data-testid="dock-mobile-display-menu"] [role="menuitem"]';
+    const xrayItemSelector = '[data-testid="dock-mobile-display-menu"] [role="menuitemcheckbox"]';
     await realClickSelector(session, xrayItemSelector);
     await waitFor(`!document.querySelector('[data-testid="dock-mobile-display-menu"]')`, 3000);
     await waitFor(`Boolean(document.querySelector('[data-mode-chip="xray"]'))`, 3000);

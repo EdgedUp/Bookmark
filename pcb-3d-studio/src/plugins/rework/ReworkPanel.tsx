@@ -171,15 +171,21 @@ export function ReworkPanel({
   // swap clears App state to null) without fighting local clicks: the
   // prop only changes externally or echoes our own report back.
   const prevInitialSubTabRef = useRef(initialSubTab);
+  const emittedSubTabsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
+    emittedSubTabsRef.current.add(subTab);
     onSubTabChange?.(subTab);
   }, [subTab, onSubTabChange]);
   useEffect(() => {
     if (prevInitialSubTabRef.current === initialSubTab) return;
     prevInitialSubTabRef.current = initialSubTab;
     const next = sanitizeSubTab('rework', initialSubTab);
-    if (next === null) setSubTab('editor');
-    else if (next !== subTab) setSubTab(next as SubTab);
+    if (next === null) {
+      emittedSubTabsRef.current.clear();
+      setSubTab('editor');
+    } else if (next !== subTab && !emittedSubTabsRef.current.has(next)) {
+      setSubTab(next as SubTab);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSubTab]);
   const [statusFilter, setStatusFilter] = useState<ReworkStatus | 'all'>('all');

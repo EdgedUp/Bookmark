@@ -425,22 +425,26 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   );
   const activeSubKey = tab === 'path' && pathMode === 'power' ? 'power' : tab;
   const onSubTabChange = props.onSubTabChange;
+  // Track our own emitted sub-tab keys so a delayed parent echo (e.g. mount
+  // emitted 'nets' right before focusRequestToken switched to 'changes') is
+  // never mistaken for an external reset and allowed to clobber the tab.
+  const emittedSubTabsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
+    emittedSubTabsRef.current.add(activeSubKey);
     onSubTabChange?.(activeSubKey);
   }, [activeSubKey, onSubTabChange]);
   // Adopt external sub-tab resets (board swap clears App state to
-  // null) while mounted. The prop otherwise only echoes our own
-  // report back, so a change that differs from the active key is
-  // external; local clicks do not retrigger this effect.
+  // null) while mounted, ignoring stale echoes of our own reports.
   const prevInitialSubTabRef = useRef(props.initialSubTab);
   useEffect(() => {
     if (prevInitialSubTabRef.current === props.initialSubTab) return;
     prevInitialSubTabRef.current = props.initialSubTab;
     const next = sanitizeSubTab('connectivity', props.initialSubTab);
     if (next === null) {
+      emittedSubTabsRef.current.clear();
       setTab('nets');
       setPathMode('logical');
-    } else if (next !== activeSubKey) {
+    } else if (next !== activeSubKey && !emittedSubTabsRef.current.has(next)) {
       if (next === 'power') {
         setTab('path');
         setPathMode('power');

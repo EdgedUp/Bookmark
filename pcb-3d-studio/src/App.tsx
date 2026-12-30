@@ -26,9 +26,7 @@ import { useOverlaySlot } from './hooks/useOverlaySlot';
 import { usePlanePeek } from './hooks/usePlanePeek';
 import { useVirtualDepop } from './hooks/useVirtualDepop';
 import { shouldHandleVirtualDepopUndo } from './plugins/bom/virtualDepop';
-import {
-  VirtualDepopGhostOverlay, type DepopGhost,
-} from './plugins/bom/VirtualDepopGhostOverlay';
+import type { DepopGhost } from './plugins/bom/VirtualDepopGhostOverlay';
 import {
   planePeekClearPlan, planePeekVisualCount,
 } from './plugins/signals/planePeek';
@@ -79,7 +77,6 @@ import {
   saveReworkMods,
   type ReworkMod,
 } from './plugins/rework/reworkData';
-import { Rework3DOverlay } from './plugins/rework/Rework3DOverlay';
 import {
   emptyReworkDnpSync, findActiveRemoveComponentMod, isReworkDnpSyncOn,
   isReworkSyncOnlyRemoved, promoteToReworkDnp, reworkDnpComponentIds,
@@ -92,6 +89,12 @@ import {
 import { useUserAccessories } from './hooks/useUserAccessories';
 import { isUserAccessoryBomId, userAccessoryIdFromBomId } from './plugins/models/userAccessories';
 
+const VirtualDepopGhostOverlay = lazy(() =>
+  import('./plugins/bom/VirtualDepopGhostOverlay').then((m) => ({ default: m.VirtualDepopGhostOverlay })),
+);
+const Rework3DOverlay = lazy(() =>
+  import('./plugins/rework/Rework3DOverlay').then((m) => ({ default: m.Rework3DOverlay })),
+);
 const UserAccessoriesOverlay = lazy(() =>
   import('./plugins/models/UserAccessoriesOverlay').then((m) => ({ default: m.UserAccessoriesOverlay })),
 );
@@ -3372,30 +3375,34 @@ export default function App() {
             </Suspense>
           )}
 
-          <VirtualDepopGhostOverlay
-            key={`depop-${state.session.id}`}
-            visible={hasBoard}
-            ghosts={visibleDepopGhosts}
-            xrayActive={state.xray}
-            getCameraPose={() => {
-              const v = viewerRef.current;
-              if (!v?.loaded) return null;
-              const pose = v.getCameraState();
-              return pose ? { position: pose.position, target: pose.target } : null;
-            }}
-            onGhostContextMenu={(componentId, x, y) => {
-              const row = state.bomRows.find((r) => r.id === componentId);
-              if (!row) return;
-              setContextMenu({
-                x, y,
-                pickedTarget: null,
-                component: {
-                  id: row.id, refDes: row.refDes,
-                  partNumber: row.partNumber, packageName: row.packageName,
-                },
-              });
-            }}
-          />
+          {hasBoard && visibleDepopGhosts.length > 0 && (
+            <Suspense fallback={null}>
+              <VirtualDepopGhostOverlay
+                key={`depop-${state.session.id}`}
+                visible={hasBoard}
+                ghosts={visibleDepopGhosts}
+                xrayActive={state.xray}
+                getCameraPose={() => {
+                  const v = viewerRef.current;
+                  if (!v?.loaded) return null;
+                  const pose = v.getCameraState();
+                  return pose ? { position: pose.position, target: pose.target } : null;
+                }}
+                onGhostContextMenu={(componentId, x, y) => {
+                  const row = state.bomRows.find((r) => r.id === componentId);
+                  if (!row) return;
+                  setContextMenu({
+                    x, y,
+                    pickedTarget: null,
+                    component: {
+                      id: row.id, refDes: row.refDes,
+                      partNumber: row.partNumber, packageName: row.packageName,
+                    },
+                  });
+                }}
+              />
+            </Suspense>
+          )}
 
           {hasBoard && (userAccessories.accessories.length > 0 || Boolean(userAccessories.placementMode?.active)) && (
             <Suspense fallback={null}>
@@ -3429,66 +3436,70 @@ export default function App() {
             </Suspense>
           )}
 
-          <Rework3DOverlay
-            key={state.session.id}
-            visible={hasBoard && (state.activeTab === 'rework' || keepReworkOverlayVisible)}
-            xrayActive={state.xray}
-            mods={reworkMods}
-            activeModId={activeReworkModId}
-            boardThicknessMm={state.boardThicknessMm}
-            getLeadDirection={(targetId, padPt) => {
-              const gIdx = state.geometryIndex;
-              if (!gIdx) return null;
-              const pin = state.pins.find((p) => p.id === targetId);
-              let compBox = pin?.componentId ? gIdx.getBox(pin.componentId) : null;
-              if (!compBox) {
-                // Spatial fallback for raw GLB pad meshes (e.g. feat/top_pads_1/4392)
-                let bestDist = Infinity;
-                for (const row of state.bomRows) {
-                  const b = gIdx.getBox(row.id);
-                  if (!b) continue;
-                  const minX = b.min[0] * 1000 - 1.2;
-                  const maxX = b.max[0] * 1000 + 1.2;
-                  const minY = -b.max[2] * 1000 - 1.2;
-                  const maxY = -b.min[2] * 1000 + 1.2;
-                  if (padPt.xMm >= minX && padPt.xMm <= maxX && padPt.yMm >= minY && padPt.yMm <= maxY) {
-                    const cx = b.center[0] * 1000;
-                    const cy = -b.center[2] * 1000;
-                    const d = Math.hypot(padPt.xMm - cx, padPt.yMm - cy);
-                    if (d < bestDist) {
-                      bestDist = d;
-                      compBox = b;
+          {hasBoard && (state.activeTab === 'rework' || keepReworkOverlayVisible) && (
+            <Suspense fallback={null}>
+              <Rework3DOverlay
+                key={state.session.id}
+                visible={hasBoard && (state.activeTab === 'rework' || keepReworkOverlayVisible)}
+                xrayActive={state.xray}
+                mods={reworkMods}
+                activeModId={activeReworkModId}
+                boardThicknessMm={state.boardThicknessMm}
+                getLeadDirection={(targetId, padPt) => {
+                  const gIdx = state.geometryIndex;
+                  if (!gIdx) return null;
+                  const pin = state.pins.find((p) => p.id === targetId);
+                  let compBox = pin?.componentId ? gIdx.getBox(pin.componentId) : null;
+                  if (!compBox) {
+                    // Spatial fallback for raw GLB pad meshes (e.g. feat/top_pads_1/4392)
+                    let bestDist = Infinity;
+                    for (const row of state.bomRows) {
+                      const b = gIdx.getBox(row.id);
+                      if (!b) continue;
+                      const minX = b.min[0] * 1000 - 1.2;
+                      const maxX = b.max[0] * 1000 + 1.2;
+                      const minY = -b.max[2] * 1000 - 1.2;
+                      const maxY = -b.min[2] * 1000 + 1.2;
+                      if (padPt.xMm >= minX && padPt.xMm <= maxX && padPt.yMm >= minY && padPt.yMm <= maxY) {
+                        const cx = b.center[0] * 1000;
+                        const cy = -b.center[2] * 1000;
+                        const d = Math.hypot(padPt.xMm - cx, padPt.yMm - cy);
+                        if (d < bestDist) {
+                          bestDist = d;
+                          compBox = b;
+                        }
+                      }
                     }
                   }
+                  if (!compBox) return null;
+                  const cxMm = compBox.center[0] * 1000;
+                  const cyMm = -compBox.center[2] * 1000;
+                  return { x: padPt.xMm - cxMm, y: padPt.yMm - cyMm };
+                }}
+                boardBounds={
+                  viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
                 }
-              }
-              if (!compBox) return null;
-              const cxMm = compBox.center[0] * 1000;
-              const cyMm = -compBox.center[2] * 1000;
-              return { x: padPt.xMm - cxMm, y: padPt.yMm - cyMm };
-            }}
-            boardBounds={
-              viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
-            }
-            renderNowRef={reworkRenderNowRef}
-            onMoveWaypoint={(modId, index, pt) => {
-              handleChangeReworkMods(
-                reworkMods.map((m) => {
-                  if (m.id !== modId) return m;
-                  const next = { ...m, waypoints: m.waypoints.map((wp, i) => (i === index ? pt : wp)) };
-                  return m.customBondPoints?.length
-                    ? { ...next, customBondPoints: reprojectBondPoints(buildReworkRoute(next).points, m.customBondPoints) }
-                    : next;
-                }),
-              );
-            }}
-            getCameraPose={() => {
-              const v = viewerRef.current;
-              if (!v?.loaded) return null;
-              const pose = v.getCameraState();
-              return pose ? { position: pose.position, target: pose.target } : null;
-            }}
-          />
+                renderNowRef={reworkRenderNowRef}
+                onMoveWaypoint={(modId, index, pt) => {
+                  handleChangeReworkMods(
+                    reworkMods.map((m) => {
+                      if (m.id !== modId) return m;
+                      const next = { ...m, waypoints: m.waypoints.map((wp, i) => (i === index ? pt : wp)) };
+                      return m.customBondPoints?.length
+                        ? { ...next, customBondPoints: reprojectBondPoints(buildReworkRoute(next).points, m.customBondPoints) }
+                        : next;
+                    }),
+                  );
+                }}
+                getCameraPose={() => {
+                  const v = viewerRef.current;
+                  if (!v?.loaded) return null;
+                  const pose = v.getCameraState();
+                  return pose ? { position: pose.position, target: pose.target } : null;
+                }}
+              />
+            </Suspense>
+          )}
 
           {copperIslandOverlay && (
             <Suspense fallback={null}>

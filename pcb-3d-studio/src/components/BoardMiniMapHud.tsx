@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Compass, Minimize2 } from 'lucide-react';
 import type { WorldBounds } from '@boardui/viewer';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
@@ -141,6 +141,10 @@ export function BoardMiniMapHud({
   const [collapsed, setCollapsed] = useState(false);
   const [pose, setPose] = useState<MiniMapCameraPose | null>(null);
   const [dragging, setDragging] = useState(false);
+  // App passes an inline getCameraPose closure (new identity every render).
+  // Keep it in a ref so unrelated App state changes do not restart polling.
+  const getCameraPoseRef = useRef(getCameraPose);
+  getCameraPoseRef.current = getCameraPose;
 
   // Redraw throttle: sample at 5 Hz and only commit a new pose when
   // it actually moved, so orbiting does not re-render every frame.
@@ -148,7 +152,7 @@ export function BoardMiniMapHud({
     if (!visible || collapsed) return;
     const sample = () => {
       try {
-        const next = getCameraPose();
+        const next = getCameraPoseRef.current();
         setPose((prev) => {
           if (!prev || !next) return next;
           const moved = [...prev.position, ...prev.target].some(
@@ -163,7 +167,7 @@ export function BoardMiniMapHud({
     sample();
     const id = window.setInterval(sample, 200);
     return () => window.clearInterval(id);
-  }, [visible, collapsed, getCameraPose]);
+  }, [visible, collapsed]);
 
   const footprints = useMemo(
     () => selectTopFootprints(ipcGeometry, 120),
