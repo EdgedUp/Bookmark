@@ -1,7 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { ErrorBoundary, isChunkLoadError } from '../components/ErrorBoundary';
+import { readFileSync } from 'node:fs';
+import { ErrorBoundary, isChunkLoadError, scrubErrorMessage } from '../components/ErrorBoundary';
+import { registerActiveExportContextProvider } from '../utils/exportGateway';
 
 describe('isChunkLoadError', () => {
   it('detects dynamic-import and chunk load errors across browsers', () => {
@@ -47,7 +49,8 @@ describe('ErrorBoundary', () => {
     chunk.state = { error: new TypeError('Failed to fetch dynamically imported module') };
     const chunkHtml = renderToStaticMarkup(chunk.render() as never);
     expect(chunkHtml).toContain('BOM panel needs a reload');
-    expect(chunkHtml).toContain('Retry');
+    // lazy caches the rejected import: Retry would rethrow, Reload is primary.
+    expect(chunkHtml).not.toContain('>Retry<');
     expect(chunkHtml).toContain('Reload app');
   });
 
@@ -62,6 +65,52 @@ describe('ErrorBoundary', () => {
     const silent = new ErrorBoundary({ label: '3D overlay', variant: 'silent', children: null });
     silent.state = { error: new Error('overlay boom') };
     expect(silent.render()).toBeNull();
+  });
+
+  it('overlay variant shows a notice chip with Retry (Reload for chunk errors)', () => {
+    const overlay = new ErrorBoundary({ label: 'DRC overlay pins', variant: 'overlay', children: null });
+    overlay.state = { error: new Error('pin boom SECRET_NET') };
+    const html = renderToStaticMarkup(overlay.render() as never);
+    expect(html).toContain('overlay-error-notice');
+    expect(html).toContain('DRC overlay pins unavailable');
+    expect(html).toContain('Retry');
+
+    const chunk = new ErrorBoundary({ label: 'Rework overlay', variant: 'overlay', children: null });
+    chunk.state = { error: new Error('Failed to fetch dynamically imported module') };
+    const chunkHtml = renderToStaticMarkup(chunk.render() as never);
+    expect(chunkHtml).toContain('Reload app');
+    expect(chunkHtml).not.toContain('>Retry<');
+  });
+
+  it('scrubs error messages under redaction, passes through otherwise', () => {
+    expect(scrubErrorMessage('net SECRET_NET failed')).toBe('net SECRET_NET failed');
+    registerActiveExportContextProvider(() => ({
+      policy: { redacted: true, classification: 'CUI', forbiddenTokens: ['SECRET_NET', 'U42', 'board-secret.xml'] },
+      boardIdentity: { boardName: 'board-secret', sourceSha256: null },
+    }));
+    try {
+      const out = scrubErrorMessage('net SECRET_NET on U42 in "board-secret.xml" sha ' + 'a'.repeat(64));
+      expect(out).not.toContain('SECRET_NET');
+      expect(out).not.toContain('U42');
+      expect(out).not.toContain('board-secret');
+      expect(out).not.toContain('a'.repeat(64));
+      const panel = new ErrorBoundary({ label: 'DRC panel', variant: 'panel', children: null });
+      panel.state = { error: new Error('SECRET_NET exploded') };
+      expect(renderToStaticMarkup(panel.render() as never)).not.toContain('SECRET_NET');
+    } finally {
+      registerActiveExportContextProvider(null);
+    }
+  });
+
+  it('per-overlay boundaries: no single boundary wraps all SharedOverlayHost overlays or pins', () => {
+    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+    for (const label of ['Removed-part outlines', 'Accessories overlay', 'Rework overlay', 'Copper island overlay', 'Copper path overlay']) {
+      expect(app).toContain(`label="${label}" variant="overlay"`);
+    }
+    expect(app).not.toContain('label="3D overlay"');
+    const pins = readFileSync(new URL('../components/ViewportOverlays.tsx', import.meta.url), 'utf8');
+    expect(pins).not.toContain('variant="silent"');
+    expect(pins).toContain('label="DRC overlay pins" variant="overlay"');
   });
 
   it('resets captured error when resetKey changes and notifies onError', () => {

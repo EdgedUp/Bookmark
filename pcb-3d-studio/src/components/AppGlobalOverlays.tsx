@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react';
-import { ErrorBoundary } from './ErrorBoundary';
+import { ErrorBoundary, scrubErrorMessage } from './ErrorBoundary';
 import type { ConversionDiagnosticBundle } from '../core/conversionDiagnostics';
 import { exportVaultBundle, type VaultSnapshot } from '../plugins/models/modelVault';
 import { downloadTextFile } from '../utils/exportPipeline';
@@ -103,7 +103,7 @@ export function AppGlobalOverlays({
           label="Command Palette"
           variant="silent"
           resetKey={String(commandPaletteOpen)}
-          onError={(err) => onToast(`Command Palette failed: ${err.message}`)}
+          onError={(err) => onToast(`Command Palette failed: ${scrubErrorMessage(err.message)}`)}
         >
           <Suspense fallback={null}>
             <CommandPalette
@@ -121,7 +121,7 @@ export function AppGlobalOverlays({
           label="About modal"
           variant="silent"
           resetKey={String(aboutOpen)}
-          onError={(err) => onToast(`About modal failed: ${err.message}`)}
+          onError={(err) => onToast(`About modal failed: ${scrubErrorMessage(err.message)}`)}
         >
           <Suspense fallback={null}>
             <AboutModal open={aboutOpen} onClose={onCloseAbout} />

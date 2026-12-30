@@ -70,21 +70,25 @@ export function ViewportOverlays({
 }: ViewportOverlaysProps) {
   return (
     <>
-      <AnnotationWidgets
-        annotations={annotations}
-        visible={showAnnotationWidgets}
-        onFocus={onFocusAnnotation}
-        onToggleStatus={onToggleAnnotationStatus}
-        onDelete={onDeleteAnnotation}
-      />
-      <MeasureWidgets
-        startId={measureStartId}
-        endId={measureEndId}
-        activeMeasurement={activeMeasurement}
-        unit={measureUnit}
-      />
+      <ErrorBoundary label="Annotation pins" variant="overlay" noticeClassName="bottom-3" resetKey={annotations.length}>
+        <AnnotationWidgets
+          annotations={annotations}
+          visible={showAnnotationWidgets}
+          onFocus={onFocusAnnotation}
+          onToggleStatus={onToggleAnnotationStatus}
+          onDelete={onDeleteAnnotation}
+        />
+      </ErrorBoundary>
+      <ErrorBoundary label="Measure pins" variant="overlay" noticeClassName="bottom-14" resetKey={`${measureStartId ?? ''}-${measureEndId ?? ''}`}>
+        <MeasureWidgets
+          startId={measureStartId}
+          endId={measureEndId}
+          activeMeasurement={activeMeasurement}
+          unit={measureUnit}
+        />
+      </ErrorBoundary>
       {showDrcPins && drcViolations.length > 0 && (
-        <ErrorBoundary label="DRC overlay pins" variant="silent" resetKey={drcViolations.length}>
+        <ErrorBoundary label="DRC overlay pins" variant="overlay" noticeClassName="bottom-24" resetKey={`${drcViolations.length}-${drcViolations[0]?.id ?? ''}-${drcViolations[drcViolations.length - 1]?.id ?? ''}`}>
           <Suspense fallback={null}>
             <DrcWidgets
               violations={drcViolations}
@@ -96,7 +100,7 @@ export function ViewportOverlays({
         </ErrorBoundary>
       )}
       {showCrossingPins && planeCrossings.length > 0 && (
-        <ErrorBoundary label="Signal crossing pins" variant="silent" resetKey={planeCrossings.length}>
+        <ErrorBoundary label="Signal crossing pins" variant="overlay" noticeClassName="bottom-36" resetKey={`${planeCrossings.length}-${planeCrossings[0]?.netName ?? ''}-${planeCrossings[planeCrossings.length - 1]?.netName ?? ''}`}>
           <Suspense fallback={null}>
             <SignalCrossingWidgets
               crossings={planeCrossings}
@@ -108,7 +112,7 @@ export function ViewportOverlays({
         </ErrorBoundary>
       )}
       {showReworkPins && reworkMods.length > 0 && (
-        <ErrorBoundary label="Rework overlay pins" variant="silent" resetKey={reworkMods.length}>
+        <ErrorBoundary label="Rework overlay pins" variant="overlay" noticeClassName="bottom-48" resetKey={`${reworkMods.length}-${reworkMods[0]?.id ?? ''}-${reworkMods[reworkMods.length - 1]?.id ?? ''}`}>
           <Suspense fallback={null}>
             <ReworkWidgets
               mods={reworkMods}

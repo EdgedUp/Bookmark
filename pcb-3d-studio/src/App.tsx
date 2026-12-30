@@ -3591,12 +3591,7 @@ export default function App() {
             onContextRestored={handleOverlayContextRestored}
             onHostReady={handleOverlayHostReady}
           >
-          <ErrorBoundary
-            label="3D overlay"
-            variant="silent"
-            resetKey={`${state.session.id}-${state.activeTab}`}
-            onError={(err) => showToast(`3D overlay error: ${err.message}`)}
-          >
+          <ErrorBoundary label="Removed-part outlines" variant="overlay" noticeClassName="bottom-3" resetKey={`${state.session.id}-${state.activeTab}`}>
           {hasBoard && visibleDepopGhosts.length > 0 && (
             <Suspense fallback={<OverlayLoadingFallback label="Loading removed-part outlines…" />}>
               <VirtualDepopGhostOverlay
@@ -3625,7 +3620,9 @@ export default function App() {
               />
             </Suspense>
           )}
+          </ErrorBoundary>
 
+          <ErrorBoundary label="Accessories overlay" variant="overlay" noticeClassName="bottom-14" resetKey={`${state.session.id}-${state.activeTab}`}>
           {hasBoard && (userAccessories.accessories.length > 0 || Boolean(userAccessories.placementMode?.active)) && (
             <Suspense fallback={null}>
               <UserAccessoriesOverlay
@@ -3657,7 +3654,9 @@ export default function App() {
               />
             </Suspense>
           )}
+          </ErrorBoundary>
 
+          <ErrorBoundary label="Rework overlay" variant="overlay" noticeClassName="bottom-24" resetKey={`${state.session.id}-${state.activeTab}`}>
           {hasBoard && (state.activeTab === 'rework' || keepReworkOverlayVisible) && (
             <Suspense fallback={<OverlayLoadingFallback label="Loading rework overlay…" />}>
               <Rework3DOverlay
@@ -3722,7 +3721,9 @@ export default function App() {
               />
             </Suspense>
           )}
+          </ErrorBoundary>
 
+          <ErrorBoundary label="Copper island overlay" variant="overlay" noticeClassName="bottom-36" resetKey={`${state.session.id}-${state.activeTab}`}>
           {copperIslandOverlay && (
             <Suspense fallback={null}>
               <StoreSlice selector={(s) => s.layers}>
@@ -3749,7 +3750,9 @@ export default function App() {
               </StoreSlice>
             </Suspense>
           )}
+          </ErrorBoundary>
 
+          <ErrorBoundary label="Copper path overlay" variant="overlay" noticeClassName="bottom-48" resetKey={`${state.session.id}-${state.activeTab}`}>
           {(copperPathOverlay || routeOverlay) && (
             <Suspense fallback={null}>
               <StoreShallowSlice selector={(s) => ({

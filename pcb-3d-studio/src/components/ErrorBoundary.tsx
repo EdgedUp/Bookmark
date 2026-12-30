@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { getActiveExportContext, scrubExportTokens } from '../utils/exportGateway';
 
 const CHUNK_ERROR_RE =
   /\bChunkLoadError\b|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS/i;
@@ -14,9 +15,24 @@ export function isChunkLoadError(err: unknown): boolean {
   return typeof err === 'string' && CHUNK_ERROR_RE.test(err);
 }
 
+/**
+ * Scrub an error message for display/toast. Under redaction, board-derived
+ * forbidden tokens (nets, refdes, parts, file/board names, SHA) are replaced
+ * via the export gateway scrubber and quoted tokens are masked, mirroring
+ * the import-banner policy. Non-redacted messages pass through unchanged.
+ */
+export function scrubErrorMessage(message: string): string {
+  const { policy } = getActiveExportContext();
+  if (!policy.redacted) return message;
+  const scrubbed = scrubExportTokens(message, policy).text;
+  return scrubbed.replace(/"[^"]{2,}"/g, '"REDACTED"').replace(/'[^']{2,}'/g, "'REDACTED'");
+}
+
 export interface ErrorBoundaryProps {
   label?: string;
-  variant?: 'root' | 'panel' | 'silent';
+  variant?: 'root' | 'panel' | 'silent' | 'overlay';
+  /** Extra positioning classes for the overlay notice chip. */
+  noticeClassName?: string;
   /** Changing `resetKey` clears a captured error automatically (e.g. tab switch). */
   resetKey?: string | number | null;
   onError?: (error: Error, info: ErrorInfo) => void;
@@ -70,7 +86,36 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     const title = staleChunk ? `${label} needs a reload` : `${label} encountered an error`;
     const detail = staleChunk
       ? 'A required module failed to load (for example after an update or offline switch).'
-      : error.message || 'Unexpected rendering error.';
+      : scrubErrorMessage(error.message || 'Unexpected rendering error.');
+
+    if (variant === 'overlay') {
+      return (
+        <div
+          role="alert"
+          data-testid="overlay-error-notice"
+          className={`pointer-events-auto absolute bottom-3 left-3 z-40 flex items-center gap-2 rounded-lg border border-rose-500/60 bg-rose-950/95 px-3 py-1.5 text-[11px] text-rose-100 shadow-2xl ${this.props.noticeClassName ?? ''}`}
+        >
+          <span className="font-medium">{label} unavailable</span>
+          {staleChunk ? (
+            <button
+              type="button"
+              onClick={this.handleReload}
+              className="rounded bg-cyan-600 px-2 py-0.5 font-semibold text-white hover:bg-cyan-500"
+            >
+              Reload app
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={this.handleRetry}
+              className="rounded border border-rose-400/50 px-2 py-0.5 font-semibold text-rose-100 hover:bg-rose-900/70"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      );
+    }
 
     if (variant === 'root') {
       return (
@@ -112,20 +157,23 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <div className="font-semibold text-rose-200">{title}</div>
         <p className="mt-1 text-rose-100/80">{detail}</p>
         <div className="mt-3 flex gap-2">
-          <button
-            type="button"
-            onClick={this.handleRetry}
-            className="rounded border border-rose-400/40 bg-slate-900/80 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-slate-800"
-          >
-            Retry
-          </button>
-          {staleChunk && (
+          {staleChunk ? (
+            // React.lazy caches the rejected import, so Retry would rethrow
+            // the same rejection; Reload is the only recovery and is primary.
             <button
               type="button"
               onClick={this.handleReload}
               className="rounded bg-cyan-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-cyan-500"
             >
               Reload app
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={this.handleRetry}
+              className="rounded border border-rose-400/40 bg-slate-900/80 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-slate-800"
+            >
+              Retry
             </button>
           )}
         </div>

@@ -328,6 +328,32 @@ describe('light-theme selector coverage', () => {
     expect(missing).toEqual([]);
   });
 
+  it('every used saturated text palette class (incl. opacity variants) has a light override', () => {
+    const srcRoot = new URL('../', import.meta.url);
+    const used = new Set<string>();
+    const walk = (dir: URL) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const child = new URL(`${entry.name}${entry.isDirectory() ? '/' : ''}`, dir);
+        if (entry.isDirectory()) walk(child);
+        else if (entry.name.endsWith('.tsx')) {
+          const text = readFileSync(child, 'utf8');
+          for (const m of text.matchAll(/(?<![\w:-])text-(amber|rose|red|emerald|cyan|fuchsia)-(\d+)(?:\/(\d+))?/g)) {
+            used.add(m[3] ? `text-${m[1]}-${m[2]}/${m[3]}` : `text-${m[1]}-${m[2]}`);
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(used.size).toBeGreaterThan(20);
+    expect(used.has('text-rose-100/80')).toBe(true);
+    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+    const missing = [...used].filter((cls) => {
+      const selector = `.${cls.replace('/', '\\/')}`;
+      return !css.includes(`[data-theme='light'] ${selector}`);
+    });
+    expect(missing).toEqual([]);
+  });
+
   it('WhatIfDiffTab uses semantic .pcb-* tokens with zero dark-tint palette classes', () => {
     const tab = readFileSync(
       new URL('../plugins/connectivity/WhatIfDiffTab.tsx', import.meta.url),

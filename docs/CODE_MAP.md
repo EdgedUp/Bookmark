@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4996 lines)
+### pcb-3d-studio/src/App.tsx (4999 lines)
 - L332:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
@@ -417,8 +417,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L152:ConformancePanel
 ### pcb-3d-studio/src/components/ElementDetailsCard.tsx (252 lines)
 - L35:ElementDetailsCard
-### pcb-3d-studio/src/components/ErrorBoundary.tsx (136 lines)
-- L7:isChunkLoadError, L35:ErrorBoundary
+### pcb-3d-studio/src/components/ErrorBoundary.tsx (184 lines)
+- L8:isChunkLoadError, L24:scrubErrorMessage, L51:ErrorBoundary
 ### pcb-3d-studio/src/components/FeaturesPanel.tsx (141 lines)
 - L15:FeaturesPanel
 ### pcb-3d-studio/src/components/FileProtocolNotice.tsx (31 lines)
@@ -445,7 +445,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:Tabs, L97:TabPanel
 ### pcb-3d-studio/src/components/ViewportDock.tsx (731 lines)
 - L97:ViewportDock
-### pcb-3d-studio/src/components/ViewportOverlays.tsx (125 lines)
+### pcb-3d-studio/src/components/ViewportOverlays.tsx (129 lines)
 - L48:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
@@ -1037,8 +1037,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L102:setRenderPerfEnabledForTest, L136:PerfProfiler
 ### pcb-3d-studio/src/utils/safeStorage.ts (36 lines)
 - L13:safeStorageSet
-### pcb-3d-studio/src/utils/shaderWarmupGuard.ts (53 lines)
-- L27:shouldSkipSpeculativeCompile, L35:installWebGlShaderWarmupGuard
+### pcb-3d-studio/src/utils/shaderWarmupGuard.ts (75 lines)
+- L32:shouldSkipSpeculativeCompile, L48:SHADER_WARMUP_GUARD_MARKER, L50:isShaderWarmupGuardInstalled, L55:installWebGlShaderWarmupGuard
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
 - L1:THEME_STORAGE_KEY, L5:resolvePcbThemeMode, L12:getSystemPrefersDark, L17:readStoredThemePref, L28:applyPcbTheme, L39:togglePcbTheme, L55:subscribeToThemeSync
 ### pcb-3d-studio/src/utils/toastQueue.ts (185 lines)
@@ -1077,9 +1077,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1:"Shared cross-site navigation shell, skip link, and st…", L181:"Standalone Ctrl+K quick switcher", L338:@media print
 ### ecad-studio/src/index.css (147 lines)
 - L32:"Light-mode Aerospace Slate theme override synced with…"
-### pcb-3d-studio/src/index.css (495 lines)
-- L70:"Light-mode Aerospace Slate theme synced with dla-mils…", L128:"Reusable semantic component classes (dark & light nat…", L325:"Saturated badge/button fills retain true white text i…", L460:"Anchored 3D widget styles"
-- L471:"Batch 2B a11y: visible keyboard focus + reduced motio…", L488:"Batch 2B dock: single-row overflow without a visible …"
+### pcb-3d-studio/src/index.css (510 lines)
+- L70:"Light-mode Aerospace Slate theme synced with dla-mils…", L128:"Reusable semantic component classes (dark & light nat…", L325:"Saturated badge/button fills retain true white text i…", L475:"Anchored 3D widget styles"
+- L486:"Batch 2B a11y: visible keyboard focus + reduced motio…", L503:"Batch 2B dock: single-row overflow without a visible …"
 
 ## Test Suites Map
 
@@ -1791,15 +1791,18 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L149: signalAnalyzer per-layer Er, impedance, and shared diff-pair patterns
 - L150: uses adjacent dielectric Er and computes plausible microstrip/stripline Z0
 - L176: detects shared TXP/TXN, RXP/RXN, _P/_N, and +/- differential pairs in command…
-### pcb-3d-studio/src/__tests__/errorBoundary.test.ts (87 lines, 8 cases)
-- L6: isChunkLoadError
-- L7: detects dynamic-import and chunk load errors across browsers
-- L17: ignores ordinary runtime errors and non-error values
-- L25: ErrorBoundary
-- L26: renders children when there is no error
-- L37: renders panel fallback with Retry for ordinary errors and Reload app for chun…
-- L54: renders root recovery UI and silent null fallback appropriately
-- L67: resets captured error when resetKey changes and notifies onError
+### pcb-3d-studio/src/__tests__/errorBoundary.test.ts (136 lines, 11 cases)
+- L8: isChunkLoadError
+- L9: detects dynamic-import and chunk load errors across browsers
+- L19: ignores ordinary runtime errors and non-error values
+- L27: ErrorBoundary
+- L28: renders children when there is no error
+- L39: renders panel fallback with Retry for ordinary errors and Reload app for chun…
+- L57: renders root recovery UI and silent null fallback appropriately
+- L70: overlay variant shows a notice chip with Retry (Reload for chunk errors)
+- L85: scrubs error messages under redaction, passes through otherwise
+- L105: per-overlay boundaries: no single boundary wraps all SharedOverlayHost overla…
+- L116: resets captured error when resetKey changes and notifies onError
 ### pcb-3d-studio/src/__tests__/exportPipeline.test.ts (298 lines, 14 cases)
 - L16: exportPipeline
 - L17: converts glTF metres into board mm coordinates with Y-flip and formats strings
@@ -2724,10 +2727,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L813: chooses readable footer text contrast for dark vs light backgrounds and resto…
 - L836: power-rail via info consistency
 - L837: info note excluded from warning counts; plane legend present
-### pcb-3d-studio/src/__tests__/shaderWarmupGuard.test.ts (40 lines, 3 cases)
-- L7: shaderWarmupGuard
-- L8: skips speculative compileAsync only on WebGL2 backends lacking KHR_parallel_s…
-- L17: wraps compileAsync idempotently and delegates when parallel compile or WebGPU…
+### pcb-3d-studio/src/__tests__/shaderWarmupGuard.test.ts (63 lines, 4 cases)
+- L13: shaderWarmupGuard
+- L14: skips speculative compileAsync only on WebGL2 backends lacking KHR_parallel_s…
+- L28: wraps compileAsync idempotently and delegates when parallel compile or WebGPU…
+- L55: installs on the real WebGPURenderer prototype boardui uses
 ### pcb-3d-studio/src/__tests__/sharedStepAndOverlay.test.ts (170 lines, 10 cases)
 - L26: acquireSharedFastStepLoader (#4)
 - L27: shares one loader across callers, handles idempotent release, and disposes at…
@@ -2795,7 +2799,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L29: column precedence (P1-16)
 - L30: Part Number beats Item No; Find No is not RefDes
 - L38: description/manufacturer headers do not hijack official PN or RefDes
-### pcb-3d-studio/src/__tests__/uiBatch1.test.ts (345 lines, 24 cases)
+### pcb-3d-studio/src/__tests__/uiBatch1.test.ts (371 lines, 25 cases)
 - L29: shortcut guards
 - L30: flags form fields and contenteditable, incl. nested
 - L46: digits map 1-6 incl. Info; out of range is null
@@ -2819,7 +2823,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L293: dismissed queue never resurfaces the legacy banner
 - L303: light-theme selector coverage
 - L304: every used bg-amber/rose-950 opacity has a light override
-- L331: WhatIfDiffTab uses semantic .pcb-* tokens with zero dark-tint palette classes
+- L331: every used saturated text palette class (incl. opacity variants) has a light …
+- L357: WhatIfDiffTab uses semantic .pcb-* tokens with zero dark-tint palette classes
 ### pcb-3d-studio/src/__tests__/uiBatch2.test.ts (415 lines, 28 cases)
 - L24: Batch 2A BOM display formatters (display only)
 - L25: strips KiCad/ECAD library prefixes to scannable values
