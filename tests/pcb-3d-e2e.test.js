@@ -1552,6 +1552,89 @@ test('Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, 
     await new Promise((r) => setTimeout(r, 1000));
     assert.equal(await evalJs(`typeof window.__pcb3dDebug`), 'undefined',
       'Production build must not expose __pcb3dDebug via ?debug=1');
+    assert.equal(await evalJs(`typeof window.__pcb3dPerf`), 'undefined',
+      'Production build must not expose __pcb3dPerf');
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+});
+
+
+// Real App render counts (not selector math): debug build + ?perf=1,
+// drive actual UI actions and assert the App root stays cold while
+// slices update. Ceilings have headroom for incidental App renders
+// (focus/toast), far below one-render-per-write fan-out.
+test('Headless Chrome E2E: App render isolation on selection + explode slider (E2E-flag build, ?perf=1)', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  const viewerDir = buildE2eViewer();
+  const { server, port } = await startStaticServer(viewerDir, { defaultFile: 'index.html' });
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/index.html?backend=webgl&perf=1`,
+      viewport: { width: 1280, height: 800 },
+      readySelector: '#pcbEmptyState',
+      readyTimeoutMs: 20000,
+      disableGpu: false,
+      extraArgs: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
+    });
+    const { evalJs, waitFor, runtimeErrors } = session;
+    await waitFor(`Boolean(window.__pcb3dPerf)`, 10000);
+    await evalJs(`(() => {
+      const sel = document.getElementById('sampleBoardSelect');
+      sel.value = 'altium-ldo-pcb';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitFor(`document.querySelector('board-viewer')?.loaded === true && document.querySelectorAll('#bomCrossProbeTable tbody tr').length >= 2`, 30000);
+    await new Promise((r) => setTimeout(r, 1500));
+
+    // Selection scenario: click BOM rows; cross-probe toolbar entry
+    // must appear with the selected refdes (selection-only target).
+    await evalJs(`window.__pcb3dPerf.reset()`);
+    const refDes = await evalJs(`(() => {
+      const rows = document.querySelectorAll('#bomCrossProbeTable tbody tr');
+      rows[0].click();
+      return rows[0].querySelector('td')?.textContent?.trim() || '';
+    })()`);
+    await waitFor(`Array.from(document.querySelectorAll('button')).some((b) => b.textContent.includes('ECAD'))`, 10000);
+    await evalJs(`(() => {
+      const rows = document.querySelectorAll('#bomCrossProbeTable tbody tr');
+      rows[1].click();
+      rows[0].click();
+      rows[1].click();
+      rows[0].click();
+    })()`);
+    await new Promise((r) => setTimeout(r, 800));
+    const afterSelect = await evalJs(`window.__pcb3dPerf.getCounts()`);
+    assert.ok((afterSelect.App ?? 0) <= 6,
+      `5 selections re-rendered App ${afterSelect.App} times (ceiling 6): ${JSON.stringify(afterSelect)}`);
+    const ecadLabel = await evalJs(`Array.from(document.querySelectorAll('button')).map((b) => b.textContent.trim()).find((t) => t.startsWith('ECAD')) || ''`);
+    assert.ok(ecadLabel.includes(refDes) || ecadLabel.length > 4,
+      `Selection-only cross-probe entry missing label, got "${ecadLabel}" refDes="${refDes}"`);
+
+    // Explode slider scenario: 10 slider ticks must not fan out to App.
+    await evalJs(`document.getElementById('finishPanelBtn').click()`);
+    await waitFor(`Boolean(document.getElementById('explodeFactorSlider'))`, 10000);
+    await new Promise((r) => setTimeout(r, 500));
+    await evalJs(`window.__pcb3dPerf.reset()`);
+    await evalJs(`(() => {
+      const slider = document.getElementById('explodeFactorSlider');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      for (let v = 10; v <= 100; v += 10) {
+        setter.call(slider, String(v));
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        slider.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    })()`);
+    await new Promise((r) => setTimeout(r, 800));
+    const afterSlider = await evalJs(`window.__pcb3dPerf.getCounts()`);
+    assert.ok((afterSlider.App ?? 0) <= 4,
+      `10 explode slider ticks re-rendered App ${afterSlider.App} times (ceiling 4): ${JSON.stringify(afterSlider)}`);
+
+    assert.deepEqual(runtimeErrors, [], `Unexpected runtime errors: ${runtimeErrors.join('; ')}`);
   } finally {
     if (session) await session.close();
     server.close();

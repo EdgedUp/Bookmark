@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useShallow } from 'zustand/shallow';
 import { BoardViewer } from '@boardui/react';
 import { recordRender } from './utils/renderPerf';
-import { LoadingProgressOverlay, ModelProgressOverlay, StoreShallowSlice, StoreSlice } from './components/AppStoreSlices';
+import { ConnectedGlobalOverlays, ConnectedTopToolbar, LoadingProgressOverlay, ModelProgressOverlay, StoreShallowSlice, StoreSlice } from './components/AppStoreSlices';
 import {
   OPTIONAL_ROLES,
   type BoardAppearanceOptions,
@@ -19,7 +19,6 @@ import { useBoardLighting } from './hooks/useBoardLighting';
 import { useBareBoardView } from './hooks/useBareBoardView';
 import { useBoardKeyboardShortcuts } from './hooks/useBoardKeyboardShortcuts';
 import { useCinematicTour } from './hooks/useCinematicTour';
-import { useCommandPaletteEntries } from './hooks/useCommandPaletteEntries';
 import { useExportActions } from './hooks/useExportActions';
 import { useGpuRecovery } from './hooks/useGpuRecovery';
 import { useHighlightControls } from './hooks/useHighlightControls';
@@ -63,7 +62,6 @@ import {
   emptyVerificationItinerary, type VerificationItinerary,
 } from './plugins/rework/verificationItinerary';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
-import { AppGlobalOverlays } from './components/AppGlobalOverlays';
 import { BoardMiniMapHud } from './components/BoardMiniMapHud';
 import {
   SHARED_OVERLAY_CAPTURE_EVENT,
@@ -79,7 +77,6 @@ import {
   PanelFallback,
 } from './components/HoverIsolatedViews';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
-import { TopToolbar } from './components/TopToolbar';
 import { ViewportDock } from './components/ViewportDock';
 import { ViewportOverlays } from './components/ViewportOverlays';
 import {
@@ -257,8 +254,9 @@ import {
   consumeCrossProbeHandoff,
   evaluateCrossProbeInbound,
   readCrossProbeInbound,
-  type CrossProbeOutboundInput,
 } from './utils/crossProbeHandoff';
+import { resolveCrossProbeTarget } from './utils/crossProbeOutbound';
+import { pickAppRootState } from './state/storeSlices';
 
 // Lazy-loaded secondary tabs, popovers, and modals to keep initial bundle lean.
 const StackupCrossSection = lazy(() =>
@@ -475,46 +473,17 @@ export default function App() {
 
   // Narrow App subscription: `hovered` remains excluded at compile time via Omit
   // (only HoverIsolatedViews reads it). High-frequency & domain-specific slices
-  // (DRC progress/report, load/model progress, toast, diff, layers, selection)
-  // are pushed into StoreSlice / connected wrappers so they never re-render App.
-  const state = useViewerStore(
-    useShallow((s) => {
-      const {
-        hovered,
-        drcRunning,
-        drcProgress,
-        drcReport,
-        drcActiveViolation,
-        progressText,
-        progressFraction,
-        modelStatus,
-        toastMessage,
-        diffRunning,
-        diffReport,
-        diffHighlight3d,
-        layers,
-        selection,
-        selectedComponentId,
-        ...rest
-      } = s;
-      void hovered;
-      void drcRunning;
-      void drcProgress;
-      void drcReport;
-      void drcActiveViolation;
-      void progressText;
-      void progressFraction;
-      void modelStatus;
-      void toastMessage;
-      void diffRunning;
-      void diffReport;
-      void diffHighlight3d;
-      void layers;
-      void selection;
-      void selectedComponentId;
-      return rest;
-    }),
-  );
+  // (DRC progress/report, load/model progress, toast, diff, layers, selection,
+  // appearance/explode/clipping sliders, highlights, annotations, measure
+  // points, assembly placement) are pushed into StoreSlice / connected
+  // wrappers so they never re-render App. Toggle-frequency booleans
+  // (measure/pin/assembly mode) use narrow selectors below.
+  const state = useViewerStore(useShallow(pickAppRootState));
+  const measureMode = useViewerStore((st) => st.measureMode);
+  const assemblySlice = useViewerStore(useShallow((st) => ({
+    assemblyMode: st.assemblyMode,
+    assemblyActiveGroupKey: st.assemblyActiveGroupKey,
+  })));
   const hasBoard = Boolean(state.boardName);
   useEffect(() => {
     if (!hasBoard) return;
@@ -997,42 +966,28 @@ export default function App() {
 
   // Cross-probe outbound target: active route chain wins, then
   // highlighted nets (multiple = route-chain), then selected refdes.
-  const crossProbeOutbound = useMemo<
-    { input: Omit<CrossProbeOutboundInput, 'source' | 'boardName'>; label: string } | null
-  >(() => {
-    const routeNames = [...new Set(
+  // The toolbar resolves its label in ConnectedTopToolbar's narrow
+  // slice; this callback resolves from fresh store state for the
+  // hover card and click handler, so neither subscribes App.
+  const crossProbeRouteNetNames = useMemo(
+    () => [...new Set(
       (routeOverlay?.routeLegs ?? [])
         .map((leg) => leg.netName)
         .filter((name): name is string => Boolean(name)),
-    )];
-    if (routeNames.length > 1) {
-      return {
-        input: { kind: 'route-chain', netName: routeNames[0], routeNetNames: routeNames },
-        label: `route (${routeNames.length} nets)`,
-      };
-    }
-    if (routeNames.length === 1) {
-      return { input: { kind: 'net', netName: routeNames[0] }, label: routeNames[0] };
-    }
-    const highlighted = state.highlightedNets.map((h) => h.netName).filter(Boolean);
-    if (highlighted.length > 1) {
-      return {
-        input: { kind: 'route-chain', netName: highlighted[0], routeNetNames: highlighted },
-        label: `route (${highlighted.length} nets)`,
-      };
-    }
-    if (highlighted.length === 1) {
-      return { input: { kind: 'net', netName: highlighted[0] }, label: highlighted[0] };
-    }
-    return null;
-  }, [routeOverlay, state.highlightedNets]);
+    )],
+    [routeOverlay],
+  );
   const resolveCrossProbeOutbound = useCallback((selId: string | null, sel: ElementInfo | null) => {
-    if (crossProbeOutbound) return crossProbeOutbound;
-    const selectedRow = selId ? state.bomRows.find((row) => row.id === selId) : undefined;
-    const refDes = selectedRow?.refDes
-      || (typeof sel?.properties?.refDes === 'string' ? sel.properties.refDes : null);
-    return refDes ? { input: { kind: 'refdes' as const, refDes }, label: refDes } : null;
-  }, [crossProbeOutbound, state.bomRows]);
+    const st = useViewerStore.getState();
+    return resolveCrossProbeTarget({
+      routeNetNames: crossProbeRouteNetNames,
+      highlightedNetNames: st.highlightedNets.map((h) => h.netName),
+      selectedComponentId: selId,
+      selectionRefDes:
+        typeof sel?.properties?.refDes === 'string' ? sel.properties.refDes : null,
+      bomRows: st.bomRows,
+    });
+  }, [crossProbeRouteNetNames]);
 
   // Synchronous policy check + storage write + same-tab navigation in
   // the click handler; redaction refuses with a toast, no navigation.
@@ -1248,7 +1203,7 @@ export default function App() {
   }, []);
 
   const snapIndex = useMemo(() => {
-    if (state.activeTab !== 'measure' && !state.measureMode) return null;
+    if (state.activeTab !== 'measure' && !measureMode) return null;
     if (!state.geometryIndex && !state.ipcGeometry) return null;
     const halfT = (state.boardThicknessMm ?? 1.6) / 2;
     return buildSnapIndex(
@@ -1259,7 +1214,7 @@ export default function App() {
       resolveLiveBox,
       [-halfT, halfT],
     );
-  }, [resolveLiveBox, state.activeTab, state.boardThicknessMm, state.bomRows, state.geometryIndex, state.ipcGeometry, state.measureMode, state.pins]);
+  }, [resolveLiveBox, state.activeTab, state.boardThicknessMm, state.bomRows, state.geometryIndex, state.ipcGeometry, measureMode, state.pins]);
 
   const {
     bareBoard,
@@ -1902,11 +1857,11 @@ export default function App() {
   // Click-anywhere point measure: raycast click to board plane (y=0).
   const clickDownRef = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
-    if (!state.measureMode) {
+    if (!measureMode) {
       clickPointRef.current = null;
       setMeasureOverlay(null);
     }
-  }, [state.measureMode]);
+  }, [measureMode]);
   useEffect(() => {
     const raycastBoardPlaneMm = (clientX: number, clientY: number): [number, number] | null => {
       const viewer = viewerRef.current;
@@ -2088,12 +2043,12 @@ export default function App() {
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer || !viewer.loaded) return;
-    if (!state.assemblyMode || !state.assemblyActiveGroupKey) {
+    if (!assemblySlice.assemblyMode || !assemblySlice.assemblyActiveGroupKey) {
       viewer.setPulseHighlight(null);
       return;
     }
     const groups = buildAssemblyGroups(state.bomRows, state.pins);
-    const active = groups.find((g) => g.key === state.assemblyActiveGroupKey);
+    const active = groups.find((g) => g.key === assemblySlice.assemblyActiveGroupKey);
     if (!active) {
       viewer.setPulseHighlight(null);
       return;
@@ -2106,7 +2061,7 @@ export default function App() {
         // board may have unloaded
       }
     };
-  }, [state.assemblyActiveGroupKey, state.assemblyMode, state.bomRows, state.pins]);
+  }, [assemblySlice.assemblyActiveGroupKey, assemblySlice.assemblyMode, state.bomRows, state.pins]);
 
   const { handleExport, handleShareView } = useExportActions({
     viewerRef,
@@ -2197,7 +2152,7 @@ export default function App() {
   const modeChips = useMemo(() => buildModeChips({
     xray: state.xray,
     bareBoard,
-    measureMode: state.measureMode,
+    measureMode: measureMode,
     peekLayer: planePeek.activeKey
       ? planePeek.activeKey.split('|')[0] || 'plane'
       : null,
@@ -2206,7 +2161,7 @@ export default function App() {
     dnpCount: reworkDnpIds.size,
     jumperSyncOn: reworkJumperSyncOn,
     jumperCount: virtualJumpers.length,
-  }), [state.xray, bareBoard, state.measureMode, planePeek.activeKey,
+  }), [state.xray, bareBoard, measureMode, planePeek.activeKey,
     effectiveRemovedIds.size, reworkDnpSyncOn, reworkDnpIds.size,
     reworkJumperSyncOn, virtualJumpers.length]);
   const handleModeChipDismiss = useCallback((id: ModeChipId) => {
@@ -2308,14 +2263,13 @@ export default function App() {
     [whatIfEntries, accessoryCommandEntries],
   );
 
-  // Unified Ctrl+K commands index (built lazily only while palette is open).
-  const commandEntries = useCommandPaletteEntries({
-    open: state.commandPaletteOpen,
+  // Unified Ctrl+K commands index: built inside ConnectedGlobalOverlays
+  // (lazily while open, layers subscribed there so labels stay live).
+  const paletteOptions = {
     viewerRef,
     bomRows: state.bomRows,
     nets: state.nets,
     pins: state.pins,
-    layers: state.commandPaletteOpen ? useViewerStore.getState().layers : [],
     packageSpecById,
     polarityOverridesRef,
     clearAllHighlights: clearAllHighlightsAndPeek,
@@ -2329,7 +2283,7 @@ export default function App() {
     toggleLayer,
     showToast,
     whatIfEntries: combinedPaletteEntries,
-  });
+  };
 
   const handleToggleAppearance = useCallback(() => {
     const s = useViewerStore.getState();
@@ -2437,7 +2391,7 @@ export default function App() {
         if (file) void handleOpenOrDropFile(file);
       }}
     >
-      <TopToolbar
+      <ConnectedTopToolbar
         boardName={state.boardName}
         sampleId={state.sampleId}
         loading={state.loading}
@@ -2470,10 +2424,9 @@ export default function App() {
         redactionEnabled={state.redactionEnabled}
         redactionClassification={state.redactionClassification}
         onSetRedactionPolicy={state.setRedactionPolicy}
-        crossProbeLabel={crossProbeOutbound
-          ? (state.redactionEnabled ? '' : crossProbeOutbound.label)
-          : null}
-        onOpenCrossProbe={crossProbeOutbound ? handleOpenInEcadCrossProbe : undefined}
+        routeNetNames={crossProbeRouteNetNames}
+        bomRows={state.bomRows}
+        onOpenCrossProbe={handleOpenInEcadCrossProbe}
         onLoadWhatIfScenario={requestLoadScenario}
         toastHistory={toastHistory}
         onToastHistoryOpen={() => setToastHistory((prev) => markToastHistoryRead(prev))}
@@ -2531,24 +2484,33 @@ export default function App() {
               onError={handleViewerError}
               style={{ width: '100%', height: '100%' }}
             >
-              <StoreShallowSlice selector={(s) => ({ drcReport: s.drcReport, drcActiveViolation: s.drcActiveViolation })}>
-                {({ drcReport, drcActiveViolation }) => (
+              <StoreShallowSlice selector={(s) => ({
+                  drcReport: s.drcReport,
+                  drcActiveViolation: s.drcActiveViolation,
+                  annotations: s.annotations,
+                  showAnnotationWidgets: s.showAnnotationWidgets,
+                  measureStartId: s.measureStartId,
+                  measureEndId: s.measureEndId,
+                  activeMeasurement: s.activeMeasurement,
+                  measureUnit: s.measureUnit,
+                })}>
+                {({ drcReport, drcActiveViolation, annotations, showAnnotationWidgets, measureStartId, measureEndId, activeMeasurement, measureUnit }) => (
               <ViewportOverlays
-                annotations={state.annotations}
-                showAnnotationWidgets={state.showAnnotationWidgets}
+                annotations={annotations}
+                showAnnotationWidgets={showAnnotationWidgets}
                 onFocusAnnotation={(id) => selectAndFocus(id, true)}
                 onToggleAnnotationStatus={(id) =>
                   handleUpdateAnnotations(
-                    state.annotations.map((a) =>
+                    annotations.map((a) =>
                       a.id === id ? { ...a, status: a.status === 'resolved' ? 'open' : 'resolved' } : a,
                     ),
                   )
                 }
-                onDeleteAnnotation={(id) => handleUpdateAnnotations(state.annotations.filter((a) => a.id !== id))}
-                measureStartId={state.measureStartId}
-                measureEndId={state.measureEndId}
-                activeMeasurement={state.activeMeasurement}
-                measureUnit={state.measureUnit}
+                onDeleteAnnotation={(id) => handleUpdateAnnotations(annotations.filter((a) => a.id !== id))}
+                measureStartId={measureStartId}
+                measureEndId={measureEndId}
+                activeMeasurement={activeMeasurement}
+                measureUnit={measureUnit}
                 drcViolations={drcReport?.violations ?? []}
                 showDrcPins={!drcPinsHidden && Boolean(drcReport && drcReport.violations.length > 0) && (state.activeTab === 'drc' || drcActiveViolation !== null)}
                 activeDrcViolationId={drcActiveViolation?.id ?? null}
@@ -2965,7 +2927,7 @@ export default function App() {
                       kind: 'pcb3d-user-edits', version: 1, exportedAt: new Date().toISOString(),
                       boardName: state.boardName, boardSha256: state.boardSha256,
                       vaultBundle: JSON.parse(serializeVaultBundle(vaultSnapshotRef.current)),
-                      annotations: state.annotations,
+                      annotations: useViewerStore.getState().annotations,
                     };
                     downloadTextFile(JSON.stringify(payload, null, 2), 'pcb3d-user-edits.json', 'application/json');
                     showToast('User edits exported (model mappings + annotations). Share the file for others to load.');
@@ -3410,17 +3372,22 @@ export default function App() {
                 hasDrcVisual: Boolean(s.drcActiveViolation || (!drcPinsHidden && s.drcReport && s.activeTab === 'drc')),
                 diffHighlight3d: s.diffHighlight3d,
                 hasHiddenLayer: s.layers.some((l) => !(l.role && OPTIONAL_ROLES.has(l.role)) && !l.visible),
+                pinMode: s.pinMode,
+                highlightedCount: s.highlightedNets.length,
+                explodeActive: s.explodeFactor > 0.001,
+                hasClipping: Boolean(s.clippingPlane),
+                hasMeasurePoints: Boolean(s.measureStartId || s.measureEndId),
               })}>
-                {({ hasSelection, hasDrcVisual, diffHighlight3d, hasHiddenLayer }) => (
+                {({ hasSelection, hasDrcVisual, diffHighlight3d, hasHiddenLayer, pinMode, highlightedCount, explodeActive, hasClipping, hasMeasurePoints }) => (
               <ViewportDock
                 xray={state.xray}
                 bareBoard={bareBoard}
                 appearanceOpen={state.appearanceOpen}
                 sectionOpen={state.sectionOpen}
-                measureMode={state.measureMode}
-                pinMode={state.pinMode}
+                measureMode={measureMode}
+                pinMode={pinMode}
                 activeVisualCount={
-                  state.highlightedNets.length +
+                  highlightedCount +
                   planePeekVisualCount(planePeek.activeKey) +
                   (hasSelection ? 1 : 0) +
                   (hasDrcVisual ? 1 : 0) +
@@ -3428,10 +3395,10 @@ export default function App() {
                   (diffHighlight3d ? 1 : 0) +
                   (state.xray ? 1 : 0) +
                   (bareBoard ? 1 : 0) +
-                  (state.explodeFactor > 0.001 ? 1 : 0) +
-                  (state.clippingPlane ? 1 : 0) +
-                  (state.measureMode || state.measureStartId || state.measureEndId || measureOverlay ? 1 : 0) +
-                  (state.pinMode ? 1 : 0) +
+                  (explodeActive ? 1 : 0) +
+                  (hasClipping ? 1 : 0) +
+                  (measureMode || hasMeasurePoints || measureOverlay ? 1 : 0) +
+                  (pinMode ? 1 : 0) +
                   (hasHiddenLayer ? 1 : 0)
                 }
                 onClearVisuals={() => {
@@ -3513,7 +3480,7 @@ export default function App() {
                 onToggleAppearance={handleToggleAppearance}
                 onToggleSection={handleToggleSection}
                 onToggleMeasureMode={() => {
-                  const next = !state.measureMode;
+                  const next = !measureMode;
                   state.setMeasureMode(next);
                   if (next) state.setActiveTab('measure');
                 }}
@@ -3543,7 +3510,7 @@ export default function App() {
                 }}
                 onDepopUndo={() => virtualDepop.controls.undo()}
                 onTogglePinMode={() => {
-                  const next = !state.pinMode;
+                  const next = !useViewerStore.getState().pinMode;
                   state.setPinMode(next);
                   if (next) state.setActiveTab('annotations');
                 }}
@@ -3556,11 +3523,13 @@ export default function App() {
           {/* Finish & Realism popover */}
           {state.appearanceOpen && (
             <Suspense fallback={null}>
+              <StoreShallowSlice selector={(s) => ({ appearance: s.appearance, explodeFactor: s.explodeFactor })}>
+                {({ appearance, explodeFactor }) => (
               <AppearancePanel
                 open={state.appearanceOpen}
-                appearance={state.appearance}
+                appearance={appearance}
                 lighting={lighting}
-                explodeFactor={state.explodeFactor}
+                explodeFactor={explodeFactor}
                 silkscreenLabelsVisible={state.silkscreenLabelsVisible}
                 onChangeAppearance={handleChangeAppearance}
                 onChangeLighting={handleChangeLighting}
@@ -3569,20 +3538,28 @@ export default function App() {
                 onReset={handleResetAppearance}
                 onClose={() => state.setAppearanceOpen(false)}
               />
+                )}
+              </StoreShallowSlice>
             </Suspense>
           )}
 
           {/* Section & Explode popover */}
           {state.sectionOpen && (
             <Suspense fallback={null}>
-              <StoreShallowSlice selector={(s) => ({ selection: s.selection, drcActiveViolation: s.drcActiveViolation })}>
-                {({ selection, drcActiveViolation }) => (
+              <StoreShallowSlice selector={(s) => ({
+                  selection: s.selection,
+                  drcActiveViolation: s.drcActiveViolation,
+                  explodeFactor: s.explodeFactor,
+                  explodeAnimated: s.explodeAnimated,
+                  clippingPlane: s.clippingPlane,
+                })}>
+                {({ selection, drcActiveViolation, explodeFactor, explodeAnimated, clippingPlane }) => (
               <SectionPanel
                 open={state.sectionOpen}
-                explodeFactor={state.explodeFactor}
-                explodeAnimated={state.explodeAnimated}
+                explodeFactor={explodeFactor}
+                explodeAnimated={explodeAnimated}
                 explodeOffsets={viewerRef.current?.loaded ? viewerRef.current.getExplodeOffsets() : []}
-                clippingPlane={state.clippingPlane}
+                clippingPlane={clippingPlane}
                 boardBounds={
                   viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
                 }
@@ -3763,8 +3740,12 @@ export default function App() {
 
           {(copperPathOverlay || routeOverlay) && (
             <Suspense fallback={null}>
-              <StoreSlice selector={(s) => s.layers}>
-                {(layers) => (
+              <StoreShallowSlice selector={(s) => ({
+                layers: s.layers,
+                pickDisabled: s.measureMode || s.pinMode,
+                explodeActive: s.explodeFactor > 0.001,
+              })}>
+                {({ layers, pickDisabled, explodeActive }) => (
               <CopperPathOverlay
                 key={`${state.session.id}:${overlaySlot?.kind ?? ''}`}
                 visible={hasBoard}
@@ -3784,12 +3765,12 @@ export default function App() {
                 }}
                 getViewerHost={() => (viewerRef.current?.loaded ? viewerRef.current : null)}
                 onPick={handleOverlayPick}
-                pickDisabled={state.measureMode || state.pinMode}
-                explodeActive={state.explodeFactor > 0.001}
+                pickDisabled={pickDisabled}
+                explodeActive={explodeActive}
                 onRegisterPickAttempt={registerOverlayPickAttempt}
               />
                 )}
-              </StoreSlice>
+              </StoreShallowSlice>
             </Suspense>
           )}
           </SharedOverlayHost>
@@ -3858,8 +3839,6 @@ export default function App() {
         </section>
 
         {/* Right 5-Workspace Activity Rail & Contextual Inspector Drawer */}
-        <StoreShallowSlice selector={(s) => ({ drcErrors: s.drcReport?.errorCount ?? 0, drcWarnings: s.drcReport?.warningCount ?? 0 })}>
-          {({ drcErrors, drcWarnings }) => (
         <WorkspaceInspector
           key={state.session.id}
           activeTab={state.activeTab}
@@ -3868,10 +3847,6 @@ export default function App() {
           onSelectTab={(tab) => state.setActiveTab(tab)}
           onToggleSidebar={(open) => state.setSidebarOpen(open ?? !state.sidebarOpen)}
           badges={{
-            drcErrors,
-            drcWarnings,
-            highlightedNets: state.highlightedNets.length,
-            openPins: state.annotations.filter((a) => a.status === 'open').length,
             exploreRemovals: effectiveRemovedIds.size,
             reworkMods: reworkMods.length,
             reworkDnpSyncOn,
@@ -3943,14 +3918,18 @@ export default function App() {
                 )}
 
                 {state.activeTab === 'nets' && (
+                  <StoreSlice selector={(s) => s.highlightedNets}>
+                    {(highlightedNets) => (
                   <MultiNetPanel
                     nets={state.nets}
-                    highlightedNets={state.highlightedNets}
+                    highlightedNets={highlightedNets}
                     onHighlightNet={highlightNet}
                     onRemoveHighlight={removeNetHighlight}
                     onClearAllHighlights={clearAllHighlightsAndPeek}
                     onFocusNet={focusElement}
                   />
+                    )}
+                  </StoreSlice>
                 )}
 
                 {state.activeTab === 'layers' && (
@@ -4025,25 +4004,32 @@ export default function App() {
                 )}
 
                 {state.activeTab === 'assembly' && (
+                  <StoreShallowSlice selector={(s) => ({
+                    assemblyMode: s.assemblyMode,
+                    assemblyDimNonActive: s.assemblyDimNonActive,
+                    assemblyActiveGroupKey: s.assemblyActiveGroupKey,
+                    assemblyPlaced: s.assemblyPlaced,
+                  })}>
+                    {({ assemblyMode, assemblyDimNonActive, assemblyActiveGroupKey, assemblyPlaced }) => (
                   <AssemblyGuidePanel
                     boardName={state.boardName}
                     bomRows={state.bomRows}
                     pins={state.pins}
-                    assemblyMode={state.assemblyMode}
-                    dimNonActive={state.assemblyDimNonActive}
-                    activeGroupKey={state.assemblyActiveGroupKey}
-                    placedMap={state.assemblyPlaced}
+                    assemblyMode={assemblyMode}
+                    dimNonActive={assemblyDimNonActive}
+                    activeGroupKey={assemblyActiveGroupKey}
+                    placedMap={assemblyPlaced}
                     onToggleAssemblyMode={(on) => {
                       state.setAssemblyMode(on);
-                      if (!on && state.assemblyDimNonActive) {
+                      if (!on && useViewerStore.getState().assemblyDimNonActive) {
                         viewerRef.current?.setXray(state.xray);
-                      } else if (on && state.assemblyDimNonActive) {
+                      } else if (on && useViewerStore.getState().assemblyDimNonActive) {
                         viewerRef.current?.setXray(true);
                       }
                     }}
                     onToggleDimNonActive={(on) => {
                       state.setAssemblyDimNonActive(on);
-                      if (state.assemblyMode) {
+                      if (useViewerStore.getState().assemblyMode) {
                         viewerRef.current?.setXray(on ? true : state.xray);
                       }
                     }}
@@ -4055,53 +4041,68 @@ export default function App() {
                     onFocusComponent={(id) => selectAndFocus(id, true)}
                     onToast={showToast}
                   />
+                    )}
+                  </StoreShallowSlice>
                 )}
 
                 {state.activeTab === 'annotations' && (
-                  <StoreSlice selector={(s) => s.selection}>
-                    {(selection) => (
+                  <StoreShallowSlice selector={(s) => ({
+                    selection: s.selection,
+                    annotations: s.annotations,
+                    pinMode: s.pinMode,
+                    showAnnotationWidgets: s.showAnnotationWidgets,
+                  })}>
+                    {({ selection, annotations, pinMode, showAnnotationWidgets }) => (
                   <AnnotationsPanel
                     boardName={state.boardName}
                     boardSha256={state.boardSha256}
                     selection={selection}
-                    annotations={state.annotations}
-                    pinMode={state.pinMode}
-                    showWidgets={state.showAnnotationWidgets}
-                    onTogglePinMode={() => state.setPinMode(!state.pinMode)}
-                    onToggleShowWidgets={() => state.setShowAnnotationWidgets(!state.showAnnotationWidgets)}
-                    onAddAnnotation={(ann) => handleUpdateAnnotations([ann, ...state.annotations])}
+                    annotations={annotations}
+                    pinMode={pinMode}
+                    showWidgets={showAnnotationWidgets}
+                    onTogglePinMode={() => state.setPinMode(!useViewerStore.getState().pinMode)}
+                    onToggleShowWidgets={() => state.setShowAnnotationWidgets(!useViewerStore.getState().showAnnotationWidgets)}
+                    onAddAnnotation={(ann) => handleUpdateAnnotations([ann, ...useViewerStore.getState().annotations])}
                     onUpdateAnnotations={handleUpdateAnnotations}
                     onFocusTarget={(id) => selectAndFocus(id, true)}
                     onToast={showToast}
                   />
                     )}
-                  </StoreSlice>
+                  </StoreShallowSlice>
                 )}
 
                 {state.activeTab === 'measure' && (
-                  <StoreSlice selector={(s) => s.selection?.id ?? null}>
-                    {(selectedId) => (
+                  <StoreShallowSlice selector={(s) => ({
+                    selectedId: s.selection?.id ?? null,
+                    measureUnit: s.measureUnit,
+                    measureSnapFilter: s.measureSnapFilter,
+                    measureStartId: s.measureStartId,
+                    measureEndId: s.measureEndId,
+                    activeMeasurement: s.activeMeasurement,
+                    savedMeasurements: s.savedMeasurements,
+                  })}>
+                    {({ selectedId, measureUnit, measureSnapFilter, measureStartId, measureEndId, activeMeasurement, savedMeasurements }) => (
                   <MeasurePanelWithHover
                     boardName={state.boardName}
-                    measureMode={state.measureMode}
-                    unit={state.measureUnit}
-                    snapFilter={state.measureSnapFilter}
+                    measureMode={measureMode}
+                    unit={measureUnit}
+                    snapFilter={measureSnapFilter}
                     snapIndex={snapIndex}
                     geometryIndex={state.geometryIndex}
                     pins={state.pins}
                     nets={state.nets}
-                    startId={state.measureStartId}
-                    endId={state.measureEndId}
+                    startId={measureStartId}
+                    endId={measureEndId}
                     selectedId={selectedId}
-                    activeMeasurement={state.activeMeasurement}
-                    savedMeasurements={state.savedMeasurements}
+                    activeMeasurement={activeMeasurement}
+                    savedMeasurements={savedMeasurements}
                     resolveBox={resolveLiveBox}
-                    onToggleMode={() => state.setMeasureMode(!state.measureMode)}
+                    onToggleMode={() => state.setMeasureMode(!measureMode)}
                     onChangeUnit={(u) => state.setMeasureUnit(u)}
                     onChangeSnapFilter={(f) => state.setMeasureSnapFilter(f)}
                     onSetPointA={(id) => state.setMeasurePoints(id, null, null)}
                     onSetPointB={(id) => {
-                      const start = state.measureStartId;
+                      const start = useViewerStore.getState().measureStartId;
                       if (start) measurePairWithIds(start, id);
                       else state.setMeasurePoints(id, null, null);
                     }}
@@ -4122,7 +4123,7 @@ export default function App() {
                     onToast={showToast}
                   />
                     )}
-                  </StoreSlice>
+                  </StoreShallowSlice>
                 )}
 
                 {state.activeTab === 'models' && (
@@ -4461,8 +4462,8 @@ export default function App() {
                         anchor: 'top' as const,
                         createdAt: new Date().toISOString(),
                       };
-                      handleUpdateAnnotations([ann, ...state.annotations]);
-                      if (!state.showAnnotationWidgets) state.setShowAnnotationWidgets(true);
+                      handleUpdateAnnotations([ann, ...useViewerStore.getState().annotations]);
+                      if (!useViewerStore.getState().showAnnotationWidgets) state.setShowAnnotationWidgets(true);
                       selectAndFocus(targetId, true);
                       showToast(`Pinned 3D annotation for DRC ${v.rule}.`);
                     }}
@@ -4543,8 +4544,11 @@ export default function App() {
                 )}
 
                 {state.activeTab === 'connectivity' && (
-                  <StoreSlice selector={(s) => s.selection?.id ?? null}>
-                    {(selectionId) => (
+                  <StoreShallowSlice selector={(s) => ({
+                    selectionId: s.selection?.id ?? null,
+                    highlightedNets: s.highlightedNets,
+                  })}>
+                    {({ selectionId, highlightedNets }) => (
                   <ConnectivityPanel
                     boardName={state.boardName}
                     boardKey={state.boardSha256}
@@ -4554,7 +4558,7 @@ export default function App() {
                     ipcGeometry={state.ipcGeometry}
                     ipcStackup={state.ipcStackup}
                     rawXml={state.rawOriginalXmlText}
-                    highlightedNets={state.highlightedNets}
+                    highlightedNets={highlightedNets}
                     selectionId={selectionId}
                     focusNetName={connectivityFocus?.netName ?? null}
                     focusRequestToken={connectivityFocus?.token}
@@ -4643,7 +4647,7 @@ export default function App() {
                     onToast={showToast}
                   />
                     )}
-                  </StoreSlice>
+                  </StoreShallowSlice>
                 )}
 
                 {state.activeTab === 'review' && (
@@ -4948,32 +4952,25 @@ export default function App() {
                 )}
               </Suspense>
         </WorkspaceInspector>
-          )}
-        </StoreShallowSlice>
       </main>
 
-      <StoreSlice selector={(s) => s.toastMessage}>
-        {(toastMessage) => (
-      <AppGlobalOverlays
+      <ConnectedGlobalOverlays
+        paletteOptions={paletteOptions}
         warningsPanelOpen={state.warningsPanelOpen}
         onCloseWarningsPanel={() => state.setWarningsPanelOpen(false)}
         conversionDiagnostics={state.conversionDiagnostics}
         rawXmlText={state.rawXmlText}
         commandPaletteOpen={state.commandPaletteOpen}
-        commandEntries={commandEntries}
         onDispatchSuperCommand={dispatchSuperCommand}
         onCloseCommandPalette={() => state.setCommandPaletteOpen(false)}
         aboutOpen={state.aboutOpen}
         onCloseAbout={() => state.setAboutOpen(false)}
         vaultExportConfirm={vaultExportConfirm}
         onClearVaultExportConfirm={() => setVaultExportConfirm(null)}
-        toastMessage={toastMessage}
         toasts={toasts}
         onDismissToast={dismissToastById}
         onToast={showToast}
       />
-        )}
-      </StoreSlice>
     </div>
   );
 }

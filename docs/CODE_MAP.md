@@ -399,16 +399,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4980 lines)
-- L330:App
+### pcb-3d-studio/src/App.tsx (4977 lines)
+- L328:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
 - L62:AppearancePanel
 ### pcb-3d-studio/src/components/AppGlobalOverlays.tsx (236 lines)
 - L51:AppGlobalOverlays
-### pcb-3d-studio/src/components/AppStoreSlices.tsx (114 lines)
-- L14:StoreSlice, L25:StoreShallowSlice, L40:LoadingProgressOverlay, L71:ModelProgressOverlay
+### pcb-3d-studio/src/components/AppStoreSlices.tsx (184 lines)
+- L24:StoreSlice, L35:StoreShallowSlice, L50:LoadingProgressOverlay, L77:ModelProgressOverlay, L126:ConnectedTopToolbar, L163:ConnectedGlobalOverlays
 ### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (432 lines)
 - L24:selectTopFootprints, L129:BoardMiniMapHud
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
@@ -447,7 +447,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L47:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
-### pcb-3d-studio/src/components/WorkspaceInspector.tsx (772 lines)
+### pcb-3d-studio/src/components/WorkspaceInspector.tsx (788 lines)
 - L127:WorkspaceInspector
 ### pcb-3d-studio/src/config/workspaces.ts (250 lines)
 - L24:WORKSPACES, L231:ALL_WORKSPACE_TOOLS, L243:getWorkspaceForTab, L247:getToolMeta
@@ -982,10 +982,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:buildStackupModel
 ### pcb-3d-studio/src/state/hoverCoalesce.ts (142 lines)
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
-### pcb-3d-studio/src/state/storeSlices.ts (126 lines)
-- L12:useAppStoreSelector, L16:useAppStoreShallow, L20:useSelectionState, L27:useHasSelection, L31:useLayerState, L35:useHasHiddenRequiredLayer, L41:useDrcState
-- L50:useDiffState, L58:useLoadProgressState, L66:useModelStatusState, L70:useToastMessage, L74:useAppearanceSlice, L83:useExplodeActive, L87:useHasClippingPlane
-- L91:useMeasureState, L103:useAnnotationState, L111:useAssemblyState, L120:useRedactionState
+### pcb-3d-studio/src/state/storeSlices.ts (132 lines)
+- L14:useAppStoreSelector, L18:useAppStoreShallow, L23:useSelectionState, L37:useLayerState, L42:useLoadProgressState, L58:pickAppRootState
 ### pcb-3d-studio/src/state/viewerStore.ts (845 lines)
 - L39:asBoardKey, L46:computeSha256Hex, L325:DEFAULT_APPEARANCE, L336:drawerOpenOnLoad, L403:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
@@ -1002,6 +1000,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L39:CROSS_PROBE_STORAGE_KEY, L40:CROSS_PROBE_TTL_MS, L41:CROSS_PROBE_MAX_HASH_PAYLOAD, L42:CROSS_PROBE_MAX_ROUTE_NETS, L88:normalizeBoardStem, L137:boardHashForName, L143:preferredCrossProbeBoardName
 - L154:crossProbeIdentityKey, L170:createCrossProbeAttemptGate, L183:boardHashesForNames, L204:capRouteNetNames, L291:encodeCrossProbeHash, L312:decodeCrossProbeHash, L362:stripCrossProbeFromHash
 - L440:clearCrossProbeHandoff, L467:buildCrossProbeNavigation, L541:readCrossProbeInbound, L604:consumeCrossProbeHandoff, L640:evaluateCrossProbeInbound
+### pcb-3d-studio/src/utils/crossProbeOutbound.ts (47 lines)
+- L14:resolveCrossProbeTarget
 ### pcb-3d-studio/src/utils/devicePixelRatio.ts (15 lines)
 - L12:getDevicePixelRatio
 ### pcb-3d-studio/src/utils/drawerWidth.ts (71 lines)
@@ -1026,9 +1026,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
 - L30:createManagedWorker
-### pcb-3d-studio/src/utils/renderPerf.ts (112 lines)
-- L31:isRenderPerfEnabled, L44:recordRender, L49:recordCommit, L57:resetRenderPerf, L61:getRenderPerfCounts, L67:getRenderPerfSummary, L74:setRenderPerfEnabledForTest
-- L108:PerfProfiler
+### pcb-3d-studio/src/utils/renderPerf.ts (140 lines)
+- L26:RENDER_PERF_ENABLED, L51:isRenderPerfEnabled, L79:recordRender, L82:recordCommit, L85:resetRenderPerf, L89:getRenderPerfCounts, L95:getRenderPerfSummary
+- L102:setRenderPerfEnabledForTest, L136:PerfProfiler
 ### pcb-3d-studio/src/utils/safeStorage.ts (36 lines)
 - L13:safeStorageSet
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
@@ -1183,11 +1183,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
 ### tests/pcb-3d-accessories-e2e.test.js (174 lines, 1 cases)
 - L18: Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reopen …
-### tests/pcb-3d-e2e.test.js (1560 lines, 4 cases)
+### tests/pcb-3d-e2e.test.js (1643 lines, 5 cases)
 - L14: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 - L1515: Headless Chrome E2E: GPU context loss & restore (E2E-flag build, backend=webg…
 - L1522: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
 - L1533: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
+- L1568: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
 ### tests/pcb-3d-ui-smoke-e2e.test.js (346 lines, 2 cases)
 - L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
 - L280: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
@@ -1366,12 +1367,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L8: annotationSchema
 - L9: round-trips a valid annotation bundle JSON
 - L35: rejects malformed payloads and skips invalid entries
-### pcb-3d-studio/src/__tests__/appRenderIsolation.test.ts (263 lines, 5 cases)
-- L99: App store subscription isolation (Prompt 3)
-- L100: excludes hovered from AppSafeState at compile time
-- L108: keeps all 15 high-frequency/isolated fields excluded from App.tsx root useSha…
-- L122: reduces App re-renders by >= 60% (ceiling 0) across isolated store scenarios
-- L241: tracks renders and commit durations cleanly in renderPerf when enabled
+### pcb-3d-studio/src/__tests__/appRenderIsolation.test.ts (316 lines, 8 cases)
+- L85: App store subscription isolation
+- L86: excludes hovered from AppSafeState at compile time
+- L94: App.tsx subscribes with the production pickAppRootState selector
+- L106: isolated store writes never notify the App root selector
+- L235: cross-probe target: selection-only resolves to refdes (toolbar regression)
+- L268: renderPerf is dev/E2E-gated with cached query parsing
+- L279: storeSlices exports only hooks with production consumers
+- L294: tracks renders and commit durations cleanly in renderPerf when enabled
 ### pcb-3d-studio/src/__tests__/arcSegment.test.ts (110 lines, 7 cases)
 - L25: core/geometry/arcSegment
 - L26: passes non-arc segments through unchanged

@@ -4,7 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { shallow } from 'zustand/shallow';
 import type { ElementInfo } from '@boardui/viewer';
 import { useViewerStore, type PcbViewerState } from '../state/viewerStore';
-import type { AppSafeState } from '../state/storeSlices';
+import {
+  pickAppRootState,
+  type AppSafeState,
+} from '../state/storeSlices';
+import { resolveCrossProbeTarget } from '../utils/crossProbeOutbound';
 import {
   getRenderPerfCounts,
   getRenderPerfSummary,
@@ -14,64 +18,21 @@ import {
   setRenderPerfEnabledForTest,
 } from '../utils/renderPerf';
 
-const ISOLATED_FIELDS = [
-  'hovered',
-  'drcRunning',
-  'drcProgress',
-  'drcReport',
-  'drcActiveViolation',
-  'progressText',
-  'progressFraction',
-  'modelStatus',
-  'toastMessage',
-  'diffRunning',
-  'diffReport',
-  'diffHighlight3d',
-  'layers',
-  'selection',
-  'selectedComponentId',
-] as const;
+/**
+ * Selector-notification isolation checks. These count how often the
+ * production App root selector (pickAppRootState, the exact function
+ * App subscribes with) produces a shallow-different result — i.e. how
+ * often App would re-render from store writes alone. They do NOT
+ * render App and do not prove an end-to-end render reduction; that is
+ * covered by the browser render-count E2E in tests/pcb-3d-e2e.test.js
+ * (debug build, ?perf=1, real UI actions).
+ */
+
+const APP_ISOLATED_FIELDS = ['hovered', 'drcRunning', 'drcProgress', 'drcReport', 'drcActiveViolation', 'progressText', 'progressFraction', 'modelStatus', 'toastMessage', 'diffRunning', 'diffReport', 'diffHighlight3d', 'layers', 'selection', 'selectedComponentId', 'appearance', 'explodeFactor', 'explodeAnimated', 'clippingPlane', 'highlightedNets', 'annotations', 'pinMode', 'showAnnotationWidgets', 'measureMode', 'measureUnit', 'measureSnapFilter', 'measureStartId', 'measureEndId', 'activeMeasurement', 'savedMeasurements', 'assemblyMode', 'assemblyDimNonActive', 'assemblyActiveGroupKey', 'assemblyPlaced'] as const;
 
 function pickBlanketState(s: PcbViewerState): Omit<PcbViewerState, 'hovered'> {
   const { hovered, ...rest } = s;
   void hovered;
-  return rest;
-}
-
-function pickAppState(s: PcbViewerState) {
-  const {
-    hovered,
-    drcRunning,
-    drcProgress,
-    drcReport,
-    drcActiveViolation,
-    progressText,
-    progressFraction,
-    modelStatus,
-    toastMessage,
-    diffRunning,
-    diffReport,
-    diffHighlight3d,
-    layers,
-    selection,
-    selectedComponentId,
-    ...rest
-  } = s;
-  void hovered;
-  void drcRunning;
-  void drcProgress;
-  void drcReport;
-  void drcActiveViolation;
-  void progressText;
-  void progressFraction;
-  void modelStatus;
-  void toastMessage;
-  void diffRunning;
-  void diffReport;
-  void diffHighlight3d;
-  void layers;
-  void selection;
-  void selectedComponentId;
   return rest;
 }
 
@@ -96,7 +57,32 @@ function countSelectorNotifications<T>(
   return renders;
 }
 
-describe('App store subscription isolation (Prompt 3)', () => {
+function resetTransientState(): void {
+  useViewerStore.setState({
+    selection: null,
+    selectedComponentId: null,
+    layers: [],
+    drcRunning: false,
+    drcProgress: null,
+    modelStatus: null,
+    loading: false,
+    progressText: '',
+    progressFraction: 0,
+    toastMessage: null,
+    hovered: null,
+    explodeFactor: 0,
+    clippingPlane: null,
+    highlightedNets: [],
+    annotations: [],
+    measureStartId: null,
+    measureEndId: null,
+    activeMeasurement: null,
+    savedMeasurements: [],
+    assemblyPlaced: {},
+  });
+}
+
+describe('App store subscription isolation', () => {
   it('excludes hovered from AppSafeState at compile time', () => {
     const check = (s: AppSafeState) => {
       // @ts-expect-error hovered must never leak into App-level selectors
@@ -105,27 +91,24 @@ describe('App store subscription isolation (Prompt 3)', () => {
     expect(typeof check).toBe('function');
   });
 
-  it('keeps all 15 high-frequency/isolated fields excluded from App.tsx root useShallow', () => {
+  it('App.tsx subscribes with the production pickAppRootState selector', () => {
     const appPath = path.resolve(__dirname, '../App.tsx');
     const src = fs.readFileSync(appPath, 'utf8');
-    const subStart = src.indexOf('const state = useViewerStore(');
-    expect(subStart).toBeGreaterThan(-1);
-    const subBlock = src.slice(subStart, subStart + 900);
-    for (const field of ISOLATED_FIELDS) {
-      expect(subBlock, `App.tsx root subscription must exclude ${field}`).toMatch(
-        new RegExp(`\\b${field}\\b`),
+    expect(src).toContain('useViewerStore(useShallow(pickAppRootState))');
+    // No state.<isolated> reads remain in App (setters are fine).
+    for (const field of APP_ISOLATED_FIELDS) {
+      expect(src, `App.tsx must not read state.${field}`).not.toMatch(
+        new RegExp(`state\\.${field}\\b`),
       );
-      expect(subBlock, `App.tsx must void-discard ${field}`).toContain(`void ${field};`);
     }
   });
 
-  it('reduces App re-renders by >= 60% (ceiling 0) across isolated store scenarios', () => {
+  it('isolated store writes never notify the App root selector', () => {
     const store = useViewerStore.getState();
 
-    const scenarios: Array<{ name: string; ceiling: number; run: () => void }> = [
+    const scenarios: Array<{ name: string; run: () => void }> = [
       {
         name: 'selecting (5 selections)',
-        ceiling: 0,
         run: () => {
           for (let i = 0; i < 5; i++) {
             const info: ElementInfo | null =
@@ -138,7 +121,6 @@ describe('App store subscription isolation (Prompt 3)', () => {
       },
       {
         name: 'layer toggling (4 toggles)',
-        ceiling: 0,
         run: () => {
           for (let i = 0; i < 4; i++) {
             store.setLayers([
@@ -149,7 +131,6 @@ describe('App store subscription isolation (Prompt 3)', () => {
       },
       {
         name: 'DRC run with progress updates (13 writes)',
-        ceiling: 0,
         run: () => {
           store.setDrcRunning(true);
           for (let i = 1; i <= 11; i++) {
@@ -166,7 +147,6 @@ describe('App store subscription isolation (Prompt 3)', () => {
       },
       {
         name: 'model streaming status ticks (10 ticks)',
-        ceiling: 0,
         run: () => {
           for (let i = 1; i <= 10; i++) {
             store.setModelStatus({ done: i, total: 10, complete: i === 10 } as never);
@@ -174,17 +154,16 @@ describe('App store subscription isolation (Prompt 3)', () => {
         },
       },
       {
-        name: 'board load progress ticks (6 ticks)',
-        ceiling: 0,
+        name: 'board load progress ticks (6 ticks, loading flips both ways)',
         run: () => {
           for (let i = 1; i <= 6; i++) {
             store.setBoardLoading(true, `Step ${i}`, i / 6);
           }
+          store.setBoardLoading(false, '', 0);
         },
       },
       {
-        name: 'toast updates (4 writes)',
-        ceiling: 0,
+        name: 'toast updates (5 writes)',
         run: () => {
           for (let i = 1; i <= 4; i++) {
             store.setToast(`Toast ${i}`);
@@ -193,8 +172,7 @@ describe('App store subscription isolation (Prompt 3)', () => {
         },
       },
       {
-        name: 'hovering (5 direct writes)',
-        ceiling: 0,
+        name: 'hovering (6 direct writes)',
         run: () => {
           for (let i = 1; i <= 5; i++) {
             useViewerStore.setState({
@@ -204,38 +182,113 @@ describe('App store subscription isolation (Prompt 3)', () => {
           useViewerStore.setState({ hovered: null });
         },
       },
+      {
+        name: 'appearance/explode/clipping slider ticks (15 writes)',
+        run: () => {
+          for (let i = 1; i <= 5; i++) {
+            store.setAppearance({ solderMaskOpacity: i / 10 });
+            store.setExplodeFactor(i / 10);
+            store.setClippingPlane({ axis: 'x', position: i / 10, flip: false } as never);
+          }
+        },
+      },
+      {
+        name: 'highlight/annotation/measure/assembly writes (12 writes)',
+        run: () => {
+          for (let i = 1; i <= 3; i++) {
+            store.setHighlightedNets([{ netId: `net${i}`, netName: `N${i}`, color: '#fff' } as never]);
+            store.setAnnotations([{ id: `a${i}`, status: 'open' } as never]);
+            store.setMeasurePoints(`cmp/U${i}`, null, null);
+            store.setAssemblyPlaced({ [`cmp/U${i}`]: true } as never);
+          }
+        },
+      },
     ];
 
     let totalBefore = 0;
     let totalAfter = 0;
 
     for (const s of scenarios) {
+      // Reset between runs so before/after start from identical state
+      // (the previous version let the after-run inherit end state,
+      // hiding e.g. `loading` flips).
+      resetTransientState();
       const before = countSelectorNotifications(pickBlanketState, s.run);
-      const after = countSelectorNotifications(pickAppState, s.run);
+      resetTransientState();
+      const after = countSelectorNotifications(pickAppRootState, s.run);
       totalBefore += before;
       totalAfter += after;
-      expect(after, `Scenario "${s.name}" exceeded render ceiling`).toBeLessThanOrEqual(s.ceiling);
+      // Honest ceiling: `loading` still lives in the root (toolbar
+      // spinner), so the load scenario notifies twice (on/off).
+      const ceiling = s.name.startsWith('board load') ? 2 : 0;
+      expect(after, `Scenario "${s.name}" exceeded notification ceiling`).toBeLessThanOrEqual(ceiling);
     }
 
-    // Weighted check: at least 60% reduction across all scenarios combined (actually 100% for store writes).
+    // Selector-notification reduction only — not an App render claim.
     const reductionPct = totalBefore > 0 ? ((totalBefore - totalAfter) / totalBefore) * 100 : 100;
-    expect(totalBefore).toBeGreaterThan(30);
-    expect(reductionPct).toBeGreaterThanOrEqual(60);
+    expect(totalBefore).toBeGreaterThan(40);
+    expect(reductionPct).toBeGreaterThanOrEqual(90);
 
-    // Reset transient test mutations cleanly.
-    useViewerStore.setState({
-      selection: null,
+    resetTransientState();
+  });
+
+  it('cross-probe target: selection-only resolves to refdes (toolbar regression)', () => {
+    const bomRows = [{ id: 'cmp/U20', refDes: 'U20' }];
+    expect(resolveCrossProbeTarget({
+      routeNetNames: [],
+      highlightedNetNames: [],
+      selectedComponentId: 'cmp/U20',
+      selectionRefDes: null,
+      bomRows,
+    })).toEqual({ input: { kind: 'refdes', refDes: 'U20' }, label: 'U20' });
+    // Route beats highlight beats selection.
+    expect(resolveCrossProbeTarget({
+      routeNetNames: ['A', 'B'],
+      highlightedNetNames: ['C'],
+      selectedComponentId: 'cmp/U20',
+      selectionRefDes: null,
+      bomRows,
+    })?.label).toBe('route (2 nets)');
+    expect(resolveCrossProbeTarget({
+      routeNetNames: [],
+      highlightedNetNames: ['C'],
+      selectedComponentId: 'cmp/U20',
+      selectionRefDes: null,
+      bomRows,
+    })?.label).toBe('C');
+    expect(resolveCrossProbeTarget({
+      routeNetNames: [],
+      highlightedNetNames: [],
       selectedComponentId: null,
-      layers: [],
-      drcRunning: false,
-      drcProgress: null,
-      modelStatus: null,
-      loading: false,
-      progressText: '',
-      progressFraction: 0,
-      toastMessage: null,
-      hovered: null,
-    });
+      selectionRefDes: null,
+      bomRows,
+    })).toBeNull();
+  });
+
+  it('renderPerf is dev/E2E-gated with cached query parsing', () => {
+    const src = fs.readFileSync(
+      path.resolve(__dirname, '../utils/renderPerf.ts'),
+      'utf8',
+    );
+    expect(src).toContain('import.meta.env.DEV || __PCB3D_E2E_DEBUG__');
+    expect(src).toContain('cachedQueryEnabled');
+    // Recorders collapse to no-ops when the compile-time gate is off.
+    expect(src).toContain('RENDER_PERF_ENABLED\n  ? recordRenderImpl\n  : noop');
+  });
+
+  it('storeSlices exports only hooks with production consumers', () => {
+    const slicesSrc = fs.readFileSync(
+      path.resolve(__dirname, '../state/storeSlices.ts'),
+      'utf8',
+    );
+    const hooks = [...slicesSrc.matchAll(/export function (use\w+)/g)].map((m) => m[1]);
+    const consumerSrc = [
+      '../components/AppStoreSlices.tsx',
+      '../App.tsx',
+    ].map((rel) => fs.readFileSync(path.resolve(__dirname, rel), 'utf8')).join('\n');
+    for (const hook of hooks) {
+      expect(consumerSrc, `${hook} must have a production consumer`).toContain(hook);
+    }
   });
 
   it('tracks renders and commit durations cleanly in renderPerf when enabled', () => {

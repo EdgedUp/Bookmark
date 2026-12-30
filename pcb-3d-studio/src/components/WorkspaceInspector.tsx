@@ -184,6 +184,22 @@ export function WorkspaceInspector({
   const drawerRef = useRef<HTMLElement>(null);
   // Shared with digit shortcuts via the store: rail clicks and
   // 1-6 restore the same last tool per workspace.
+  // Rail badge counts subscribe here (numbers only) so DRC/highlight/
+  // annotation changes re-render the rail, not the drawer children
+  // element passed in from App.
+  const drcErrors = useViewerStore((st) => st.drcReport?.errorCount ?? 0);
+  const drcWarnings = useViewerStore((st) => st.drcReport?.warningCount ?? 0);
+  const highlightedNetCount = useViewerStore((st) => st.highlightedNets.length);
+  const openPinCount = useViewerStore(
+    (st) => st.annotations.filter((a) => a.status === 'open').length,
+  );
+  const mergedBadges: WorkspaceBadges = {
+    ...badges,
+    drcErrors,
+    drcWarnings,
+    highlightedNets: highlightedNetCount,
+    openPins: openPinCount,
+  };
   const lastTabByWorkspace = useViewerStore((st) => st.lastTabByWorkspace);
   const toolHistory = useViewerStore((st) => st.toolHistory);
   const goBackTool = useViewerStore((st) => st.goBackTool);
@@ -288,7 +304,7 @@ export function WorkspaceInspector({
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5 text-[11px] font-medium leading-tight">
               <span>{tool.label}</span>
-              {(badges?.toolDots?.[tool.id] ?? []).map((dot) => (
+              {(mergedBadges.toolDots?.[tool.id] ?? []).map((dot) => (
                 <span
                   key={dot}
                   data-tool-dot={dot}
@@ -333,23 +349,23 @@ export function WorkspaceInspector({
     .filter((t) => filteredIds.has(t.id));
 
   const renderBadge = (wsId: WorkspaceId) => {
-    if (!badges) return null;
-    if (wsId === 'explore' && badges.exploreRemovals && badges.exploreRemovals > 0) {
+    
+    if (wsId === 'explore' && mergedBadges.exploreRemovals && mergedBadges.exploreRemovals > 0) {
       return (
         <span
           data-testid="rail-explore-removals-badge"
           className="absolute right-1 top-1 min-w-[16px] rounded-full bg-rose-600 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white"
-          title={`${badges.exploreRemovals} virtually removed part${badges.exploreRemovals === 1 ? '' : 's'} (what-if)`}
+          title={`${mergedBadges.exploreRemovals} virtually removed part${mergedBadges.exploreRemovals === 1 ? '' : 's'} (what-if)`}
         >
-          {formatBadgeCount(badges.exploreRemovals)}
+          {formatBadgeCount(mergedBadges.exploreRemovals)}
         </span>
       );
     }
-    if (wsId === 'rework' && ((badges.reworkMods ?? 0) > 0
-      || badges.reworkDnpSyncOn || badges.reworkJumperSyncOn)) {
+    if (wsId === 'rework' && ((mergedBadges.reworkMods ?? 0) > 0
+      || mergedBadges.reworkDnpSyncOn || mergedBadges.reworkJumperSyncOn)) {
       const syncNote = [
-        badges.reworkDnpSyncOn ? 'DNP sync on' : null,
-        badges.reworkJumperSyncOn ? 'jumper sync on' : null,
+        mergedBadges.reworkDnpSyncOn ? 'DNP sync on' : null,
+        mergedBadges.reworkJumperSyncOn ? 'jumper sync on' : null,
       ].filter(Boolean).join(', ');
       return (
         <span
@@ -357,51 +373,51 @@ export function WorkspaceInspector({
           className={`absolute right-1 top-1 min-w-[16px] rounded-full bg-amber-700 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white ${
             syncNote ? 'ring-2 ring-amber-300/80' : ''
           }`}
-          title={`${badges.reworkMods ?? 0} active Rework mod${(badges.reworkMods ?? 0) === 1 ? '' : 's'}${syncNote ? ` · ${syncNote}` : ''}`}
+          title={`${mergedBadges.reworkMods ?? 0} active Rework mod${(mergedBadges.reworkMods ?? 0) === 1 ? '' : 's'}${syncNote ? ` · ${syncNote}` : ''}`}
         >
-          {formatBadgeCount(badges.reworkMods ?? 0)}
+          {formatBadgeCount(mergedBadges.reworkMods ?? 0)}
         </span>
       );
     }
     if (wsId === 'verify') {
-      if (badges.drcErrors && badges.drcErrors > 0) {
+      if (mergedBadges.drcErrors && mergedBadges.drcErrors > 0) {
         return (
           <span
             className="absolute right-1 top-1 min-w-[16px] rounded-full bg-rose-600 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white"
-            title={`${badges.drcErrors} DRC error${badges.drcErrors === 1 ? '' : 's'}`}
+            title={`${mergedBadges.drcErrors} DRC error${mergedBadges.drcErrors === 1 ? '' : 's'}`}
           >
-            {formatBadgeCount(badges.drcErrors)}
+            {formatBadgeCount(mergedBadges.drcErrors)}
           </span>
         );
       }
-      if (badges.drcWarnings && badges.drcWarnings > 0) {
+      if (mergedBadges.drcWarnings && mergedBadges.drcWarnings > 0) {
         return (
           <span
             className="absolute right-1 top-1 min-w-[16px] rounded-full bg-amber-700 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white"
-            title={`${badges.drcWarnings} DRC warning${badges.drcWarnings === 1 ? '' : 's'}`}
+            title={`${mergedBadges.drcWarnings} DRC warning${mergedBadges.drcWarnings === 1 ? '' : 's'}`}
           >
-            {formatBadgeCount(badges.drcWarnings)}
+            {formatBadgeCount(mergedBadges.drcWarnings)}
           </span>
         );
       }
     }
-    if (wsId === 'signals' && badges.highlightedNets && badges.highlightedNets > 0) {
+    if (wsId === 'signals' && mergedBadges.highlightedNets && mergedBadges.highlightedNets > 0) {
       return (
         <span
           className="absolute right-1 top-1 min-w-[16px] rounded-full bg-cyan-600 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white"
-          title={`${badges.highlightedNets} highlighted net${badges.highlightedNets === 1 ? '' : 's'}`}
+          title={`${mergedBadges.highlightedNets} highlighted net${mergedBadges.highlightedNets === 1 ? '' : 's'}`}
         >
-          {formatBadgeCount(badges.highlightedNets)}
+          {formatBadgeCount(mergedBadges.highlightedNets)}
         </span>
       );
     }
-    if (wsId === 'review' && badges.openPins && badges.openPins > 0) {
+    if (wsId === 'review' && mergedBadges.openPins && mergedBadges.openPins > 0) {
       return (
         <span
           className="absolute right-1 top-1 min-w-[16px] rounded-full bg-emerald-600 px-1 text-center font-mono text-[11px] font-semibold leading-4 text-white"
-          title={`${badges.openPins} open 3D pin${badges.openPins === 1 ? '' : 's'}`}
+          title={`${mergedBadges.openPins} open 3D pin${mergedBadges.openPins === 1 ? '' : 's'}`}
         >
-          {formatBadgeCount(badges.openPins)}
+          {formatBadgeCount(mergedBadges.openPins)}
         </span>
       );
     }

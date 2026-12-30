@@ -2,8 +2,18 @@ import type { ReactNode } from 'react';
 import {
   useAppStoreSelector,
   useAppStoreShallow,
+  useLayerState,
+  useLoadProgressState,
+  useSelectionState,
   type AppSafeState,
 } from '../state/storeSlices';
+import { TopToolbar, type TopToolbarProps } from './TopToolbar';
+import { AppGlobalOverlays, type AppGlobalOverlaysProps } from './AppGlobalOverlays';
+import {
+  useCommandPaletteEntries,
+  type UseCommandPaletteEntriesOptions,
+} from '../hooks/useCommandPaletteEntries';
+import { resolveCrossProbeTarget } from '../utils/crossProbeOutbound';
 
 /**
  * Narrow render-prop subscription boundary. Only the subtree returned by
@@ -38,11 +48,7 @@ export function StoreShallowSlice<T>({
  * `progressText`, and `progressFraction` so progress ticks never re-render App.
  */
 export function LoadingProgressOverlay() {
-  const { loading, progressText, progressFraction } = useAppStoreShallow((s) => ({
-    loading: s.loading,
-    progressText: s.progressText,
-    progressFraction: s.progressFraction,
-  }));
+  const { loading, progressText, progressFraction } = useLoadProgressState();
   if (!loading) return null;
   return (
     <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm">
@@ -109,5 +115,69 @@ export function ModelProgressOverlay({ hasSources }: { hasSources: boolean }) {
         Board is usable while models stream in; bar disappears at 100%.
       </div>
     </div>
+  );
+}
+
+/**
+ * Top toolbar with its ECAD cross-probe entry point resolved from a
+ * narrow selection + highlighted-net-names slice, so selection-only
+ * targets show the button without re-rendering App on selection.
+ */
+export function ConnectedTopToolbar(
+  props: Omit<TopToolbarProps, 'crossProbeLabel' | 'onOpenCrossProbe'> & {
+    routeNetNames: readonly string[];
+    bomRows: readonly { id: string; refDes: string }[];
+    onOpenCrossProbe: () => void;
+  },
+) {
+  const { routeNetNames, bomRows, onOpenCrossProbe, ...toolbarProps } = props;
+  const { selection, selectedComponentId } = useSelectionState();
+  const highlightedNetNames = useAppStoreShallow((s) =>
+    s.highlightedNets.map((h) => h.netName),
+  );
+  const target = resolveCrossProbeTarget({
+    routeNetNames,
+    highlightedNetNames,
+    selectedComponentId,
+    selectionRefDes:
+      typeof selection?.properties?.refDes === 'string'
+        ? selection.properties.refDes
+        : null,
+    bomRows,
+  });
+  return (
+    <TopToolbar
+      {...toolbarProps}
+      crossProbeLabel={target ? (toolbarProps.redactionEnabled ? '' : target.label) : null}
+      onOpenCrossProbe={target ? onOpenCrossProbe : undefined}
+    />
+  );
+}
+
+/**
+ * Global overlays + command palette entries. Building the palette index
+ * here (subscribing to layers only while the palette is open) keeps
+ * layer labels live inside the palette without re-rendering App, and
+ * toast updates re-render only this subtree.
+ */
+export function ConnectedGlobalOverlays(
+  props: Omit<AppGlobalOverlaysProps, 'commandEntries' | 'toastMessage'> & {
+    paletteOptions: Omit<UseCommandPaletteEntriesOptions, 'layers' | 'open'>;
+  },
+) {
+  const { paletteOptions, ...overlayProps } = props;
+  const layers = useLayerState(overlayProps.commandPaletteOpen);
+  const toastMessage = useAppStoreSelector((s) => s.toastMessage);
+  const commandEntries = useCommandPaletteEntries({
+    ...paletteOptions,
+    open: overlayProps.commandPaletteOpen,
+    layers,
+  });
+  return (
+    <AppGlobalOverlays
+      {...overlayProps}
+      commandEntries={commandEntries}
+      toastMessage={toastMessage}
+    />
   );
 }
