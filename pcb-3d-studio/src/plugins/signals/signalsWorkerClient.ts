@@ -78,6 +78,7 @@ export function createSignalsWorkerClient(
     workerFactory ??
     (() => new Worker(new URL('./signals.worker.ts', import.meta.url), { type: 'module' }));
   let workerFailed = workerFactory === undefined && isFileProtocol();
+  let disposed = false;
   let localCore: SignalsWorkerCore | null = null;
   let seq = 0;
   const geometryVersions = new WeakMap<object, number>();
@@ -109,12 +110,16 @@ export function createSignalsWorkerClient(
   };
 
   const send: SignalsWorkerClient['send'] = async (build, options = {}) => {
+    if (disposed) return null;
     const request = build(++seq);
     if (workerFailed) return runLocal(request, options);
     try {
       const response = await client.send(request, [], undefined, { id: request.requestId });
       return !options.accept || options.accept(response) ? response : null;
     } catch {
+      // Dispose is terminal: never fulfill in-flight work on the main
+      // thread or resurrect the local core after dispose().
+      if (disposed) return null;
       workerFailed = true;
       return runLocal(request, options);
     }
@@ -154,6 +159,7 @@ export function createSignalsWorkerClient(
       return null;
     },
     dispose() {
+      disposed = true;
       client.dispose();
       localCore = null;
     },

@@ -611,8 +611,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L473:pointToSegEntryDistSq, L486:rectToSegEntryDist
 - L548:RADIUS_TIER_CAPS_MM, L549:radiusTier, L556:pointExcludedByHole, L589:pointInOrNearPolygon, L669:segIntersectT, L686:polygonsOverlapOutsideCutouts, L750:resolveLayerIndexForCompat
 - L807:layersCompatible, L833:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1961 lines)
-- L206:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1975 lines)
+- L207:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (628 lines)
 - L82:resolveEndpoint, L101:POWER_SHORTCUT_PENALTY, L102:GROUND_SHORTCUT_PENALTY, L103:CAPACITOR_HOP_PENALTY, L109:MULTI_PIN_IC_HOP_PENALTY, L112:MULTI_PIN_IC_REGULATOR_MAX_PINS, L118:VIRTUAL_JUMPER_HOP_PENALTY
 - L139:hasRegulatorKeyword, L154:isMultiPinIcHop, L166:multiPinIcHopPenalty, L311:toNode, L316:findPath, L544:findAlternatePaths, L565:formatPathReport
@@ -748,8 +748,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L82:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (607 lines)
-- L108:stepMeshDataToPart, L157:createFastStepLoader, L578:acquireSharedFastStepLoader, L604:getSharedFastStepLoaderRefCount
+### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (613 lines)
+- L108:stepMeshDataToPart, L157:createFastStepLoader, L584:acquireSharedFastStepLoader, L610:getSharedFastStepLoaderRefCount
 ### pcb-3d-studio/src/plugins/models/footprintSignature.ts (479 lines)
 - L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L163:matchFootprintSignature, L213:applySignatureMatch, L258:learnFootprintSignatures, L319:packageResolveInputKey
 - L371:resolvePackageSpecsTwoPass, L438:loadStoredFootprintSignatures, L466:saveStoredFootprintSignatures
@@ -794,11 +794,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:POLARITY_OVERRIDES_STORAGE_KEY, L15:loadPolarityOverrides, L33:savePolarityOverrides, L40:togglePolarityOverride
 ### pcb-3d-studio/src/plugins/models/procedural.worker.ts (101 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1689 lines)
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1691 lines)
 - L48:resolveModelQuality, L72:sampleArrayPoints, L143:classifyPackage, L514:isTallConnector, L521:hasConnectorPortFace, L535:buildConnectorEdgeGeometry, L632:buildProceduralPackageGeometry
 - L1364:buildFarSimplifiedPackageGeometry, L1395:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1396:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1397:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1449:getProceduralCacheStats, L1454:setProceduralGeometryCacheLimits, L1462:clearProceduralCaches
 - L1472:getOrBuildProceduralGeometry, L1488:PROCEDURAL_WORKER_IDLE_MS, L1531:setProceduralWorkerBoardId, L1541:cancelProceduralWorkerForBoard, L1546:disposeProceduralWorker, L1553:setProceduralWorkerFactory, L1559:hasActiveProceduralWorker
-- L1595:buildProceduralInWorker, L1633:registerProceduralModelLoader, L1652:createProceduralModelSource
+- L1595:buildProceduralInWorker, L1635:registerProceduralModelLoader, L1654:createProceduralModelSource
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (682 lines)
 - L76:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/sha256Hex.ts (58 lines)
@@ -976,8 +976,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L318:SignalPathPanel
 ### pcb-3d-studio/src/plugins/signals/signals.worker.ts (35 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/signals/signalsWorkerClient.ts (172 lines)
-- L74:createSignalsWorkerClient, L168:sharedSignalsWorkerClient
+### pcb-3d-studio/src/plugins/signals/signalsWorkerClient.ts (178 lines)
+- L74:createSignalsWorkerClient, L174:sharedSignalsWorkerClient
 ### pcb-3d-studio/src/plugins/signals/signalsWorkerCore.ts (514 lines)
 - L39:stampsEqual, L168:perfTierForSegmentCount, L181:SignalsRequestTracker, L199:TOPOLOGY_CACHE_MAX_NETS, L200:TOPOLOGY_CACHE_MAX_EDGES, L214:SignalsWorkerCore, L478:autoPairEndpoints
 ### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (432 lines)
@@ -992,8 +992,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L39:asBoardKey, L46:computeSha256Hex, L325:DEFAULT_APPEARANCE, L336:drawerOpenOnLoad, L403:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
 - L3:ACTIVE_BOM_STORAGE_KEY, L32:escapeCsvCell, L50:serializePcbBomToCsv, L69:saveActiveProjectBom, L88:loadActiveProjectBom
-### pcb-3d-studio/src/utils/asyncTask.ts (123 lines)
-- L22:isAbortError, L33:createAsyncTaskRunner, L91:yieldToMain, L108:createChunkYielder
+### pcb-3d-studio/src/utils/asyncTask.ts (103 lines)
+- L22:isAbortError, L33:createAsyncTaskRunner, L91:yieldToMain
 ### pcb-3d-studio/src/utils/boardStorage.ts (129 lines)
 - L12:BOARD_STORAGE_SCHEMA_VERSION, L26:isValidBoardKey, L31:buildBoardStorageKey, L64:readBoardStorageJson, L85:onBoardStorageError, L90:writeBoardStorageJson, L117:removeBoardStorageKey
 ### pcb-3d-studio/src/utils/contrast.ts (28 lines)
@@ -1028,8 +1028,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L37:prepareImportTransaction, L115:resolveBoardImportFailure, L143:restorePreviousBoardScene
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
-### pcb-3d-studio/src/utils/managedWorker.ts (241 lines)
-- L69:isFileProtocol, L73:createManagedWorker
+### pcb-3d-studio/src/utils/managedWorker.ts (278 lines)
+- L74:isFileProtocol, L78:createManagedWorker
 ### pcb-3d-studio/src/utils/renderPerf.ts (140 lines)
 - L26:RENDER_PERF_ENABLED, L51:isRenderPerfEnabled, L79:recordRender, L82:recordCommit, L85:resetRenderPerf, L89:getRenderPerfCounts, L95:getRenderPerfSummary
 - L102:setRenderPerfEnabledForTest, L136:PerfProfiler
@@ -2086,16 +2086,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L20: localModelSource
 - L21: resolves explicit models.json rules before filename fallback
 - L57: falls back to matching component package filename when no mapping rule matches
-### pcb-3d-studio/src/__tests__/managedWorker.test.ts (298 lines, 9 cases)
+### pcb-3d-studio/src/__tests__/managedWorker.test.ts (395 lines, 12 cases)
 - L66: createManagedWorker
 - L67: routes progress, resolves results, and rejects declared error messages
 - L93: rejects pending requests on crash (error and messageerror), notifies onCrash,…
-- L128: cancels stale board requests without disturbing the new board (ignores late b…
-- L156: terminates worker after idleTimeoutMs with no pending requests and lazily res…
-- L198: supports custom idField and minimal onmessage/onerror WorkerLike mocks
-- L218: signalsWorkerClient falls back to local core after worker crash
-- L252: proceduralPackages worker supports dispose, board-change cancellation, and 60…
-- L290: yieldToMain and createChunkYielder yield cleanly on budget
+- L128: cancels stale board requests, terminates the deep stale queue, and replays th…
+- L167: rejects a duplicate pending explicit id without overwriting or posting
+- L187: terminates worker after idleTimeoutMs with no pending requests and lazily res…
+- L229: supports custom idField and minimal onmessage/onerror WorkerLike mocks
+- L249: signalsWorkerClient falls back to local core after worker crash
+- L283: signalsWorkerClient dispose is terminal: no local fulfillment, no respawn
+- L326: proceduralPackages worker supports dispose, board-change cancellation, and 60…
+- L365: connectivity effect cleanup cancels the stale board build; file:// copy is tr…
+- L391: yieldToMain yields cleanly
 ### pcb-3d-studio/src/__tests__/measureMath.test.ts (47 lines, 4 cases)
 - L4: measureMath
 - L5: computes 3D Euclidean distance, deltas, and AABB clearance
@@ -2754,20 +2757,21 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: handles bbox search, radius search, and kNearest queries accurately
 - L40: handles empty indexes gracefully
 - L50: forEachInBox matches search() exactly in items and traversal order
-### pcb-3d-studio/src/__tests__/stepOptimization.test.ts (370 lines, 13 cases)
-- L82: STEP tessellation presets & storage
-- L83: uses adaptive bounding_box_ratio for fast/balanced/high and absolute 0.02 mm …
-- L110: persists and loads STEP detail presets safely and versions cache keys per pre…
-- L130: readStepOptimized
-- L131: groups by brep face color, falls back to mesh.color, converts Z-up mm -> Y-up…
-- L200: returns empty normals array when source mesh lacks normals and throws on fail…
-- L223: stepMeshCache pure planning helpers
-- L224: estimates mesh byte sizes accurately
-- L231: plans LRU evictions to honor both entry count and total byte caps
-- L244: createFastStepLoader
-- L245: prewarms once, prioritizes vault/local over kicad, and spawns burst worker fo…
-- L289: removes aborted queued jobs without dispatching and reclaims stalled workers …
-- L327: deduplicates concurrent loads, bypasses worker on cache hit, and updates cach…
+### pcb-3d-studio/src/__tests__/stepOptimization.test.ts (401 lines, 14 cases)
+- L83: STEP tessellation presets & storage
+- L84: uses adaptive bounding_box_ratio for fast/balanced/high and absolute 0.02 mm …
+- L111: persists and loads STEP detail presets safely and versions cache keys per pre…
+- L131: readStepOptimized
+- L132: groups by brep face color, falls back to mesh.color, converts Z-up mm -> Y-up…
+- L201: returns empty normals array when source mesh lacks normals and throws on fail…
+- L224: stepMeshCache pure planning helpers
+- L225: estimates mesh byte sizes accurately
+- L232: plans LRU evictions to honor both entry count and total byte caps
+- L245: createFastStepLoader
+- L246: prewarms once, prioritizes vault/local over kicad, and spawns burst worker fo…
+- L290: resets prewarm state on idle termination so prewarm respawns
+- L320: removes aborted queued jobs without dispatching and reclaims stalled workers …
+- L358: deduplicates concurrent loads, bypasses worker on cache hit, and updates cach…
 ### pcb-3d-studio/src/__tests__/teamcenterBom.test.ts (54 lines, 5 cases)
 - L10: Teamcenter BOM compare
 - L11: official PN wins, deltas classified

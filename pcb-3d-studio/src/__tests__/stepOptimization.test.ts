@@ -76,6 +76,7 @@ function createMemoryCache(): StepMeshCacheAdapter & { store: Map<string, StepMe
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -283,6 +284,36 @@ describe('createFastStepLoader', () => {
     workers[0].emit({ type: 'result', id: queuedLow2Req.id, meshes: [makeSampleMesh([0, 0, 1])] });
     await pLow2;
 
+    loader.dispose();
+  });
+
+  it('resets prewarm state on idle termination so prewarm respawns', async () => {
+    vi.useFakeTimers();
+    const workers: MockStepWorker[] = [];
+    const loader = createFastStepLoader({
+      cache: null,
+      idleTimeout: 1_000,
+      burstIdleTimeout: 1_000,
+      createWorker: () => {
+        const w = new MockStepWorker();
+        workers.push(w);
+        return w;
+      },
+    });
+    loader.prewarm();
+    expect(workers).toHaveLength(1);
+    workers[0].emit({ type: 'prewarm-done', id: workers[0].messages[0].id });
+    loader.prewarm(); // already warm: no-op
+    expect(workers[0].messages).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(workers[0].terminated).toBe(true);
+
+    // Stale prewarmed flag must not suppress a fresh prewarm.
+    loader.prewarm();
+    expect(workers).toHaveLength(2);
+    expect(workers[1].messages[0].type).toBe('prewarm');
+    workers[1].emit({ type: 'prewarm-done', id: workers[1].messages[0].id });
     loader.dispose();
   });
 

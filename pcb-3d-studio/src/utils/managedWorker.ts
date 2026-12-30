@@ -58,11 +58,16 @@ export interface ManagedWorkerClient<
   readonly hasWorker: boolean;
 }
 
-interface PendingEntry<TRes> {
+interface PendingEntry<TReq extends object, TRes> {
   resolve: (msg: TRes) => void;
   reject: (err: Error) => void;
   onStage?: (msg: TRes) => void;
   boardId?: string | number;
+  /** Full payload (request + id) retained so board cancellation can
+   *  terminate a worker with a deep stale queue and replay survivors. */
+  payload: TReq & Record<string, unknown>;
+  /** Transferables are detached by the first post and cannot replay. */
+  replayable: boolean;
 }
 
 /** True when the app is opened directly from disk over `file://`. */
@@ -78,7 +83,7 @@ export function createManagedWorker<
   let worker: WorkerLike | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let nextId = 0;
-  const pending = new Map<number, PendingEntry<TRes>>();
+  const pending = new Map<number, PendingEntry<TReq, TRes>>();
 
   const clearIdleTimer = () => {
     if (idleTimer !== null) {
@@ -189,21 +194,29 @@ export function createManagedWorker<
       return new Promise<TRes>((resolve, reject) => {
         let id: number | null = null;
         try {
-          const w = ensureWorker();
           const requestedId = sendOptions?.id;
           if (typeof requestedId === 'number') {
             id = requestedId;
-            if (requestedId > nextId) nextId = requestedId;
           } else {
-            id = ++nextId;
+            do {
+              id = ++nextId;
+            } while (pending.has(id));
           }
+          if (pending.has(id)) {
+            reject(new Error(`Duplicate worker request id ${id}`));
+            return;
+          }
+          if (id > nextId) nextId = id;
+          const w = ensureWorker();
+          const payload = { ...request, [idField]: id } as TReq & Record<string, unknown>;
           pending.set(id, {
             resolve,
             reject,
             onStage,
             boardId: sendOptions?.boardId,
+            payload,
+            replayable: transfer.length === 0,
           });
-          const payload = { ...request, [idField]: id };
           if (transfer.length > 0) w.postMessage(payload, transfer);
           else w.postMessage(payload);
         } catch (err) {
@@ -215,18 +228,42 @@ export function createManagedWorker<
       });
     },
     cancelBoard(boardId, reason = `Worker request cancelled for board ${String(boardId)}`) {
-      const toCancel: PendingEntry<TRes>[] = [];
+      const toCancel: Array<PendingEntry<TReq, TRes>> = [];
       for (const [id, entry] of pending) {
         if (entry.boardId === boardId) {
           pending.delete(id);
           toCancel.push(entry);
         }
       }
-      if (toCancel.length > 0) {
-        const err = new Error(reason);
-        err.name = 'AbortError';
-        for (const entry of toCancel) entry.reject(err);
+      if (toCancel.length === 0) {
+        scheduleIdleIfNeeded();
+        return 0;
       }
+      // Rejecting promises alone does not stop work already queued inside
+      // the worker: a deep stale queue (e.g. procedural builds for the old
+      // board) would still compute sequentially ahead of the new board.
+      // Terminate and recreate, replaying surviving requests with their
+      // original ids. Survivors carrying transferables cannot replay
+      // (buffers detached on first post), so keep that worker instead of
+      // disturbing them.
+      const survivors = [...pending.values()];
+      if (worker && survivors.every((entry) => entry.replayable)) {
+        terminateWorker();
+        if (survivors.length > 0) {
+          try {
+            const w = ensureWorker();
+            for (const entry of survivors) w.postMessage(entry.payload);
+          } catch (err) {
+            const wrapped = err instanceof Error ? err : new Error(String(err));
+            terminateWorker();
+            pending.clear();
+            for (const entry of survivors) entry.reject(wrapped);
+          }
+        }
+      }
+      const err = new Error(reason);
+      err.name = 'AbortError';
+      for (const entry of toCancel) entry.reject(err);
       scheduleIdleIfNeeded();
       return toCancel.length;
     },

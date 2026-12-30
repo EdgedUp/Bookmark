@@ -100,23 +100,3 @@ export function yieldToMain(): Promise<void> {
   }
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
-
-/**
- * Returns an async yield function that yields roughly once per `budgetMs`
- * (default 8 ms) so main-thread `file://` fallbacks stay responsive.
- */
-export function createChunkYielder(budgetMs = 8): () => Promise<void> {
-  const now = () =>
-    typeof performance !== 'undefined' && typeof performance.now === 'function'
-      ? performance.now()
-      : Date.now();
-  let lastYield = now();
-  return async () => {
-    const t = now();
-    if (t - lastYield >= budgetMs) {
-      await yieldToMain();
-      lastYield = now();
-    }
-  };
-}
-

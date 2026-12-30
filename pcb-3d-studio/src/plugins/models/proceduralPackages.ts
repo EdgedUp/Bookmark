@@ -20,7 +20,7 @@ import {
   type ModelPart,
   type ModelSource,
 } from '@boardui/viewer';
-import { yieldToMain } from '../../utils/asyncTask';
+import { isAbortError, yieldToMain } from '../../utils/asyncTask';
 import {
   createManagedWorker,
   isFileProtocol,
@@ -1620,8 +1620,10 @@ const proceduralLoader: ModelLoader = {
         const built = await workerPromise;
         if (!proceduralGeometryCache.set(cacheKey, built)) return built;
         return cloneModelGeometry(built);
-      } catch {
-        // Fall back to main thread on worker error
+      } catch (err) {
+        // Board-switch cancellation must not resurrect stale builds on
+        // the main thread; only genuine worker failures fall back.
+        if (isAbortError(err)) throw err;
       }
     }
     await yieldToMain();

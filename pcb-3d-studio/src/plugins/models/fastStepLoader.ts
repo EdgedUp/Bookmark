@@ -180,6 +180,12 @@ export function createFastStepLoader(options: FastStepLoaderOptions = {}): FastS
       client: createManagedWorker<FastStepRequestPayload, FastStepWorkerResponse>({
         createWorker,
         idleTimeoutMs: slotIdleTimeout,
+        onIdleTerminate: () => {
+          // Idle termination drops the warm WASM instance; without this
+          // reset prewarm() would no-op forever on a stale prewarmed flag.
+          slot.prewarmed = false;
+          slot.prewarmingId = null;
+        },
         preventErrorDefault: true,
         isProgress: (data) => data.type === 'stage',
         isError: (data) => (data.type === 'error' ? data.error : null),

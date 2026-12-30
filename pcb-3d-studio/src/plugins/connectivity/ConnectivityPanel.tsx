@@ -32,6 +32,7 @@ import {
   createManagedWorker,
   type ManagedWorkerClient,
 } from '../../utils/managedWorker';
+import { yieldToMain } from '../../utils/asyncTask';
 import {
   copyResultToast, copyToClipboard, downloadBlobFile, downloadTextFile, safeFileStem,
 } from '../../utils/exportPipeline';
@@ -318,11 +319,28 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     setCancelled(false);
     setElapsedSec(0);
     let cancelledByEffect = false;
+    const cleanupEffect = () => {
+      cancelledByEffect = true;
+      // Actually cancel the stale board's queued worker build instead of
+      // only ignoring its response: cancelBoard terminates/recreates the
+      // worker so the old graph cannot compute ahead of the new board.
+      connClientRef.current?.cancelBoard(
+        effectiveBoardKey,
+        'Connectivity build superseded',
+      );
+    };
 
     const runSyncFallback = () => {
       if (cancelledByEffect || connReqIdRef.current !== reqId) return;
-      setGraph(getCachedConnectivityMemo(cacheKey) ?? emptyGraph);
-      setIsBuilding(false);
+      // Worker unavailable: yield once so the progress UI paints and a
+      // superseding board switch can cancel before the synchronous
+      // graph build (which itself cannot be chunked and may block).
+      setProgressStage('Building graph on main thread…');
+      void yieldToMain().then(() => {
+        if (cancelledByEffect || connReqIdRef.current !== reqId) return;
+        setGraph(getCachedConnectivityMemo(cacheKey) ?? emptyGraph);
+        setIsBuilding(false);
+      });
     };
 
     const startWorker = () => {
@@ -382,9 +400,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         }
         startWorker();
       });
-      return () => {
-        cancelledByEffect = true;
-      };
+      return cleanupEffect;
     }
 
     setProgressStage('Checking saved browser cache…');
@@ -403,9 +419,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         startWorker();
       });
 
-    return () => {
-      cancelledByEffect = true;
-    };
+    return cleanupEffect;
   }, [effectiveBoardKey, nets, pins, bomRows, ipcGeometry, rawXml, emptyGraph, retryNonce]);
 
   useEffect(() => {

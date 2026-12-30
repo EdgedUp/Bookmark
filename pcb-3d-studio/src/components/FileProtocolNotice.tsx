@@ -9,13 +9,13 @@ export function FileProtocolNotice() {
     >
       <div className="mb-2 flex items-center gap-2 font-semibold text-amber-300">
         <AlertTriangle className="h-5 w-5" />
-        <span>Running on main thread (file://): large boards may be slow. Use npm run serve</span>
+        <span>Board loading is unavailable over file:// — serve over HTTP</span>
       </div>
       <p className="text-xs leading-relaxed text-amber-100/90">
         Browsers block ES module Web Workers and sibling <code>.wasm</code> fetches on{' '}
-        <code>file://</code> URLs for security. All IPC-2581 parsing and analysis still run 100%
-        client-side with zero backend (main-thread fallbacks are chunked for responsiveness) —
-        for full speed and 3D WASM loading, serve the site locally over HTTP:
+        <code>file://</code> URLs for security, and this viewer has no main-thread
+        board-load fallback: IPC-2581, sample, and GLB loads are refused from disk.
+        Serve the site locally over HTTP for full speed and 3D WASM loading:
       </p>
       <pre className="mt-3 rounded bg-slate-950/90 p-2.5 font-mono text-xs text-cyan-300">
         npm run serve{'\n'}
