@@ -59,6 +59,7 @@ export const SUBTAB_ALLOWLIST: Partial<Record<PluginTabId, Readonly<Record<strin
     path: 'Path',
     power: 'Power Tree',
     changes: 'Changes',
+    verify: 'Verify',
     checks: 'Checks',
     saved: 'Saved',
   },

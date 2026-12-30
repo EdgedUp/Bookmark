@@ -10,7 +10,18 @@
  * Duplicate-refDes rule (fail-closed): a refDes that matches more
  * than one BOM row is AMBIGUOUS — it matches NONE of them and is
  * reported in `ambiguousRefDes`, never silently the first row.
+ *
+ * A versioned Rework Verification Itinerary may embed under
+ * `itinerary` (its own `version: 1`); scenarios without it parse
+ * exactly as before. Redaction blocks scenario export/import
+ * wholesale, so an itinerary is never emitted scrubbed.
  */
+import {
+  itineraryForScenario, parseVerificationItinerary,
+  type VerificationItinerary,
+} from '../rework/verificationItinerary';
+
+export type { VerificationItinerary };
 
 export const WHATIF_SCENARIO_KIND = 'pcb3d-whatif-scenario';
 export const WHATIF_SCENARIO_SCHEMA_VERSION = 1;
@@ -39,6 +50,8 @@ export interface WhatIfScenario {
   removedRefDes: string[];
   applyReworkDnp: boolean;
   applyReworkJumpers: boolean;
+  /** Embedded verification itinerary (versioned); absent in older files. */
+  itinerary?: VerificationItinerary;
 }
 
 export type ParseWhatIfScenarioResult =
@@ -71,6 +84,7 @@ export function buildWhatIfScenario(args: {
   removedRefDes: readonly string[];
   applyReworkDnp: boolean;
   applyReworkJumpers: boolean;
+  itinerary?: VerificationItinerary | null;
   name?: string;
   note?: string;
   exportedAt?: string;
@@ -89,16 +103,22 @@ export function buildWhatIfScenario(args: {
     removedRefDes: dedupeRefDes(args.removedRefDes),
     applyReworkDnp: Boolean(args.applyReworkDnp),
     applyReworkJumpers: Boolean(args.applyReworkJumpers),
+    ...(args.itinerary && args.itinerary.stops.length > 0
+      ? { itinerary: args.itinerary } : {}),
   };
 }
 
 export function serializeWhatIfScenario(scenario: WhatIfScenario): string {
-  return `${JSON.stringify(scenario, null, 2)}\n`;
+  const { itinerary, ...rest } = scenario;
+  const out = itinerary && itinerary.stops.length > 0
+    ? { ...rest, itinerary: itineraryForScenario(itinerary) }
+    : rest;
+  return `${JSON.stringify(out, null, 2)}\n`;
 }
 
 const ALLOWED_KEYS = new Set([
   'schemaVersion', 'kind', 'boardSha256', 'name', 'note', 'exportedAt',
-  'removedRefDes', 'applyReworkDnp', 'applyReworkJumpers',
+  'removedRefDes', 'applyReworkDnp', 'applyReworkJumpers', 'itinerary',
 ]);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -191,6 +211,14 @@ export function parseWhatIfScenario(rawText: string): ParseWhatIfScenarioResult 
       || typeof obj.applyReworkJumpers !== 'boolean') {
       return fail('Scenario Rework sync toggles must be booleans.');
     }
+    let itinerary: VerificationItinerary | undefined;
+    if (obj.itinerary !== undefined) {
+      const parsedItinerary = parseVerificationItinerary(obj.itinerary);
+      if (!parsedItinerary.ok) {
+        return fail(`Scenario itinerary rejected: ${parsedItinerary.error}`);
+      }
+      itinerary = parsedItinerary.itinerary;
+    }
     return {
       ok: true,
       scenario: {
@@ -203,6 +231,7 @@ export function parseWhatIfScenario(rawText: string): ParseWhatIfScenarioResult 
         removedRefDes: dedupeRefDes(obj.removedRefDes),
         applyReworkDnp: obj.applyReworkDnp,
         applyReworkJumpers: obj.applyReworkJumpers,
+        ...(itinerary ? { itinerary } : {}),
       },
     };
   } catch {
@@ -337,9 +366,14 @@ export function scenarioLoadedSummary(args: {
     );
   }
   const problemText = problems.length ? `; ${problems.join('; ')}` : '';
+  const itineraryText = scenario.itinerary
+    ? ` Verification itinerary \"${scenario.itinerary.name}\" loaded `
+      + `(${scenario.itinerary.stops.length} stops).`
+    : '';
   return `Loaded What-If scenario ${name}: `
     + `${resolution.matchedIds.length} removed${problemText}; `
     + `Rework DNP sync ${scenario.applyReworkDnp ? 'on' : 'off'}, `
-    + `jumpers ${scenario.applyReworkJumpers ? 'on (incl. lifted-lead modeling; trace cuts not severed)' : 'off'}. `
-    + 'Undo (Ctrl+Z) restores removals only, not the sync toggles.';
+    + `jumpers ${scenario.applyReworkJumpers ? 'on (incl. lifted-lead modeling; trace cuts not severed)' : 'off'}.`
+    + itineraryText
+    + ' Undo (Ctrl+Z) restores removals only, not the sync toggles.';
 }

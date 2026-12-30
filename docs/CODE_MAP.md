@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4654 lines)
-- L320:App
+### pcb-3d-studio/src/App.tsx (4705 lines)
+- L324:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -426,9 +426,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L87:TopToolbar
 ### pcb-3d-studio/src/components/ui/Menu.tsx (111 lines)
 - L25:Menu
-### pcb-3d-studio/src/components/ui/navKeys.ts (183 lines)
-- L14:nextRovingIndex, L55:SUBTAB_ALLOWLIST, L78:sanitizeSubTab, L93:rovingTabIndex, L102:formatSubTabLabel, L127:createSubTabEchoGuard, L136:recordSubTabEmission
-- L151:consumeSubTabEcho, L158:resetSubTabEchoGuard, L171:menuKeyAction
+### pcb-3d-studio/src/components/ui/navKeys.ts (184 lines)
+- L14:nextRovingIndex, L55:SUBTAB_ALLOWLIST, L79:sanitizeSubTab, L94:rovingTabIndex, L103:formatSubTabLabel, L128:createSubTabEchoGuard, L137:recordSubTabEmission
+- L152:consumeSubTabEcho, L159:resetSubTabEchoGuard, L172:menuKeyAction
 ### pcb-3d-studio/src/components/ui/Tabs.tsx (109 lines)
 - L28:Tabs, L97:TabPanel
 ### pcb-3d-studio/src/components/ViewportDock.tsx (731 lines)
@@ -576,10 +576,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L187:shouldHandleVirtualDepopUndo, L204:virtualDepopImpactSummary
 ### pcb-3d-studio/src/plugins/bom/VirtualDepopGhostOverlay.tsx (200 lines)
 - L32:ghostRectCorners, L41:buildGhostLinePositions, L64:VirtualDepopGhostOverlay
-### pcb-3d-studio/src/plugins/bom/whatIfScenario.ts (346 lines)
-- L15:WHATIF_SCENARIO_KIND, L16:WHATIF_SCENARIO_SCHEMA_VERSION, L17:WHATIF_SCENARIO_MAX_BYTES, L18:WHATIF_SCENARIO_MAX_REMOVED, L19:WHATIF_SCENARIO_NAME_MAX, L20:WHATIF_SCENARIO_NOTE_MAX, L23:SCENARIO_EXPORT_REDACTED_MESSAGE
-- L26:SCENARIO_IMPORT_REDACTED_MESSAGE, L51:sanitizeScenarioText, L68:buildWhatIfScenario, L95:serializeWhatIfScenario, L113:parseWhatIfScenario, L223:resolveScenarioComponents, L252:formatScenarioRefDesList
-- L262:classifyScenarioBoard, L275:attemptScenarioExport, L293:resolveScenarioImportGate, L320:scenarioLoadedSummary
+### pcb-3d-studio/src/plugins/bom/whatIfScenario.ts (380 lines)
+- L26:WHATIF_SCENARIO_KIND, L27:WHATIF_SCENARIO_SCHEMA_VERSION, L28:WHATIF_SCENARIO_MAX_BYTES, L29:WHATIF_SCENARIO_MAX_REMOVED, L30:WHATIF_SCENARIO_NAME_MAX, L31:WHATIF_SCENARIO_NOTE_MAX, L34:SCENARIO_EXPORT_REDACTED_MESSAGE
+- L37:SCENARIO_IMPORT_REDACTED_MESSAGE, L64:sanitizeScenarioText, L81:buildWhatIfScenario, L111:serializeWhatIfScenario, L133:parseWhatIfScenario, L252:resolveScenarioComponents, L281:formatScenarioRefDesList
+- L291:classifyScenarioBoard, L304:attemptScenarioExport, L322:resolveScenarioImportGate, L349:scenarioLoadedSummary
 ### pcb-3d-studio/src/plugins/bom/WhatIfScenarioControls.tsx (137 lines)
 - L13:WhatIfScenarioControls
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
@@ -596,8 +596,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L443:pointToSegEntryDistSq, L456:rectToSegEntryDist
 - L518:RADIUS_TIER_CAPS_MM, L519:radiusTier, L526:pointExcludedByHole, L559:pointInOrNearPolygon, L639:segIntersectT, L656:polygonsOverlapOutsideCutouts, L720:resolveLayerIndexForCompat
 - L777:layersCompatible, L803:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1847 lines)
-- L185:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1950 lines)
+- L201:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (628 lines)
 - L82:resolveEndpoint, L101:POWER_SHORTCUT_PENALTY, L102:GROUND_SHORTCUT_PENALTY, L103:CAPACITOR_HOP_PENALTY, L109:MULTI_PIN_IC_HOP_PENALTY, L112:MULTI_PIN_IC_REGULATOR_MAX_PINS, L118:VIRTUAL_JUMPER_HOP_PENALTY
 - L139:hasRegulatorKeyword, L154:isMultiPinIcHop, L166:multiPinIcHopPenalty, L311:toNode, L316:findPath, L544:findAlternatePaths, L565:formatPathReport
@@ -628,9 +628,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L63:PowerTreeModal
 ### pcb-3d-studio/src/plugins/connectivity/powerTreeRailActions.ts (121 lines)
 - L16:railRouteSelectionKey, L40:planRailSnapshotExport, L80:waitForRailRouteReady
-### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (1151 lines)
-- L78:isCountedRouteWarning, L90:disconnectedDiagnosticSnippet, L270:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L271:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L279:routeOverlayNetEdgeKey, L480:returnPathWarnings, L864:buildLogicalRouteOverlay
-- L1046:buildPowerTreeRouteOverlay, L1086:buildPowerEdgeRouteOverlay, L1108:buildPowerChainRouteOverlay
+### pcb-3d-studio/src/plugins/connectivity/routeOverlayBuilder.ts (1166 lines)
+- L81:isCountedRouteWarning, L93:disconnectedDiagnosticSnippet, L285:ROUTE_OVERLAY_DEFAULT_MAX_HOPS, L286:ROUTE_OVERLAY_PARALLEL_Z_STEP_MM, L294:routeOverlayNetEdgeKey, L495:returnPathWarnings, L879:buildLogicalRouteOverlay
+- L1061:buildPowerTreeRouteOverlay, L1101:buildPowerEdgeRouteOverlay, L1123:buildPowerChainRouteOverlay
 ### pcb-3d-studio/src/plugins/connectivity/routeOverlayOrchestration.ts (334 lines)
 - L48:ROUTE_OVERLAY_DENSE_SEGMENT_THRESHOLD, L50:ROUTE_OVERLAY_MAX_QUERIES, L54:ROUTE_OVERLAY_MAX_POWER_EDGES, L109:buildRouteOverlayAsync, L241:deriveRouteSteps, L297:routeStepIndexForPathStep, L309:nextRouteStepIndex
 - L323:shouldHandleRouteEscape
@@ -640,15 +640,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L141:buildRouteSnapshotModel, L271:deriveRouteSnapshotTitle, L297:formatMm, L300:formatPs, L303:formatOhm, L329:ROUTE_SNAPSHOT_JUMPER_LEGEND, L344:routeSnapshotLegendItems
 - L355:formatReturnPath, L380:serializeRouteSnapshotMarkdown, L453:redactRouteSnapshotJumperLabels, L482:ROUTE_SNAPSHOT_PDF_ROWS_PER_SLIDE, L483:ROUTE_SNAPSHOT_PDF_WARNINGS_PER_SLIDE, L484:ROUTE_SNAPSHOT_PDF_DIAGNOSTICS_PER_SLIDE, L504:chunkRouteSnapshotPdfSteps
 - L523:buildRouteSnapshotPdfDeck, L650:buildRouteSnapshotBundle, L679:planRouteSnapshotLegend, L774:exportRouteSnapshot
+### pcb-3d-studio/src/plugins/connectivity/useVerificationItineraryState.ts (374 lines)
+- L71:useVerificationItineraryState
 ### pcb-3d-studio/src/plugins/connectivity/useWhatIfDiffState.ts (282 lines)
 - L62:useWhatIfDiffState
+### pcb-3d-studio/src/plugins/connectivity/verificationItineraryEngine.ts (823 lines)
+- L163:evaluateVerificationItinerary, L676:itineraryStopsFromRoute, L687:itineraryStopsFromDiffRows, L712:itineraryStopsFromActiveMods, L784:searchItineraryStops, L817:itineraryLegFocusEndpoint
+### pcb-3d-studio/src/plugins/connectivity/verificationItineraryExport.ts (660 lines)
+- L33:ITINERARY_PDF_LEGS_PER_SLIDE, L34:ITINERARY_LEGEND_MAX_LEGS, L36:ITINERARY_BANNER, L52:verificationItinerarySignature, L92:serializeVerificationItineraryMarkdown, L239:redactVerificationItineraryModel, L326:chunkItineraryPdfLegs
+- L334:buildVerificationItineraryPdfDeck, L465:buildVerificationItineraryBundle, L477:planVerificationItineraryLegend, L551:exportVerificationItinerary
+### pcb-3d-studio/src/plugins/connectivity/verificationItineraryOverlay.ts (261 lines)
+- L31:ITINERARY_OVERLAY_MAX_LEGS, L122:buildVerificationItineraryOverlay
+### pcb-3d-studio/src/plugins/connectivity/VerificationItineraryTab.tsx (623 lines)
+- L76:VerificationItineraryTab
 ### pcb-3d-studio/src/plugins/connectivity/whatIfChangeDiff.ts (645 lines)
 - L44:DIFF_MAX_SEEDS, L45:DIFF_MAX_PAIRS, L46:DIFF_MAX_HOPS, L52:DIFF_STATUS_ORDER, L148:normalizeChainTokens, L178:buildWhatIfChangeDiff
 ### pcb-3d-studio/src/plugins/connectivity/whatIfDiffExport.ts (517 lines)
 - L27:WHATIF_DIFF_PDF_ROWS_PER_SLIDE, L28:WHATIF_DIFF_LEGEND_MAX_ROWS, L30:WHATIF_DIFF_BANNER, L45:whatIfDiffSignature, L94:serializeWhatIfDiffMarkdown, L173:redactWhatIfDiffModel, L229:chunkWhatIfDiffPdfRows
 - L239:buildWhatIfDiffPdfDeck, L345:buildWhatIfDiffBundle, L359:planWhatIfDiffLegend, L421:exportWhatIfDiff
-### pcb-3d-studio/src/plugins/connectivity/whatIfDiffOverlay.ts (262 lines)
-- L24:DIFF_OVERLAY_MAX_LEGS, L151:buildWhatIfDiffOverlay, L208:diffRowFocusEndpoint, L239:waitForWhatIfDiffOverlayPaint
+### pcb-3d-studio/src/plugins/connectivity/whatIfDiffOverlay.ts (265 lines)
+- L24:DIFF_OVERLAY_MAX_LEGS, L88:liftedMarkerLeg, L151:buildWhatIfDiffOverlay, L208:diffRowFocusEndpoint, L239:waitForWhatIfDiffOverlayPaint, L264:waitForOverlayPaint
 ### pcb-3d-studio/src/plugins/connectivity/WhatIfDiffTab.tsx (250 lines)
 - L32:filterDiffRows, L64:WhatIfDiffTab
 ### pcb-3d-studio/src/plugins/diff/boardDiffEngine.ts (603 lines)
@@ -873,6 +884,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:ReworkWidgets
 ### pcb-3d-studio/src/plugins/rework/ReworkWireSection.tsx (95 lines)
 - L18:ReworkWireSection
+### pcb-3d-studio/src/plugins/rework/verificationItinerary.ts (459 lines)
+- L22:VERIFICATION_ITINERARY_VERSION, L23:ITINERARY_MAX_STOPS, L24:ITINERARY_MAX_LEGS, L25:ITINERARY_MAX_CHAIN_TOKENS, L26:ITINERARY_MAX_COVERAGE_MODS, L27:ITINERARY_MAX_DIAGNOSTICS, L28:ITINERARY_MAX_SEARCH_RESULTS
+- L29:ITINERARY_NAME_MAX, L30:ITINERARY_SPEC_MAX, L31:ITINERARY_LABEL_MAX, L32:ITINERARY_NOTE_MAX, L33:ITINERARY_SIGNOFF_MAX, L74:sanitizeItineraryText, L79:emptyItineraryCheck
+- L83:emptyVerificationItinerary, L96:nextItineraryStopId, L110:createItineraryStop, L138:appendItineraryStops, L169:moveItineraryStop, L183:duplicateItineraryStop, L202:removeItineraryStop
+- L212:updateItineraryStop, L229:itineraryStopsFromMod, L292:parseVerificationItinerary, L436:itineraryForScenario
 ### pcb-3d-studio/src/plugins/search/commandIndex.ts (181 lines)
 - L5:MULTI_NET_PALETTE, L16:nextHighlightColor, L30:DIFF_PAIR_PATTERNS, L47:detectDifferentialPairs, L88:buildUnifiedCommandIndex, L147:scoreCommandEntry, L166:filterAndRankCommands
 ### pcb-3d-studio/src/plugins/search/CommandPalette.tsx (205 lines)
@@ -883,13 +899,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1712 lines)
 - L205:normalizePinRef, L346:buildCopperPathGraph, L1491:queryPinToPin, L1703:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1983 lines)
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (2096 lines)
 - L74:COPPER_PATH_OVERLAY_HOP_CAP, L80:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L123:COPPER_PATH_PICK_FALLBACK_CSS_PX, L140:ROUTE_OVERLAY_WARNING_COLOR, L142:ROUTE_OVERLAY_FALLBACK_COLOR, L145:ROUTE_OVERLAY_OPEN_RAIL_COLOR, L148:ROUTE_OVERLAY_JUMPER_COLOR
-- L151:DIFF_OVERLAY_SEVERED_COLOR, L152:DIFF_OVERLAY_REROUTED_COLOR, L153:DIFF_OVERLAY_BRIDGED_COLOR, L154:DIFF_OVERLAY_BRIDGED_JUMPER_COLOR, L155:DIFF_OVERLAY_LIFTED_COLOR, L160:POUR_VISUAL_MAX_HALF_WIDTH_MM, L161:POUR_VISUAL_MIN_HALF_WIDTH_MM
-- L162:TRACE_VISUAL_MAX_HALF_WIDTH_MM, L163:POUR_DASH_MAX_MM, L164:POUR_DASH_GAP_MAX_MM, L165:CHEVRON_MAX_SIZE_MM, L180:visualHalfWidthMm, L196:pourDashPatternMm, L205:chevronSizeMm
-- L212:ghostedRouteColor, L220:EMPTY_LEGS, L222:EMPTY_ROUTE_LEGS, L231:copperPathOverlayGeometryLegs, L243:buildRouteOverlayPlaceholderData, L265:buildRouteOverlayData, L293:buildCopperPathOverlayData
-- L340:copperPathLayerColor, L393:COPPER_PATH_OVERLAY_ID, L397:isCopperPathPickDisabled, L412:resolveStableViewerHost, L433:detachCopperPathOverlayMesh, L451:CopperPathOverlay, L696:disposeCopperPathOverlayMesh
-- L753:copperPathOverlayColorRanges, L760:copperPathOverlayPickSegments, L768:copperPathOverlayPickTargets, L797:lookupCopperPathRangeForFace, L826:COPPER_PATH_PICK_MAX_FALLBACK_CANDIDATES
+- L151:DIFF_OVERLAY_SEVERED_COLOR, L152:DIFF_OVERLAY_REROUTED_COLOR, L153:DIFF_OVERLAY_BRIDGED_COLOR, L154:DIFF_OVERLAY_BRIDGED_JUMPER_COLOR, L155:DIFF_OVERLAY_LIFTED_COLOR, L159:ITINERARY_OVERLAY_PASS_COLOR, L160:ITINERARY_OVERLAY_FAIL_COLOR
+- L161:ITINERARY_OVERLAY_UNKNOWN_COLOR, L166:POUR_VISUAL_MAX_HALF_WIDTH_MM, L167:POUR_VISUAL_MIN_HALF_WIDTH_MM, L168:TRACE_VISUAL_MAX_HALF_WIDTH_MM, L169:POUR_DASH_MAX_MM, L170:POUR_DASH_GAP_MAX_MM, L171:CHEVRON_MAX_SIZE_MM
+- L186:visualHalfWidthMm, L202:pourDashPatternMm, L211:chevronSizeMm, L218:ghostedRouteColor, L226:EMPTY_LEGS, L228:EMPTY_ROUTE_LEGS, L237:copperPathOverlayGeometryLegs
+- L249:buildRouteOverlayPlaceholderData, L271:buildRouteOverlayData, L299:buildCopperPathOverlayData, L346:copperPathLayerColor, L399:COPPER_PATH_OVERLAY_ID, L403:isCopperPathPickDisabled, L418:resolveStableViewerHost
+- L439:detachCopperPathOverlayMesh, L457:CopperPathOverlay, L702:disposeCopperPathOverlayMesh, L759:copperPathOverlayColorRanges, L766:copperPathOverlayPickSegments
 ### pcb-3d-studio/src/plugins/signals/planeFill.ts (120 lines)
 - L19:PLANE_HOP_LEGEND_LABEL, L23:PLANE_HOP_MIN_AREA_MM2, L26:PLANE_HOP_MIN_BBOX_DIM_MM, L56:ringAreaMm2, L64:ringBbox, L76:isPlaneSizedPour, L87:isPlaneHop
 - L96:planeHopKey, L105:distinctPlaneHops
@@ -1115,9 +1131,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L18: Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reopen …
 ### tests/pcb-3d-e2e.test.js (1302 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
-### tests/pcb-3d-ui-smoke-e2e.test.js (345 lines, 2 cases)
+### tests/pcb-3d-ui-smoke-e2e.test.js (346 lines, 2 cases)
 - L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
-- L279: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
+- L280: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
 ### tests/rework-e2e.test.js (282 lines, 1 cases)
@@ -2689,6 +2705,31 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L163: duplicates with X mirroring and allocates next available RefDes
 - L176: merges opt-in visible accessories into derived BOM without mutating raw rows
 - L204: normalizes malformed records safely and classifies SP/HW as mechanical
+### pcb-3d-studio/src/__tests__/verificationItinerary.test.ts (353 lines, 12 cases)
+- L87: verification itinerary engine (Stage 1)
+- L88: passes connected, fails severed expectation, classifies bridged/rerouted
+- L120: severed leg passes when removal cuts it; connected expectation fails
+- L145: duplicate/revisit stops and self-loops are explicit cycles
+- L163: unresolved / kind-mismatch stops are unknown, never guessed
+- L177: capacitor hop is unknown for DC continuity
+- L194: coverage: skipped/conflict, sync-off, deadbug, cut-trace partial
+- L238: remove-component coverage maps across the part; DNP sync off unverified
+- L268: caps legs and diagnostics deterministically
+- L284: import builders: route, Changes rows as segments, search cap
+- L306: stop ops: append segment, move, duplicate, remove keep ids unique
+- L323: scenario embed round-trips and rejects defects zero-throw
+### pcb-3d-studio/src/__tests__/verificationItineraryStage23.test.ts (413 lines, 11 cases)
+- L133: itinerary overlay (Stage 2)
+- L134: numbered badges, ghost DNP, wire + lifted markers, status tints
+- L174: selected leg wins priority under the leg cap
+- L192: mesh renders badges + status colors, hidden layer ghosts, disposal
+- L245: panel/App wiring: Verify tab, player, disposal, ghost untouched
+- L274: itinerary export + scenario embed (Stage 3)
+- L275: markdown carries verdict, checklist, coverage, sign-off
+- L292: redacted model scrubs every identity field, keeps statuses
+- L308: PDF deck chunks legs; legend capped; bundle deterministic
+- L330: export: redacted MD-only, stale signature aborts with zero downloads
+- L372: scenario embed round-trips; old files parse; redaction blocks
 ### pcb-3d-studio/src/__tests__/virtualDepop.test.ts (373 lines, 32 cases)
 - L59: virtual depop state
 - L60: toggle/removeMany/restoreAll/undo with immutable snapshots

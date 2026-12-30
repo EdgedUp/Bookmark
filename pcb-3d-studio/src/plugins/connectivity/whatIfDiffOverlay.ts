@@ -85,7 +85,7 @@ function rowLegs(
   return legs;
 }
 
-function liftedMarkerLeg(
+export function liftedMarkerLeg(
   graph: ConnectivityGraph, lifted: LiftedLeadPin, dimmed: boolean,
 ): RouteOverlayLeg | null {
   const pin = graph.pinById.get(lifted.pinId);
@@ -259,3 +259,6 @@ export async function waitForWhatIfDiffOverlayPaint(
     await nextFrame();
   }
 }
+
+/** Generic alias: wait for any overlay leg ids to mount + paint. */
+export const waitForOverlayPaint = waitForWhatIfDiffOverlayPaint;

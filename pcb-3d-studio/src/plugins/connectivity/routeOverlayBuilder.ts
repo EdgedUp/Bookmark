@@ -35,7 +35,10 @@ export interface RouteOverlayStamp {
 
 export type RouteOverlaySegmentKind =
   | 'trace' | 'via' | 'pour' | 'component-hop' | 'fallback-chord'
-  | 'virtual-jumper' | 'lifted-marker';
+  | 'virtual-jumper' | 'lifted-marker' | 'itinerary-badge';
+
+/** Verification-itinerary leg status tint (data only; mesh owns colors). */
+export type RouteOverlayItineraryStatus = 'pass' | 'fail' | 'unknown';
 
 /** What-if change-diff tint (data only; mesh owns colors). */
 export type RouteOverlayDiffTint =
@@ -153,6 +156,14 @@ export interface RouteOverlaySegment {
   diffTint?: RouteOverlayDiffTint | null;
   /** Dimmed because another diff row is selected. */
   diffDimmed?: boolean;
+  /** Verification-itinerary status tint; wins over diffTint. */
+  itineraryStatus?: RouteOverlayItineraryStatus | null;
+  /** Itinerary leg ordinal this segment belongs to. */
+  itineraryLegIndex?: number | null;
+  /** Numbered stop badge (1-based) for itinerary-badge segments. */
+  badgeNumber?: number | null;
+  /** Stop sits on a virtually removed part: hollow ghost badge. */
+  ghostDnp?: boolean;
 }
 
 /** Resolved pin-to-pin electrical metrics for one net leg. Present only
@@ -231,6 +242,10 @@ export interface RouteOverlayLeg {
   diffDimmed?: boolean;
   /** Change-diff row this leg belongs to. */
   diffRowId?: string | null;
+  itineraryStatus?: RouteOverlayItineraryStatus | null;
+  itineraryLegIndex?: number | null;
+  badgeNumber?: number | null;
+  ghostDnp?: boolean;
 }
 
 export interface RouteOverlayResult {

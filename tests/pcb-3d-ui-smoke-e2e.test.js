@@ -200,10 +200,11 @@ test('Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Chang
     const navHash = await evalJs(`window.location.hash`);
     assert.match(navHash, /tab=connectivity/, `Expected tab=connectivity in URL hash, got ${navHash}`);
     assert.match(navHash, /sub=changes/, `Expected sub=changes in URL hash, got ${navHash}`);
-    // Verify ArrowRight roving focus moves from Changes -> Checks tab
+    // Verify ArrowRight roving focus moves from Changes -> Verify tab
     await evalJs(`document.querySelector('[data-testid="connectivity-tab-changes"]')?.focus()`);
     await pressKey(session, 'ArrowRight', 'ArrowRight', 39);
-    await waitFor(`document.querySelector('[data-testid="connectivity-tab-checks"]')?.getAttribute('aria-selected') === 'true'`, 3000);
+    await waitFor(`document.querySelector('[data-testid="connectivity-tab-verify"]')?.getAttribute('aria-selected') === 'true'`, 3000);
+    await waitFor(`Boolean(document.querySelector('[data-testid="verification-itinerary-tab"]'))`, 3000);
     await realClickSelector(session, '[data-testid="connectivity-tab-changes"]');
     await waitFor(`Boolean(document.querySelector('[data-testid="whatif-diff-tab"]'))`, 3000);
     await realClickSelector(session, '[data-testid="whatif-diff-view-as-built"]');

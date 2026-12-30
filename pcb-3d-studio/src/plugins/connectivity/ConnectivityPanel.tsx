@@ -61,6 +61,13 @@ import type {
 import { useWhatIfDiffState } from './useWhatIfDiffState';
 import type { WhatIfDiffExportModel } from './whatIfDiffExport';
 import { WhatIfDiffTab } from './WhatIfDiffTab';
+import { useVerificationItineraryState } from './useVerificationItineraryState';
+import type { VerificationItineraryExportModel } from './verificationItineraryExport';
+import { VerificationItineraryTab } from './VerificationItineraryTab';
+import type { ReworkMod } from '../rework/reworkData';
+import {
+  emptyVerificationItinerary, type VerificationItinerary,
+} from '../rework/verificationItinerary';
 import { Tabs } from '../../components/ui/Tabs';
 import {
   consumeSubTabEcho, createSubTabEchoGuard, recordSubTabEmission,
@@ -137,6 +144,15 @@ export interface ConnectivityPanelProps {
   onCaptureDiffView?: (
     model: WhatIfDiffExportModel,
   ) => Promise<RouteSnapshotCaptureResult | null>;
+  /** App-owned verification itinerary (scenario embed); panel-local
+   *  fallback when absent. */
+  itinerary?: VerificationItinerary;
+  onItineraryChange?: (next: VerificationItinerary) => void;
+  /** All rework mods (coverage + endpoint import). */
+  reworkMods?: readonly ReworkMod[];
+  onCaptureItineraryView?: (
+    model: VerificationItineraryExportModel,
+  ) => Promise<RouteSnapshotCaptureResult | null>;
   /** Active what-if scenario name for snapshot/serializer banners. */
   scenarioName?: string | null;
   /** Batch 1A inline What-If bar: shown when removals, DNP mods or
@@ -163,7 +179,7 @@ export interface ConnectivityPanelProps {
   onSubTabChange?: (sub: string) => void;
 }
 
-type TabId = 'nets' | 'graph' | 'path' | 'changes' | 'checks' | 'saved';
+type TabId = 'nets' | 'graph' | 'path' | 'changes' | 'verify' | 'checks' | 'saved';
 
 
 interface SavedSet { name: string; netIds: string[]; createdAt: number }
@@ -394,6 +410,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [tab, setTab] = useState<TabId>(() => (
     initialSub === 'power' ? 'path'
       : initialSub === 'graph' || initialSub === 'path' || initialSub === 'changes'
+        || initialSub === 'verify'
         || initialSub === 'checks' || initialSub === 'saved' || initialSub === 'nets'
         ? initialSub
         : 'nets'
@@ -715,6 +732,42 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     onToast,
   });
 
+  // ---- Rework Verification Itinerary (Verify tab) ----
+  const [localItinerary, setLocalItinerary] = useState<VerificationItinerary>(
+    () => emptyVerificationItinerary(),
+  );
+  const itinerary = props.itinerary ?? localItinerary;
+  const onItineraryChange = props.onItineraryChange ?? setLocalItinerary;
+  const itineraryState = useVerificationItineraryState({
+    graph,
+    boardName,
+    boardKey,
+    effectiveBoardKey,
+    scenarioName: props.scenarioName,
+    redact,
+    itinerary,
+    onItineraryChange,
+    removedComponentIds: props.removedComponentIds,
+    dnpSyncOn: props.whatIf?.dnpSyncOn ?? false,
+    jumperSyncOn: props.whatIf?.jumperSyncOn ?? false,
+    virtualJumpers: props.virtualJumpers,
+    liftedLeads: props.liftedLeads,
+    jumperDiagnostics: props.jumperDiagnostics,
+    reworkMods: props.reworkMods,
+    avoidRails,
+    selectionId,
+    pathFrom,
+    pathTo,
+    diffRows: whatIfDiff.rows,
+    onCaptureItineraryView: props.onCaptureItineraryView,
+    onClearHighlights,
+    onHighlightNet,
+    onFocusElement,
+    onSelectElement,
+    onSelectNetId: setSelectedNetId,
+    onToast,
+  });
+
   // Publish to App's single overlay slot. Hover/active changes publish
   // a new wrapper around the same routeLegs reference, so the overlay
   // recolors in place (color-only) without rebuilding geometry.
@@ -724,6 +777,23 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     : null;
   useEffect(() => {
     if (!onRouteOverlayChange) return;
+    if (tab === 'verify') {
+      // Itinerary overlay owns the slot on the Verify tab; off,
+      // tab leave, unmount, and board swap dispose via null.
+      // Depop ghosts are a separate App overlay and remain.
+      if (!itineraryState.overlayOn
+        || itineraryState.overlay.result.legs.length === 0) {
+        onRouteOverlayChange(null);
+      } else {
+        // No hover publish: selected-leg priority/dimming is baked
+        // into the itinerary legs, and hover recolor would dim the
+        // numbered badges.
+        onRouteOverlayChange(buildRouteOverlayData(
+          itineraryState.overlay.result, null, routeDepthMode,
+        ));
+      }
+      return;
+    }
     if (tab === 'changes') {
       // Diff overlay owns the slot on the Changes tab; Clear/off,
       // tab leave, unmount, and board swap all dispose via null.
@@ -755,7 +825,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       routeHoverLegId ? { legId: routeHoverLegId, hopIndex: null } : null,
       routeDepthMode,
     ));
-  }, [onRouteOverlayChange, routeSelectionKey, routeOutcome, routeHoverLegId, routeDepthMode, tab, diffOverlayOn, diffOverlay]);
+  }, [onRouteOverlayChange, routeSelectionKey, routeOutcome, routeHoverLegId, routeDepthMode, tab, diffOverlayOn, diffOverlay, itineraryState.overlayOn, itineraryState.overlay, itineraryState.selectedLegIndex]);
   const routeOverlayCallbackRef = useRef(onRouteOverlayChange);
   routeOverlayCallbackRef.current = onRouteOverlayChange;
   useEffect(() => () => routeOverlayCallbackRef.current?.(null), []);
@@ -1536,7 +1606,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
                 return;
               }
               if (id === 'path') setPathMode('logical');
-              if (id === 'changes') {
+              if (id === 'changes' || id === 'verify') {
                 clearRouteOverlay();
                 setCopperIslandOverlayOn(false);
               }
@@ -1547,6 +1617,7 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
               { id: 'graph', testId: 'connectivity-tab-graph', label: 'Graph' },
               { id: 'path', testId: 'connectivity-tab-path', label: 'Path' },
               { id: 'changes', testId: 'connectivity-tab-changes', label: `Changes (${whatIfDiff.rows.length})` },
+              { id: 'verify', testId: 'connectivity-tab-verify', label: `Verify (${itineraryState.result.legs.length})` },
               { id: 'checks', testId: 'connectivity-tab-checks', label: `Checks (${graph.checks.length})` },
               { id: 'saved', testId: 'connectivity-tab-saved', label: 'Saved' },
               {
@@ -1718,6 +1789,38 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
             showingLabel={diffOverlay.showingLabel}
             exporting={diffExporting}
             onExport={() => { void handleExportDiff(); }}
+            onOpenRework={() => props.whatIf?.onOpenRework()}
+          />
+        )}
+        {tab === 'verify' && (
+          <VerificationItineraryTab
+            graph={graph}
+            itinerary={itinerary}
+            onItineraryChange={onItineraryChange}
+            result={itineraryState.result}
+            viewMode={itineraryState.viewMode}
+            onViewMode={itineraryState.setViewMode}
+            selectedLegIndex={itineraryState.selectedLegIndex}
+            onSelectLeg={(leg) => itineraryState.selectLeg(leg)}
+            overlayOn={itineraryState.overlayOn}
+            onToggleOverlay={itineraryState.setOverlayOn}
+            showingLabel={itineraryState.overlay.showingLabel}
+            playing={itineraryState.playing}
+            onTogglePlaying={itineraryState.setPlaying}
+            onStepLeg={itineraryState.stepLeg}
+            exporting={itineraryState.exporting}
+            onExport={() => { void itineraryState.handleExport(); }}
+            onAddStop={itineraryState.addStop}
+            onAddSelection={itineraryState.addSelection}
+            hasSelection={Boolean(selectionId)}
+            onImportRoute={itineraryState.importRoute}
+            hasRoute={Boolean(pathFrom.trim() && pathTo.trim())}
+            onImportChanges={itineraryState.importChanges}
+            changesCount={whatIfDiff.rows.length}
+            onImportMods={itineraryState.importMods}
+            onAddModEndpoints={itineraryState.addModEndpoints}
+            reworkMods={props.reworkMods ?? []}
+            onClear={itineraryState.clearItinerary}
             onOpenRework={() => props.whatIf?.onOpenRework()}
           />
         )}

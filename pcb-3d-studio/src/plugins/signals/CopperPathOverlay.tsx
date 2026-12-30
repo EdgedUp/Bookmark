@@ -153,6 +153,12 @@ export const DIFF_OVERLAY_REROUTED_COLOR = '#f59e0b';
 export const DIFF_OVERLAY_BRIDGED_COLOR = '#10b981';
 export const DIFF_OVERLAY_BRIDGED_JUMPER_COLOR = '#22d3ee';
 export const DIFF_OVERLAY_LIFTED_COLOR = '#a78bfa';
+/** Verification-itinerary status tints: pass emerald, fail red,
+ *  unknown amber. Numbered stop badges carry the worst adjacent
+ *  leg status; ghost-DNP badges render hollow. */
+export const ITINERARY_OVERLAY_PASS_COLOR = '#10b981';
+export const ITINERARY_OVERLAY_FAIL_COLOR = '#ef4444';
+export const ITINERARY_OVERLAY_UNKNOWN_COLOR = '#f59e0b';
 
 /** Pour hops carry an electrical equivalent width (often tens of mm);
  *  the drawn ribbon is capped slender regardless — visual only, the
@@ -167,7 +173,7 @@ export const CHEVRON_MAX_SIZE_MM = 0.55;
 export type CopperPathVisualKind =
   | 'trace' | 'via' | 'pour' | 'viaPour' | 'pad' | 'contact'
   | 'component-hop' | 'fallback-chord' | 'virtual-jumper'
-  | 'lifted-marker';
+  | 'lifted-marker' | 'itinerary-badge';
 
 /**
  * Shared visual half-width for signal hops and route segments.
@@ -1321,6 +1327,17 @@ export function buildCopperPathOverlayMesh(
       });
     }
   };
+  const recordRangeCount = (
+    legId: string, hopIndex: number, start: number, count: number,
+    base: Color,
+  ) => {
+    if (count > 0) {
+      colorRanges.push({
+        legId, hopIndex, start, count,
+        baseColor: [base.r, base.g, base.b],
+      });
+    }
+  };
   /** Centreline for the screen-space pick fallback, in the same
    *  board-mm -> world-metre mapping as `vertex`. Callers record a
    *  segment exactly when they emit the hop's geometry: single-net
@@ -1394,6 +1411,57 @@ export function buildCopperPathOverlayMesh(
     }
     // Radial tick through the +X gap.
     ribbon(cx + rInner * 0.4, cy, cx + rOuter * 1.45, cy, 0.07, heightMm, c);
+  };
+  /** 3x5 pixel digits for numbered itinerary stop badges. Pure
+   *  vertex geometry (no textures/fonts/CDN): white digits on a
+   *  status-colored disc; ghost-DNP badges are hollow rings. */
+  const BADGE_DIGITS: Record<string, string[]> = {
+    '0': ['111', '101', '101', '101', '111'],
+    '1': ['010', '110', '010', '010', '111'],
+    '2': ['111', '001', '111', '100', '111'],
+    '3': ['111', '001', '111', '001', '111'],
+    '4': ['101', '101', '111', '001', '001'],
+    '5': ['111', '100', '111', '001', '111'],
+    '6': ['111', '100', '111', '101', '111'],
+    '7': ['111', '001', '010', '010', '010'],
+    '8': ['111', '101', '111', '101', '111'],
+    '9': ['111', '101', '111', '001', '111'],
+  };
+  const itineraryBadge = (
+    cx: number, cy: number, heightMm: number, c: Color,
+    badgeNumber: number, ghost: boolean,
+  ): number => {
+    const radius = 0.62;
+    if (ghost) {
+      ring(cx, cy, radius, heightMm, c);
+    } else {
+      disc(cx, cy, radius, heightMm, c, 20);
+      ring(cx, cy, radius, heightMm, c);
+    }
+    const digitStart = positions.length / 3;
+    const text = String(Math.max(1, Math.min(99, badgeNumber)));
+    const px = text.length > 1 ? 0.13 : 0.17;
+    const digitW = px * 3;
+    const totalW = digitW * text.length + px * (text.length - 1);
+    const digitColor = ghost
+      ? c : new Color('#ffffff');
+    const digitH = heightMm + (heightMm >= 0 ? 0.02 : -0.02);
+    [...text].forEach((ch, di) => {
+      const rows = BADGE_DIGITS[ch] ?? BADGE_DIGITS['0'];
+      const x0 = cx - totalW / 2 + di * (digitW + px);
+      rows.forEach((row, ry) => {
+        [...row].forEach((cell, rx) => {
+          if (cell !== '1') return;
+          const x = x0 + rx * px;
+          // Board Y grows opposite the viewer's up: top row first.
+          const y = cy + px * 2 - ry * px;
+          // Disc cells, not quads: same primitive as the badge
+          // face, renders identically from either board side.
+          disc(x + px / 2, y - px / 2, px * 0.46, digitH, digitColor, 8);
+        });
+      });
+    });
+    return digitStart;
   };
   const ribbon = (
     ax: number, ay: number, bx: number, by: number,
@@ -1731,8 +1799,17 @@ export function buildCopperPathOverlayMesh(
     leg: RouteOverlayLeg, seg: RouteOverlayLeg['segments'][number], legIdx: number,
   ): Color => {
     const diffTint = seg.diffTint ?? leg.diffTint;
+    const itineraryStatus = seg.itineraryStatus ?? leg.itineraryStatus;
     let color: Color;
-    if (diffTint === 'severed') color = new Color(DIFF_OVERLAY_SEVERED_COLOR);
+    if (itineraryStatus === 'pass') {
+      color = new Color(seg.kind === 'virtual-jumper'
+        ? DIFF_OVERLAY_BRIDGED_JUMPER_COLOR
+        : ITINERARY_OVERLAY_PASS_COLOR);
+    } else if (itineraryStatus === 'fail') {
+      color = new Color(ITINERARY_OVERLAY_FAIL_COLOR);
+    } else if (itineraryStatus === 'unknown') {
+      color = new Color(ITINERARY_OVERLAY_UNKNOWN_COLOR);
+    } else if (diffTint === 'severed') color = new Color(DIFF_OVERLAY_SEVERED_COLOR);
     else if (diffTint === 'rerouted') color = new Color(DIFF_OVERLAY_REROUTED_COLOR);
     else if (diffTint === 'bridged') {
       color = new Color(seg.kind === 'virtual-jumper'
@@ -1761,6 +1838,7 @@ export function buildCopperPathOverlayMesh(
   routeLegs.forEach((leg, legIdx) => {
     leg.segments.forEach((seg, segPos) => {
       const rangeStart = positions.length / 3;
+      let badgeDigitStart: number | null = null;
       const openRailSingle = isOpenRailSingle(seg);
       // Hidden-layer route segments render ghosted at their actual Z
       // (muted color stored as the range baseColor, so hover
@@ -1800,7 +1878,17 @@ export function buildCopperPathOverlayMesh(
         recordRange(leg.legId, -1, rangeStart, color);
         return;
       }
-      if (seg.kind === 'lifted-marker' && from) {
+      if (seg.kind === 'itinerary-badge' && from) {
+        badgeDigitStart = itineraryBadge(
+          from.x, from.y, heightMm, color,
+          seg.badgeNumber ?? leg.badgeNumber ?? 1,
+          Boolean(seg.ghostDnp ?? leg.ghostDnp),
+        );
+        recordPickSegment(
+          leg.legId, seg.segmentIndex, from.x, from.y, heightMm,
+          from.x, from.y, heightMm,
+        );
+      } else if (seg.kind === 'lifted-marker' && from) {
         splitRing(from.x, from.y, 0.5, heightMm, color);
         recordPickSegment(
           leg.legId, seg.segmentIndex, from.x, from.y, heightMm,
@@ -1886,7 +1974,8 @@ export function buildCopperPathOverlayMesh(
           segmentChevrons(from.x, from.y, to.x, to.y, halfWidth, heightMm, color);
           recordPickSegment(leg.legId, seg.segmentIndex, from.x, from.y, heightMm, to.x, to.y, heightMm);
         } else if (seg.dashed
-          && (seg.diffTint === 'severed' || seg.diffTint === 'bridged')) {
+          && (seg.diffTint === 'severed' || seg.diffTint === 'bridged'
+            || seg.itineraryStatus)) {
           // Severed baseline / bridged effective copper reads dashed.
           dashedRibbon(from.x, from.y, to.x, to.y,
             Math.max(halfWidth, 0.08), heightMm, color, 'jumper');
@@ -1898,19 +1987,41 @@ export function buildCopperPathOverlayMesh(
           recordPickSegment(leg.legId, seg.segmentIndex, from.x, from.y, heightMm, to.x, to.y, heightMm);
         }
       }
-      recordRange(leg.legId, seg.segmentIndex, rangeStart, color);
+      if (badgeDigitStart !== null) {
+        // Disc/ring in status color, digits in white: separate
+        // ranges so hover recoloring cannot paint over the number.
+        recordRangeCount(
+          leg.legId, seg.segmentIndex, rangeStart,
+          badgeDigitStart - rangeStart, color,
+        );
+        recordRangeCount(
+          leg.legId, seg.segmentIndex, badgeDigitStart,
+          positions.length / 3 - badgeDigitStart,
+          (seg.ghostDnp ?? leg.ghostDnp)
+            ? color : new Color('#ffffff'),
+        );
+      } else {
+        recordRange(leg.legId, seg.segmentIndex, rangeStart, color);
+      }
     });
   });
   // Route endpoint rings (first segment start, last segment end).
   // Open-rail single-endpoint segments already carry their marker
   // ring, so no duplicate endpoint ring is emitted for them.
-  if (routeLegs.length > 0) {
+  // Itinerary badges are the endpoint markers; the generic route
+  // endpoint rings would paint over the badge numbers.
+  const hasItineraryBadge = routeLegs.some(
+    (l) => l.segments.some((seg) => seg.kind === 'itinerary-badge'),
+  );
+  if (routeLegs.length > 0 && !hasItineraryBadge) {
     const firstLeg = routeLegs[0];
     const lastLeg = routeLegs[routeLegs.length - 1];
     const firstSeg = firstLeg.segments[0];
     const lastSeg = lastLeg.segments[lastLeg.segments.length - 1];
     if (firstSeg?.from && !isOpenRailSingle(firstSeg)
       && firstSeg.kind !== 'virtual-jumper'
+      && firstSeg.kind !== 'itinerary-badge'
+      && firstSeg.kind !== 'lifted-marker'
       && !planeHopOf(firstSeg.planeHop)) {
       const rangeStart = positions.length / 3;
       const base = routeSegmentColor(firstLeg, firstSeg, 0);
@@ -1924,6 +2035,8 @@ export function buildCopperPathOverlayMesh(
     }
     if (lastSeg?.to && !isOpenRailSingle(lastSeg)
       && lastSeg.kind !== 'virtual-jumper'
+      && lastSeg.kind !== 'itinerary-badge'
+      && lastSeg.kind !== 'lifted-marker'
       && !planeHopOf(lastSeg.planeHop)) {
       const rangeStart = positions.length / 3;
       const base = routeSegmentColor(lastLeg, lastSeg, routeLegs.length - 1);

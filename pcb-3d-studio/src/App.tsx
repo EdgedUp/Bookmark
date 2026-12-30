@@ -54,6 +54,10 @@ import type {
   RouteSnapshotModel,
 } from './plugins/connectivity/routeSnapshotExport';
 import type { WhatIfDiffExportModel } from './plugins/connectivity/whatIfDiffExport';
+import type { VerificationItineraryExportModel } from './plugins/connectivity/verificationItineraryExport';
+import {
+  emptyVerificationItinerary, type VerificationItinerary,
+} from './plugins/rework/verificationItinerary';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { AppGlobalOverlays } from './components/AppGlobalOverlays';
 import { BoardMiniMapHud } from './components/BoardMiniMapHud';
@@ -490,6 +494,16 @@ export default function App() {
     setReworkMods(loaded);
     setActiveReworkModId(loaded[0]?.id ?? null);
   }, [reworkBoardKey]);
+  // Verification itinerary: App-owned so scenario JSON can embed it
+  // and it survives ConnectivityPanel unmount; board swap resets it.
+  const [verificationItinerary, setVerificationItinerary] =
+    useState<VerificationItinerary>(() => emptyVerificationItinerary());
+  const itineraryBoardKeyRef = useRef(reworkBoardKey);
+  useEffect(() => {
+    if (itineraryBoardKeyRef.current === reworkBoardKey) return;
+    itineraryBoardKeyRef.current = reworkBoardKey;
+    setVerificationItinerary(emptyVerificationItinerary());
+  }, [reworkBoardKey]);
   const activeSubTab = state.activeTab === 'connectivity'
     ? connectivitySubTab
     : state.activeTab === 'rework'
@@ -653,6 +667,32 @@ export default function App() {
       return captureWithLegendPlan(
         viewer as unknown as RouteSnapshotViewer,
         (w) => planWhatIfDiffLegend(model, w),
+        {
+          background: themeMode === 'light' ? '#f1f5f9' : '#0f172a',
+          maxLongEdge: 1920,
+        },
+      );
+    },
+    [themeMode],
+  );
+
+  // Verification itinerary capture: same viewer, itinerary legend.
+  const captureItineraryView = useCallback(
+    async (
+      model: VerificationItineraryExportModel,
+    ): Promise<RouteSnapshotCaptureResult | null> => {
+      const viewer = viewerRef.current;
+      if (!viewer?.loaded) {
+        throw new Error('3D viewer is not ready for itinerary capture.');
+      }
+      const [{ captureWithLegendPlan }, { planVerificationItineraryLegend }] =
+        await Promise.all([
+          import('./plugins/connectivity/routeSnapshotCanvas'),
+          import('./plugins/connectivity/verificationItineraryExport'),
+        ]);
+      return captureWithLegendPlan(
+        viewer as unknown as RouteSnapshotViewer,
+        (w) => planVerificationItineraryLegend(model, w),
         {
           background: themeMode === 'light' ? '#f1f5f9' : '#0f172a',
           maxLongEdge: 1920,
@@ -1382,6 +1422,7 @@ export default function App() {
             .filter((r): r is string => Boolean(r)),
           applyReworkDnp: reworkDnpSyncOn,
           applyReworkJumpers: reworkJumperSyncOn,
+          itinerary: verificationItinerary,
           name,
           note,
         });
@@ -1397,13 +1438,16 @@ export default function App() {
     });
     showToast(
       result.ok
-        ? `Saved What-If scenario ${result.filename} (manual removals + sync toggles; Rework mods not embedded).`
+        ? `Saved What-If scenario ${result.filename} (manual removals + sync toggles`
+          + `${verificationItinerary.stops.length > 0
+            ? ` + verification itinerary (${verificationItinerary.stops.length} stops)`
+            : ''}; Rework mods not embedded).`
         : result.error,
       result.ok ? undefined : { kind: 'error' },
     );
   }, [state.bomRows, state.boardName, state.boardSha256,
     virtualDepop.state.removedIds, reworkDnpSyncOn, reworkJumperSyncOn,
-    showToast]);
+    verificationItinerary, showToast]);
 
   const handleLoadScenarioFile = useCallback((file: File) => {
     const boardKeyAtStart = state.boardSha256;
@@ -1448,6 +1492,9 @@ export default function App() {
       captureDepopGhosts(resolution.matchedIds);
       if (scenario.applyReworkDnp) captureDepopGhosts([...reworkDnpIds]);
       virtualDepop.controls.replace(resolution.matchedIds);
+      setVerificationItinerary(
+        scenario.itinerary ?? emptyVerificationItinerary(),
+      );
       setReworkDnpSync({ boardKey: boardKeyAtStart, on: scenario.applyReworkDnp });
       setReworkJumperSync({
         boardKey: boardKeyAtStart, on: scenario.applyReworkJumpers,
@@ -4328,6 +4375,10 @@ export default function App() {
                     overlayPick={overlayPick}
                     onExportRouteSnapshot={captureRouteSnapshot}
                     onCaptureDiffView={captureDiffView}
+                    itinerary={verificationItinerary}
+                    onItineraryChange={setVerificationItinerary}
+                    reworkMods={reworkMods}
+                    onCaptureItineraryView={captureItineraryView}
                     initialSubTab={connectivitySubTab}
                     onSubTabChange={setConnectivitySubTab}
                     onCreateFinding={(draft) => {
