@@ -76,6 +76,7 @@ import {
   OverlayLoadingFallback,
   PanelFallback,
 } from './components/HoverIsolatedViews';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
 import { ViewportDock } from './components/ViewportDock';
 import { ViewportOverlays } from './components/ViewportOverlays';
@@ -2551,16 +2552,18 @@ export default function App() {
           )}
 
           {featuresOpen && hasBoard && (
-            <Suspense fallback={<PanelFallback label="Loading features…" />}>
-              <FeaturesPanel
-                getViewer={() => viewerRef.current}
-                bomRows={state.bomRows}
-                onSignalsPreset={() => { state.setXray(true); applyLayerPreset('signals'); }}
-                onOpacity={(v) => handleChangeAppearance({ solderMaskOpacity: v })}
-                onExportStandalone={() => showToast('Use ⤓ Standalone (top right) — exports embedded-GLB HTML or GLB + edits for large boards.')}
-                onToast={showToast}
-              />
-            </Suspense>
+            <ErrorBoundary label="Features panel" variant="panel" resetKey={`${featuresOpen}-${state.session.id}`}>
+              <Suspense fallback={<PanelFallback label="Loading features…" />}>
+                <FeaturesPanel
+                  getViewer={() => viewerRef.current}
+                  bomRows={state.bomRows}
+                  onSignalsPreset={() => { state.setXray(true); applyLayerPreset('signals'); }}
+                  onOpacity={(v) => handleChangeAppearance({ solderMaskOpacity: v })}
+                  onExportStandalone={() => showToast('Use ⤓ Standalone (top right) — exports embedded-GLB HTML or GLB + edits for large boards.')}
+                  onToast={showToast}
+                />
+              </Suspense>
+            </ErrorBoundary>
           )}
 
           {contextMenu && (
@@ -3588,6 +3591,12 @@ export default function App() {
             onContextRestored={handleOverlayContextRestored}
             onHostReady={handleOverlayHostReady}
           >
+          <ErrorBoundary
+            label="3D overlay"
+            variant="silent"
+            resetKey={`${state.session.id}-${state.activeTab}`}
+            onError={(err) => showToast(`3D overlay error: ${err.message}`)}
+          >
           {hasBoard && visibleDepopGhosts.length > 0 && (
             <Suspense fallback={<OverlayLoadingFallback label="Loading removed-part outlines…" />}>
               <VirtualDepopGhostOverlay
@@ -3776,6 +3785,7 @@ export default function App() {
               </StoreShallowSlice>
             </Suspense>
           )}
+          </ErrorBoundary>
           </SharedOverlayHost>
 
           <StoreShallowSlice selector={(s) => ({ drcActiveViolation: s.drcActiveViolation, selection: s.selection })}>
@@ -3865,6 +3875,11 @@ export default function App() {
             },
           }}
         >
+              <ErrorBoundary
+                label="Inspector panel"
+                variant="panel"
+                resetKey={`${state.activeTab}-${state.session.id}`}
+              >
               <Suspense fallback={<PanelFallback />}>
               {state.activeTab === 'bom' && (
                 <StoreSlice selector={(s) => s.selectedComponentId}>
@@ -4954,6 +4969,7 @@ export default function App() {
                   </StoreSlice>
                 )}
               </Suspense>
+              </ErrorBoundary>
         </WorkspaceInspector>
       </main>
 

@@ -1,4 +1,5 @@
 import { Suspense, lazy } from 'react';
+import { ErrorBoundary } from './ErrorBoundary';
 import type { ConversionDiagnosticBundle } from '../core/conversionDiagnostics';
 import { exportVaultBundle, type VaultSnapshot } from '../plugins/models/modelVault';
 import { downloadTextFile } from '../utils/exportPipeline';
@@ -82,34 +83,50 @@ export function AppGlobalOverlays({
             onClick={onCloseWarningsPanel}
           />
           <aside className="h-full w-full max-w-2xl overflow-y-auto border-l border-slate-700 bg-slate-950 p-3 shadow-2xl">
-            <Suspense fallback={<OverlayFallback label="Loading diagnostics…" />}>
-              <WarningsDebugPanel
-                bundle={conversionDiagnostics}
-                rawXmlText={rawXmlText}
-                variant="drawer"
-                onClose={onCloseWarningsPanel}
-                onToast={onToast}
-              />
-            </Suspense>
+            <ErrorBoundary label="Warning Debugger" variant="panel" resetKey={String(warningsPanelOpen)}>
+              <Suspense fallback={<OverlayFallback label="Loading diagnostics…" />}>
+                <WarningsDebugPanel
+                  bundle={conversionDiagnostics}
+                  rawXmlText={rawXmlText}
+                  variant="drawer"
+                  onClose={onCloseWarningsPanel}
+                  onToast={onToast}
+                />
+              </Suspense>
+            </ErrorBoundary>
           </aside>
         </div>
       )}
 
       {commandPaletteOpen && (
-        <Suspense fallback={null}>
-          <CommandPalette
-            open={commandPaletteOpen}
-            entries={commandEntries}
-            onDispatchSuperCommand={onDispatchSuperCommand}
-            onClose={onCloseCommandPalette}
-          />
-        </Suspense>
+        <ErrorBoundary
+          label="Command Palette"
+          variant="silent"
+          resetKey={String(commandPaletteOpen)}
+          onError={(err) => onToast(`Command Palette failed: ${err.message}`)}
+        >
+          <Suspense fallback={null}>
+            <CommandPalette
+              open={commandPaletteOpen}
+              entries={commandEntries}
+              onDispatchSuperCommand={onDispatchSuperCommand}
+              onClose={onCloseCommandPalette}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {aboutOpen && (
-        <Suspense fallback={null}>
-          <AboutModal open={aboutOpen} onClose={onCloseAbout} />
-        </Suspense>
+        <ErrorBoundary
+          label="About modal"
+          variant="silent"
+          resetKey={String(aboutOpen)}
+          onError={(err) => onToast(`About modal failed: ${err.message}`)}
+        >
+          <Suspense fallback={null}>
+            <AboutModal open={aboutOpen} onClose={onCloseAbout} />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {vaultExportConfirm && (

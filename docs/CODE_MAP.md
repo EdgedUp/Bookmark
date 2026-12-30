@@ -399,14 +399,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4980 lines)
-- L331:App
+### pcb-3d-studio/src/App.tsx (4996 lines)
+- L332:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
 - L62:AppearancePanel
-### pcb-3d-studio/src/components/AppGlobalOverlays.tsx (236 lines)
-- L51:AppGlobalOverlays
+### pcb-3d-studio/src/components/AppGlobalOverlays.tsx (253 lines)
+- L52:AppGlobalOverlays
 ### pcb-3d-studio/src/components/AppStoreSlices.tsx (184 lines)
 - L24:StoreSlice, L35:StoreShallowSlice, L50:LoadingProgressOverlay, L77:ModelProgressOverlay, L126:ConnectedTopToolbar, L163:ConnectedGlobalOverlays
 ### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (432 lines)
@@ -417,6 +417,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L152:ConformancePanel
 ### pcb-3d-studio/src/components/ElementDetailsCard.tsx (252 lines)
 - L35:ElementDetailsCard
+### pcb-3d-studio/src/components/ErrorBoundary.tsx (136 lines)
+- L7:isChunkLoadError, L35:ErrorBoundary
 ### pcb-3d-studio/src/components/FeaturesPanel.tsx (141 lines)
 - L15:FeaturesPanel
 ### pcb-3d-studio/src/components/FileProtocolNotice.tsx (31 lines)
@@ -443,8 +445,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:Tabs, L97:TabPanel
 ### pcb-3d-studio/src/components/ViewportDock.tsx (731 lines)
 - L97:ViewportDock
-### pcb-3d-studio/src/components/ViewportOverlays.tsx (118 lines)
-- L47:ViewportOverlays
+### pcb-3d-studio/src/components/ViewportOverlays.tsx (125 lines)
+- L48:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
 ### pcb-3d-studio/src/components/WorkspaceInspector.tsx (788 lines)
@@ -562,7 +564,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L57:useVirtualDepop
 ### pcb-3d-studio/src/hooks/whatIfCommandEntries.ts (153 lines)
 - L35:buildWhatIfCommandEntries
-### pcb-3d-studio/src/main.tsx (19 lines)
+### pcb-3d-studio/src/main.tsx (24 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
 - L41:annotationStorageKey, L45:loadAnnotationsFromStorage, L55:saveAnnotationsToStorage, L60:validateAnnotationsList, L112:serializeAnnotationBundle, L127:parseAnnotationBundleJson
@@ -1035,6 +1037,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L102:setRenderPerfEnabledForTest, L136:PerfProfiler
 ### pcb-3d-studio/src/utils/safeStorage.ts (36 lines)
 - L13:safeStorageSet
+### pcb-3d-studio/src/utils/shaderWarmupGuard.ts (53 lines)
+- L27:shouldSkipSpeculativeCompile, L35:installWebGlShaderWarmupGuard
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
 - L1:THEME_STORAGE_KEY, L5:resolvePcbThemeMode, L12:getSystemPrefersDark, L17:readStoredThemePref, L28:applyPcbTheme, L39:togglePcbTheme, L55:subscribeToThemeSync
 ### pcb-3d-studio/src/utils/toastQueue.ts (185 lines)
@@ -1787,6 +1791,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L149: signalAnalyzer per-layer Er, impedance, and shared diff-pair patterns
 - L150: uses adjacent dielectric Er and computes plausible microstrip/stripline Z0
 - L176: detects shared TXP/TXN, RXP/RXN, _P/_N, and +/- differential pairs in command…
+### pcb-3d-studio/src/__tests__/errorBoundary.test.ts (87 lines, 8 cases)
+- L6: isChunkLoadError
+- L7: detects dynamic-import and chunk load errors across browsers
+- L17: ignores ordinary runtime errors and non-error values
+- L25: ErrorBoundary
+- L26: renders children when there is no error
+- L37: renders panel fallback with Retry for ordinary errors and Reload app for chun…
+- L54: renders root recovery UI and silent null fallback appropriately
+- L67: resets captured error when resetKey changes and notifies onError
 ### pcb-3d-studio/src/__tests__/exportPipeline.test.ts (298 lines, 14 cases)
 - L16: exportPipeline
 - L17: converts glTF metres into board mm coordinates with Y-flip and formats strings
@@ -2711,6 +2724,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L813: chooses readable footer text contrast for dark vs light backgrounds and resto…
 - L836: power-rail via info consistency
 - L837: info note excluded from warning counts; plane legend present
+### pcb-3d-studio/src/__tests__/shaderWarmupGuard.test.ts (40 lines, 3 cases)
+- L7: shaderWarmupGuard
+- L8: skips speculative compileAsync only on WebGL2 backends lacking KHR_parallel_s…
+- L17: wraps compileAsync idempotently and delegates when parallel compile or WebGPU…
 ### pcb-3d-studio/src/__tests__/sharedStepAndOverlay.test.ts (170 lines, 10 cases)
 - L26: acquireSharedFastStepLoader (#4)
 - L27: shares one loader across callers, handles idempotent release, and disposes at…

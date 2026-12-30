@@ -1,4 +1,5 @@
 import { Suspense, lazy } from 'react';
+import { ErrorBoundary } from './ErrorBoundary';
 import { AnnotationWidgets } from '../plugins/annotations/AnnotationWidgets';
 import type { ReviewAnnotation } from '../plugins/annotations/annotationSchema';
 import type { DrcViolation } from '../plugins/drc/drcEngine';
@@ -83,34 +84,40 @@ export function ViewportOverlays({
         unit={measureUnit}
       />
       {showDrcPins && drcViolations.length > 0 && (
-        <Suspense fallback={null}>
-          <DrcWidgets
-            violations={drcViolations}
-            visible
-            activeViolationId={activeDrcViolationId}
-            onSelectViolation={onSelectDrcViolation}
-          />
-        </Suspense>
+        <ErrorBoundary label="DRC overlay pins" variant="silent" resetKey={drcViolations.length}>
+          <Suspense fallback={null}>
+            <DrcWidgets
+              violations={drcViolations}
+              visible
+              activeViolationId={activeDrcViolationId}
+              onSelectViolation={onSelectDrcViolation}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {showCrossingPins && planeCrossings.length > 0 && (
-        <Suspense fallback={null}>
-          <SignalCrossingWidgets
-            crossings={planeCrossings}
-            visible={showCrossingPins}
-            activeKey={activeCrossingKey}
-            onSelectCrossing={onSelectCrossing}
-          />
-        </Suspense>
+        <ErrorBoundary label="Signal crossing pins" variant="silent" resetKey={planeCrossings.length}>
+          <Suspense fallback={null}>
+            <SignalCrossingWidgets
+              crossings={planeCrossings}
+              visible={showCrossingPins}
+              activeKey={activeCrossingKey}
+              onSelectCrossing={onSelectCrossing}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {showReworkPins && reworkMods.length > 0 && (
-        <Suspense fallback={null}>
-          <ReworkWidgets
-            mods={reworkMods}
-            visible={showReworkPins}
-            activeModId={activeReworkModId}
-            onSelectMod={onSelectReworkMod}
-          />
-        </Suspense>
+        <ErrorBoundary label="Rework overlay pins" variant="silent" resetKey={reworkMods.length}>
+          <Suspense fallback={null}>
+            <ReworkWidgets
+              mods={reworkMods}
+              visible={showReworkPins}
+              activeModId={activeReworkModId}
+              onSelectMod={onSelectReworkMod}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </>
   );
