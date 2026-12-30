@@ -456,8 +456,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/core/analysisCache.ts (190 lines)
 - L47:setPreparedConformanceInputs, L79:clearAnalysisCache, L87:registerPendingConnectivityMemo, L106:getPendingConnectivityMemo, L114:clearPendingConnectivityMemo, L119:setCachedConnectivityMemo, L134:peekCachedConnectivityMemo
 - L145:getCachedConnectivityMemo, L160:setCachedConformanceReport, L172:getCachedConformanceReport
-### pcb-3d-studio/src/core/analysisIdbCache.ts (212 lines)
-- L34:ANALYSIS_IDB_SCHEMA_VERSION, L174:idbClearAnalysisCache, L191:loadPersistedConnectivityGraph, L195:savePersistedConnectivityGraph, L202:loadPersistedConformanceReport, L206:savePersistedConformanceReport
+### pcb-3d-studio/src/core/analysisIdbCache.ts (218 lines)
+- L40:ANALYSIS_IDB_SCHEMA_VERSION, L180:idbClearAnalysisCache, L197:loadPersistedConnectivityGraph, L201:savePersistedConnectivityGraph, L208:loadPersistedConformanceReport, L212:savePersistedConformanceReport
 ### pcb-3d-studio/src/core/boardData.ts (136 lines)
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
@@ -497,7 +497,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L212:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (276 lines)
 - L147:parseIpc2581Stackup
-### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1402 lines)
+### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1409 lines)
 - L425:sanitizeIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizerTypes.ts (89 lines)
 - L83:summarizeStackupSanitization
@@ -601,13 +601,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13:WhatIfScenarioControls
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2553 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2596 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
-- L1651:buildCopperIslandOverlay, L1864:buildConnectivity, L2311:articulationPoints, L2546:buildConnectivityMemo
+- L1694:buildCopperIslandOverlay, L1907:buildConnectivity, L2354:articulationPoints, L2589:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/connectivityChecks.ts (349 lines)
-- L46:findShortCandidates, L120:groundReturnDistances, L193:computeIntegrityChecks
+### pcb-3d-studio/src/plugins/connectivity/connectivityChecks.ts (369 lines)
+- L46:findShortCandidates, L140:groundReturnDistances, L213:computeIntegrityChecks
 ### pcb-3d-studio/src/plugins/connectivity/connectivityGeometry.ts (887 lines)
 - L16:CONTACT_EPS_MM, L17:TRACE_CELL_MM, L37:padContactShape, L158:resolveSpanLayers, L303:distPointToRingBoundary, L322:pointToOrientedRectDist, L333:segmentToOrientedRectDist
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L473:pointToSegEntryDistSq, L486:rectToSegEntryDist
@@ -1370,7 +1370,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L234: BOM export carries accessory qty/part/category; hidden stays in BOM
 ### pcb-3d-studio/src/__tests__/analysisIdbCache.test.ts (120 lines, 2 cases)
 - L70: analysis IDB cache schema version
-- L76: v5 entries are invalidated and v6 round-trips (connectivity + conformance)
+- L76: v6 entries are invalidated and v7 round-trips (connectivity + conformance)
 ### pcb-3d-studio/src/__tests__/annotationSchema.test.ts (46 lines, 3 cases)
 - L8: annotationSchema
 - L9: round-trips a valid annotation bundle JSON
@@ -1556,7 +1556,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L514: cap of 8 is checked per tag: later buckets are cut off once reached
 - L523: one tag may push past the cap (all its keys are collected)
 - (+20 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (2469 lines, 127 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (2520 lines, 129 cases)
 - L100: classification
 - L101: classifies rails, clock, reset, control, test, NC with evidence
 - L115: classifies Altium-style spaced no-net / no-connect names as no-connect
@@ -1576,23 +1576,23 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L263: flags physical islands as open candidates (likely, not proven)
 - L273: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
 - L326: finds same-layer short candidates but not cross-layer crossings
-- L339: derives pins from geometry netPins without inventing others
-- L349: IPC-2581 XML parsing
-- L367: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
-- L378: decodes XML entities in attribute values (no phantom nets)
-- L400: builds graph from XML alone and flags missing/unknown PinRefs
-- L413: net.layers conductor-only (Phase 1 copper islands)
-- L424: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
-- L447: XML-only with no layer definitions: unknown layers preserved
-- L453: geometry conductorLayers is authoritative over XML layer functions
-- L479: copper island membership diagnostics (Phase 2)
-- L493: synthetic 2-island net: exact membership, layers, counts, bbox
-- L558: representative features are capped; counts and bbox cover all features
-- L580: VIA fragment pads and unknown-span holes record membership honestly
-- L617: empty geometry conductorLayers falls back to XML copper layers
-- L648: persisted islands cap at largest 64; total/truncated preserve true count
-- L682: representative feature layers are conductor-only in stackup order
-- (+92 more)
+- L339: short candidates: deterministic order and limit selection across layers
+- L362: derives pins from geometry netPins without inventing others
+- L372: IPC-2581 XML parsing
+- L390: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L401: decodes XML entities in attribute values (no phantom nets)
+- L423: builds graph from XML alone and flags missing/unknown PinRefs
+- L436: net.layers conductor-only (Phase 1 copper islands)
+- L447: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
+- L470: XML-only with no layer definitions: unknown layers preserved
+- L476: geometry conductorLayers is authoritative over XML layer functions
+- L502: copper island membership diagnostics (Phase 2)
+- L516: synthetic 2-island net: exact membership, layers, counts, bbox
+- L581: representative features are capped; counts and bbox cover all features
+- L603: VIA fragment pads and unknown-span holes record membership honestly
+- L640: no-layer pad always counts as its own island, in any feature order
+- L668: empty geometry conductorLayers falls back to XML copper layers
+- (+94 more)
 ### pcb-3d-studio/src/__tests__/connectivityPaths.test.ts (197 lines, 9 cases)
 - L61: multi-pin IC hop penalty
 - L62: constant is 120, between power shortcut (50) and capacitor (400)
@@ -2014,7 +2014,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L109: no header at all keeps the MILLIMETER default
 - L115: quoted > before units, single quotes, namespace, and unclosed header parse
 - L122: first CadHeader carrying units wins
-### pcb-3d-studio/src/__tests__/ipcStackupSanitizer.test.ts (758 lines, 42 cases)
+### pcb-3d-studio/src/__tests__/ipcStackupSanitizer.test.ts (765 lines, 42 cases)
 - L81: ipcStackupSanitizer
 - L82: leaves all bundled healthy samples untouched
 - L98: normalizes vendor dielectric layer functions
@@ -2029,27 +2029,27 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L218: fills missing dielectric thicknesses from overallThickness
 - L230: inserts a thickness attribute when dielectric thickness is absent
 - L240: produces a non-proprietary diagnostics summary
-- L254: diagnoses duplicate stackup entries and zero recognized dielectrics
-- L277: repairs mil copper values in an inch stackup with dielectric layers omitted
-- L309: synthesizes omitted dielectrics without rescaling correct inch copper
-- L325: is idempotent when dielectrics are omitted with too few copper layers to synt…
-- L343: does not rescale heavy copper consistent with overallThickness
-- L355: does not rescale copper above the heavy range when the total matches overall
-- L362: does not rescale or synthesize over heavy copper with omitted dielectric
-- L378: still repairs mixed mil copper beside plausible dielectric when total is inco…
-- L393: warns and never rescales a thick board of plausible layers, with or without o…
-- L416: still repairs a thick board when overall proves a known unit ratio
-- L437: does not halve duplicated stackup entries whose unique total matches overall
-- L449: does not rescale heavy copper when only the deduped total matches overall
-- L460: does not upscale partial entries with individually plausible layers
-- L475: does not upscale when declared copper/dielectric layers have no stackup entry
-- L495: diagnoses a declared dielectric with no entry instead of upscaling copper
-- L512: repairs inch values under a millimetre header by the clear x25.4 factor
-- L538: repairs millimetre values under a micrometre-scale header by x1000
-- L546: warns and leaves an implausibly thin stackup unscaled when no unit factor fits
-- L554: leaves legit thin flex untouched
-- L586: does not copper-crush partial heavy entries that fall short of overall
-- L597: does not crush very heavy copper when the scaled total misses overall
+- L261: diagnoses duplicate stackup entries and zero recognized dielectrics
+- L284: repairs mil copper values in an inch stackup with dielectric layers omitted
+- L316: synthesizes omitted dielectrics without rescaling correct inch copper
+- L332: is idempotent when dielectrics are omitted with too few copper layers to synt…
+- L350: does not rescale heavy copper consistent with overallThickness
+- L362: does not rescale copper above the heavy range when the total matches overall
+- L369: does not rescale or synthesize over heavy copper with omitted dielectric
+- L385: still repairs mixed mil copper beside plausible dielectric when total is inco…
+- L400: warns and never rescales a thick board of plausible layers, with or without o…
+- L423: still repairs a thick board when overall proves a known unit ratio
+- L444: does not halve duplicated stackup entries whose unique total matches overall
+- L456: does not rescale heavy copper when only the deduped total matches overall
+- L467: does not upscale partial entries with individually plausible layers
+- L482: does not upscale when declared copper/dielectric layers have no stackup entry
+- L502: diagnoses a declared dielectric with no entry instead of upscaling copper
+- L519: repairs inch values under a millimetre header by the clear x25.4 factor
+- L545: repairs millimetre values under a micrometre-scale header by x1000
+- L553: warns and leaves an implausibly thin stackup unscaled when no unit factor fits
+- L561: leaves legit thin flex untouched
+- L593: does not copper-crush partial heavy entries that fall short of overall
+- L604: does not crush very heavy copper when the scaled total misses overall
 - (+7 more)
 ### pcb-3d-studio/src/__tests__/ipcUnits.test.ts (71 lines, 4 cases)
 - L32: ipcUnits single normalized lookup

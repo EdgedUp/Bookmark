@@ -68,28 +68,28 @@ afterEach(() => {
 });
 
 describe('analysis IDB cache schema version', () => {
-  // v6 (spaced/repeated-whitespace no-connect classification) is
+  // v7 (no-layer pads always count as their own copper island) is
   // shared with persisted ConformanceReports: bumping invalidates
   // both stores, so each analysis recomputes once on next open and
-  // then re-caches at v6. v5 graphs would parse but can retain
-  // Altium "No Net" as a signal net, so they must miss too.
-  it('v5 entries are invalidated and v6 round-trips (connectivity + conformance)', async () => {
+  // then re-caches at v7. v6 graphs would parse but can undercount
+  // physicalIslands for nets whose first feature was a no-layer pad.
+  it('v6 entries are invalidated and v7 round-trips (connectivity + conformance)', async () => {
     const staleConn = {
-      key: `v5:${HASH}`, contentHash: HASH, schemaVersion: 5, updatedAt: 1,
+      key: `v6:${HASH}`, contentHash: HASH, schemaVersion: 6, updatedAt: 1,
       value: { nets: [{ name: 'No Net', netClass: 'signal', layers: ['Top Layer'], physicalIslands: 5 }] },
     };
     const staleConf = {
-      key: `v5:${HASH}`, contentHash: HASH, schemaVersion: 5, updatedAt: 1,
+      key: `v6:${HASH}`, contentHash: HASH, schemaVersion: 6, updatedAt: 1,
       value: { layerCount: 32 },
     };
-    // Also a v6-keyed envelope carrying a v5 schemaVersion must miss.
-    const mislabeled = { ...staleConn, key: `v6:${'b'.repeat(64)}`, contentHash: 'b'.repeat(64) };
+    // Also a v7-keyed envelope carrying a v6 schemaVersion must miss.
+    const mislabeled = { ...staleConn, key: `v7:${'b'.repeat(64)}`, contentHash: 'b'.repeat(64) };
     const stores = installFakeIndexedDb({
       connectivity: new Map([[staleConn.key, staleConn], [mislabeled.key, mislabeled]]),
       conformance: new Map([[staleConf.key, staleConf]]),
     });
     const cache = await import('../core/analysisIdbCache');
-    expect(cache.ANALYSIS_IDB_SCHEMA_VERSION).toBe(6);
+    expect(cache.ANALYSIS_IDB_SCHEMA_VERSION).toBe(7);
 
     await expect(cache.loadPersistedConnectivityGraph(HASH)).resolves.toBeNull();
     await expect(cache.loadPersistedConformanceReport(HASH)).resolves.toBeNull();
@@ -113,7 +113,7 @@ describe('analysis IDB cache schema version', () => {
 
     await expect(cache.loadPersistedConnectivityGraph(HASH)).resolves.toEqual(graph);
     await expect(cache.loadPersistedConformanceReport(HASH)).resolves.toEqual(report);
-    const stored = stores.get('connectivity')!.get(`v6:${HASH}`) as { schemaVersion: number };
-    expect(stored.schemaVersion).toBe(6);
+    const stored = stores.get('connectivity')!.get(`v7:${HASH}`) as { schemaVersion: number };
+    expect(stored.schemaVersion).toBe(7);
   });
 });

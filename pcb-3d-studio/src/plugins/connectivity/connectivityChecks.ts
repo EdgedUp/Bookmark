@@ -76,8 +76,22 @@ export function findShortCandidates(
   const seen = new Set<number | string>();
   const useNumericPair = traceCount <= 90_000_000;
   const out: Array<{ netA: string; netB: string; layer: string; gapMm: number; x: number; y: number }> = [];
-  for (const buckets of layerBuckets.values()) {
-    for (const list of buckets.values()) {
+  // Deterministic traversal (layer name, then cell key; bucket lists are
+  // already in trace-index order) so the raw-pair limit selects the same
+  // candidates regardless of the order layers/cells were first seen.
+  const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  const compareCellKey = (a: number | string, b: number | string): number => {
+    if (typeof a === 'number' && typeof b === 'number') return a - b;
+    if (typeof a === 'number') return -1;
+    if (typeof b === 'number') return 1;
+    return compareText(a, b);
+  };
+  const orderedLayers = [...layerBuckets.entries()]
+    .sort(([a], [b]) => compareText(a, b));
+  for (const [, buckets] of orderedLayers) {
+    const orderedCells = [...buckets.entries()]
+      .sort(([a], [b]) => compareCellKey(a, b));
+    for (const [, list] of orderedCells) {
       for (let i = 0; i < list.length && out.length < limit; i++) {
         const idxA = list[i];
         const a = traces[idxA];
@@ -113,7 +127,13 @@ export function findShortCandidates(
     const prev = byPair.get(k);
     if (!prev || c.gapMm < prev.gapMm) byPair.set(k, c);
   }
-  return [...byPair.values()].sort((a, b) => a.gapMm - b.gapMm);
+  return [...byPair.values()].sort((a, b) =>
+    a.gapMm - b.gapMm
+    || compareText(a.layer, b.layer)
+    || compareText(a.netA, b.netA)
+    || compareText(a.netB, b.netB)
+    || a.x - b.x
+    || a.y - b.y);
 }
 
 /** Min distance from each signal net's copper to any ground copper (grid). */

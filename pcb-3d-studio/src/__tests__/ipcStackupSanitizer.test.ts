@@ -248,6 +248,13 @@ describe('ipcStackupSanitizer', () => {
     expect(result.diagnosticsText).toContain('1 | CONDUCTOR -> CONDUCTOR | TOP | 0 | 35');
     expect(result.diagnosticsText).not.toContain('D1');
     expect(result.diagnosticLayers).toHaveLength(7);
+    // Complete diagnostic counts: layers with no copper features
+    // report 0, not null/blank.
+    const byName = new Map(result.diagnosticLayers.map((l) => [l.layerName, l.featureCount]));
+    expect(byName.get('TOP')).toBe(1);
+    expect(byName.get('D1')).toBe(0);
+    expect(byName.get('D2')).toBe(0);
+    expect(byName.get('D3')).toBe(0);
     expect(result.scaleCandidates.some((candidate) => candidate.plausible)).toBe(true);
   });
 

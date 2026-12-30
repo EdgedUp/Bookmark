@@ -30,8 +30,14 @@ import type { ConnectivityGraph } from '../plugins/connectivity/connectivity';
  * letting logical pathfinding teleport through unconnected pins and
  * emitting bogus island warnings. The bump forces connectivity (and,
  * via the shared version, conformance) to recompute once.
+ *
+ * v7: a non-VIA pad with no layer/span always counts as its own
+ * physical copper island, regardless of feature processing order.
+ * Previously it was excluded from the island count and membership
+ * when it happened to be processed before every other feature of its
+ * net, so cached v6 graphs can undercount islands for such nets.
  */
-export const ANALYSIS_IDB_SCHEMA_VERSION = 6;
+export const ANALYSIS_IDB_SCHEMA_VERSION = 7;
 
 const DB_NAME = 'pcb-3d-analysis-cache-v1';
 const DB_VERSION = 1;

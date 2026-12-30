@@ -619,6 +619,15 @@ function analyzePhysical(
   geom: IpcBoardGeometry,
   opts: { retainIslandMembers?: boolean } = {},
 ): PhysicalAnalysisResult {
+  // Invariant: anchors are unique per feature, never quantized by
+  // position. Sharing an anchor IS a union, so keying by a spatial cell
+  // would silently connect stub ends/pads up to a cell apart on the
+  // same layer, bypassing the exact contact tests below. Features join
+  // only through those geometry checks (trace capsule distance,
+  // endpoint touches, mid-segment/polygon attach, span overlap), which
+  // already cover coincident endpoints and pad-on-trace. Every allocated
+  // anchor therefore counts toward its net's island total, including
+  // isolated no-layer/unknown-span features, in any processing order.
   const byNet = new Map<string, PhysicalNetInfo>();
   const states = new Map<string, NetSpatialState>();
   let unknownSpanCount = 0;
@@ -1259,6 +1268,9 @@ function analyzePhysical(
   ): number => {
     const uf = st.uf;
     if (span.status === 'unknown') {
+      // Unique isolated anchor: unknown-span features at the same XY
+      // must never union with each other (stacked vias with
+      // unresolvable spans) or bridge layers by guessing.
       unknownSpanCount += 1;
       if (unknownSpanExamples.length < 8) unknownSpanExamples.push(`${net} @ (${x.toFixed(2)}, ${y.toFixed(2)}): ${span.reason ?? 'unknown'}`);
       return uf.add();
@@ -1304,6 +1316,10 @@ function analyzePhysical(
   // Duplicate VIA pads at same XY: union only when known span layers
   // overlap, or when both are exporter fragments (pad-layer only, no
   // declared from/to) of one physical via on complementary layers.
+  // Declared partial/single-ended spans are NOT fragments: a partial
+  // L1->? via must not union with a partial ?->L4 via, stacked blind
+  // vias (disjoint spans, e.g. L1-L2 + L3-L4) stay separate, unknown
+  // spans never union, and non-VIA pads never enter this map.
   const viaPadsByXy = new Map<string, Array<{ anchorId: number; span: SpanResolutionResult }>>();
   const spansOverlap = (a: SpanResolutionResult, b: SpanResolutionResult): boolean => {
     if (a.kind === 'unknown' || b.kind === 'unknown') return false;
@@ -1334,6 +1350,16 @@ function analyzePhysical(
       : 'round';
     return `${shape.contactRadiusMm.toFixed(4)}|${shape.searchRadiusMm.toFixed(4)}|${rectSig}`;
   };
+  // VIA fragment grouping: exporters replicate one physical via as a
+  // VIA pad on nearly every copper layer (pad-layer only, no declared
+  // from/to => span kind 'fragment'). Fragments at the same net+XY with
+  // identical shape attach ONCE as a single bridge over the union of
+  // their layers; non-leader fragments still record membership against
+  // the leader's anchor. Only kind 'fragment' groups -- declared
+  // partial, blind/buried, assumed-through, and unknown spans are never
+  // grouped, so stacked/partial vias cannot merge here. Differing
+  // shapes form separate groups (still fragment-unioned, each attaching
+  // with its own shape).
   const fragmentGroupByPad = new Map<number, ViaFragmentGroup>();
   const fragmentLayersByPad = new Map<number, string[]>();
   const cachedShapeByPad = new Map<number, PadContactShape>();
@@ -1395,6 +1421,10 @@ function analyzePhysical(
       recordPad(a, [p.layerName]);
       addEndpoint(st, p.layerName, p.x, p.y, shape.contactRadiusMm, a, shape.rect, shape.searchRadiusMm);
     } else if (!isViaPad && !p.layerName && !p.fromLayer && !p.toLayer) {
+      // Non-VIA pad with no layer/span: excluded from bridging and from
+      // duplicate-via union, no endpoint registered -- but it is still
+      // a physical feature, so it always counts as its own island and
+      // appears in membership, whatever order features arrive in.
       recordPad(st.uf.add(), []);
     } else {
       const span: SpanResolutionResult = fragmentGroup
@@ -1423,6 +1453,14 @@ function analyzePhysical(
         }
       }
       if (span.status !== 'unknown' && span.layers?.length) {
+        // Endpoint layers are span-qualified, never '*': a stacked blind
+        // or partial via must not be reachable from layers outside its
+        // known span. A non-conductor pad-layer alias (top_pads_2,
+        // bot_pads) is registered only when it resolves, by encoded
+        // index rather than side, to a conductor layer inside the known
+        // span; an opposite-side alias would otherwise leak the via to
+        // that outer layer for pads processed after it (order-dependent
+        // false bridge). One endpoint entry carries the whole layer set.
         const epLayers = new Set<string>(span.layers);
         const aliasNames = fragmentGroup ? fragmentGroup.aliasNames : (p.layerName ? [p.layerName] : []);
         for (const alias of aliasNames) {
@@ -1507,6 +1545,11 @@ function analyzePhysical(
   for (const st of states.values()) {
     const info = st.info;
     const uf = st.uf;
+    // Island count and membership cover the same anchor set: every
+    // allocated anchor (trace endpoints share one metadata entry; VIA
+    // fragments record against their leader). Membership diagnostics
+    // are built only for multi-island nets, bounding worker/IDB
+    // payload on large boards.
     info.islands = uf.size > 0 ? uf.rootCount() : null;
     if (info.islands === null || info.islands <= 1) continue;
     const byRoot = new Map<number, AnchorFeatureMeta[]>();

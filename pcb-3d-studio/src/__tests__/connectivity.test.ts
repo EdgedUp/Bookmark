@@ -336,6 +336,29 @@ describe('geometry / physical connectivity', () => {
     expect(check?.confidence).toBe('heuristic');
   });
 
+  it('short candidates: deterministic order and limit selection across layers', () => {
+    // Z-layer crossing is seen first in trace order; traversal must
+    // still visit layers in name order, so limit=1 picks the A-layer
+    // candidate and equal gaps sort by layer/net, not discovery order.
+    const geom = sampleGeometry();
+    geom.conductorLayers = ['Z', 'A'];
+    geom.traces = [
+      { layerName: 'Z', net: 'ZX', x1: 0, y1: 0, x2: 10, y2: 0, widthMm: 0.3, lengthMm: 10, isArc: false },
+      { layerName: 'Z', net: 'ZY', x1: 5, y1: -5, x2: 5, y2: 5, widthMm: 0.3, lengthMm: 10, isArc: false },
+      { layerName: 'A', net: 'AX', x1: 0, y1: 20, x2: 10, y2: 20, widthMm: 0.3, lengthMm: 10, isArc: false },
+      { layerName: 'A', net: 'AY', x1: 5, y1: 15, x2: 5, y2: 25, widthMm: 0.3, lengthMm: 10, isArc: false },
+    ];
+    geom.pads = [];
+    geom.holes = [];
+    expect(findShortCandidates(geom).map((s) => s.layer)).toEqual(['A', 'Z']);
+    expect(findShortCandidates(geom, 1).map((s) => [s.layer, s.netA, s.netB]))
+      .toEqual([['A', 'AX', 'AY']]);
+    // Reversing trace order must not change the result.
+    geom.traces.reverse();
+    expect(findShortCandidates(geom).map((s) => s.layer)).toEqual(['A', 'Z']);
+    expect(findShortCandidates(geom, 1).map((s) => s.layer)).toEqual(['A']);
+  });
+
   it('derives pins from geometry netPins without inventing others', () => {
     const input = sampleInput();
     input.ipcGeometry = sampleGeometry();
@@ -612,6 +635,34 @@ describe('copper island membership diagnostics (Phase 2)', () => {
     expect(holeIsland.features).toEqual([
       { type: 'hole', index: 0, layers: [], x: 20, y: 40, name: 'VX' },
     ]);
+  });
+
+  it('no-layer pad always counts as its own island, in any feature order', () => {
+    // Regression pin: a non-VIA pad with no layer/span used to be
+    // excluded from island count and membership when processed before
+    // every other feature of its net. Both orders must agree.
+    const noLayerPad = {
+      net: 'NL', x: 0, y: 0, widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5,
+      componentRef: 'U1', pin: '1',
+    };
+    const layeredPad = {
+      layerName: 'L1', net: 'NL', x: 50, y: 50,
+      widthMm: 0.5, heightMm: 0.5, diameterMm: 0.5,
+      componentRef: 'U2', pin: '1',
+    };
+    for (const pads of [[noLayerPad, layeredPad], [layeredPad, noLayerPad]]) {
+      const net = build(mkGeom({ pads })).nets.find((n) => n.name === 'NL')!;
+      expect(net.physicalIslands).toBe(2);
+      expect(net.copperIslandsTotal).toBe(2);
+      expect(net.copperIslands!.map((i) => i.featureCount)).toEqual([1, 1]);
+      const noLayerIsland = net.copperIslands!.find((i) => i.layers.length === 0)!;
+      expect(noLayerIsland.featureCounts).toEqual({ trace: 0, pad: 1, hole: 0, polygon: 0 });
+      expect(noLayerIsland.features[0]).toMatchObject({ type: 'pad', refDes: 'U1', pin: '1' });
+    }
+    // A lone no-layer pad is one island, not unknown (null).
+    const lone = build(mkGeom({ pads: [noLayerPad] })).nets.find((n) => n.name === 'NL')!;
+    expect(lone.physicalIslands).toBe(1);
+    expect(lone.copperIslands).toBeUndefined();
   });
 
   it('empty geometry conductorLayers falls back to XML copper layers', () => {

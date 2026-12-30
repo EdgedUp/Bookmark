@@ -1283,10 +1283,15 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
       .map((entry) => entry.thicknessRaw)
       .filter((value): value is number => value !== null),
   );
-  const diagnosticFeatureCounts =
-    !healthyThickness || dielectricLayerCount === 0 || issues.length > 0
-      ? allFeatureCounts
-      : featureCounts;
+  // Complete diagnostic counts cover every stackup entry, so an entry
+  // absent from the scan map genuinely has zero copper features. The
+  // healthy path only counts misclassified candidates; other layers
+  // stay null (not counted) rather than claiming zero.
+  const diagnosticCountsComplete =
+    !healthyThickness || dielectricLayerCount === 0 || issues.length > 0;
+  const diagnosticFeatureCounts = diagnosticCountsComplete
+    ? allFeatureCounts
+    : featureCounts;
   const diagnosticLayers: StackupDiagnosticLayer[] = [];
   {
     let diagnosticIndex = 1;
@@ -1308,7 +1313,9 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
         materialType: entry.materialType,
         materialCategory: materialCategory(hint),
         specRefs: entry.specRefs,
-        featureCount: diagnosticFeatureCounts.get(entry.layerName) ?? null,
+        featureCount:
+          diagnosticFeatureCounts.get(entry.layerName)
+          ?? (diagnosticCountsComplete ? 0 : null),
         duplicateCount: entryCounts.get(entry.layerName) ?? 1,
         groupDepth: entry.groupDepth,
       });
