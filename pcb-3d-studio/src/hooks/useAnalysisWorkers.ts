@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
 import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
-import { sanitizeIpc2581Stackup } from '../core/ipcStackupSanitizer';
-import { parseIpc2581Geometry } from '../core/ipcGeometryParser';
-import { parseIpc2581Stackup } from '../core/ipcStackupParser';
-import { createXmlTokenStream } from '../core/ipcXmlScanner';
 import type { BundledSample } from '../core/samples';
 import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
 import type { DiffWorkerRequest, DiffWorkerResponse } from '../plugins/diff/diff.worker';
@@ -399,8 +395,14 @@ export function useAnalysisWorkers({
       s.setDiffHighlight3d(false);
       const runSyncFallback = (reason?: string) => {
         window.setTimeout(() => {
-          void import('../plugins/diff/boardDiffEngine')
-            .then(({ computeBoardDiff }) => {
+          void Promise.all([
+            import('../plugins/diff/boardDiffEngine'),
+            import('../core/ipcStackupSanitizer'),
+            import('../core/ipcXmlScanner'),
+            import('../core/ipcGeometryParser'),
+            import('../core/ipcStackupParser'),
+          ])
+            .then(([{ computeBoardDiff }, { sanitizeIpc2581Stackup }, { createXmlTokenStream }, { parseIpc2581Geometry }, { parseIpc2581Stackup }]) => {
               if (reqId !== diffReqIdRef.current) return;
               const st = useViewerStore.getState();
               const cleanRevBXml = sanitizeIpc2581Stackup(normalizeIpc2581Compatibility(revBXml).xml).xml;

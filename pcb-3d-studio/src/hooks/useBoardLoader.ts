@@ -26,14 +26,9 @@ import {
   createGeometryIndexFromData,
 } from '../core/geometryIndex';
 import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
-import { parseIpc2581Geometry, type IpcBoardGeometry } from '../core/ipcGeometryParser';
-import { parseIpc2581Stackup, type IpcStackupData } from '../core/ipcStackupParser';
-import { createXmlTokenStream } from '../core/ipcXmlScanner';
-import {
-  sanitizeIpc2581Stackup,
-  summarizeStackupSanitization,
-  type StackupSanitizationSummary,
-} from '../core/ipcStackupSanitizer';
+import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
+import type { IpcStackupData } from '../core/ipcStackupParser';
+import type { StackupSanitizationSummary } from '../core/ipcStackupSanitizerTypes';
 import { BUNDLED_SAMPLES, type BundledSample } from '../core/samples';
 import { loadAnnotationsFromStorage } from '../plugins/annotations/annotationSchema';
 import { loadAssemblyState } from '../plugins/assembly/assemblyStorage';
@@ -589,6 +584,9 @@ export function useBoardLoader({
             };
             padsRewritten = compat.drillPadsRewritten;
             nonPlated = compat.drillNonPlated;
+            const { sanitizeIpc2581Stackup, summarizeStackupSanitization } = await import(
+              '../core/ipcStackupSanitizer'
+            );
             const sanitization = sanitizeIpc2581Stackup(compat.xml);
             stackupSanitization = summarizeStackupSanitization(sanitization);
             effectiveXmlText = autoRepairStackup && sanitization.repaired ? sanitization.xml : compat.xml;
@@ -607,7 +605,7 @@ export function useBoardLoader({
               if (res.type !== 'parseIpc') throw new Error('Unexpected worker response');
               return { ipcStackup: res.ipcStackup, ipcGeometry: res.ipcGeometry };
             })
-            .catch((ipcErr): { ipcStackup: IpcStackupData; ipcGeometry: IpcBoardGeometry } => {
+            .catch(async (ipcErr): Promise<{ ipcStackup: IpcStackupData; ipcGeometry: IpcBoardGeometry }> => {
               if (
                 isAbortError(ipcErr) ||
                 isOutOfMemoryError(ipcErr) ||
@@ -618,6 +616,11 @@ export function useBoardLoader({
               }
               // Main-thread fallback: one shared stream bound to the
               // exact effective string, as in the worker parseIpc path.
+              const [{ createXmlTokenStream }, { parseIpc2581Stackup }, { parseIpc2581Geometry }] = await Promise.all([
+                import('../core/ipcXmlScanner'),
+                import('../core/ipcStackupParser'),
+                import('../core/ipcGeometryParser'),
+              ]);
               const tokenStream = createXmlTokenStream(effectiveXmlText);
               return {
                 ipcStackup: parseIpc2581Stackup(tokenStream),
@@ -1077,10 +1080,7 @@ export function useBoardLoader({
     const data = extractBoardData(viewer);
     const canonicalSha = meta.sourceSha256 || data.boardSha256;
     const geometryIndex = meta.glbBytes ? buildGeometryIndexFromGlb(meta.glbBytes) : null;
-    // One shared stream bound to the pending effective string.
-    const tokenStream = pendingXmlRef.current ? createXmlTokenStream(pendingXmlRef.current) : null;
-    const ipcStackup = tokenStream ? parseIpc2581Stackup(tokenStream) : null;
-    const ipcGeometry = tokenStream ? parseIpc2581Geometry(tokenStream) : null;
+    const pendingXml = pendingXmlRef.current;
     const annotations = loadAnnotationsFromStorage(canonicalSha);
     const assemblyPlaced = loadAssemblyState(canonicalSha);
     const committed = useViewerStore.getState().commitBoardLoaded(meta.sessionToken, {
@@ -1093,14 +1093,14 @@ export function useBoardLoader({
       conversion: null,
       glbBytes: meta.glbBytes,
       rawXmlName: meta.rawXmlName,
-      rawXmlText: pendingXmlRef.current,
+      rawXmlText: pendingXml,
       rawOriginalXmlText: null,
       stackupSanitization: null,
       conversionDiagnostics: null,
       lastException: null,
       geometryIndex,
-      ipcStackup,
-      ipcGeometry,
+      ipcStackup: null,
+      ipcGeometry: null,
       layers: viewer.layers,
       bomRows: data.bomRows,
       nets: data.nets,
@@ -1108,6 +1108,20 @@ export function useBoardLoader({
       annotations,
       assemblyPlaced,
     });
+    if (committed && pendingXml) {
+      void Promise.all([
+        import('../core/ipcXmlScanner'),
+        import('../core/ipcStackupParser'),
+        import('../core/ipcGeometryParser'),
+      ]).then(([{ createXmlTokenStream }, { parseIpc2581Stackup }, { parseIpc2581Geometry }]) => {
+        if (!useViewerStore.getState().isSessionCurrent(meta.sessionToken)) return;
+        const tokenStream = createXmlTokenStream(pendingXml);
+        useViewerStore.setState({
+          ipcStackup: parseIpc2581Stackup(tokenStream),
+          ipcGeometry: parseIpc2581Geometry(tokenStream),
+        });
+      });
+    }
     if (!committed) return;
     lastFailedFileRef.current = null;
     applyShareStateIfPending(viewer);

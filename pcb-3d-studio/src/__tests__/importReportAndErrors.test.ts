@@ -206,6 +206,105 @@ describe('ImportReport builder and chip formatting', () => {
     })).toBe('Imported with 3 repairs');
   });
 
+  it('does not downgrade confidence or count LogicalNet skips as dropped/unsupported', () => {
+    const logicalNetOnly = buildImportReport({
+      boardName: 'TEST_BOARD',
+      fileName: 'test.xml',
+      conversionDiagnostics: {
+        version: 1,
+        generatedAt: '2026-01-01T00:00:00.000Z',
+        fileName: 'test.xml',
+        boardName: 'TEST_BOARD',
+        rawXmlChars: 100,
+        rawXmlBytes: 100,
+        rawXmlLines: 10,
+        uniqueWarningCount: 1,
+        totalOccurrences: 2436,
+        exceptionCount: 0,
+        warnings: [
+          {
+            index: 0,
+            source: 'converter',
+            message: 'skipped unknown element LogicalNet in Step',
+            occurrences: 2436,
+            line: 1,
+            offset: 0,
+            resolution: 'matched',
+            matchedSymbol: null,
+            matchedTag: null,
+            snippet: null,
+            additionalOccurrences: [],
+            additionalScanLimit: null,
+          },
+        ],
+        exception: null,
+        headerSnapshot: { cadHeader: null, layers: [], specs: [], stackup: null, glbLayers: [] },
+        redacted: false,
+      },
+      stackupSanitization: null,
+    });
+    expect(logicalNetOnly.confidence).toBe('High');
+    expect(logicalNetOnly.categories.totalDropped).toBe(0);
+    expect(logicalNetOnly.unsupportedElements).toEqual([]);
+    expect(logicalNetOnly.summaryChipText).toBe('Clean import');
+    expect(logicalNetOnly.warningTotalOccurrences).toBe(2436);
+    expect(logicalNetOnly.confidenceReasons.some((r) => /<LogicalNet>/.test(r))).toBe(true);
+
+    // Alongside one real non-LogicalNet warning, confidence is Medium (not Low).
+    const withRealWarning = buildImportReport({
+      boardName: 'TEST_BOARD',
+      fileName: 'test.xml',
+      conversionDiagnostics: {
+        version: 1,
+        generatedAt: '2026-01-01T00:00:00.000Z',
+        fileName: 'test.xml',
+        boardName: 'TEST_BOARD',
+        rawXmlChars: 100,
+        rawXmlBytes: 100,
+        rawXmlLines: 10,
+        uniqueWarningCount: 2,
+        totalOccurrences: 2437,
+        exceptionCount: 0,
+        warnings: [
+          {
+            index: 0,
+            source: 'converter',
+            message: 'skipped unknown element LogicalNet in Step',
+            occurrences: 2436,
+            line: 1,
+            offset: 0,
+            resolution: 'matched',
+            matchedSymbol: null,
+            matchedTag: null,
+            snippet: null,
+            additionalOccurrences: [],
+            additionalScanLimit: null,
+          },
+          {
+            index: 1,
+            source: 'converter',
+            message: 'negative layers are drawn as positive',
+            occurrences: 1,
+            line: 2,
+            offset: 10,
+            resolution: 'matched',
+            matchedSymbol: null,
+            matchedTag: null,
+            snippet: null,
+            additionalOccurrences: [],
+            additionalScanLimit: null,
+          },
+        ],
+        exception: null,
+        headerSnapshot: { cadHeader: null, layers: [], specs: [], stackup: null, glbLayers: [] },
+        redacted: false,
+      },
+      stackupSanitization: null,
+    });
+    expect(withRealWarning.confidence).toBe('Medium');
+    expect(withRealWarning.summaryChipText).toBe('Imported with 1 warning');
+  });
+
   it('redacts proprietary identifiers and exports valid JSON via ExportGateway', () => {
     const report = buildImportReport({
       boardName: 'FLIGHT_CTRL_SECRET',

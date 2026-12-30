@@ -187,7 +187,7 @@ import {
   type AssemblyGroup,
   type AssemblyPlacedMap,
 } from './plugins/assembly/assemblyStorage';
-import { BomCrossProbePanel } from './plugins/bom/BomCrossProbePanel';
+// BomCrossProbePanel is lazy-loaded below with the other inspector tabs.
 import {
   buildSnapIndex,
   computeMeasurement,
@@ -259,6 +259,9 @@ import { resolveCrossProbeTarget } from './utils/crossProbeOutbound';
 import { pickAppRootState } from './state/storeSlices';
 
 // Lazy-loaded secondary tabs, popovers, and modals to keep initial bundle lean.
+const BomCrossProbePanel = lazy(() =>
+  import('./plugins/bom/BomCrossProbePanel').then((m) => ({ default: m.BomCrossProbePanel })),
+);
 const StackupCrossSection = lazy(() =>
   import('./plugins/stackup/StackupCrossSection').then((m) => ({ default: m.StackupCrossSection })),
 );
@@ -3862,6 +3865,7 @@ export default function App() {
             },
           }}
         >
+              <Suspense fallback={<PanelFallback />}>
               {state.activeTab === 'bom' && (
                 <StoreSlice selector={(s) => s.selectedComponentId}>
                   {(selectedComponentId) => (
@@ -3897,7 +3901,6 @@ export default function App() {
                 </StoreSlice>
               )}
 
-              <Suspense fallback={<PanelFallback />}>
                 {state.activeTab === 'stackup' && (
                   <StoreSlice selector={(s) => s.layers}>
                     {(layers) => (

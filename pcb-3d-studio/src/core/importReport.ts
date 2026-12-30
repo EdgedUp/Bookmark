@@ -72,6 +72,9 @@ export interface BuildImportReportInput {
 const DROPPED_WARNING_RE = /\b(drop(?:ped|ping)?|skip(?:ped|ping)?|omit(?:ted|ting)?|ignor(?:ed|ing)?|unresolved|missing|failed to build|could not (?:parse|build|resolve))\b/i;
 const UNSUPPORTED_WARNING_RE = /\b(unsupported|unknown (?:element|tag|primitive|mode|shape|layer|function)|not (?:yet )?supported)\b/i;
 const ELEMENT_TOKEN_RE = /<([A-Za-z_][\w.:-]*)\b|`([A-Za-z_][\w.:-]*)`|'([A-Za-z_][\w.:-]*)'/g;
+// @boardui/converter skips <LogicalNet> during 3D mesh conversion because
+// connectivityXml.ts parses <LogicalNet> directly for net/pin analysis.
+const HANDLED_ELSEWHERE_WARNING_RE = /\bskipped\s+unknown\s+element\s+<?LogicalNet>?\b(?:\s+in\s+Step\b)?/i;
 
 function addCount(map: Record<string, number>, category: string, delta: number): void {
   if (!Number.isFinite(delta) || delta <= 0) return;
@@ -184,10 +187,19 @@ export function buildImportReport(input: BuildImportReportInput): ImportReport {
   }
 
   // 3. Dropped features & unsupported elements from conversionDiagnostics warnings
+  let handledLogicalNetOccurrences = 0;
+  let effectiveWarningUniqueCount = 0;
+  let effectiveWarningOccurrences = 0;
   if (diag) {
     for (const w of diag.warnings) {
-      const cat = classifyWarningCategory(w.message);
       const count = Math.max(1, w.occurrences || 1);
+      if (HANDLED_ELSEWHERE_WARNING_RE.test(w.message)) {
+        handledLogicalNetOccurrences += count;
+        continue;
+      }
+      effectiveWarningUniqueCount += 1;
+      effectiveWarningOccurrences += count;
+      const cat = classifyWarningCategory(w.message);
       if (UNSUPPORTED_WARNING_RE.test(w.message)) {
         const token = extractUnsupportedToken(w.message) ?? cat;
         unsupportedSet.add(token);
@@ -242,8 +254,8 @@ export function buildImportReport(input: BuildImportReportInput): ImportReport {
   if (confErrors > 0) mark('Low', `${plural(confErrors, 'conformance error')} detected.`);
   if (totalDropped > 0) mark('Low', `${plural(totalDropped, 'feature')} dropped or unresolved.`);
   if (synthesizedDielectrics) mark('Low', 'Dielectric stackup layers were missing or synthesized.');
-  if (warningTotalOccurrences >= 25) {
-    mark('Low', `High warning volume (${warningTotalOccurrences} total occurrences).`);
+  if (effectiveWarningOccurrences >= 25) {
+    mark('Low', `High warning volume (${effectiveWarningOccurrences} total occurrences).`);
   }
 
   if (totalRepaired > 0) mark('Medium', `${plural(totalRepaired, 'automatic repair')} applied during import.`);
@@ -252,8 +264,8 @@ export function buildImportReport(input: BuildImportReportInput): ImportReport {
     mark('Medium', `${plural(unsupportedElements.length, 'unsupported or unrecognized element')}.`);
   }
   if (confWarnings > 0) mark('Medium', `${plural(confWarnings, 'conformance warning')} reported.`);
-  if (warningUniqueCount > 0 && warningTotalOccurrences < 25) {
-    mark('Medium', `${plural(warningUniqueCount, 'unique conversion warning')} (${warningTotalOccurrences} total).`);
+  if (effectiveWarningUniqueCount > 0 && effectiveWarningOccurrences < 25) {
+    mark('Medium', `${plural(effectiveWarningUniqueCount, 'unique conversion warning')} (${effectiveWarningOccurrences} total).`);
   }
   if (input.tolerance && input.tolerance.tierIndex >= 2) {
     mark('Medium', `Coarser tessellation tolerance used: ${input.tolerance.tierLabel}.`);
@@ -262,6 +274,11 @@ export function buildImportReport(input: BuildImportReportInput): ImportReport {
     reasons.push(
       `${input.drillPadsRewritten} drill Pad element(s) normalized to Hole (counted as one repair category)` +
         (input.drillNonPlated ? `, including ${input.drillNonPlated} non-plated.` : '.'),
+    );
+  }
+  if (handledLogicalNetOccurrences > 0) {
+    reasons.push(
+      `${plural(handledLogicalNetOccurrences, 'converter notice')} for <LogicalNet> skipped during 3D conversion (parsed directly for connectivity analysis).`,
     );
   }
   if (input.diagnosticsUnavailable && reasons.length === 0) {
@@ -279,7 +296,7 @@ export function buildImportReport(input: BuildImportReportInput): ImportReport {
     totalRepaired,
     totalDropped,
     unsupportedCount: unsupportedElements.length,
-    warningCount: warningUniqueCount,
+    warningCount: effectiveWarningUniqueCount,
       exceptionCount,
     });
 

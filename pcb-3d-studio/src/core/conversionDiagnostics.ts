@@ -1057,6 +1057,8 @@ function markdownSnippet(snippet: XmlSnippet | null): string[] {
   return lines;
 }
 
+export const MAX_MARKDOWN_ADDITIONAL_OCCURRENCES = 20;
+
 export function serializeDiagnosticReportMarkdown(
   bundle: ConversionDiagnosticBundle,
   options: DiagnosticExportOptions = {},
@@ -1160,9 +1162,16 @@ export function serializeDiagnosticReportMarkdown(
     }
     out.push('', ...markdownSnippet(warning.snippet), '');
     if (warning.additionalOccurrences.length > 0) {
+      const shown = warning.additionalOccurrences.slice(0, MAX_MARKDOWN_ADDITIONAL_OCCURRENCES);
+      const omitted = warning.additionalOccurrences.length - shown.length;
       out.push('Additional sampled occurrences:', '');
-      for (const occurrence of warning.additionalOccurrences) {
+      for (const occurrence of shown) {
         out.push(`- Line ${occurrence.line}: \`${occurrence.sourceLine}\``);
+      }
+      if (omitted > 0) {
+        out.push(
+          `- _...and ${omitted} more sampled occurrence(s) omitted (showing first ${MAX_MARKDOWN_ADDITIONAL_OCCURRENCES})._`,
+        );
       }
       out.push('');
     }

@@ -399,8 +399,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4977 lines)
-- L328:App
+### pcb-3d-studio/src/App.tsx (4980 lines)
+- L331:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -471,9 +471,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:planRepairTransforms, L64:presetRepairSelection, L72:presetFindingSelection, L77:filterConformanceFindings, L130:applyConformanceRepairsWithAnalyzer, L201:conformanceExportFileNames, L215:serializeConformanceAudit
 ### pcb-3d-studio/src/core/conformanceTypes.ts (187 lines)
 - L23:REPAIR_TRANSFORMS, L163:hashConformanceText, L174:redactSnippet, L182:redactDetail
-### pcb-3d-studio/src/core/conversionDiagnostics.ts (1207 lines)
+### pcb-3d-studio/src/core/conversionDiagnostics.ts (1216 lines)
 - L178:createLineIndex, L304:extractXmlSnippet, L434:resolveWarningSource, L535:scanAdditionalOccurrences, L628:extractBoardHeaderSnapshot, L707:extractGlbLayerZRanges, L755:createConversionExceptionRecord
-- L786:buildConversionDiagnosticBundle, L870:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:serializeDiagnosticReportMarkdown, L1176:filterDiagnosticWarnings, L1201:formatCompactCount
+- L786:buildConversionDiagnosticBundle, L870:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:MAX_MARKDOWN_ADDITIONAL_OCCURRENCES, L1062:serializeDiagnosticReportMarkdown, L1185:filterDiagnosticWarnings
+- L1210:formatCompactCount
 ### pcb-3d-studio/src/core/geometry/arcSegment.ts (217 lines)
 - L12:ARC_DEFAULT_SAGITTA_MM, L13:ARC_DEFAULT_MAX_SEGMENTS, L14:ARC_DRC_MAX_STEP_RAD, L15:ARC_DRC_MAX_SEGMENTS, L61:sampleArcPolyline, L121:expandArcSegmentWithMeta, L153:expandArcSegment
 - L166:arcSegmentBboxMm
@@ -482,8 +483,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
-### pcb-3d-studio/src/core/importReport.ts (405 lines)
-- L110:formatImportSummaryChip, L140:buildImportReport, L323:redactImportReport, L368:serializeRedactedImportReportJson
+### pcb-3d-studio/src/core/importReport.ts (422 lines)
+- L113:formatImportSummaryChip, L143:buildImportReport, L340:redactImportReport, L385:serializeRedactedImportReportJson
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (703 lines)
 - L143:transformDrillPadsToHoles, L516:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryHelpers.ts (412 lines)
@@ -517,16 +518,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17:boxToPointDistXy, L23:boxToBoxDistXy, L29:boxToBoxDist3d, L88:SpatialIndex
 ### pcb-3d-studio/src/hooks/accessoryCommandEntries.ts (79 lines)
 - L27:buildAccessoryCommandEntries
-### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (554 lines)
-- L18:DRC_WORKER_IDLE_RELEASE_MS, L35:useAnalysisWorkers
+### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (556 lines)
+- L14:DRC_WORKER_IDLE_RELEASE_MS, L31:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (87 lines)
 - L8:useBareBoardView
 ### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (91 lines)
 - L25:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (1130 lines)
-- L103:warmBoardAnalyses, L161:useBoardLoader
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (1144 lines)
+- L98:warmBoardAnalyses, L156:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCinematicTour.ts (69 lines)
 - L13:useCinematicTour
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (181 lines)
@@ -1597,7 +1598,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L145: 2/3/4-pin Q/L/R/F/FB/D keep base penalty only; thresholds
 - L165: start/goal components and explicit bridges are exempt
 - L192: not-found result carries empty multiPinIcComponents
-### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (204 lines, 11 cases)
+### pcb-3d-studio/src/__tests__/conversionDiagnostics.test.ts (221 lines, 12 cases)
 - L44: conversionDiagnostics line index and snippets
 - L45: handles LF, CRLF, byte offsets, and non-ASCII text
 - L61: windows minified long lines around the target offset
@@ -1609,6 +1610,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L147: redacts file, net, component, and part names while preserving structure and v…
 - L168: extracts BOARDUI_board layer Z-ranges from a GLB JSON chunk
 - L198: formats compact badge counts
+- L204: caps additionalOccurrences lines emitted in markdown reports
 ### pcb-3d-studio/src/__tests__/conversionTolerance.test.ts (82 lines, 14 cases)
 - L10: resolveConversionTolerance
 - L11: small boards keep the converter default exactly
@@ -1872,28 +1874,29 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L198: clears immediately, cancelling a pending hover
 - L211: flushes pending hover synchronously on selection
 - L223: cancels pending hover on board session change
-### pcb-3d-studio/src/__tests__/importReportAndErrors.test.ts (554 lines, 21 cases)
+### pcb-3d-studio/src/__tests__/importReportAndErrors.test.ts (653 lines, 22 cases)
 - L95: ImportReport builder and chip formatting
 - L96: produces High confidence and "Clean import" when diagnostics are clean
 - L113: produces Medium confidence with repairs chip when auto-repairs and unsupporte…
 - L155: produces Low confidence when features are dropped, dielectrics synthesized, o…
 - L190: formats singular/plural chip labels accurately
-- L209: redacts proprietary identifiers and exports valid JSON via ExportGateway
-- L255: preflightValidateIpc2581 and classifyImportError
-- L256: accepts valid 21 MB IPC-2581 files and rejects files above hard limit
-- L283: rejects non-IPC-2581 files with a clear specific message
-- L304: rejects truncated XML (missing closing tag or unclosed comment/tag)
-- L317: rejects unsupported IPC-2581 revisions
-- L330: classifies worker crash (retryable), out-of-memory, converter busy, and Board…
-- L356: transactional board import preservation
-- L372: preserves previous board when replacement import fails
-- L412: leaves app in clean no-board state when initial import fails
-- L448: import review fixes
-- L449: does not false-reject huge header/trailing comments
-- L464: aggregates drill rewrites as one repair category
-- L476: reports Unknown (not Clean/High) when diagnostics unavailable (GLB)
-- L486: rollback reloads snapshot GLB and reapplies view state
-- L525: snapshot capture/restore carries import report inputs transactionally
+- L209: does not downgrade confidence or count LogicalNet skips as dropped/unsupported
+- L308: redacts proprietary identifiers and exports valid JSON via ExportGateway
+- L354: preflightValidateIpc2581 and classifyImportError
+- L355: accepts valid 21 MB IPC-2581 files and rejects files above hard limit
+- L382: rejects non-IPC-2581 files with a clear specific message
+- L403: rejects truncated XML (missing closing tag or unclosed comment/tag)
+- L416: rejects unsupported IPC-2581 revisions
+- L429: classifies worker crash (retryable), out-of-memory, converter busy, and Board…
+- L455: transactional board import preservation
+- L471: preserves previous board when replacement import fails
+- L511: leaves app in clean no-board state when initial import fails
+- L547: import review fixes
+- L548: does not false-reject huge header/trailing comments
+- L563: aggregates drill rewrites as one repair category
+- L575: reports Unknown (not Clean/High) when diagnostics unavailable (GLB)
+- L585: rollback reloads snapshot GLB and reapplies view state
+- L624: snapshot capture/restore carries import report inputs transactionally
 ### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
 - L45: IPC-2581 20k-trace / 10-layer benchmark regression
 - L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…

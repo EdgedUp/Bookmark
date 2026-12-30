@@ -200,4 +200,21 @@ describe('conversionDiagnostics bundle', () => {
     expect(formatCompactCount(6400)).toBe('6.4k');
     expect(formatCompactCount(64000)).toBe('64k');
   });
+
+  it('caps additionalOccurrences lines emitted in markdown reports', () => {
+    const bundle = buildConversionDiagnosticBundle({
+      rawXmlText: XML,
+      warnings: [{ message: 'skipped unknown element LogicalNet in Step', line: 9, occurrences: 46 }],
+    });
+    bundle.warnings[0].additionalOccurrences = Array.from({ length: 45 }, (_, i) => ({
+      line: 100 + i,
+      offset: 1000 + i * 10,
+      sourceLine: `<LogicalNet name="NET_${i}"/>`,
+      snippet: null,
+    }));
+    const md = serializeDiagnosticReportMarkdown(bundle);
+    const sampledLines = md.split('\n').filter((l) => l.startsWith('- Line '));
+    expect(sampledLines).toHaveLength(20);
+    expect(md).toContain('and 25 more sampled occurrence(s) omitted (showing first 20)');
+  });
 });
