@@ -4,6 +4,7 @@ import { BoardViewer } from '@boardui/react';
 import {
   OPTIONAL_ROLES,
   type BoardAppearanceOptions,
+  type BoardLightingOptions,
   type BoardViewerElement,
   type ClippingPlaneConfig,
   type ElementInfo,
@@ -18,6 +19,7 @@ import { useBoardKeyboardShortcuts } from './hooks/useBoardKeyboardShortcuts';
 import { useCinematicTour } from './hooks/useCinematicTour';
 import { useCommandPaletteEntries } from './hooks/useCommandPaletteEntries';
 import { useExportActions } from './hooks/useExportActions';
+import { useGpuRecovery } from './hooks/useGpuRecovery';
 import { useHighlightControls } from './hooks/useHighlightControls';
 import { useLayerControls } from './hooks/useLayerControls';
 import { useModelPipeline } from './hooks/useModelPipeline';
@@ -65,6 +67,7 @@ import {
   SHARED_OVERLAY_CAPTURE_EVENT,
   SharedOverlayHost,
   type SharedOverlayCaptureRequest,
+  type SharedOverlayHostApi,
 } from './components/SharedOverlayHost';
 import {
   HoverSelectionCard,
@@ -324,6 +327,11 @@ const SplitCompareOverlay = lazy(() =>
 export default function App() {
   const viewerRef = useRef<BoardViewerElement>(null);
   const viewportRef = useRef<HTMLElement>(null);
+  const overlayHostRef = useRef<SharedOverlayHostApi | null>(null);
+  const lightingRef = useRef<BoardLightingOptions>({});
+  const handleOverlayHostReady = useCallback((api: SharedOverlayHostApi | null) => {
+    overlayHostRef.current = api;
+  }, []);
   const [contextMenu, setContextMenu] = useState<ContextMenuPayload | null>(null);
   // Reverse 3D picking: the overlay registers its stationary-click
   // attempt here; viewport navigation offers it each stationary
@@ -1178,6 +1186,30 @@ export default function App() {
   }, [resolveLiveBox, state.activeTab, state.boardThicknessMm, state.bomRows, state.geometryIndex, state.ipcGeometry, state.measureMode, state.pins]);
 
   const { lighting, handleChangeLighting, resetLighting } = useBoardLighting(viewerRef);
+  lightingRef.current = lighting;
+  const reapplyHighlightsForGpuRestore = useCallback(
+    (highlights: Array<{ netId: string; netName: string; color: string }>) => {
+      for (const h of highlights) {
+        highlightNet(h.netId, h.netName, h.color);
+      }
+    },
+    [highlightNet],
+  );
+  const {
+    viewerGeneration,
+    isRecoveringGpuRef,
+    handleOverlayContextLost,
+    handleOverlayContextRestored,
+  } = useGpuRecovery({
+    viewerRef,
+    overlayHostRef,
+    forceWebgl,
+    isFileProtocol,
+    lightingRef,
+    clearHighlightDisposers,
+    reapplyHighlights: reapplyHighlightsForGpuRestore,
+    showToast,
+  });
   const {
     bareBoard,
     reapplyBareBoard,
@@ -1676,12 +1708,13 @@ export default function App() {
 
   const handleBoardUnload = useCallback(() => {
     clearHighlightDisposers();
+    if (isRecoveringGpuRef.current) return;
     resetDiffHighlightsRef();
     modelOutcomesRef.current.clear();
     setModelDiagnosticsVersion((v) => v + 1);
     clearSwapTimers();
     clearCinematicTimers();
-  }, [clearCinematicTimers, clearHighlightDisposers, clearSwapTimers, resetDiffHighlightsRef]);
+  }, [clearCinematicTimers, clearHighlightDisposers, clearSwapTimers, isRecoveringGpuRef, resetDiffHighlightsRef]);
 
   const measurePairWithIds = useCallback(
     (fromId: string, toId: string, overrideToBox?: GeometryBox) => {
@@ -2387,6 +2420,7 @@ export default function App() {
             </div>
           ) : (
             <BoardViewer
+              key={viewerGeneration}
               ref={viewerRef}
               backend={forceWebgl ? 'webgl' : undefined}
               xray={state.xray}
@@ -3419,7 +3453,11 @@ export default function App() {
             </Suspense>
           )}
 
-          <SharedOverlayHost>
+          <SharedOverlayHost
+            onContextLost={handleOverlayContextLost}
+            onContextRestored={handleOverlayContextRestored}
+            onHostReady={handleOverlayHostReady}
+          >
           {hasBoard && visibleDepopGhosts.length > 0 && (
             <Suspense fallback={<OverlayLoadingFallback label="Loading removed-part outlines…" />}>
               <VirtualDepopGhostOverlay

@@ -1299,3 +1299,107 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     server.close();
   }
 });
+
+async function runGpuContextLossE2E(queryString) {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'pcb-3d-viewer/index.html' });
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/pcb-3d-viewer/index.html${queryString}`,
+      viewport: { width: 1280, height: 800 },
+      readySelector: '#pcbEmptyState',
+      readyTimeoutMs: 20000,
+      disableGpu: false,
+      extraArgs: [
+        '--use-angle=swiftshader',
+        '--enable-unsafe-swiftshader',
+        '--ignore-gpu-blocklist'
+      ]
+    });
+    const { evalJs, waitFor, runtimeErrors } = session;
+
+    await waitFor(`Boolean(window.__pcb3dDebug)`, 10000);
+    await evalJs(`document.querySelector('[data-sample-btn="minimal-2layer"]').click()`);
+    await waitFor(`document.querySelector('board-viewer')?.loaded === true && document.querySelectorAll('#bomCrossProbeTable tbody tr').length >= 1`, 30000);
+
+    const selectedCompId = await evalJs(`(() => {
+      const row = document.querySelector('#bomCrossProbeTable tbody tr');
+      const id = row.getAttribute('data-component-id');
+      row.click();
+      return id;
+    })()`);
+    assert.ok(selectedCompId && selectedCompId.startsWith('cmp/'), `Expected cmp/* ID, got ${selectedCompId}`);
+    await waitFor(`document.querySelector('board-viewer').selection === ${JSON.stringify(selectedCompId)}`, 10000);
+
+    const initial = await evalJs(`window.__pcb3dDebug.getGpuState()`);
+    assert.equal(initial.state, 'active');
+
+    const loseRes = await evalJs(`window.__pcb3dDebug.loseContext('main')`);
+    assert.equal(loseRes.ok, true, `Expected loseContext('main') to succeed on ${queryString}, got ${JSON.stringify(loseRes)}`);
+
+    await waitFor(`window.__pcb3dDebug.getGpuState().state === 'lost'`, 10000);
+    await waitFor(`Array.from(document.querySelectorAll('[data-toast-kind="warn"] [data-testid="toast-action-btn"]')).some((b) => b.textContent.trim() === 'Restore view')`, 10000);
+
+    // Restore via the toast action button and verify canvas + selection survive.
+    await evalJs(`(() => {
+      const btn = Array.from(document.querySelectorAll('[data-toast-kind="warn"] [data-testid="toast-action-btn"]')).find((b) => b.textContent.trim() === 'Restore view');
+      btn.click();
+    })()`);
+    await waitFor(`window.__pcb3dDebug.getGpuState().state === 'active' && window.__pcb3dDebug.getGpuState().restoreCount >= 1`, 20000);
+    await waitFor(`document.querySelector('board-viewer')?.loaded === true && document.querySelector('board-viewer').selection === ${JSON.stringify(selectedCompId)}`, 15000);
+
+    const baselineAfterFirst = await evalJs(`(() => {
+      const canvas = document.querySelector('board-viewer')?.shadowRoot?.querySelector('canvas');
+      const rect = canvas?.getBoundingClientRect();
+      return {
+        hasRect: Boolean(rect && rect.width > 0 && rect.height > 0),
+        memory: window.__pcb3dDebug.getMemoryBaseline(),
+      };
+    })()`);
+    assert.equal(baselineAfterFirst.hasRect, true, 'Main viewer canvas must have non-zero size after restore');
+
+    // Run 5 consecutive loss/restore cycles to verify stability and no runaway state.
+    for (let cycle = 1; cycle <= 5; cycle += 1) {
+      const res = await evalJs(`window.__pcb3dDebug.loseContext('main')`);
+      assert.equal(res.ok, true, `Cycle ${cycle} loseContext failed: ${JSON.stringify(res)}`);
+      await waitFor(`window.__pcb3dDebug.getGpuState().state === 'lost'`, 10000);
+      await evalJs(`window.__pcb3dDebug.restoreContext()`);
+      await waitFor(`window.__pcb3dDebug.getGpuState().state === 'active' && window.__pcb3dDebug.getGpuState().restoreCount >= ${cycle + 1}`, 20000);
+      await waitFor(`document.querySelector('board-viewer')?.loaded === true && document.querySelector('board-viewer').selection === ${JSON.stringify(selectedCompId)}`, 15000);
+    }
+
+    const finalState = await evalJs(`window.__pcb3dDebug.getGpuState()`);
+    assert.equal(finalState.state, 'active');
+    assert.equal(finalState.lossCount, 6);
+    assert.equal(finalState.restoreCount, 6);
+    assert.equal(finalState.overlayLost, false);
+    if (baselineAfterFirst.memory.overlay && finalState.overlayInfo) {
+      assert.equal(finalState.overlayInfo.geometries, baselineAfterFirst.memory.overlay.geometries);
+      assert.equal(finalState.overlayInfo.textures, baselineAfterFirst.memory.overlay.textures);
+    }
+
+    const unexpectedErrors = runtimeErrors.filter(
+      (msg) => !/THREE\.WebGPURenderer:\s*(WebGL|WebGPU)\s*Device Lost/i.test(msg)
+        && !/WebGL:\s*CONTEXT_LOST_WEBGL/i.test(msg)
+        && !/Failed to create WebGL/i.test(msg),
+    );
+    assert.deepEqual(unexpectedErrors, [], `Unexpected runtime errors on ${queryString}: ${unexpectedErrors.join('; ')}`);
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
+}
+
+test('Headless Chrome E2E: GPU context loss & restore (?debug=1&backend=webgl)', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  await runGpuContextLossE2E('?debug=1&backend=webgl');
+});
+
+test('Headless Chrome E2E: GPU context/device loss & restore (default backend ?debug=1)', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async () => {
+  await runGpuContextLossE2E('?debug=1');
+});
+

@@ -25,6 +25,12 @@ import {
 import { PerspectiveCamera, WebGLRenderer, type Scene } from 'three';
 import { VIEWER_CAMERA_FOV_DEG } from '../core/cameraNavigation';
 import { getDevicePixelRatio } from '../utils/devicePixelRatio';
+import {
+  attachWebglContextListeners,
+  getWebglLoseContextExt,
+  type GpuMemoryInfo,
+  type WebglLoseContextExt,
+} from '../utils/gpuRecovery';
 
 export const SHARED_OVERLAY_CAPTURE_EVENT = 'pcb3d:shared-overlay-capture';
 export const ACCESSORIES_CAPTURE_EVENT = 'pcb3d:accessories-capture';
@@ -55,6 +61,8 @@ export interface SharedOverlayLayer {
   getRenderKey?: () => string;
   /** When false, excluded from capture snapshots even if enabled (e.g. hidden accessories). */
   capturable?: () => boolean;
+  /** Optional hook invoked after a WebGL context loss/restore so layers can rebuild custom GPU resources. */
+  onContextRestored?: () => void;
 }
 
 export interface SharedOverlayCaptureRequest {
@@ -71,6 +79,11 @@ export interface SharedOverlayHostApi {
   captureLayers: (layerIds: readonly string[], targetWidth: number, targetHeight: number) => HTMLCanvasElement | null;
   getCanvas: () => HTMLCanvasElement | null;
   getCamera: () => PerspectiveCamera | null;
+  getRendererInfo: () => GpuMemoryInfo | null;
+  isContextLost: () => boolean;
+  loseContext: () => boolean;
+  restoreContext: () => boolean;
+  forceRestore: () => void;
 }
 
 const SharedOverlayContext = createContext<SharedOverlayHostApi | null>(null);
@@ -120,18 +133,33 @@ export function composeSharedRenderKey(
 
 export interface SharedOverlayHostProps {
   children: ReactNode;
+  onContextLost?: (info: { api: 'WebGL'; message: string }) => void;
+  onContextRestored?: () => void;
+  onHostReady?: (api: SharedOverlayHostApi | null) => void;
 }
 
-export function SharedOverlayHost({ children }: SharedOverlayHostProps) {
+export function SharedOverlayHost({
+  children,
+  onContextLost,
+  onContextRestored,
+  onHostReady,
+}: SharedOverlayHostProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const layersRef = useRef<Map<string, SharedOverlayLayer>>(new Map());
   const rendererRef = useRef<WebGLRenderer | null>(null);
   const cameraRef = useRef<PerspectiveCamera | null>(null);
+  const loseExtRef = useRef<WebglLoseContextExt | null>(null);
+  const contextLostRef = useRef(false);
+  const [contextLost, setContextLost] = useState(false);
   const lastSizeKeyRef = useRef('');
   const lastRenderKeyRef = useRef('');
   const dirtyRef = useRef(true);
   const [layerSig, setLayerSig] = useState('');
   const [hasLayers, setHasLayers] = useState(false);
+  const onContextLostRef = useRef(onContextLost);
+  const onContextRestoredRef = useRef(onContextRestored);
+  onContextLostRef.current = onContextLost;
+  onContextRestoredRef.current = onContextRestored;
 
   const syncDomAttrs = useCallback(() => {
     const canvas = canvasRef.current;
@@ -143,17 +171,19 @@ export function SharedOverlayHost({ children }: SharedOverlayHostProps) {
     if (canvas) {
       canvas.dataset.overlayLayers = sig;
       canvas.dataset.accessoriesHidden = accVisible ? '0' : '1';
+      canvas.dataset.contextLost = contextLostRef.current ? '1' : '0';
     }
     setLayerSig((prev) => (prev === sig ? prev : sig));
     setHasLayers(all.length > 0);
   }, []);
 
-  const disposeRenderer = useCallback(() => {
+  const disposeRenderer = useCallback((clearLoseExt = true) => {
     const renderer = rendererRef.current;
     rendererRef.current = null;
     cameraRef.current = null;
     lastSizeKeyRef.current = '';
     lastRenderKeyRef.current = '';
+    if (clearLoseExt) loseExtRef.current = null;
     if (renderer) {
       try {
         renderer.dispose();
@@ -164,6 +194,7 @@ export function SharedOverlayHost({ children }: SharedOverlayHostProps) {
   }, []);
 
   const ensureRenderer = useCallback((): { renderer: WebGLRenderer; camera: PerspectiveCamera; canvas: HTMLCanvasElement } | null => {
+    if (contextLostRef.current) return null;
     const canvas = canvasRef.current;
     if (!canvas) return null;
     if (rendererRef.current && cameraRef.current) {
@@ -180,6 +211,12 @@ export function SharedOverlayHost({ children }: SharedOverlayHostProps) {
       });
     } catch {
       return null;
+    }
+    try {
+      const ext = getWebglLoseContextExt(renderer.getContext());
+      if (ext) loseExtRef.current = ext;
+    } catch {
+      // ignore if extension probe fails
     }
     renderer.autoClear = false;
     renderer.setClearColor(0x000000, 0);
@@ -324,11 +361,104 @@ export function SharedOverlayHost({ children }: SharedOverlayHostProps) {
     syncDomAttrs();
   }, [syncDomAttrs]);
 
-  // Single rAF loop shared by all active overlays.
+  const forceRestore = useCallback(() => {
+    contextLostRef.current = false;
+    setContextLost(false);
+    lastSizeKeyRef.current = '';
+    lastRenderKeyRef.current = '';
+    dirtyRef.current = true;
+    for (const layer of layersRef.current.values()) {
+      try {
+        layer.onContextRestored?.();
+      } catch {
+        // isolate layer rebuild errors
+      }
+    }
+    syncDomAttrs();
+    renderNow();
+  }, [renderNow, syncDomAttrs]);
+
+  const getRendererInfo = useCallback((): GpuMemoryInfo | null => {
+    const renderer = rendererRef.current;
+    if (!renderer) return null;
+    try {
+      return {
+        geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures,
+        programs: renderer.info.programs?.length,
+      };
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const loseContext = useCallback((): boolean => {
+    const canvas = canvasRef.current;
+    if (!canvas) return false;
+    let ext = loseExtRef.current;
+    if (!ext && rendererRef.current) {
+      try {
+        ext = getWebglLoseContextExt(rendererRef.current.getContext());
+        if (ext) loseExtRef.current = ext;
+      } catch {
+        ext = null;
+      }
+    }
+    if (!ext) return false;
+    try {
+      ext.loseContext();
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const restoreContext = useCallback((): boolean => {
+    const ext = loseExtRef.current;
+    if (!ext) {
+      if (contextLostRef.current) {
+        forceRestore();
+        return true;
+      }
+      return false;
+    }
+    try {
+      ext.restoreContext();
+      return true;
+    } catch {
+      return false;
+    }
+  }, [forceRestore]);
+
+  // WebGL context-loss / restoration listeners on the shared overlay canvas.
   useEffect(() => {
-    if (!hasLayers) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    return attachWebglContextListeners(canvas, {
+      onLost: (event) => {
+        const message = (typeof event.statusMessage === 'string' && event.statusMessage.trim())
+          ? event.statusMessage
+          : 'Overlay WebGL context was lost';
+        contextLostRef.current = true;
+        setContextLost(true);
+        // Keep cached WEBGL_lose_context extension so debug restoreContext() works.
+        disposeRenderer(false);
+        syncDomAttrs();
+        onContextLostRef.current?.({ api: 'WebGL', message });
+      },
+      onRestored: () => {
+        forceRestore();
+        onContextRestoredRef.current?.();
+      },
+    });
+  }, [disposeRenderer, forceRestore, syncDomAttrs]);
+
+  // Single rAF loop shared by all active overlays (paused while context is lost).
+  useEffect(() => {
+    if (!hasLayers || contextLost) return;
     let rafId = 0;
     const tick = () => {
+      if (contextLostRef.current) return;
       const enabled = sortOverlayLayers(layersRef.current.values()).filter((l) => (l.enabled ? l.enabled() : true));
       syncDomAttrs();
       renderLayerList(enabled, false);
@@ -338,7 +468,7 @@ export function SharedOverlayHost({ children }: SharedOverlayHostProps) {
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [hasLayers, renderLayerList, syncDomAttrs]);
+  }, [contextLost, hasLayers, renderLayerList, syncDomAttrs]);
 
   // Capture event listeners: single WebGL context renders strictly the requested layer(s).
   useEffect(() => {
@@ -363,7 +493,7 @@ export function SharedOverlayHost({ children }: SharedOverlayHostProps) {
   // Final cleanup on unmount.
   useEffect(() => () => {
     layersRef.current.clear();
-    disposeRenderer();
+    disposeRenderer(true);
   }, [disposeRenderer]);
 
   const api = useMemo<SharedOverlayHostApi>(() => ({
@@ -373,7 +503,19 @@ export function SharedOverlayHost({ children }: SharedOverlayHostProps) {
     captureLayers,
     getCanvas: () => canvasRef.current,
     getCamera: () => cameraRef.current,
-  }), [captureLayers, notifyDirty, registerLayer, renderNow]);
+    getRendererInfo,
+    isContextLost: () => contextLostRef.current,
+    loseContext,
+    restoreContext,
+    forceRestore,
+  }), [captureLayers, forceRestore, getRendererInfo, loseContext, notifyDirty, registerLayer, renderNow, restoreContext]);
+
+  useEffect(() => {
+    onHostReady?.(api);
+    return () => {
+      onHostReady?.(null);
+    };
+  }, [api, onHostReady]);
 
   return (
     <SharedOverlayContext.Provider value={api}>

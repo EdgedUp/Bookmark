@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4705 lines)
-- L324:App
+### pcb-3d-studio/src/App.tsx (4743 lines)
+- L327:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -417,9 +417,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L23:LayerVisibilityPanel
 ### pcb-3d-studio/src/components/SectionPanel.tsx (300 lines)
 - L44:SectionPanel
-### pcb-3d-studio/src/components/SharedOverlayHost.tsx (391 lines)
-- L29:SHARED_OVERLAY_CAPTURE_EVENT, L30:ACCESSORIES_CAPTURE_EVENT, L32:OVERLAY_ORDER, L78:useSharedOverlayHost, L83:sortOverlayLayers, L88:filterCaptureLayers, L102:composeSharedRenderKey
-- L125:SharedOverlayHost
+### pcb-3d-studio/src/components/SharedOverlayHost.tsx (533 lines)
+- L35:SHARED_OVERLAY_CAPTURE_EVENT, L36:ACCESSORIES_CAPTURE_EVENT, L38:OVERLAY_ORDER, L91:useSharedOverlayHost, L96:sortOverlayLayers, L101:filterCaptureLayers, L115:composeSharedRenderKey
+- L141:SharedOverlayHost
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (734 lines)
@@ -523,6 +523,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L41:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
+### pcb-3d-studio/src/hooks/useGpuRecovery.ts (465 lines)
+- L98:useGpuRecovery
 ### pcb-3d-studio/src/hooks/useHighlightControls.ts (153 lines)
 - L19:useHighlightControls
 ### pcb-3d-studio/src/hooks/useLayerControls.ts (125 lines)
@@ -547,7 +549,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L57:useVirtualDepop
 ### pcb-3d-studio/src/hooks/whatIfCommandEntries.ts (153 lines)
 - L35:buildWhatIfCommandEntries
-### pcb-3d-studio/src/main.tsx (14 lines)
+### pcb-3d-studio/src/main.tsx (16 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
 - L41:annotationStorageKey, L45:loadAnnotationsFromStorage, L55:saveAnnotationsToStorage, L60:validateAnnotationsList, L112:serializeAnnotationBundle, L127:parseAnnotationBundleJson
@@ -969,6 +971,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/utils/exportPipeline.ts (414 lines)
 - L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L158:inferExportFormat, L178:stricterClassification
 - L210:CrossBoardExportError, L217:mergePolicy, L277:downloadDataUrl, L299:downloadBlobFile, L324:downloadTextFile, L361:copyResultToast, L367:copyToClipboard
+### pcb-3d-studio/src/utils/gpuRecovery.ts (619 lines)
+- L75:createGpuRecoveryStateMachine, L214:attachWebglContextListeners, L238:getWebglLoseContextExt, L327:installWebGpuDeviceTracker, L352:subscribeWebGpuDeviceLoss, L359:getActiveWebGpuDevices, L367:markIntentionalWebGpuTeardown
+- L377:simulateWebGpuDeviceLoss, L394:resetWebGpuDeviceTrackerForTests, L459:captureViewerSnapshot, L516:restoreViewerSnapshot, L610:isGpuDebugEnabled
 ### pcb-3d-studio/src/utils/importTransaction.ts (102 lines)
 - L37:prepareImportTransaction
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
@@ -1129,8 +1134,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
 ### tests/pcb-3d-accessories-e2e.test.js (174 lines, 1 cases)
 - L18: Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reopen …
-### tests/pcb-3d-e2e.test.js (1302 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (1406 lines, 3 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
+- L1394: Headless Chrome E2E: GPU context loss & restore (?debug=1&backend=webgl)
+- L1400: Headless Chrome E2E: GPU context/device loss & restore (default backend ?debu…
 ### tests/pcb-3d-ui-smoke-e2e.test.js (346 lines, 2 cases)
 - L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
 - L280: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
@@ -1723,6 +1730,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L151: geometryIndex
 - L152: converts glTF Y-up meters to IPC-2581 board mm and mils
 - L160: indexes feature, pin, layer, and translated component boxes from GLB
+### pcb-3d-studio/src/__tests__/gpuRecovery.test.ts (349 lines, 13 cases)
+- L75: gpuRecovery state machine
+- L76: transitions active -> lost -> restoring -> active and deduplicates repeat loss
+- L110: waits for all lost surfaces to report restored before auto-rebuilding
+- L132: returns to lost state on rebuild failure and allows retry
+- L155: handles 5 consecutive loss/restore cycles cleanly and stops after dispose
+- L174: attachWebglContextListeners
+- L175: calls preventDefault on webglcontextlost, fires callbacks, and detaches clean…
+- L196: safely extracts WEBGL_lose_context extension when available
+- L206: WebGPU device tracker
+- L211: reports unexpected device loss and ignores intentional teardown destroys
+- L259: captureViewerSnapshot & restoreViewerSnapshot
+- L260: captures and restores camera, layers, selection, appearance, lighting, explod…
+- L321: survives viewer getter errors during loss by falling back to store snapshot
 ### pcb-3d-studio/src/__tests__/hiRelPackageSnapshots.test.ts (203 lines, 5 cases)
 - L107: hi-rel military package golden snapshots
 - L109: preserves spec and resting geometry for ${tc.label}
