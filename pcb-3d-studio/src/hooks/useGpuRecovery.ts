@@ -8,11 +8,13 @@ import {
   createGpuRecoveryStateMachine,
   getActiveWebGpuDevices,
   getWebglLoseContextExt,
-  isGpuDebugEnabled,
+  GPU_DEBUG_ENABLED,
   markIntentionalWebGpuTeardown,
   restoreViewerSnapshot,
   simulateWebGpuDeviceLoss,
   subscribeWebGpuDeviceLoss,
+  waitForRemountedViewer,
+  waitForRendererReady,
   type DebugLoseResult,
   type GpuApiKind,
   type GpuLossInfo,
@@ -33,56 +35,6 @@ export interface UseGpuRecoveryOptions {
   clearHighlightDisposers: () => void;
   reapplyHighlights: (highlights: SavedNetHighlight[]) => void;
   showToast: ShowToast;
-}
-
-const MAX_REMOUNT_WAIT_MS = 10_000;
-
-function waitForNextViewer(
-  viewerRef: RefObject<BoardViewerElement | null>,
-  previousViewer: BoardViewerElement | null,
-  timeoutMs = MAX_REMOUNT_WAIT_MS,
-): Promise<BoardViewerElement | null> {
-  return new Promise((resolve) => {
-    const start = Date.now();
-    const check = () => {
-      const current = viewerRef.current;
-      if (current && current !== previousViewer && current.isConnected) {
-        resolve(current);
-        return;
-      }
-      if (Date.now() - start >= timeoutMs) {
-        resolve(viewerRef.current);
-        return;
-      }
-      window.requestAnimationFrame(check);
-    };
-    window.requestAnimationFrame(check);
-  });
-}
-
-function waitForRendererReady(
-  viewer: BoardViewerElement,
-  timeoutMs = 5_000,
-): Promise<boolean> {
-  return new Promise((resolve) => {
-    const start = Date.now();
-    const check = () => {
-      try {
-        if (viewer.stats() !== null) {
-          resolve(true);
-          return;
-        }
-      } catch {
-        // renderer not ready yet
-      }
-      if (Date.now() - start >= timeoutMs) {
-        resolve(false);
-        return;
-      }
-      window.requestAnimationFrame(check);
-    };
-    window.requestAnimationFrame(check);
-  });
 }
 
 function resolveViewerCanvas(viewer: BoardViewerElement | null): HTMLCanvasElement | null {
@@ -106,9 +58,16 @@ export function useGpuRecovery({
   showToast,
 }: UseGpuRecoveryOptions) {
   const [viewerGeneration, setViewerGeneration] = useState(0);
+  // Bumped after a recovery remount's GLB reload + snapshot restore
+  // completes. Viewer-bound hide disposers (bare board, virtual
+  // depop, fiducial/testpoint) key their reapply effects on
+  // viewerGeneration + this, so they re-hide on the new viewer once
+  // it is actually loaded instead of resurrecting hidden parts.
+  const [viewerReadyGeneration, setViewerReadyGeneration] = useState(0);
   const [gpuState, setGpuState] = useState<GpuRecoverySnapshot>({
     state: 'active',
     lostSurfaces: [],
+    queuedSurfaces: [],
     lossCount: 0,
     restoreCount: 0,
     lastLoss: null,
@@ -190,20 +149,42 @@ export function useGpuRecovery({
               }
             }
 
-            const nextViewer = await waitForNextViewer(viewerRef, prevViewer);
+            const nextViewer = await waitForRemountedViewer(
+              () => viewerRef.current,
+              prevViewer,
+            );
             if (!nextViewer) {
+              // Timeout must not resolve the old (lost) viewer.
               throw new Error('Could not remount 3D viewer element');
             }
             const glb = useViewerStore.getState().glbBytes;
             if (glb && glb.byteLength > 0) {
               await nextViewer.load(glb.slice(0));
-              await waitForRendererReady(nextViewer);
+              const ready = await waitForRendererReady(() => {
+                try {
+                  return nextViewer.stats() !== null;
+                } catch {
+                  return false;
+                }
+              });
+              if (!ready) {
+                throw new Error('3D viewer renderer did not become ready after remount');
+              }
               restoreViewerSnapshot(nextViewer, snapshot, (highlights) => {
                 reapplyHighlightsRef.current(highlights);
               });
               useViewerStore.getState().setLayers(nextViewer.layers);
             } else {
-              await waitForRendererReady(nextViewer);
+              const ready = await waitForRendererReady(() => {
+                try {
+                  return nextViewer.stats() !== null;
+                } catch {
+                  return false;
+                }
+              });
+              if (!ready) {
+                throw new Error('3D viewer renderer did not become ready after remount');
+              }
               if (snapshot.lighting) {
                 try {
                   nextViewer.setLighting(snapshot.lighting);
@@ -212,9 +193,15 @@ export function useGpuRecovery({
                 }
               }
             }
+            // Main rebuild succeeded: snapshot consumed, and hide
+            // disposers may now reapply against the loaded viewer.
+            savedSnapshotRef.current = null;
+            setViewerReadyGeneration((g) => g + 1);
           } finally {
             isRecoveringGpuRef.current = false;
-            savedSnapshotRef.current = null;
+            // On failure savedSnapshotRef is deliberately preserved
+            // so a retry restores the original camera/layers/
+            // selection instead of recapturing from a dead viewer.
           }
         }
 
@@ -222,9 +209,15 @@ export function useGpuRecovery({
           const host = overlayHostRef.current;
           if (host) {
             if (host.isContextLost()) {
-              host.restoreContext();
-            } else {
-              host.forceRestore();
+              // Await webglcontextrestored; a timeout / missing
+              // extension is a rebuild failure (state stays lost,
+              // retry offered), never a declared restore.
+              const restored = await host.restoreContext();
+              if (!restored || host.isContextLost()) {
+                throw new Error('Overlay graphics context could not be restored');
+              }
+            } else if (!host.forceRestore()) {
+              throw new Error('Overlay graphics context is still lost');
             }
           }
         } else {
@@ -332,9 +325,10 @@ export function useGpuRecovery({
     void ensureController().handleSurfaceRestored('overlay');
   }, [ensureController]);
 
-  // Dev / ?debug=1 hook for backend-aware context/device loss testing.
+  // Dev / E2E-build-only hook (see GPU_DEBUG_ENABLED); ?debug in a
+  // shipped production build does not expose it.
   useEffect(() => {
-    if (!isGpuDebugEnabled() || typeof window === 'undefined') return;
+    if (!GPU_DEBUG_ENABLED || typeof window === 'undefined') return;
     const ctrl = ensureController();
 
     const loseMain = (): DebugLoseResult => {
@@ -394,15 +388,14 @@ export function useGpuRecovery({
         return loseMain();
       },
       restoreContext: async () => {
-        let restoredOverlay = false;
-        if (overlayHostRef.current?.isContextLost()) {
-          restoredOverlay = overlayHostRef.current.restoreContext();
-        }
+        // Single path through the state machine: overlay restore
+        // awaits webglcontextrestored inside onRebuild.
         const rebuildOk = await ctrl.requestRestore();
+        const overlayLost = overlayHostRef.current?.isContextLost() ?? false;
         return {
-          ok: restoredOverlay || rebuildOk,
+          ok: rebuildOk && !overlayLost,
           restoredMain: rebuildOk,
-          restoredOverlay: restoredOverlay || !(overlayHostRef.current?.isContextLost() ?? false),
+          restoredOverlay: !overlayLost,
         };
       },
       getGpuState: () => {
@@ -444,6 +437,7 @@ export function useGpuRecovery({
         return {
           overlay: overlayHostRef.current?.getRendererInfo() ?? null,
           mainBackend: stats?.backend ?? null,
+          mainStats: stats,
         };
       },
     };
@@ -455,6 +449,7 @@ export function useGpuRecovery({
 
   return {
     viewerGeneration,
+    viewerReadyGeneration,
     gpuState,
     isRecoveringGpuRef,
     handleOverlayContextLost,

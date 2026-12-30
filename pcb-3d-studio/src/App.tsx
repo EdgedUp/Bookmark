@@ -1031,6 +1031,32 @@ export default function App() {
   const [showCrossingPins, setShowCrossingPins] = useState(true);
   const [activeCrossingKey, setActiveCrossingKey] = useState<string | null>(null);
 
+  const { lighting, handleChangeLighting, resetLighting } = useBoardLighting(viewerRef);
+  lightingRef.current = lighting;
+  const reapplyHighlightsForGpuRestore = useCallback(
+    (highlights: Array<{ netId: string; netName: string; color: string }>) => {
+      for (const h of highlights) {
+        highlightNet(h.netId, h.netName, h.color);
+      }
+    },
+    [highlightNet],
+  );
+  const {
+    viewerGeneration,
+    viewerReadyGeneration,
+    isRecoveringGpuRef,
+    handleOverlayContextLost,
+    handleOverlayContextRestored,
+  } = useGpuRecovery({
+    viewerRef,
+    overlayHostRef,
+    forceWebgl,
+    isFileProtocol,
+    lightingRef,
+    clearHighlightDisposers,
+    reapplyHighlights: reapplyHighlightsForGpuRestore,
+    showToast,
+  });
   const {
     packageSpecById,
     modelDiagnostics,
@@ -1058,6 +1084,8 @@ export default function App() {
     stepDetailPresetRef,
     packageSpecByIdRef,
     modelResolutionMsRef,
+    viewerGeneration,
+    viewerReadyGeneration,
   });
 
   const [splitCompareUrl, setSplitCompareUrl] = useState<string | null>(null);
@@ -1185,38 +1213,13 @@ export default function App() {
     );
   }, [resolveLiveBox, state.activeTab, state.boardThicknessMm, state.bomRows, state.geometryIndex, state.ipcGeometry, state.measureMode, state.pins]);
 
-  const { lighting, handleChangeLighting, resetLighting } = useBoardLighting(viewerRef);
-  lightingRef.current = lighting;
-  const reapplyHighlightsForGpuRestore = useCallback(
-    (highlights: Array<{ netId: string; netName: string; color: string }>) => {
-      for (const h of highlights) {
-        highlightNet(h.netId, h.netName, h.color);
-      }
-    },
-    [highlightNet],
-  );
-  const {
-    viewerGeneration,
-    isRecoveringGpuRef,
-    handleOverlayContextLost,
-    handleOverlayContextRestored,
-  } = useGpuRecovery({
-    viewerRef,
-    overlayHostRef,
-    forceWebgl,
-    isFileProtocol,
-    lightingRef,
-    clearHighlightDisposers,
-    reapplyHighlights: reapplyHighlightsForGpuRestore,
-    showToast,
-  });
   const {
     bareBoard,
     reapplyBareBoard,
     enableBareBoard,
     disableBareBoard,
     handleToggleBareBoard,
-  } = useBareBoardView(viewerRef, state.boardSha256, state.modelsShown, showToast);
+  } = useBareBoardView(viewerRef, state.boardSha256, state.modelsShown, showToast, viewerGeneration, viewerReadyGeneration);
   bareBoardRef.current = bareBoard;
   disableBareBoardRef.current = disableBareBoard;
 
@@ -1275,6 +1278,7 @@ export default function App() {
   // union (manual + rework DNP while sync is ON).
   const virtualDepop = useVirtualDepop(
     viewerRef, state.boardSha256, state.modelsShown, reworkDnpExtraIds,
+    viewerGeneration, viewerReadyGeneration,
   );
   const depopRemovedIds = virtualDepop.removedIds;
   const depopRemovedRef = useRef(depopRemovedIds);

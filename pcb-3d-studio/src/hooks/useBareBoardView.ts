@@ -10,6 +10,10 @@ export function useBareBoardView(
   boardSha256: string,
   modelsShown: boolean,
   showToast: (msg: string) => void,
+  /** GPU-recovery remount generation: reapply after BoardViewer remount. */
+  viewerGeneration = 0,
+  /** Bumped when the remounted viewer's GLB reload completes. */
+  viewerReadyGeneration = 0,
 ) {
   const [bareBoard, setBareBoard] = useState(false);
   const restoreRef = useRef<(() => void) | null>(null);
@@ -28,10 +32,15 @@ export function useBareBoardView(
     restoreRef.current = viewer.hide({ ids: compIds });
   }, [viewerRef]);
 
+  // Reapply on model toggles and on GPU-recovery remount/reload:
+  // the old hide disposer died with the old viewer, so without this
+  // bare-board components resurrect after recovery. The generation
+  // bump fires before the new viewer loads (reapply no-ops while
+  // unloaded); the ready-generation bump reapplies once loaded.
   useEffect(() => {
     if (!bareBoard) return;
     reapplyBareBoard();
-  }, [bareBoard, modelsShown, reapplyBareBoard]);
+  }, [bareBoard, modelsShown, reapplyBareBoard, viewerGeneration, viewerReadyGeneration]);
 
   const enableBareBoard = useCallback((viewer: BoardViewerElement | null = viewerRef.current): boolean => {
     if (!viewer?.loaded) return false;

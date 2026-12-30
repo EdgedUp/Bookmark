@@ -62,6 +62,10 @@ export function useVirtualDepop(
    *  sync while ON; empty set while OFF). Never enters the manual
    *  state or its undo stack. */
   extraRemovedIds?: ReadonlySet<string>,
+  /** GPU-recovery remount generation: reapply after BoardViewer remount. */
+  viewerGeneration = 0,
+  /** Bumped when the remounted viewer's GLB reload completes. */
+  viewerReadyGeneration = 0,
 ) {
   const [state, setState] = useState<VirtualDepopState>(
     () => emptyVirtualDepop(boardSha256),
@@ -103,10 +107,12 @@ export function useVirtualDepop(
   const effectiveRef = useRef(effectiveRemovedIds);
   effectiveRef.current = effectiveRemovedIds;
 
-  // Re-apply on removal change and on model-source toggles.
+  // Re-apply on removal change, model-source toggles, and
+  // GPU-recovery remount/reload (old disposer died with the old
+  // viewer; generation bump no-ops until loaded, ready bump hides).
   useEffect(() => {
     applyHide([...effectiveRemovedIds]);
-  }, [effectiveRemovedIds, modelsShown, applyHide]);
+  }, [effectiveRemovedIds, modelsShown, applyHide, viewerGeneration, viewerReadyGeneration]);
 
   // Unmount: restore bodies if viewer still alive.
   useEffect(() => () => {

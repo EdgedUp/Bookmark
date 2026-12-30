@@ -45,6 +45,10 @@ export interface GpuMemoryInfo {
 export interface GpuRecoverySnapshot {
   state: GpuRecoveryState;
   lostSurfaces: GpuSurfaceId[];
+  /** Surfaces lost (or explicitly requested) while a rebuild was in
+   *  flight; they get their own queued rebuild pass, never swallowed
+   *  by the in-flight one. */
+  queuedSurfaces: GpuSurfaceId[];
   lossCount: number;
   restoreCount: number;
   lastLoss: GpuLossInfo | null;
@@ -79,6 +83,11 @@ export function createGpuRecoveryStateMachine(
   let state: GpuRecoveryState = 'active';
   const lostSurfaces = new Set<GpuSurfaceId>();
   const pendingRestoreSurfaces = new Set<GpuSurfaceId>();
+  /** Surfaces that must get another rebuild pass after the in-flight
+   *  one: lost again during restoring, or explicitly requested via
+   *  requestRestore(otherSurface) while restoring. */
+  const queuedRestoreSurfaces = new Set<GpuSurfaceId>();
+  let currentRebuildTargets = new Set<GpuSurfaceId>();
   let lossCount = 0;
   let restoreCount = 0;
   let lastLoss: GpuLossInfo | null = null;
@@ -88,6 +97,7 @@ export function createGpuRecoveryStateMachine(
   const snapshot = (): GpuRecoverySnapshot => ({
     state,
     lostSurfaces: [...lostSurfaces],
+    queuedSurfaces: [...queuedRestoreSurfaces],
     lossCount,
     restoreCount,
     lastLoss,
@@ -100,35 +110,79 @@ export function createGpuRecoveryStateMachine(
 
   const handleLost: GpuRecoveryController['handleLost'] = (rawInfo) => {
     if (disposed) return false;
-    const isNewSurface = !lostSurfaces.has(rawInfo.surface);
-    if (!isNewSurface && state === 'lost') return false;
+    const surface = rawInfo.surface;
+    if (state === 'restoring') {
+      // A loss during a rebuild must queue another pass. A re-loss of
+      // a surface the in-flight rebuild is restoring counts as a new
+      // loss (the rebuilt surface died again); a duplicate report for
+      // an already-queued surface does not.
+      const isRebuildTarget = currentRebuildTargets.has(surface);
+      const alreadyQueued = queuedRestoreSurfaces.has(surface);
+      if (!isRebuildTarget && (alreadyQueued || lostSurfaces.has(surface))) {
+        return false;
+      }
+      if (isRebuildTarget && alreadyQueued) return false;
+      const info: GpuLossInfo = {
+        ...rawInfo,
+        timestamp: rawInfo.timestamp ?? Date.now(),
+      };
+      lostSurfaces.add(surface);
+      pendingRestoreSurfaces.add(surface);
+      queuedRestoreSurfaces.add(surface);
+      lastLoss = info;
+      lastError = null;
+      lossCount += 1;
+      callbacks.onPauseLoops?.(info);
+      callbacks.onNotifyLost?.(info, snapshot());
+      emitState();
+      return true;
+    }
+    if (lostSurfaces.has(surface)) return false;
 
     const info: GpuLossInfo = {
       ...rawInfo,
       timestamp: rawInfo.timestamp ?? Date.now(),
     };
-    lostSurfaces.add(info.surface);
-    pendingRestoreSurfaces.add(info.surface);
+    lostSurfaces.add(surface);
+    pendingRestoreSurfaces.add(surface);
     lastLoss = info;
     lastError = null;
-    if (isNewSurface) lossCount += 1;
+    lossCount += 1;
     state = 'lost';
 
     callbacks.onPauseLoops?.(info);
-    const snap = snapshot();
-    callbacks.onNotifyLost?.(info, snap);
+    callbacks.onNotifyLost?.(info, snapshot());
     emitState();
     return true;
   };
 
   const requestRestore: GpuRecoveryController['requestRestore'] = async (surfacesOverride) => {
     if (disposed) return false;
-    if (activeRebuild) return activeRebuild;
+    if (activeRebuild) {
+      // Queue any requested surface the in-flight rebuild does not
+      // already cover (or that was lost again during it) instead of
+      // silently returning the in-flight promise.
+      const requested = surfacesOverride && surfacesOverride.length > 0
+        ? [...new Set(surfacesOverride)]
+        : [...pendingRestoreSurfaces];
+      let queuedNew = false;
+      for (const surface of requested) {
+        if (!currentRebuildTargets.has(surface) || queuedRestoreSurfaces.has(surface)) {
+          if (!queuedRestoreSurfaces.has(surface)) queuedNew = true;
+          queuedRestoreSurfaces.add(surface);
+          pendingRestoreSurfaces.add(surface);
+          lostSurfaces.add(surface);
+        }
+      }
+      if (queuedNew) emitState();
+      return activeRebuild;
+    }
 
-    const targets = surfacesOverride && surfacesOverride.length > 0
+    let targets = surfacesOverride && surfacesOverride.length > 0
       ? [...new Set(surfacesOverride)]
       : [...new Set([...pendingRestoreSurfaces, ...lostSurfaces])];
     if (targets.length === 0) return false;
+    for (const surface of targets) queuedRestoreSurfaces.delete(surface);
 
     state = 'restoring';
     lastError = null;
@@ -136,36 +190,53 @@ export function createGpuRecoveryStateMachine(
 
     activeRebuild = (async () => {
       try {
-        await callbacks.onRebuild(targets);
-        if (disposed) return false;
-        for (const s of targets) {
-          lostSurfaces.delete(s);
-          pendingRestoreSurfaces.delete(s);
+        while (targets.length > 0) {
+          currentRebuildTargets = new Set(targets);
+          try {
+            await callbacks.onRebuild(targets);
+          } catch (err) {
+            if (disposed) return false;
+            const error = err instanceof Error ? err : new Error(String(err));
+            lastError = error.message;
+            for (const surface of targets) {
+              lostSurfaces.add(surface);
+              pendingRestoreSurfaces.add(surface);
+            }
+            // Queued surfaces stay pending for the retry too.
+            for (const surface of queuedRestoreSurfaces) {
+              lostSurfaces.add(surface);
+              pendingRestoreSurfaces.add(surface);
+            }
+            queuedRestoreSurfaces.clear();
+            state = 'lost';
+            callbacks.onRebuildFailed?.(error, targets, snapshot());
+            emitState();
+            return false;
+          }
+          if (disposed) return false;
+          // Only clear surfaces this pass actually restored. A surface
+          // lost again during the pass stays lost+queued and gets the
+          // next pass; it is never declared restored by this one.
+          for (const surface of targets) {
+            if (!queuedRestoreSurfaces.has(surface)) {
+              lostSurfaces.delete(surface);
+              pendingRestoreSurfaces.delete(surface);
+            }
+          }
+          restoreCount += 1;
+          callbacks.onRestored?.(targets, snapshot());
+          targets = [...queuedRestoreSurfaces];
+          queuedRestoreSurfaces.clear();
+          if (targets.length > 0) {
+            state = 'restoring';
+            emitState();
+          }
         }
-        if (lostSurfaces.size === 0) {
-          state = 'active';
-        } else {
-          state = 'lost';
-        }
-        restoreCount += 1;
-        const snap = snapshot();
-        callbacks.onRestored?.(targets, snap);
+        state = lostSurfaces.size === 0 ? 'active' : 'lost';
         emitState();
-        return true;
-      } catch (err) {
-        if (disposed) return false;
-        const error = err instanceof Error ? err : new Error(String(err));
-        lastError = error.message;
-        for (const s of targets) {
-          lostSurfaces.add(s);
-          pendingRestoreSurfaces.add(s);
-        }
-        state = 'lost';
-        const snap = snapshot();
-        callbacks.onRebuildFailed?.(error, targets, snap);
-        emitState();
-        return false;
+        return state === 'active';
       } finally {
+        currentRebuildTargets = new Set();
         activeRebuild = null;
       }
     })();
@@ -175,6 +246,24 @@ export function createGpuRecoveryStateMachine(
 
   const handleSurfaceRestored: GpuRecoveryController['handleSurfaceRestored'] = async (surface) => {
     if (disposed) return false;
+    if (state === 'restoring') {
+      // The browser restored a surface the in-flight rebuild is
+      // already awaiting (e.g. overlay webglcontextrestored): that is
+      // the restoration in progress, not a new request. A different
+      // surface reporting restored queues its own rebuild pass so its
+      // layers repaint against the rebuilt surface.
+      if (currentRebuildTargets.has(surface) && !queuedRestoreSurfaces.has(surface)) {
+        return false;
+      }
+      if (!lostSurfaces.has(surface) && !pendingRestoreSurfaces.has(surface)) {
+        return false;
+      }
+      lostSurfaces.delete(surface);
+      pendingRestoreSurfaces.add(surface);
+      queuedRestoreSurfaces.add(surface);
+      emitState();
+      return activeRebuild ?? false;
+    }
     if (!lostSurfaces.has(surface) && !pendingRestoreSurfaces.has(surface)) {
       return false;
     }
@@ -191,6 +280,7 @@ export function createGpuRecoveryStateMachine(
     disposed = true;
     lostSurfaces.clear();
     pendingRestoreSurfaces.clear();
+    queuedRestoreSurfaces.clear();
   };
 
   return {
@@ -248,6 +338,137 @@ export function getWebglLoseContextExt(
   } catch {
     return null;
   }
+}
+
+/* --------------------------------- Overlay restore & remount waits */
+
+export interface RestoreWebglContextOptions {
+  canvas: Pick<HTMLCanvasElement, 'addEventListener' | 'removeEventListener'> | null;
+  ext: WebglLoseContextExt | null;
+  /** Live GL truth (e.g. `gl.isContextLost()`), not a cached flag. */
+  isContextLost: () => boolean;
+  timeoutMs?: number;
+  setTimeoutFn?: (fn: () => void, ms: number) => unknown;
+  clearTimeoutFn?: (handle: unknown) => void;
+}
+
+/**
+ * Requests WebGL context restoration and resolves `true` ONLY once
+ * the browser fires `webglcontextrestored` and the live context
+ * reports not-lost. `ext.restoreContext()` alone is asynchronous —
+ * declaring restored immediately (the old behavior) let callers clear
+ * the lost flag while the context was still dead. Missing extension,
+ * a throwing restore, or no restored event within `timeoutMs` all
+ * resolve `false` so the surface stays lost and retryable; a later
+ * browser-initiated restore still arrives via the host listener.
+ */
+export function restoreWebglContextAndWait(
+  options: RestoreWebglContextOptions,
+): Promise<boolean> {
+  const {
+    canvas, ext, isContextLost, timeoutMs = 5_000,
+    setTimeoutFn = (fn, ms) => setTimeout(fn, ms),
+    clearTimeoutFn = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  } = options;
+  if (!isContextLost()) return Promise.resolve(true);
+  if (!canvas || !ext) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      canvas.removeEventListener('webglcontextrestored', onRestored, false);
+      clearTimeoutFn(timer);
+      resolve(ok);
+    };
+    const onRestored = () => {
+      finish(!isContextLost());
+    };
+    const timer = setTimeoutFn(() => finish(false), timeoutMs);
+    // Listen before requesting restore so a synchronous/fast restored
+    // event cannot slip past.
+    canvas.addEventListener('webglcontextrestored', onRestored, false);
+    try {
+      ext.restoreContext();
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+export interface PollWaitOptions {
+  timeoutMs?: number;
+  nowFn?: () => number;
+  scheduleFn?: (fn: () => void) => void;
+}
+
+function defaultSchedule(fn: () => void): void {
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(fn);
+  } else {
+    setTimeout(fn, 16);
+  }
+}
+
+/**
+ * Waits for a remounted viewer element distinct from `previous`.
+ * Resolves `null` on timeout — never the old (lost) viewer, which
+ * the caller would otherwise load into and declare restored.
+ */
+export function waitForRemountedViewer<T extends { isConnected: boolean }>(
+  getCurrent: () => T | null,
+  previous: T | null,
+  options: PollWaitOptions = {},
+): Promise<T | null> {
+  const { timeoutMs = 10_000, nowFn = Date.now, scheduleFn = defaultSchedule } = options;
+  return new Promise((resolve) => {
+    const start = nowFn();
+    const check = () => {
+      const current = getCurrent();
+      if (current && current !== previous && current.isConnected) {
+        resolve(current);
+        return;
+      }
+      if (nowFn() - start >= timeoutMs) {
+        resolve(null);
+        return;
+      }
+      scheduleFn(check);
+    };
+    scheduleFn(check);
+  });
+}
+
+/**
+ * Polls until the rebuilt renderer reports ready. `false` on timeout
+ * is a rebuild failure — callers must not declare the view restored.
+ */
+export function waitForRendererReady(
+  isReady: () => boolean,
+  options: PollWaitOptions = {},
+): Promise<boolean> {
+  const { timeoutMs = 5_000, nowFn = Date.now, scheduleFn = defaultSchedule } = options;
+  return new Promise((resolve) => {
+    const start = nowFn();
+    const check = () => {
+      let ready = false;
+      try {
+        ready = isReady();
+      } catch {
+        ready = false;
+      }
+      if (ready) {
+        resolve(true);
+        return;
+      }
+      if (nowFn() - start >= timeoutMs) {
+        resolve(false);
+        return;
+      }
+      scheduleFn(check);
+    };
+    scheduleFn(check);
+  });
 }
 
 /* ------------------------------------------- WebGPU device-loss tracker */
@@ -598,6 +819,7 @@ export interface Pcb3dDebugApi {
   getMemoryBaseline: () => {
     overlay: GpuMemoryInfo | null;
     mainBackend: string | null;
+    mainStats: { backend: string; drawCalls: number; triangles: number; frames: number } | null;
   };
 }
 
@@ -607,12 +829,17 @@ declare global {
   }
 }
 
+/**
+ * The debug hook (simulate GPU loss / inspect state) is strictly
+ * dev-only: Vite dev server, or a build explicitly produced with
+ * `VITE_PCB3D_E2E_DEBUG=1` by the E2E harness into a temp directory.
+ * The shipped production build never sets that flag, and `?debug`
+ * in the URL does NOT enable it — no production backdoor.
+ */
+/** Compile-time constant so production bundles dead-code-eliminate
+ *  the entire debug-hook effect (no __pcb3dDebug in shipped assets). */
+export const GPU_DEBUG_ENABLED: boolean = import.meta.env.DEV || __PCB3D_E2E_DEBUG__;
+
 export function isGpuDebugEnabled(): boolean {
-  if (import.meta.env.DEV) return true;
-  if (typeof window === 'undefined') return false;
-  try {
-    return new URLSearchParams(window.location.search).has('debug');
-  } catch {
-    return false;
-  }
+  return GPU_DEBUG_ENABLED;
 }

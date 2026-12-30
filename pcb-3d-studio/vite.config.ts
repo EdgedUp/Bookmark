@@ -3,6 +3,12 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   base: './',
+  // GPU debug hook gate: compile-time false unless the E2E harness
+  // explicitly builds with VITE_PCB3D_E2E_DEBUG=1 (temp outDir only).
+  // The shipped production build therefore contains no debug hook.
+  define: {
+    __PCB3D_E2E_DEBUG__: JSON.stringify(process.env.VITE_PCB3D_E2E_DEBUG === '1'),
+  },
   publicDir: 'public',
   plugins: [
     react(),

@@ -58,6 +58,10 @@ export interface UseModelPipelineOptions {
   stepDetailPresetRef: RefObject<StepDetailPreset>;
   packageSpecByIdRef: RefObject<Map<string, PackageSpec>>;
   modelResolutionMsRef: RefObject<number | null>;
+  /** GPU-recovery remount generation (fiducial/testpoint hide reapply). */
+  viewerGeneration?: number;
+  /** Bumped when the remounted viewer's GLB reload completes. */
+  viewerReadyGeneration?: number;
 }
 
 /**
@@ -88,6 +92,8 @@ export function useModelPipeline({
   stepDetailPresetRef,
   packageSpecByIdRef,
   modelResolutionMsRef,
+  viewerGeneration = 0,
+  viewerReadyGeneration = 0,
 }: UseModelPipelineOptions) {
   const learnedSignaturesRef = useRef<FootprintSignature[]>([]);
 
@@ -167,6 +173,9 @@ export function useModelPipeline({
   }, [packageSpecById]);
 
   // Fiducials/test points: hide the converter's original component box so bare board shows.
+  // Keyed on GPU-recovery generation + ready generation too: the hide
+  // disposer dies with the old viewer on remount, and the ready bump
+  // reapplies it once the reloaded GLB is actually loaded.
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer?.loaded || bomRows.length === 0) return;
@@ -176,7 +185,7 @@ export function useModelPipeline({
     if (ids.length === 0) return;
     const restore = viewer.hide({ ids });
     return restore;
-  }, [bomRows, packageSpecById, boardSha256, viewerRef]);
+  }, [bomRows, packageSpecById, boardSha256, viewerRef, viewerGeneration, viewerReadyGeneration]);
 
   const modelDiagnostics = useMemo(() => {
     void modelDiagnosticsVersion;

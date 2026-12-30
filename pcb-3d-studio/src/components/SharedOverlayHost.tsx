@@ -28,6 +28,7 @@ import { getDevicePixelRatio } from '../utils/devicePixelRatio';
 import {
   attachWebglContextListeners,
   getWebglLoseContextExt,
+  restoreWebglContextAndWait,
   type GpuMemoryInfo,
   type WebglLoseContextExt,
 } from '../utils/gpuRecovery';
@@ -82,8 +83,12 @@ export interface SharedOverlayHostApi {
   getRendererInfo: () => GpuMemoryInfo | null;
   isContextLost: () => boolean;
   loseContext: () => boolean;
-  restoreContext: () => boolean;
-  forceRestore: () => void;
+  /** Resolves true only after webglcontextrestored actually fired
+   *  (or the context was never lost); false = still lost, retryable. */
+  restoreContext: () => Promise<boolean>;
+  /** Repaint/rebuild layers; refuses (false) while the live GL
+   *  context is still lost instead of clearing the lost flag. */
+  forceRestore: () => boolean;
 }
 
 const SharedOverlayContext = createContext<SharedOverlayHostApi | null>(null);
@@ -361,7 +366,33 @@ export function SharedOverlayHost({
     syncDomAttrs();
   }, [syncDomAttrs]);
 
-  const forceRestore = useCallback(() => {
+  const liveContextLost = useCallback((): boolean => {
+    // Never probe a virgin canvas: getContext would create a stray
+    // context before any layer/renderer exists.
+    if (!rendererRef.current && !loseExtRef.current && !contextLostRef.current) {
+      return false;
+    }
+    const canvas = canvasRef.current;
+    if (!canvas) return contextLostRef.current;
+    try {
+      const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+      if (gl) return gl.isContextLost();
+    } catch {
+      // fall through to the cached flag
+    }
+    return contextLostRef.current;
+  }, []);
+
+  const forceRestore = useCallback((): boolean => {
+    // Never declare restored while the live context is still lost
+    // (e.g. a manual restore request the browser has not honored
+    // yet, or no WEBGL_lose_context extension to request one with).
+    if (liveContextLost()) {
+      contextLostRef.current = true;
+      setContextLost(true);
+      syncDomAttrs();
+      return false;
+    }
     contextLostRef.current = false;
     setContextLost(false);
     lastSizeKeyRef.current = '';
@@ -376,7 +407,8 @@ export function SharedOverlayHost({
     }
     syncDomAttrs();
     renderNow();
-  }, [renderNow, syncDomAttrs]);
+    return true;
+  }, [liveContextLost, renderNow, syncDomAttrs]);
 
   const getRendererInfo = useCallback((): GpuMemoryInfo | null => {
     const renderer = rendererRef.current;
@@ -413,22 +445,41 @@ export function SharedOverlayHost({
     }
   }, []);
 
-  const restoreContext = useCallback((): boolean => {
-    const ext = loseExtRef.current;
+  const restoreContext = useCallback(async (): Promise<boolean> => {
+    if (!contextLostRef.current && !liveContextLost()) return true;
+    let ext = loseExtRef.current;
     if (!ext) {
-      if (contextLostRef.current) {
-        forceRestore();
-        return true;
+      // No extension to request restoration with: stay lost (the
+      // browser may still restore on its own, which arrives via the
+      // webglcontextrestored listener). Do not fake a restore.
+      try {
+        const canvas = canvasRef.current;
+        const gl = canvas?.getContext('webgl2') ?? canvas?.getContext('webgl');
+        ext = getWebglLoseContextExt(gl);
+        if (ext) loseExtRef.current = ext;
+      } catch {
+        ext = null;
       }
+      if (!ext) return false;
+    }
+    const restored = await restoreWebglContextAndWait({
+      canvas: canvasRef.current,
+      ext,
+      isContextLost: liveContextLost,
+      timeoutMs: 5_000,
+    });
+    if (!restored) {
+      // Still lost: keep the flag set so state stays honest and a
+      // later retry (or browser-initiated restore) can succeed.
+      contextLostRef.current = true;
+      setContextLost(true);
+      syncDomAttrs();
       return false;
     }
-    try {
-      ext.restoreContext();
-      return true;
-    } catch {
-      return false;
-    }
-  }, [forceRestore]);
+    // The host's own webglcontextrestored listener normally runs
+    // forceRestore first; run it here too in case ordering differs.
+    return forceRestore();
+  }, [forceRestore, liveContextLost, syncDomAttrs]);
 
   // WebGL context-loss / restoration listeners on the shared overlay canvas.
   useEffect(() => {

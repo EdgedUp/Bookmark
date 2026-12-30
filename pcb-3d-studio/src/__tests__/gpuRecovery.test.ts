@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   attachWebglContextListeners,
@@ -9,8 +10,11 @@ import {
   markIntentionalWebGpuTeardown,
   resetWebGpuDeviceTrackerForTests,
   restoreViewerSnapshot,
+  restoreWebglContextAndWait,
   simulateWebGpuDeviceLoss,
   subscribeWebGpuDeviceLoss,
+  waitForRemountedViewer,
+  waitForRendererReady,
   type GpuRecoverySnapshot,
   type RestorableViewer,
   type TrackedGpuDevice,
@@ -344,5 +348,268 @@ describe('captureViewerSnapshot & restoreViewerSnapshot', () => {
     expect(snapshot.camera).toBeNull();
     expect(snapshot.selectionId).toBe('cmp/R1');
     expect(snapshot.lighting).toEqual({ preset: 'matte-inspection' });
+  });
+});
+
+describe('gpuRecovery queue: loss during rebuild is never swallowed', () => {
+  function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => { resolve = r; });
+    return { promise, resolve };
+  }
+
+  it('queues a different surface lost during restoring for its own rebuild pass', async () => {
+    const gate = deferred();
+    const rebuilt: string[][] = [];
+    const machine = createGpuRecoveryStateMachine({
+      onRebuild: async (surfaces) => {
+        rebuilt.push([...surfaces]);
+        if (rebuilt.length === 1) await gate.promise;
+      },
+    });
+    machine.handleLost({ surface: 'main', api: 'WebGL', message: 'main lost' });
+    const restoring = machine.requestRestore();
+    expect(machine.getSnapshot().state).toBe('restoring');
+    // Overlay dies while main rebuild is in flight.
+    expect(machine.handleLost({ surface: 'overlay', api: 'WebGL', message: 'overlay lost' })).toBe(true);
+    expect(machine.handleLost({ surface: 'overlay', api: 'WebGL', message: 'dup' })).toBe(false);
+    expect(machine.getSnapshot().state).toBe('restoring');
+    expect(machine.getSnapshot().queuedSurfaces).toEqual(['overlay']);
+    gate.resolve();
+    expect(await restoring).toBe(true);
+    expect(rebuilt).toEqual([['main'], ['overlay']]);
+    expect(machine.getSnapshot().state).toBe('active');
+    expect(machine.getSnapshot().lossCount).toBe(2);
+    expect(machine.getSnapshot().restoreCount).toBe(2);
+  });
+
+  it('re-loss of the surface being rebuilt queues another pass and is not declared restored', async () => {
+    const gate = deferred();
+    const rebuilt: string[][] = [];
+    const machine = createGpuRecoveryStateMachine({
+      onRebuild: async (surfaces) => {
+        rebuilt.push([...surfaces]);
+        if (rebuilt.length === 1) await gate.promise;
+      },
+    });
+    machine.handleLost({ surface: 'main', api: 'WebGPU', message: 'device lost' });
+    const restoring = machine.requestRestore();
+    // The remounted viewer's device dies again mid-rebuild.
+    expect(machine.handleLost({ surface: 'main', api: 'WebGPU', message: 'lost again' })).toBe(true);
+    expect(machine.getSnapshot().queuedSurfaces).toEqual(['main']);
+    gate.resolve();
+    expect(await restoring).toBe(true);
+    expect(rebuilt).toEqual([['main'], ['main']]);
+    expect(machine.getSnapshot().lossCount).toBe(2);
+    expect(machine.getSnapshot().restoreCount).toBe(2);
+    expect(machine.getSnapshot().state).toBe('active');
+  });
+
+  it('requestRestore(otherSurface) during restoring queues it instead of returning the in-flight promise only', async () => {
+    const gate = deferred();
+    const rebuilt: string[][] = [];
+    const machine = createGpuRecoveryStateMachine({
+      onRebuild: async (surfaces) => {
+        rebuilt.push([...surfaces]);
+        if (rebuilt.length === 1) await gate.promise;
+      },
+    });
+    machine.handleLost({ surface: 'main', api: 'WebGL', message: 'main lost' });
+    const restoring = machine.requestRestore();
+    const queued = machine.requestRestore(['overlay']);
+    expect(machine.getSnapshot().queuedSurfaces).toEqual(['overlay']);
+    gate.resolve();
+    expect(await restoring).toBe(true);
+    expect(await queued).toBe(true);
+    expect(rebuilt).toEqual([['main'], ['overlay']]);
+  });
+
+  it('queued surfaces stay pending when the in-flight rebuild fails, for retry', async () => {
+    const gate = deferred();
+    let attempts = 0;
+    const machine = createGpuRecoveryStateMachine({
+      onRebuild: async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          await gate.promise;
+          throw new Error('rebuild blew up');
+        }
+      },
+    });
+    machine.handleLost({ surface: 'main', api: 'WebGL', message: 'main lost' });
+    const restoring = machine.requestRestore();
+    machine.handleLost({ surface: 'overlay', api: 'WebGL', message: 'overlay lost' });
+    gate.resolve();
+    expect(await restoring).toBe(false);
+    expect(machine.getSnapshot().state).toBe('lost');
+    expect(machine.getSnapshot().lostSurfaces.sort()).toEqual(['main', 'overlay']);
+    expect(await machine.requestRestore()).toBe(true);
+    expect(machine.getSnapshot().state).toBe('active');
+  });
+
+  it('browser-restored event for the surface being rebuilt does not queue a spurious pass', async () => {
+    const gate = deferred();
+    const rebuilt: string[][] = [];
+    const machine = createGpuRecoveryStateMachine({
+      onRebuild: async (surfaces) => {
+        rebuilt.push([...surfaces]);
+        if (rebuilt.length === 1) await gate.promise;
+      },
+    });
+    machine.handleLost({ surface: 'overlay', api: 'WebGL', message: 'overlay lost' });
+    const restoring = machine.requestRestore();
+    expect(await machine.handleSurfaceRestored('overlay')).toBe(false);
+    gate.resolve();
+    expect(await restoring).toBe(true);
+    expect(rebuilt).toEqual([['overlay']]);
+    expect(machine.getSnapshot().restoreCount).toBe(1);
+  });
+});
+
+describe('restoreWebglContextAndWait (overlay restore must await the event)', () => {
+  it('resolves false on timeout and never declares restored early', async () => {
+    const canvas = makeMockCanvas();
+    let lost = true;
+    const ext = { loseContext: vi.fn(), restoreContext: vi.fn() };
+    let timerFn: (() => void) | null = null;
+    const pending = restoreWebglContextAndWait({
+      canvas: canvas as unknown as HTMLCanvasElement,
+      ext,
+      isContextLost: () => lost,
+      timeoutMs: 5000,
+      setTimeoutFn: (fn) => { timerFn = fn; return 1; },
+      clearTimeoutFn: () => {},
+    });
+    expect(ext.restoreContext).toHaveBeenCalledTimes(1);
+    expect(canvas.listenerCount('webglcontextrestored')).toBe(1);
+    // No restored event yet: still pending, context still lost.
+    timerFn!();
+    expect(await pending).toBe(false);
+    expect(lost).toBe(true);
+    expect(canvas.listenerCount('webglcontextrestored')).toBe(0);
+  });
+
+  it('resolves true only after webglcontextrestored with live context not lost', async () => {
+    const canvas = makeMockCanvas();
+    let lost = true;
+    const ext = {
+      loseContext: vi.fn(),
+      restoreContext: vi.fn(() => {
+        lost = false;
+        canvas.dispatch('webglcontextrestored');
+      }),
+    };
+    const ok = await restoreWebglContextAndWait({
+      canvas: canvas as unknown as HTMLCanvasElement,
+      ext,
+      isContextLost: () => lost,
+    });
+    expect(ok).toBe(true);
+  });
+
+  it('restored event while live context still reports lost resolves false', async () => {
+    const canvas = makeMockCanvas();
+    const ext = {
+      loseContext: vi.fn(),
+      restoreContext: vi.fn(() => canvas.dispatch('webglcontextrestored')),
+    };
+    const ok = await restoreWebglContextAndWait({
+      canvas: canvas as unknown as HTMLCanvasElement,
+      ext,
+      isContextLost: () => true,
+    });
+    expect(ok).toBe(false);
+  });
+
+  it('missing extension resolves false (stays lost/retryable); not-lost resolves true', async () => {
+    const canvas = makeMockCanvas();
+    expect(await restoreWebglContextAndWait({
+      canvas: canvas as unknown as HTMLCanvasElement,
+      ext: null,
+      isContextLost: () => true,
+    })).toBe(false);
+    expect(await restoreWebglContextAndWait({
+      canvas: null,
+      ext: null,
+      isContextLost: () => false,
+    })).toBe(true);
+  });
+});
+
+describe('remount / renderer-ready waits', () => {
+  it('remount timeout resolves null, never the old viewer', async () => {
+    const oldViewer = { isConnected: true };
+    let now = 0;
+    const result = await waitForRemountedViewer(() => oldViewer, oldViewer, {
+      timeoutMs: 100,
+      nowFn: () => now,
+      scheduleFn: (fn) => { now += 50; fn(); },
+    });
+    expect(result).toBeNull();
+  });
+
+  it('remount resolves the new connected viewer', async () => {
+    const oldViewer = { isConnected: true };
+    const newViewer = { isConnected: true };
+    let current: typeof oldViewer | null = oldViewer;
+    const result = await waitForRemountedViewer(() => current, oldViewer, {
+      timeoutMs: 1000,
+      scheduleFn: (fn) => { current = newViewer; fn(); },
+    });
+    expect(result).toBe(newViewer);
+  });
+
+  it('renderer-ready timeout resolves false (a rebuild failure, not restored)', async () => {
+    let now = 0;
+    const ready = await waitForRendererReady(() => false, {
+      timeoutMs: 100,
+      nowFn: () => now,
+      scheduleFn: (fn) => { now += 50; fn(); },
+    });
+    expect(ready).toBe(false);
+    expect(await waitForRendererReady(() => true)).toBe(true);
+  });
+});
+
+describe('GPU recovery wiring (source contract)', () => {
+  const src = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  it('hide disposers reapply on viewerGeneration + viewerReadyGeneration', () => {
+    const app = src('../App.tsx');
+    expect(app).toContain('useBareBoardView(viewerRef, state.boardSha256, state.modelsShown, showToast, viewerGeneration, viewerReadyGeneration)');
+    expect(app).toContain('viewerGeneration, viewerReadyGeneration,\n  );');
+    expect(app).toContain('viewerGeneration,\n    viewerReadyGeneration,\n  });');
+    expect(src('../hooks/useBareBoardView.ts')).toContain('viewerGeneration, viewerReadyGeneration]');
+    expect(src('../hooks/useVirtualDepop.ts')).toContain('viewerGeneration, viewerReadyGeneration]');
+    expect(src('../hooks/useModelPipeline.ts')).toContain('viewerGeneration, viewerReadyGeneration]');
+  });
+
+  it('failed rebuild preserves snapshot; ready=false throws; overlay restore is awaited', () => {
+    const hook = src('../hooks/useGpuRecovery.ts');
+    // Snapshot cleared only on the success path, not in finally.
+    const finallyBlock = hook.slice(hook.indexOf('} finally {'), hook.indexOf('} finally {') + 400);
+    expect(finallyBlock).not.toContain('savedSnapshotRef.current = null');
+    expect(hook).toContain('setViewerReadyGeneration((g) => g + 1)');
+    expect(hook).toContain("throw new Error('3D viewer renderer did not become ready after remount')");
+    expect(hook).toContain('const restored = await host.restoreContext()');
+    expect(hook).toContain("throw new Error('Overlay graphics context could not be restored')");
+  });
+
+  it('debug hook is dev/E2E-build only; ?debug does not enable it in production', () => {
+    const util = src('../utils/gpuRecovery.ts');
+    const gate = util.slice(util.indexOf('export const GPU_DEBUG_ENABLED'));
+    expect(gate).toContain('import.meta.env.DEV');
+    expect(gate).toContain('__PCB3D_E2E_DEBUG__');
+    expect(src('../../vite.config.ts')).toContain("process.env.VITE_PCB3D_E2E_DEBUG === '1'");
+    expect(gate).not.toContain('URLSearchParams');
+    expect(gate).not.toContain("has('debug')");
+  });
+
+  it('overlay host awaits restored event and forceRestore refuses while still lost', () => {
+    const host = src('../components/SharedOverlayHost.tsx');
+    expect(host).toContain('restoreWebglContextAndWait({');
+    expect(host).toContain('restoreContext: () => Promise<boolean>');
+    expect(host).toContain('if (liveContextLost()) {');
+    expect(host).not.toContain('forceRestore();\n        return true;');
   });
 });

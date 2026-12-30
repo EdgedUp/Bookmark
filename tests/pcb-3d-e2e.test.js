@@ -3,6 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const { execFileSync } = require('node:child_process');
 const { findChromeBinary, startStaticServer, launchCdpSession } = require('./helpers/chrome-cdp');
 
 const rootDir = path.resolve(__dirname, '..');
@@ -1300,13 +1303,34 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
   }
 });
 
-async function runGpuContextLossE2E(queryString) {
-  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'pcb-3d-viewer/index.html' });
+// The GPU debug hook is dev/E2E-build only: the shipped production
+// build must NOT expose window.__pcb3dDebug (not even with ?debug=1).
+// GPU E2E therefore runs a throwaway build produced here with the
+// explicit VITE_PCB3D_E2E_DEBUG=1 flag into a temp directory; the
+// shipped pcb-3d-viewer/ assets are never rebuilt with the flag.
+let e2eViewerDir = null;
+function buildE2eViewer() {
+  if (e2eViewerDir) return e2eViewerDir;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pcb3d-e2e-viewer-'));
+  const viteBin = path.join(rootDir, 'pcb-3d-studio', 'node_modules', 'vite', 'bin', 'vite.js');
+  execFileSync(process.execPath, [viteBin, 'build', '--outDir', dir, '--emptyOutDir'], {
+    cwd: path.join(rootDir, 'pcb-3d-studio'),
+    env: { ...process.env, VITE_PCB3D_E2E_DEBUG: '1' },
+    stdio: 'pipe',
+    timeout: 240000,
+  });
+  e2eViewerDir = dir;
+  return dir;
+}
+
+async function runGpuContextLossE2E(queryString, { expectBackend }) {
+  const viewerDir = buildE2eViewer();
+  const { server, port } = await startStaticServer(viewerDir, { defaultFile: 'index.html' });
   let session = null;
   try {
     session = await launchCdpSession({
       chromeBin,
-      url: `http://127.0.0.1:${port}/pcb-3d-viewer/index.html${queryString}`,
+      url: `http://127.0.0.1:${port}/index.html${queryString}`,
       viewport: { width: 1280, height: 800 },
       readySelector: '#pcbEmptyState',
       readyTimeoutMs: 20000,
@@ -1314,10 +1338,44 @@ async function runGpuContextLossE2E(queryString) {
       extraArgs: [
         '--use-angle=swiftshader',
         '--enable-unsafe-swiftshader',
-        '--ignore-gpu-blocklist'
+        '--ignore-gpu-blocklist',
+        '--enable-unsafe-webgpu'
       ]
     });
     const { evalJs, waitFor, runtimeErrors } = session;
+
+    // Honest backend gate: the default-backend run must actually use
+    // WebGPU when an adapter exists; if headless Chrome has no
+    // WebGPU adapter, skip/annotate instead of false-passing on the
+    // WebGL2 fallback.
+    if (expectBackend === 'WebGPU') {
+      // Adapter presence alone is not enough: headless SwiftShader
+      // can expose an adapter whose device immediately dies /
+      // rejects createBuffer(mappedAtCreation). Probe a real device
+      // + buffer; only a functional WebGPU counts as available.
+      const webgpuProbe = await evalJs(`(async () => {
+        try {
+          if (!navigator.gpu) return 'no navigator.gpu';
+          const adapter = await navigator.gpu.requestAdapter();
+          if (!adapter) return 'requestAdapter() returned null';
+          const device = await adapter.requestDevice();
+          const buffer = device.createBuffer({
+            size: 256,
+            usage: GPUBufferUsage.MAP_WRITE | GPUBufferUsage.COPY_SRC,
+            mappedAtCreation: true,
+          });
+          buffer.unmap();
+          buffer.destroy();
+          device.destroy();
+          return 'ok';
+        } catch (err) {
+          return String(err && err.message || err);
+        }
+      })()`);
+      if (webgpuProbe !== 'ok') {
+        return { skipped: 'headless Chrome WebGPU not functional (' + webgpuProbe + '); default-backend WebGPU loss not exercised' };
+      }
+    }
 
     await waitFor(`Boolean(window.__pcb3dDebug)`, 10000);
     await evalJs(`document.querySelector('[data-sample-btn="minimal-2layer"]').click()`);
@@ -1332,11 +1390,38 @@ async function runGpuContextLossE2E(queryString) {
     assert.ok(selectedCompId && selectedCompId.startsWith('cmp/'), `Expected cmp/* ID, got ${selectedCompId}`);
     await waitFor(`document.querySelector('board-viewer').selection === ${JSON.stringify(selectedCompId)}`, 10000);
 
+    // Virtually depopulate a part: creates the depop-ghost overlay
+    // layer (so the overlay WebGL renderer exists) and a viewer-bound
+    // hide disposer that must survive main-viewer recovery remounts.
+    const depopCompId = await evalJs(`(() => {
+      const toggles = document.querySelectorAll('#bomCrossProbeTable tbody tr [data-testid="bom-whatif-toggle"]');
+      const toggle = toggles.length > 1 ? toggles[1] : toggles[0];
+      const row = toggle.closest('tr');
+      toggle.click();
+      return row.getAttribute('data-component-id');
+    })()`);
+    await waitFor(`(document.querySelector('[data-testid="shared-overlay-canvas"]')?.dataset.overlayLayers || '').includes('depop-ghosts')`, 15000);
+    await waitFor(`window.__pcb3dDebug.getMemoryBaseline().overlay !== null`, 15000);
+
     const initial = await evalJs(`window.__pcb3dDebug.getGpuState()`);
     assert.equal(initial.state, 'active');
+    assert.equal(initial.backend, expectBackend,
+      `Expected ${expectBackend} backend for ${queryString}, got ${JSON.stringify(initial)}`);
+    if (expectBackend === 'WebGPU') {
+      assert.ok(initial.activeWebGpuDevices > 0, `Expected tracked WebGPU device, got ${JSON.stringify(initial)}`);
+    }
+
+    // Memory baseline: main renderer stats + overlay renderer info.
+    const baseline = await evalJs(`window.__pcb3dDebug.getMemoryBaseline()`);
+    assert.ok(baseline.mainStats, `Expected main renderer stats baseline, got ${JSON.stringify(baseline)}`);
+    assert.equal(baseline.mainBackend, expectBackend === 'WebGPU' ? 'WebGPU' : 'WebGL2');
+    assert.ok(baseline.overlay, `Expected overlay memory baseline, got ${JSON.stringify(baseline)}`);
+    assert.equal(typeof baseline.overlay.geometries, 'number');
+    assert.equal(typeof baseline.overlay.textures, 'number');
 
     const loseRes = await evalJs(`window.__pcb3dDebug.loseContext('main')`);
     assert.equal(loseRes.ok, true, `Expected loseContext('main') to succeed on ${queryString}, got ${JSON.stringify(loseRes)}`);
+    assert.equal(loseRes.api, expectBackend, `Expected ${expectBackend} loss, got ${JSON.stringify(loseRes)}`);
 
     await waitFor(`window.__pcb3dDebug.getGpuState().state === 'lost'`, 10000);
     await waitFor(`Array.from(document.querySelectorAll('[data-toast-kind="warn"] [data-testid="toast-action-btn"]')).some((b) => b.textContent.trim() === 'Restore view')`, 10000);
@@ -1348,6 +1433,17 @@ async function runGpuContextLossE2E(queryString) {
     })()`);
     await waitFor(`window.__pcb3dDebug.getGpuState().state === 'active' && window.__pcb3dDebug.getGpuState().restoreCount >= 1`, 20000);
     await waitFor(`document.querySelector('board-viewer')?.loaded === true && document.querySelector('board-viewer').selection === ${JSON.stringify(selectedCompId)}`, 15000);
+    // Depop hide + ghost overlay survive the remount (not resurrected).
+    const depopAfterRestore = await evalJs(`(() => {
+      const row = document.querySelector('#bomCrossProbeTable tbody tr[data-component-id="' + ${JSON.stringify(depopCompId)} + '"]');
+      return {
+        pressed: row?.querySelector('[data-testid="bom-whatif-toggle"]')?.getAttribute('aria-pressed'),
+        overlayLayers: document.querySelector('[data-testid="shared-overlay-canvas"]')?.dataset.overlayLayers || '',
+      };
+    })()`);
+    assert.equal(depopAfterRestore.pressed, 'true', 'Virtual depop removal must survive GPU recovery');
+    assert.ok(depopAfterRestore.overlayLayers.includes('depop-ghosts'),
+      `Depop ghost overlay must survive GPU recovery, layers=${depopAfterRestore.overlayLayers}`);
 
     const baselineAfterFirst = await evalJs(`(() => {
       const canvas = document.querySelector('board-viewer')?.shadowRoot?.querySelector('canvas');
@@ -1358,48 +1454,106 @@ async function runGpuContextLossE2E(queryString) {
       };
     })()`);
     assert.equal(baselineAfterFirst.hasRect, true, 'Main viewer canvas must have non-zero size after restore');
+    assert.ok(baselineAfterFirst.memory.mainStats, 'Main stats must exist after restore');
+    assert.ok(baselineAfterFirst.memory.overlay, 'Overlay memory must exist after restore');
 
-    // Run 5 consecutive loss/restore cycles to verify stability and no runaway state.
+    // Overlay-only loss/restore: main viewer must stay up throughout.
+    const overlayLose = await evalJs(`window.__pcb3dDebug.loseContext('overlay')`);
+    assert.equal(overlayLose.ok, true, `Expected overlay loseContext to succeed, got ${JSON.stringify(overlayLose)}`);
+    await waitFor(`window.__pcb3dDebug.getGpuState().state === 'lost' && window.__pcb3dDebug.getGpuState().overlayLost === true`, 10000);
+    const overlayLostState = await evalJs(`window.__pcb3dDebug.getGpuState()`);
+    assert.deepEqual(overlayLostState.lostSurfaces, ['overlay'],
+      `Overlay-only loss must not mark main lost, got ${JSON.stringify(overlayLostState.lostSurfaces)}`);
+    const overlayRestore = await evalJs(`window.__pcb3dDebug.restoreContext()`);
+    assert.equal(overlayRestore.ok, true, `Overlay restore must await webglcontextrestored, got ${JSON.stringify(overlayRestore)}`);
+    assert.equal(overlayRestore.restoredOverlay, true);
+    await waitFor(`window.__pcb3dDebug.getGpuState().state === 'active' && window.__pcb3dDebug.getGpuState().overlayLost === false`, 20000);
+    await waitFor(`document.querySelector('board-viewer')?.loaded === true && document.querySelector('board-viewer').selection === ${JSON.stringify(selectedCompId)}`, 15000);
+    await waitFor(`(document.querySelector('[data-testid="shared-overlay-canvas"]')?.dataset.overlayLayers || '').includes('depop-ghosts')`, 15000);
+
+    // Run 5 consecutive main loss/restore cycles to verify stability.
     for (let cycle = 1; cycle <= 5; cycle += 1) {
       const res = await evalJs(`window.__pcb3dDebug.loseContext('main')`);
       assert.equal(res.ok, true, `Cycle ${cycle} loseContext failed: ${JSON.stringify(res)}`);
+      assert.equal(res.api, expectBackend, `Cycle ${cycle} expected ${expectBackend} loss, got ${JSON.stringify(res)}`);
       await waitFor(`window.__pcb3dDebug.getGpuState().state === 'lost'`, 10000);
       await evalJs(`window.__pcb3dDebug.restoreContext()`);
-      await waitFor(`window.__pcb3dDebug.getGpuState().state === 'active' && window.__pcb3dDebug.getGpuState().restoreCount >= ${cycle + 1}`, 20000);
+      await waitFor(`window.__pcb3dDebug.getGpuState().state === 'active' && window.__pcb3dDebug.getGpuState().restoreCount >= ${cycle + 2}`, 20000);
       await waitFor(`document.querySelector('board-viewer')?.loaded === true && document.querySelector('board-viewer').selection === ${JSON.stringify(selectedCompId)}`, 15000);
     }
 
     const finalState = await evalJs(`window.__pcb3dDebug.getGpuState()`);
     assert.equal(finalState.state, 'active');
-    assert.equal(finalState.lossCount, 6);
-    assert.equal(finalState.restoreCount, 6);
+    assert.equal(finalState.backend, expectBackend);
+    // 1 initial main + 1 overlay + 5 main cycles.
+    assert.equal(finalState.lossCount, 7, `lossCount ${JSON.stringify(finalState)}`);
+    assert.equal(finalState.restoreCount, 7, `restoreCount ${JSON.stringify(finalState)}`);
     assert.equal(finalState.overlayLost, false);
-    if (baselineAfterFirst.memory.overlay && finalState.overlayInfo) {
-      assert.equal(finalState.overlayInfo.geometries, baselineAfterFirst.memory.overlay.geometries);
-      assert.equal(finalState.overlayInfo.textures, baselineAfterFirst.memory.overlay.textures);
+    const finalMemory = await evalJs(`window.__pcb3dDebug.getMemoryBaseline()`);
+    assert.ok(finalMemory.mainStats && finalMemory.mainStats.triangles > 0,
+      `Main renderer must report geometry after cycles, got ${JSON.stringify(finalMemory)}`);
+    if (baselineAfterFirst.memory.overlay && finalMemory.overlay) {
+      assert.equal(finalMemory.overlay.geometries, baselineAfterFirst.memory.overlay.geometries,
+        'Overlay geometry count must return to baseline (no leak across loss/restore)');
+      assert.equal(finalMemory.overlay.textures, baselineAfterFirst.memory.overlay.textures,
+        'Overlay texture count must return to baseline (no leak across loss/restore)');
     }
 
     const unexpectedErrors = runtimeErrors.filter(
-      (msg) => !/THREE\.WebGPURenderer:\s*(WebGL|WebGPU)\s*Device Lost/i.test(msg)
+      (msg) => !/THREE(\.THREE)?\.WebGPURenderer:\s*(WebGL|WebGPU)\s*Device Lost/i.test(msg)
         && !/WebGL:\s*CONTEXT_LOST_WEBGL/i.test(msg)
         && !/Failed to create WebGL/i.test(msg),
     );
     assert.deepEqual(unexpectedErrors, [], `Unexpected runtime errors on ${queryString}: ${unexpectedErrors.join('; ')}`);
+    return { backend: finalState.backend, lossCount: finalState.lossCount, restoreCount: finalState.restoreCount };
   } finally {
     if (session) await session.close();
     server.close();
   }
 }
 
-test('Headless Chrome E2E: GPU context loss & restore (?debug=1&backend=webgl)', {
+test('Headless Chrome E2E: GPU context loss & restore (E2E-flag build, backend=webgl)', {
   skip: !chromeBin && 'No Chrome/Chromium binary available'
 }, async () => {
-  await runGpuContextLossE2E('?debug=1&backend=webgl');
+  const result = await runGpuContextLossE2E('?backend=webgl', { expectBackend: 'WebGL' });
+  assert.equal(result.backend, 'WebGL');
 });
 
-test('Headless Chrome E2E: GPU context/device loss & restore (default backend ?debug=1)', {
+test('Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backend must be WebGPU when available)', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available'
+}, async (t) => {
+  const result = await runGpuContextLossE2E('', { expectBackend: 'WebGPU' });
+  if (result.skipped) {
+    t.skip(result.skipped);
+    return;
+  }
+  assert.equal(result.backend, 'WebGPU');
+});
+
+test('Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, even with ?debug=1', {
   skip: !chromeBin && 'No Chrome/Chromium binary available'
 }, async () => {
-  await runGpuContextLossE2E('?debug=1');
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'pcb-3d-viewer/index.html' });
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/pcb-3d-viewer/index.html?debug=1&backend=webgl`,
+      viewport: { width: 1280, height: 800 },
+      readySelector: '#pcbEmptyState',
+      readyTimeoutMs: 20000,
+      disableGpu: false,
+      extraArgs: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
+    });
+    const { evalJs, waitFor } = session;
+    await evalJs(`document.querySelector('[data-sample-btn="minimal-2layer"]').click()`);
+    await waitFor(`document.querySelector('board-viewer')?.loaded === true`, 30000);
+    // Give any (incorrect) debug-hook effect a chance to install.
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(await evalJs(`typeof window.__pcb3dDebug`), 'undefined',
+      'Production build must not expose __pcb3dDebug via ?debug=1');
+  } finally {
+    if (session) await session.close();
+    server.close();
+  }
 });
-
