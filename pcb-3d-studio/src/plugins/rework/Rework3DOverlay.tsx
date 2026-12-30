@@ -18,9 +18,9 @@ import {
   TubeGeometry,
   Vector2,
   Vector3,
-  WebGLRenderer,
 } from 'three';
 import type { WorldBounds } from '@boardui/viewer';
+import { OVERLAY_ORDER, useSharedOverlayHost } from '../../components/SharedOverlayHost';
 import {
   buildReworkFilletedCenterline,
   buildReworkRoute,
@@ -34,8 +34,6 @@ import {
   type ReworkTerminationMode,
 } from './reworkData';
 import { computeWireStackOffsets } from './reworkRouting';
-import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
-import { VIEWER_CAMERA_FOV_DEG } from '../../core/cameraNavigation';
 
 export interface Rework3DOverlayProps {
   visible: boolean;
@@ -620,13 +618,12 @@ export function Rework3DOverlay({
   renderNowRef,
   getCameraPose,
 }: Rework3DOverlayProps) {
+  const sharedHost = useSharedOverlayHost();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelLayerRef = useRef<HTMLDivElement | null>(null);
 
   const sceneRef = useRef<Scene | null>(null);
   const rootGroupRef = useRef<Group | null>(null);
-  const rendererRef = useRef<WebGLRenderer | null>(null);
   const cameraRef = useRef<PerspectiveCamera | null>(null);
   const viewingTopRef = useRef<boolean>(true);
 
@@ -767,28 +764,9 @@ export function Rework3DOverlay({
   };
 
   useEffect(() => {
-    if (!visible || !boardBounds) return;
-    const canvas = canvasRef.current;
+    if (!visible || !boardBounds || !sharedHost) return;
     const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    let renderer: WebGLRenderer;
-    try {
-      renderer = new WebGLRenderer({
-        canvas,
-        alpha: true,
-        antialias: true,
-        premultipliedAlpha: true,
-        preserveDrawingBuffer: true, // enables composited 3D traveler screenshots
-      });
-    } catch {
-      return;
-    }
-    // Real DPR (capped at 2 as authored), not the app-wide 1.5 render
-    // cap: this canvas is composited into traveler screenshots, so its
-    // resolution is export fidelity, not just on-screen fill cost.
-    renderer.setPixelRatio(Math.min(getDevicePixelRatio(), 2));
-    renderer.setClearColor(0x000000, 0);
+    if (!container) return;
 
     const scene = new Scene();
     const hemi = new HemisphereLight(0xffffff, 0x475569, 1.5);
@@ -801,42 +779,23 @@ export function Rework3DOverlay({
     const root = new Group();
     scene.add(root);
 
-    const camera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 1e-4, 10);
-    camera.up.set(0, 1, 0);
-
-    rendererRef.current = renderer;
     sceneRef.current = scene;
     rootGroupRef.current = root;
-    cameraRef.current = camera;
 
     rebuildSceneGeometry(viewingTopRef.current);
 
-    let lastSizeKey = '';
-    let rafId = 0;
-
-    const renderOnce = () => {
-      const pose = getCameraPoseRef.current();
-      const rect = container.getBoundingClientRect();
-      const w = Math.max(1, Math.floor(rect.width));
-      const h = Math.max(1, Math.floor(rect.height));
-      if (pose && w > 1 && h > 1) {
-        const sizeKey = `${w}x${h}`;
-        if (sizeKey !== lastSizeKey) {
-          lastSizeKey = sizeKey;
-          renderer.setSize(w, h, false);
-          camera.aspect = w / h;
-          camera.updateProjectionMatrix();
-        }
+    const unregister = sharedHost.registerLayer({
+      id: 'rework',
+      order: OVERLAY_ORDER.rework,
+      scene,
+      getCameraPose: () => getCameraPoseRef.current(),
+      onBeforeRender: (camera, w, h, pose) => {
+        cameraRef.current = camera;
         const nowTop = pose.position[1] >= pose.target[1];
         if (nowTop !== viewingTopRef.current) {
           viewingTopRef.current = nowTop;
           rebuildSceneGeometry(nowTop);
         }
-        camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
-        camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
-        camera.updateMatrixWorld(true);
-        renderer.render(scene, camera);
-
         const layer = labelLayerRef.current;
         if (layer) {
           const halfT = Math.max(0.2, thicknessRef.current ?? 1.6) / 2000;
@@ -855,35 +814,28 @@ export function Rework3DOverlay({
             }
           }
         }
-      }
-    };
+      },
+    });
 
-    if (renderNowRef) renderNowRef.current = renderOnce;
-
-    const tick = () => {
-      renderOnce();
-      rafId = window.requestAnimationFrame(tick);
-    };
-    rafId = window.requestAnimationFrame(tick);
+    if (renderNowRef) renderNowRef.current = () => sharedHost.renderNow();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      unregister();
       if (renderNowRef) renderNowRef.current = null;
       disposeGroup(root);
-      renderer.dispose();
-      rendererRef.current = null;
       sceneRef.current = null;
       rootGroupRef.current = null;
       cameraRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, Boolean(boardBounds)]);
+  }, [visible, sharedHost, Boolean(boardBounds)]);
 
   useEffect(() => {
     if (!visible || !rootGroupRef.current) return;
     rebuildSceneGeometry(viewingTopRef.current);
+    sharedHost?.notifyDirty();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, mods, activeModId, xrayActive, boardThicknessMm]);
+  }, [visible, sharedHost, mods, activeModId, xrayActive, boardThicknessMm]);
 
   if (!visible || !boardBounds) return null;
   const shown = mods.filter((m) => m.visible && isModPlaced(m));
@@ -894,7 +846,6 @@ export function Rework3DOverlay({
       data-testid="rework-3d-overlay"
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
     >
-      <canvas ref={canvasRef} data-testid="rework-3d-canvas" className="block h-full w-full" />
       <div ref={labelLayerRef} className="pointer-events-none absolute inset-0 overflow-hidden">
         {shown.map((mod) => {
           const isActive = mod.id === activeModId;

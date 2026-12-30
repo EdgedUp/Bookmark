@@ -74,7 +74,10 @@ test('Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reop
     // a hide/unhide cycle. (Inline getCameraPose identity used to be an
     // effect dep, disposing instances + proto cache on every render.)
     const accessoryPixelCount = `(() => {
-      const src = document.querySelector('[data-testid="user-accessories-canvas"]');
+      const shared = document.querySelector('[data-testid="shared-overlay-canvas"]');
+      const src = shared && (shared.dataset.overlayLayers || '').split(',').includes('accessories')
+        ? shared
+        : document.querySelector('[data-testid="user-accessories-canvas"]');
       if (!src || !src.width || !src.height) return -1;
       const c = document.createElement('canvas');
       c.width = src.width; c.height = src.height;

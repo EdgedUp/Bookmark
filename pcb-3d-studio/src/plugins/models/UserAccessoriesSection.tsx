@@ -49,15 +49,11 @@ import type { VaultModelMeta } from './modelVaultTypes';
 import {
   ACCESSORY_MATERIAL_PRESETS,
   ACCESSORY_NUDGE_STEPS_MM,
-  applyGroupLock,
-  applyGroupVisibility,
   arrayAccessory,
   createAccessoryId,
   createLinkedMirrorPair,
-  deleteAccessoryGroup,
   duplicateAccessory,
   flipAccessoryZ,
-  moveAccessoryGroup,
   nextAvailableRefDes,
   nudgeAccessory,
   resetAccessoryTransform,
@@ -70,6 +66,8 @@ import {
   type AnchorLookup,
   type UserAccessory,
 } from './userAccessories';
+import { AccessoryEnvelopeGroupsBar } from './AccessoryEnvelopeGroupsBar';
+import { AccessoryFitBomPanel } from './AccessoryFitBomPanel';
 
 export interface UserAccessoriesSectionProps {
   boardSha256: string;
@@ -426,85 +424,17 @@ export function UserAccessoriesSection({
         </div>
       )}
 
-      {onChangeEnclosureMaxZMm && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded border border-[var(--pcb-border)] px-2 py-1" data-testid="accessory-height-envelope-bar">
-          <label className="flex items-center gap-1">
-            <span className="pcb-text-muted">Max Z (mm)</span>
-            <input
-              type="number"
-              min={0}
-              step={0.5}
-              data-testid="accessory-max-z-input"
-              className={`${inputCls} w-20 font-mono`}
-              placeholder="No limit"
-              value={enclosureMaxZMm ?? ''}
-              onChange={(e) => {
-                const v = e.target.value.trim();
-                onChangeEnclosureMaxZMm(v === '' ? null : Number(v));
-              }}
-            />
-          </label>
-          {heightEnvelope && (
-            <span className={`font-mono text-[11px] ${heightEnvelope.exceedingItems.length > 0 ? 'pcb-badge-danger rounded px-1.5 py-0.5' : 'pcb-text-muted'}`} data-testid="accessory-stack-height">
-              Stack {heightEnvelope.totalStackMm.toFixed(2)} mm (TOP {heightEnvelope.topMaxMm.toFixed(2)} / BOT {heightEnvelope.bottomMaxMm.toFixed(2)})
-              {heightEnvelope.exceedingItems.length > 0
-                ? ` · ⚠ ${heightEnvelope.exceedingItems.length} over limit (+${heightEnvelope.exceedingItems[0].protrusionMm.toFixed(2)} mm)`
-                : ''}
-              {heightEnvelope.estimated ? ' · est.' : ''}
-            </span>
-          )}
-        </div>
-      )}
-
-      {groups.length > 0 && (
-        <div className="space-y-1 rounded border border-[var(--pcb-border)] p-1.5" data-testid="accessory-groups-bar">
-          <div className="pcb-text-muted font-medium">Groups &amp; Linked Pairs</div>
-          {groups.map((grp) => {
-            const allVisible = grp.members.every((m) => m.visible);
-            const allLocked = grp.members.every((m) => m.locked);
-            return (
-              <div key={grp.id} className="flex flex-wrap items-center gap-1 text-[11px]" data-testid="accessory-group-row">
-                <Link2 className="h-3.5 w-3.5 pcb-text-muted" />
-                <span className="pcb-text-primary font-medium">{grp.name} ({grp.members.length})</span>
-                {(['X', 'Y', 'Z'] as const).map((axisLabel, axis) => (
-                  <span key={axisLabel} className="inline-flex items-center gap-0.5">
-                    <button
-                      type="button" className={btnCls}
-                      title={`Nudge group ${axisLabel}- by ${nudgeStep} mm`}
-                      aria-label={`Nudge group ${grp.name} ${axisLabel} by -${nudgeStep} mm`}
-                      data-testid={`accessory-group-nudge-${axisLabel.toLowerCase()}-minus`}
-                      onClick={() => onChangeAccessories(moveAccessoryGroup(accessories, grp.id, axis as 0 | 1 | 2, -nudgeStep))}
-                    >{axisLabel}−</button>
-                    <button
-                      type="button" className={btnCls}
-                      title={`Nudge group ${axisLabel}+ by ${nudgeStep} mm`}
-                      aria-label={`Nudge group ${grp.name} ${axisLabel} by +${nudgeStep} mm`}
-                      data-testid={`accessory-group-nudge-${axisLabel.toLowerCase()}-plus`}
-                      onClick={() => onChangeAccessories(moveAccessoryGroup(accessories, grp.id, axis as 0 | 1 | 2, nudgeStep))}
-                    >{axisLabel}+</button>
-                  </span>
-                ))}
-                <button
-                  type="button" className={btnCls}
-                  aria-label={allVisible ? `Hide group ${grp.name}` : `Show group ${grp.name}`}
-                  onClick={() => onChangeAccessories(applyGroupVisibility(accessories, grp.id, !allVisible))}
-                >{allVisible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}</button>
-                <button
-                  type="button" className={btnCls}
-                  aria-label={allLocked ? `Unlock group ${grp.name}` : `Lock group ${grp.name}`}
-                  onClick={() => onChangeAccessories(applyGroupLock(accessories, grp.id, !allLocked))}
-                >{allLocked ? <Lock className="h-3.5 w-3.5" /> : <LockOpen className="h-3.5 w-3.5" />}</button>
-                <button
-                  type="button" className={btnCls}
-                  aria-label={`Delete group ${grp.name}`}
-                  title="Delete entire group (undoable)"
-                  onClick={() => onChangeAccessories(deleteAccessoryGroup(accessories, grp.id), { recordUndo: true })}
-                ><Trash2 className="h-3.5 w-3.5" /></button>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <AccessoryEnvelopeGroupsBar
+        accessories={accessories}
+        groups={groups}
+        nudgeStep={nudgeStep}
+        enclosureMaxZMm={enclosureMaxZMm}
+        heightEnvelope={heightEnvelope}
+        onChangeEnclosureMaxZMm={onChangeEnclosureMaxZMm}
+        onChangeAccessories={onChangeAccessories}
+        btnCls={btnCls}
+        inputCls={inputCls}
+      />
 
       {accessories.length === 0 ? (
         <p className="pcb-text-muted" data-testid="user-accessories-empty">
@@ -1081,187 +1011,20 @@ export function UserAccessoriesSection({
             </div>
           </div>
 
-          {selectedFit && (
-            <div className="space-y-1 rounded border border-[var(--pcb-border)] p-2" data-testid="accessory-fit-panel">
-              <div className="pcb-text-primary font-medium">
-                Fit / clearance{selectedFit.estimated ? ' (estimated bounds — model not loaded yet)' : ''}
-              </div>
-              <div className="pcb-text-muted">
-                {selectedFit.collisionCount > 0
-                  ? `⚠ ${selectedFit.collisionCount} estimated collision(s). `
-                  : 'No estimated collisions. '}
-                {selectedFit.minClearanceMm !== null
-                  ? `Min clearance ${selectedFit.minClearanceMm.toFixed(3)} mm${selectedFit.nearestRefDes ? ` to ${selectedFit.nearestRefDes}` : ''}. `
-                  : 'No components within search radius. '}
-                {selectedFit.boardEdgeClearanceMm !== null
-                  ? selectedFit.overhangsBoard
-                    ? `⚠ Overhangs board edge by ${Math.abs(selectedFit.boardEdgeClearanceMm).toFixed(3)} mm.`
-                    : `Board-edge clearance ${selectedFit.boardEdgeClearanceMm.toFixed(3)} mm.`
-                  : 'Board outline unavailable.'}
-              </div>
-              {selectedFit.entries.length > 0 && (
-                <ul className="space-y-0.5" aria-label="Nearest components">
-                  {selectedFit.entries.map((e) => (
-                    <li key={e.componentId}>
-                      <button
-                        type="button"
-                        className={`${btnCls} w-full justify-between ${e.collision && !e.isAnchor ? 'pcb-badge-danger' : ''}`}
-                        data-testid="accessory-fit-entry"
-                        title="Highlight this component in 3D"
-                        onClick={() => onFocusComponent?.(e.componentId)}
-                      >
-                        <span className="font-mono">{e.refDes}{e.isAnchor ? ' (anchor)' : ''}</span>
-                        <span className="font-mono">
-                          {e.collision
-                            ? `overlap ${e.overlapDepthMm.toFixed(3)} mm`
-                            : `clr ${e.clearance3dMm.toFixed(3)} mm (XY ${e.clearanceXyMm.toFixed(3)})`}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {selectedFit.truncated && (
-                <div className="pcb-text-muted">List capped; more components within search radius.</div>
-              )}
-              {accessoryPairFit && (accessoryPairFit.pairs.length > 0 || accessoryPairFit.skippedHiddenCount > 0) && (
-                <div className="space-y-0.5 border-t border-[var(--pcb-border)] pt-1" data-testid="accessory-pair-fit-panel">
-                  <div className="pcb-text-primary font-medium">
-                    Accessory-to-accessory ({accessoryPairFit.collisionCount} collision{accessoryPairFit.collisionCount === 1 ? '' : 's'})
-                    {accessoryPairFit.skippedHiddenCount > 0
-                      ? ` · ${accessoryPairFit.skippedHiddenCount} hidden excluded`
-                      : ''}
-                  </div>
-                  {accessoryPairFit.pairs.map((p) => (
-                    <div
-                      key={`${p.idA}|${p.idB}`}
-                      data-testid="accessory-pair-fit-entry"
-                      className={`flex justify-between rounded px-1.5 py-0.5 font-mono text-[11px] ${p.collision ? 'pcb-badge-danger' : 'pcb-text-muted'}`}
-                    >
-                      <span className="truncate">{p.labelA} ↔ {p.labelB}{p.lockedPair ? ' (locked)' : ''}</span>
-                      <span className="shrink-0 pl-1">
-                        {p.collision ? `overlap ${p.overlapDepthMm.toFixed(3)} mm` : `clr ${p.clearance3dMm.toFixed(3)} mm`}
-                      </span>
-                    </div>
-                  ))}
-                  {accessoryPairFit.truncated && (
-                    <div className="pcb-text-muted">Pair list capped.</div>
-                  )}
-                </div>
-              )}
-              <div className="pcb-text-muted">{selectedFit.caveat}</div>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-1" data-testid="accessory-measure-panel">
-            <span className="pcb-text-muted">Measure to part</span>
-            <select
-              aria-label="Measure accessory to component"
-              data-testid="accessory-measure-target"
-              className={inputCls}
-              value={measureRefDes}
-              onChange={(e) => setMeasureRefDes(e.target.value)}
-            >
-              <option value="">Select RefDes…</option>
-              {boardBomRows.map((r) => (
-                <option key={r.id} value={r.refDes}>{r.refDes}</option>
-              ))}
-            </select>
-            {measureResult && (
-              <span className="pcb-text-primary font-mono" data-testid="accessory-measure-result">
-                {measureResult.label}: centre {measureResult.centerDistanceMm.toFixed(3)} mm,
-                XY {measureResult.xyDistanceMm.toFixed(3)} mm,
-                clearance {measureResult.clearance3dMm.toFixed(3)} mm
-                {measureResult.estimated ? ' (estimated)' : ''}
-              </span>
-            )}
-          </div>
-
-          <label className="flex min-h-[28px] cursor-pointer items-center gap-2 pt-1">
-            <input
-              type="checkbox"
-              data-testid="accessory-include-bom-toggle"
-              checked={selected.includeInBom}
-              onChange={(e) => updateOne(selected.id, {
-                includeInBom: e.target.checked,
-                bom: selected.bom ?? {
-                  refDes: nextAvailableRefDes('SP1', takenRefs),
-                  partNumber: selected.label,
-                  populate: 'YES',
-                  qty: 1,
-                },
-              })}
-            />
-            <span className="pcb-text-primary font-medium">Include in BOM (optional)</span>
-          </label>
-
-          {selected.includeInBom && selected.bom && (
-            <div className="grid grid-cols-2 gap-1.5 rounded border border-[var(--pcb-border)] p-2" data-testid="accessory-bom-fields">
-              <label className="flex flex-col gap-0.5">
-                <span className="pcb-text-muted">RefDes</span>
-                <input
-                  className={`${inputCls} font-mono`}
-                  data-testid="accessory-bom-refdes"
-                  value={selected.bom.refDes}
-                  onChange={(e) => updateOne(selected.id, { bom: { ...selected.bom!, refDes: e.target.value } })}
-                />
-              </label>
-              <label className="flex flex-col gap-0.5">
-                <span className="pcb-text-muted">Part Number / MPN</span>
-                <input
-                  className={inputCls}
-                  data-testid="accessory-bom-mpn"
-                  value={selected.bom.partNumber}
-                  onChange={(e) => updateOne(selected.id, { bom: { ...selected.bom!, partNumber: e.target.value } })}
-                />
-              </label>
-              <label className="flex flex-col gap-0.5">
-                <span className="pcb-text-muted">Description</span>
-                <input
-                  className={inputCls}
-                  value={selected.bom.description ?? ''}
-                  onChange={(e) => updateOne(selected.id, { bom: { ...selected.bom!, description: e.target.value } })}
-                />
-              </label>
-              <label className="flex flex-col gap-0.5">
-                <span className="pcb-text-muted">Manufacturer</span>
-                <input
-                  className={inputCls}
-                  value={selected.bom.manufacturer ?? ''}
-                  onChange={(e) => updateOne(selected.id, { bom: { ...selected.bom!, manufacturer: e.target.value } })}
-                />
-              </label>
-              <label className="flex flex-col gap-0.5">
-                <span className="pcb-text-muted">Populate</span>
-                <select
-                  className={inputCls}
-                  value={selected.bom.populate}
-                  onChange={(e) => updateOne(selected.id, { bom: { ...selected.bom!, populate: e.target.value === 'NO' ? 'NO' : 'YES' } })}
-                >
-                  <option value="YES">YES</option>
-                  <option value="NO">NO (DNP)</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-0.5">
-                <span className="pcb-text-muted">Qty</span>
-                <input
-                  type="number"
-                  min={1}
-                  className={`${inputCls} font-mono`}
-                  value={selected.bom.qty}
-                  onChange={(e) => updateOne(selected.id, { bom: { ...selected.bom!, qty: Math.max(1, Math.round(Number(e.target.value) || 1)) } })}
-                />
-              </label>
-              <label className="col-span-2 flex flex-col gap-0.5">
-                <span className="pcb-text-muted">Notes</span>
-                <input
-                  className={inputCls}
-                  value={selected.bom.notes ?? ''}
-                  onChange={(e) => updateOne(selected.id, { bom: { ...selected.bom!, notes: e.target.value } })}
-                />
-              </label>
-            </div>
-          )}
+          <AccessoryFitBomPanel
+            selected={selected}
+            selectedFit={selectedFit}
+            accessoryPairFit={accessoryPairFit}
+            boardBomRows={boardBomRows}
+            measureRefDes={measureRefDes}
+            onChangeMeasureRefDes={setMeasureRefDes}
+            measureResult={measureResult}
+            takenRefs={takenRefs}
+            onUpdateOne={updateOne}
+            onFocusComponent={onFocusComponent}
+            btnCls={btnCls}
+            inputCls={inputCls}
+          />
         </div>
       )}
     </section>

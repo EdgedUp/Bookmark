@@ -616,7 +616,10 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     // Screenshot/pixel assertion: overlay canvas must contain colored
     // (non-transparent, saturated) pixels, not just exist in the DOM.
     await waitFor(`(() => {
-      const canvas = document.querySelector('[data-testid="copper-island-canvas"]');
+      const shared = document.querySelector('[data-testid="shared-overlay-canvas"]');
+      const canvas = shared && (shared.dataset.overlayLayers || '').split(',').includes('copper-island')
+        ? shared
+        : document.querySelector('[data-testid="copper-island-canvas"]');
       if (!canvas || canvas.width === 0 || canvas.height === 0) return false;
       const probe = document.createElement('canvas');
       probe.width = canvas.width;

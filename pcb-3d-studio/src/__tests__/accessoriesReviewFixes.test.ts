@@ -264,12 +264,14 @@ describe('capture compositing: presentation, PNG-pair, scale', () => {
     expect(accessoryCaptureSize(0, -3)).toEqual({ width: 1, height: 1 });
   });
 
-  it('overlay answers capture requests at target size; capture falls back to live canvas', () => {
-    const overlay = src('../plugins/models/UserAccessoriesOverlay.tsx');
-    expect(overlay).toContain("'pcb3d:accessories-capture'");
-    expect(overlay).toContain('renderer.setSize(detail.targetWidth, detail.targetHeight, false)');
+  it('SharedOverlayHost answers capture requests at target size; capture guards shared layers', () => {
+    const host = src('../components/SharedOverlayHost.tsx');
+    expect(host).toContain("ACCESSORIES_CAPTURE_EVENT = 'pcb3d:accessories-capture'");
+    expect(host).toContain('renderer.setSize(tw, th, false)');
+    expect(host).toContain("captureLayers(['accessories']");
     const capture = src('../plugins/presentation/capture.ts');
-    expect(capture).toContain('snapshotAccessoriesCanvasAtSize(overlayCanvas, w, h) ?? overlayCanvas!');
+    expect(capture).toContain('snapshotAccessoriesCanvasAtSize(overlayCanvas, w, h)');
+    expect(capture).toContain('isSharedWithOthers ? null : overlayCanvas!');
   });
 });
 
@@ -311,8 +313,8 @@ describe('group nudge XYZ', () => {
   });
 
   it('group bar exposes X/Y/Z nudge buttons', () => {
-    const section = src('../plugins/models/UserAccessoriesSection.tsx');
-    expect(section).toContain("(['X', 'Y', 'Z'] as const)");
-    expect(section).toContain('accessory-group-nudge-');
+    const groupBar = src('../plugins/models/AccessoryEnvelopeGroupsBar.tsx');
+    expect(groupBar).toContain("(['X', 'Y', 'Z'] as const)");
+    expect(groupBar).toContain('accessory-group-nudge-');
   });
 });

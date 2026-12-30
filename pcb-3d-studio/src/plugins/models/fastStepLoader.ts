@@ -556,3 +556,47 @@ export function createFastStepLoader(options: FastStepLoaderOptions = {}): FastS
 
   return loader;
 }
+
+export interface SharedFastStepLoaderHandle {
+  loader: FastStepLoader;
+  /** Idempotent release; disposes the shared worker only when all holders release. */
+  release: () => void;
+}
+
+let sharedStepLoader: FastStepLoader | null = null;
+let sharedStepRefCount = 0;
+
+/**
+ * Borrow the app-wide FastStepLoader so component models (useModelVault) and
+ * user accessories (UserAccessoriesOverlay) share a single OpenCascade worker
+ * and warm 7.3 MB WASM instance instead of spawning two independent workers.
+ */
+export function acquireSharedFastStepLoader(
+  options: FastStepLoaderOptions = {},
+): SharedFastStepLoaderHandle {
+  if (!sharedStepLoader) {
+    sharedStepLoader = createFastStepLoader(options);
+    sharedStepRefCount = 0;
+  }
+  const acquired = sharedStepLoader;
+  sharedStepRefCount += 1;
+  let released = false;
+  return {
+    loader: acquired,
+    release: () => {
+      if (released) return;
+      released = true;
+      if (sharedStepLoader !== acquired) return;
+      sharedStepRefCount = Math.max(0, sharedStepRefCount - 1);
+      if (sharedStepRefCount === 0) {
+        sharedStepLoader = null;
+        acquired.dispose();
+      }
+    },
+  };
+}
+
+/** Test-only inspection helper for shared loader ref-count verification. */
+export function getSharedFastStepLoaderRefCount(): number {
+  return sharedStepRefCount;
+}

@@ -13,17 +13,15 @@ import {
   Scene,
   Vector2,
   Vector3,
-  WebGLRenderer,
 } from 'three';
 import type { WorldBounds } from '@boardui/viewer';
 import type { CopperPathHop, PinToPinMetrics } from './copperPathGraph';
 import type {
   RouteOverlayLeg, RouteOverlayResult,
 } from '../connectivity/routeOverlayBuilder';
-import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
 import { VIEWER_CAMERA_FOV_DEG } from '../../core/cameraNavigation';
+import { OVERLAY_ORDER, useSharedOverlayHost } from '../../components/SharedOverlayHost';
 import {
-  copperIslandOverlayRenderKey,
   type CopperIslandOverlayLayerState,
 } from '../connectivity/CopperIslandOverlay';
 import {
@@ -466,7 +464,6 @@ export function CopperPathOverlay({
   onRegisterPickAttempt,
 }: CopperPathOverlayProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rootRef = useRef<Group | null>(null);
   const meshRef = useRef<Mesh | null>(null);
   const mountedHostRef = useRef<CopperPathViewerHost | null>(null);
@@ -537,73 +534,29 @@ export function CopperPathOverlay({
   }, [show]);
 
   // Legacy separate-canvas fallback (only when no main viewer host is supplied).
+  const sharedHost = useSharedOverlayHost();
   useEffect(() => {
-    if (!show || hasHost) return;
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-    let renderer: WebGLRenderer;
-    try {
-      renderer = new WebGLRenderer({
-        canvas,
-        alpha: true,
-        antialias: true,
-        premultipliedAlpha: true,
-        preserveDrawingBuffer: true,
-      });
-    } catch {
-      return;
-    }
-    renderer.setPixelRatio(Math.min(getDevicePixelRatio(), 2));
-    renderer.setClearColor(0x000000, 0);
+    if (!show || hasHost || !sharedHost) return;
     const scene = new Scene();
     const root = new Group();
     scene.add(root);
     rootRef.current = root;
-    const camera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 1e-4, 10);
-    camera.up.set(0, 1, 0);
-    let lastSizeKey = '';
-    let lastRenderKey = '';
-    let rafId = 0;
-    const tick = () => {
-      const pose = getCameraPoseRef.current();
-      const rect = container.getBoundingClientRect();
-      const w = Math.max(1, Math.floor(rect.width));
-      const h = Math.max(1, Math.floor(rect.height));
-      if (pose && w > 1 && h > 1) {
-        const pixelRatio = Math.min(getDevicePixelRatio(), 2);
-        const renderKey = copperIslandOverlayRenderKey(
-          pose, w, h, pixelRatio, geometryVersionRef.current,
-        );
-        if (renderKey !== lastRenderKey) {
-          lastRenderKey = renderKey;
-          const sizeKey = `${w}x${h}@${pixelRatio}`;
-          if (sizeKey !== lastSizeKey) {
-            lastSizeKey = sizeKey;
-            renderer.setPixelRatio(pixelRatio);
-            renderer.setSize(w, h, false);
-            camera.aspect = w / h;
-            camera.updateProjectionMatrix();
-          }
-          camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
-          camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
-          camera.updateMatrixWorld(true);
-          renderer.render(scene, camera);
-        }
-      }
-      rafId = window.requestAnimationFrame(tick);
-    };
-    rafId = window.requestAnimationFrame(tick);
+    const unregister = sharedHost.registerLayer({
+      id: 'copper-path',
+      order: OVERLAY_ORDER.copperPath,
+      scene,
+      getCameraPose: () => getCameraPoseRef.current(),
+      getRenderKey: () => String(geometryVersionRef.current),
+    });
     return () => {
-      window.cancelAnimationFrame(rafId);
+      unregister();
       disposeGroup(root);
-      renderer.dispose();
       rootRef.current = null;
       meshRef.current = null;
       mountedHostRef.current = null;
       occluderRef.current = null;
     };
-  }, [show, hasHost]);
+  }, [show, hasHost, sharedHost]);
 
   // Geometry: rebuilt only when the path legs, layer state, or host identity
   // change. Hover and depth-mode changes are handled by the color/material
@@ -720,11 +673,7 @@ export function CopperPathOverlay({
       data-overlay-kind={data.route ? 'route' : 'copper-path'}
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
       aria-hidden="true"
-    >
-      {!hasHost && (
-        <canvas ref={canvasRef} data-testid="copper-path-canvas" className="block h-full w-full" />
-      )}
-    </div>
+    />
     {explodeActive && (
       <div
         data-testid="copper-path-explode-note"

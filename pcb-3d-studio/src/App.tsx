@@ -58,6 +58,11 @@ import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { AppGlobalOverlays } from './components/AppGlobalOverlays';
 import { BoardMiniMapHud } from './components/BoardMiniMapHud';
 import {
+  SHARED_OVERLAY_CAPTURE_EVENT,
+  SharedOverlayHost,
+  type SharedOverlayCaptureRequest,
+} from './components/SharedOverlayHost';
+import {
   HoverSelectionCard,
   MeasurePanelWithHover,
   MeasurePinBanner,
@@ -140,6 +145,7 @@ import {
   type ModeChipId,
 } from './utils/toolNavigation';
 import { buildWhatIfCommandEntries } from './hooks/whatIfCommandEntries';
+import { buildAccessoryCommandEntries } from './hooks/accessoryCommandEntries';
 import { isPopulatedValue } from './plugins/bom/bomUtils';
 import { WORKSPACES } from './config/workspaces';
 import {
@@ -2103,54 +2109,17 @@ export default function App() {
     handleToggleReworkDnpSync, handleToggleReworkJumperSync,
     clearPlanePeek, showToast]);
 
-  const accessoryCommandEntries = useMemo(() => {
-    const list = [
-      {
-        id: 'act:snapshot-save',
-        kind: 'action' as const,
-        title: 'Save Board Snapshot (.zip)',
-        subtitle: 'Bundle parsed board, GLB, accessories & optional workspace data',
-        badge: 'SNAP',
-        searchText: 'save export reusable board snapshot zip bundle accessories',
-        execute: () => { void userAccessories.handleExportBoardSnapshot(); },
-      },
-      {
-        id: 'act:snapshot-open',
-        kind: 'action' as const,
-        title: 'Open Board Snapshot (.zip)',
-        subtitle: 'Restore a previously saved snapshot bundle without re-parsing XML',
-        badge: 'SNAP',
-        searchText: 'open load import board snapshot zip bundle',
-        execute: () => snapshotFileInputRef.current?.click(),
-      },
-    ];
-    if (userAccessories.undoDepth > 0) {
-      list.push({
-        id: 'act:accessory-undo',
-        kind: 'action' as const,
-        title: 'Undo Accessory Change',
-        subtitle: `${userAccessories.undoDepth} step(s) available (snap/array/delete/reset/seat/drag)`,
-        badge: 'ACC',
-        searchText: 'undo accessory spacer hardware change',
-        execute: () => userAccessories.handleUndoAccessories(),
-      });
-    }
-    for (const acc of userAccessories.accessories) {
-      list.push({
-        id: `acc:${acc.id}`,
-        kind: 'action' as const,
-        title: `Jump to Accessory: ${acc.label}`,
-        subtitle: `${acc.anchor.kind === 'component' ? `@${acc.anchor.refDes}` : 'board'} · ${acc.side}${acc.includeInBom ? ` · BOM ${acc.bom?.refDes ?? ''}` : ''}`,
-        badge: 'ACC',
-        searchText: `accessory spacer hardware ${acc.label} ${acc.bom?.refDes ?? ''} ${acc.bom?.partNumber ?? ''}`,
-        execute: () => {
-          state.setActiveTab('models');
-          userAccessories.focusAccessory(acc.id);
-        },
-      });
-    }
-    return list;
-  }, [state, userAccessories]);
+  const accessoryCommandEntries = useMemo(() => buildAccessoryCommandEntries({
+    accessories: userAccessories.accessories,
+    undoDepth: userAccessories.undoDepth,
+    onExportSnapshot: () => { void userAccessories.handleExportBoardSnapshot(); },
+    onOpenSnapshot: () => snapshotFileInputRef.current?.click(),
+    onUndoAccessories: () => userAccessories.handleUndoAccessories(),
+    onJumpToAccessory: (id) => {
+      state.setActiveTab('models');
+      userAccessories.focusAccessory(id);
+    },
+  }), [state, userAccessories]);
 
   const combinedPaletteEntries = useMemo(
     () => [...whatIfEntries, ...accessoryCommandEntries],
@@ -3403,6 +3372,7 @@ export default function App() {
             </Suspense>
           )}
 
+          <SharedOverlayHost>
           {hasBoard && visibleDepopGhosts.length > 0 && (
             <Suspense fallback={<OverlayLoadingFallback label="Loading removed-part outlines…" />}>
               <VirtualDepopGhostOverlay
@@ -3579,6 +3549,7 @@ export default function App() {
               />
             </Suspense>
           )}
+          </SharedOverlayHost>
 
           <BoardMiniMapHud
             visible={hasBoard}
@@ -4458,7 +4429,14 @@ export default function App() {
                         const ctx = out.getContext('2d');
                         if (!ctx) return null;
                         ctx.drawImage(img, 0, 0, out.width, out.height);
-                        const rwCanvas = document.querySelector<HTMLCanvasElement>('[data-testid="rework-3d-canvas"]');
+                        const rwDetail: SharedOverlayCaptureRequest = {
+                          layerIds: ['rework'],
+                          targetWidth: out.width,
+                          targetHeight: out.height,
+                          result: null,
+                        };
+                        window.dispatchEvent(new CustomEvent<SharedOverlayCaptureRequest>(SHARED_OVERLAY_CAPTURE_EVENT, { detail: rwDetail }));
+                        const rwCanvas = rwDetail.result;
                         if (rwCanvas && rwCanvas.width > 0 && rwCanvas.height > 0) {
                           ctx.drawImage(rwCanvas, 0, 0, out.width, out.height);
                         }
@@ -4526,7 +4504,14 @@ export default function App() {
                               if (!ctx) continue;
                               ctx.drawImage(img, 0, 0, out.width, out.height);
                               reworkRenderNowRef.current?.();
-                              const rwCanvas = document.querySelector<HTMLCanvasElement>('[data-testid="rework-3d-canvas"]');
+                              const rwDetail: SharedOverlayCaptureRequest = {
+                                layerIds: ['rework'],
+                                targetWidth: out.width,
+                                targetHeight: out.height,
+                                result: null,
+                              };
+                              window.dispatchEvent(new CustomEvent<SharedOverlayCaptureRequest>(SHARED_OVERLAY_CAPTURE_EVENT, { detail: rwDetail }));
+                              const rwCanvas = rwDetail.result;
                               if (rwCanvas && rwCanvas.width > 0 && rwCanvas.height > 0) {
                                 ctx.drawImage(rwCanvas, 0, 0, out.width, out.height);
                               }

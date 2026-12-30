@@ -362,9 +362,17 @@ export function computeContentCropRect(
   return { sx, sy, sw, sh };
 }
 
-/** Locate the live user-accessories overlay canvas if present and visible. */
+/** Locate the live user-accessories overlay canvas (shared host or standalone). */
 export function findAccessoriesCanvas(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
+  const shared = document.querySelector<HTMLCanvasElement>('canvas[data-testid="shared-overlay-canvas"]');
+  if (shared) {
+    const layers = (shared.dataset?.overlayLayers ?? '').split(',').filter(Boolean);
+    if (layers.includes('accessories')) {
+      return shouldCompositeAccessoryCanvas(shared) ? shared : null;
+    }
+    return null;
+  }
   const el = document.querySelector<HTMLCanvasElement>('canvas[data-testid="user-accessories-canvas"]');
   return shouldCompositeAccessoryCanvas(el) ? el : null;
 }
@@ -419,10 +427,10 @@ export function accessoryCaptureSize(
 }
 
 /**
- * Ask the live accessories overlay to re-render synchronously at the board
- * capture's pixel size and return that snapshot (aligned, same aspect).
- * Returns null when no overlay answers — callers fall back to drawing the
- * live canvas stretched to the board size (aligned, just softer).
+ * Ask the live accessories overlay (or SharedOverlayHost) to re-render
+ * strictly the accessories layer synchronously at the board capture's pixel
+ * size. Returns null when no overlay answers — callers fall back to drawing
+ * the live canvas only when it is already isolated.
  */
 export function snapshotAccessoriesCanvasAtSize(
   canvas: HTMLCanvasElement | null | undefined,
@@ -430,7 +438,9 @@ export function snapshotAccessoriesCanvasAtSize(
   targetHeight: number,
 ): HTMLCanvasElement | null {
   if (!shouldCompositeAccessoryCanvas(canvas) || typeof window === 'undefined') return null;
-  if (canvas!.width === targetWidth && canvas!.height === targetHeight) return canvas!;
+  const activeLayers = (canvas!.dataset?.overlayLayers ?? '').split(',').filter(Boolean);
+  const isSharedWithOthers = activeLayers.length > 1 || (activeLayers.length === 1 && activeLayers[0] !== 'accessories');
+  if (!isSharedWithOthers && canvas!.width === targetWidth && canvas!.height === targetHeight) return canvas!;
   const size = accessoryCaptureSize(targetWidth, targetHeight);
   const detail: AccessoriesCaptureRequest = {
     targetWidth: size.width,
@@ -472,8 +482,13 @@ export async function compositeDataUrlWithCanvas(
   ctx.drawImage(img, 0, 0, w, h);
   try {
     // Re-render accessories at board-capture resolution (scale-2 PNGs must
-    // not stretch the 1x live canvas); fall back to the live canvas.
-    const accSnapshot = snapshotAccessoriesCanvasAtSize(overlayCanvas, w, h) ?? overlayCanvas!;
+    // not stretch the 1x live canvas); only fall back to the live canvas
+    // when it is not shared with unrelated overlay layers.
+    const activeLayers = (overlayCanvas!.dataset?.overlayLayers ?? '').split(',').filter(Boolean);
+    const isSharedWithOthers = activeLayers.length > 1 || (activeLayers.length === 1 && activeLayers[0] !== 'accessories');
+    const accSnapshot = snapshotAccessoriesCanvasAtSize(overlayCanvas, w, h)
+      ?? (isSharedWithOthers ? null : overlayCanvas!);
+    if (!accSnapshot) return boardDataUrl;
     ctx.drawImage(accSnapshot, 0, 0, w, h);
   } catch {
     return boardDataUrl;

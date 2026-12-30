@@ -29,13 +29,12 @@ import {
   Scene,
   Vector2,
   Vector3,
-  WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { VIEWER_CAMERA_FOV_DEG } from '../../core/cameraNavigation';
-import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
-import { createFastStepLoader } from './fastStepLoader';
+import { OVERLAY_ORDER, useSharedOverlayHost } from '../../components/SharedOverlayHost';
+import { acquireSharedFastStepLoader, type FastStepLoader } from './fastStepLoader';
 import { loadVaultModelBytes, loadVaultSnapshot } from './modelVault';
 import {
   ACCESSORY_MATERIAL_PRESETS,
@@ -77,7 +76,7 @@ export interface UserAccessoriesOverlayProps {
 
 async function parseModelToGroup(
   modelId: string,
-  stepLoader: ReturnType<typeof createFastStepLoader>,
+  stepLoader: FastStepLoader,
   signal: AbortSignal,
 ): Promise<Group> {
   const snapshot = await loadVaultSnapshot();
@@ -348,7 +347,7 @@ export function UserAccessoriesOverlay({
   onError,
   onModelBounds,
 }: UserAccessoriesOverlayProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sharedHost = useSharedOverlayHost();
   const sceneRef = useRef<Scene | null>(null);
   const instancesRef = useRef<Map<string, { modelId: string; group: Group }>>(new Map());
   const protoCacheRef = useRef<Map<string, Group>>(new Map());
@@ -356,7 +355,7 @@ export function UserAccessoriesOverlay({
   // Bumped on renderer teardown so in-flight proto parses from the dead
   // scene are disposed/retried instead of resurrecting into the new one.
   const protoGenerationRef = useRef(0);
-  const stepLoaderRef = useRef<ReturnType<typeof createFastStepLoader> | null>(null);
+  const stepHandleRef = useRef<{ loader: FastStepLoader; release: () => void } | null>(null);
   const accessoriesRef = useRef(accessories);
   accessoriesRef.current = accessories;
   const lookupRef = useRef(lookup);
@@ -385,6 +384,8 @@ export function UserAccessoriesOverlay({
   onDragRef.current = onDragAccessory;
   const onDragEndRef = useRef(onDragEnd);
   onDragEndRef.current = onDragEnd;
+  const anyShownRef = useRef(false);
+  anyShownRef.current = accessories.some((a) => a.visible && (!isolatedAccessoryId || a.id === isolatedAccessoryId));
   const cameraRef = useRef<PerspectiveCamera | null>(null);
   // App passes an inline getCameraPose closure (new identity every render).
   // It must live in a ref, never in effect deps: depending on it tore down
@@ -394,13 +395,11 @@ export function UserAccessoriesOverlay({
   const getCameraPoseRef = useRef(getCameraPose);
   getCameraPoseRef.current = getCameraPose;
 
-  // Sync WebGL renderer + animation loop
+  // Register layer scene on SharedOverlayHost (single WebGL context)
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !visible) return;
-    // preserveDrawingBuffer ensures capture.ts / Export PNG read the live frame synchronously.
-    const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
-    renderer.setPixelRatio(getDevicePixelRatio());
+    if (!visible || !sharedHost) return;
+    const canvas = sharedHost.getCanvas();
+    if (!canvas) return;
     const scene = new Scene();
     scene.add(new AmbientLight(0xffffff, 0.9));
     const key = new DirectionalLight(0xffffff, 1.1);
@@ -421,82 +420,17 @@ export function UserAccessoriesOverlay({
     const camera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 0.0001, 10);
     cameraRef.current = camera;
 
-    let rafId = 0;
-    const resize = () => {
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      const w = Math.max(1, parent.clientWidth);
-      const h = Math.max(1, parent.clientHeight);
-      if (canvas.width !== Math.floor(w * renderer.getPixelRatio())
-        || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
-        renderer.setSize(w, h, false);
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-      }
-    };
-
-    const renderOnce = () => {
-      const pose = getCameraPoseRef.current();
-      if (!pose) {
-        renderer.clear();
-        return false;
-      }
-      camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
-      camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
-      camera.updateMatrixWorld();
-      renderer.render(scene, camera);
-      return true;
-    };
-    const renderFrame = () => {
-      rafId = requestAnimationFrame(renderFrame);
-      resize();
-      renderOnce();
-    };
-    rafId = requestAnimationFrame(renderFrame);
-
-    // Capture compositing (presentation/capture.ts) asks for a synchronous
-    // re-render at the board capture's pixel size so scale-2 PNG/deck shots
-    // don't stretch this live DPR canvas. Event name must match
-    // ACCESSORIES_CAPTURE_EVENT in capture.ts (string literal here to avoid
-    // pulling the presentation chunk into the overlay chunk).
-    const onCaptureRequest = (e: Event) => {
-      const detail = (e as CustomEvent<{
-        targetWidth: number;
-        targetHeight: number;
-        result: HTMLCanvasElement | null;
-      }>).detail;
-      if (!detail || detail.result) return;
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      const cssW = Math.max(1, parent.clientWidth);
-      const cssH = Math.max(1, parent.clientHeight);
-      const prevPixelRatio = renderer.getPixelRatio();
-      const prevAspect = camera.aspect;
-      try {
-        // Render at exact target pixels: CSS size = target, pixelRatio 1.
-        renderer.setPixelRatio(1);
-        renderer.setSize(detail.targetWidth, detail.targetHeight, false);
-        camera.aspect = detail.targetWidth / detail.targetHeight;
-        camera.updateProjectionMatrix();
-        if (!renderOnce()) return;
-        const snap = document.createElement('canvas');
-        snap.width = detail.targetWidth;
-        snap.height = detail.targetHeight;
-        const ctx = snap.getContext('2d');
-        if (!ctx) return;
-        ctx.drawImage(canvas, 0, 0, snap.width, snap.height);
-        detail.result = snap;
-      } catch {
-        detail.result = null;
-      } finally {
-        renderer.setPixelRatio(prevPixelRatio);
-        renderer.setSize(cssW, cssH, false);
-        camera.aspect = prevAspect;
-        camera.updateProjectionMatrix();
-        renderOnce();
-      }
-    };
-    window.addEventListener('pcb3d:accessories-capture', onCaptureRequest);
+    const unregister = sharedHost.registerLayer({
+      id: 'accessories',
+      order: OVERLAY_ORDER.accessories,
+      scene,
+      getCameraPose: () => getCameraPoseRef.current(),
+      enabled: () => anyShownRef.current || Boolean(placementRef.current?.active),
+      capturable: () => anyShownRef.current,
+      onBeforeRender: (activeCam) => {
+        cameraRef.current = activeCam;
+      },
+    });
 
     const projectBoardPlane = (e: PointerEvent, side: AccessorySide): Vector3 | null => {
       const rect = canvas.getBoundingClientRect();
@@ -506,7 +440,7 @@ export function UserAccessoriesOverlay({
         -((e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       const ray = new Raycaster();
-      ray.setFromCamera(ndc, camera);
+      ray.setFromCamera(ndc, cameraRef.current ?? camera);
       const halfThickM = Math.max(0.0001, (lookupRef.current.boardThicknessMm ?? 1.6) / 2000);
       const planeY = side === 'BOTTOM' ? -halfThickM : halfThickM;
       const plane = new Plane(new Vector3(0, 1, 0), -planeY);
@@ -537,17 +471,18 @@ export function UserAccessoriesOverlay({
         let hitsSelected = false;
         if (insideCanvas && inst) {
           const pose = getCameraPoseRef.current();
+          const activeCam = cameraRef.current ?? camera;
           if (pose) {
-            camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
-            camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
-            camera.updateMatrixWorld();
+            activeCam.position.set(pose.position[0], pose.position[1], pose.position[2]);
+            activeCam.lookAt(pose.target[0], pose.target[1], pose.target[2]);
+            activeCam.updateMatrixWorld();
           }
           const ndc = new Vector2(
             ((e.clientX - rect.left) / rect.width) * 2 - 1,
             -((e.clientY - rect.top) / rect.height) * 2 + 1,
           );
           const ray = new Raycaster();
-          ray.setFromCamera(ndc, camera);
+          ray.setFromCamera(ndc, activeCam);
           const box = new Box3().setFromObject(inst.group);
           if (!box.isEmpty() && Number.isFinite(box.min.x)) {
             box.expandByScalar(0.0005); // 0.5 mm grab padding
@@ -635,7 +570,7 @@ export function UserAccessoriesOverlay({
         -((e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       const ray = new Raycaster();
-      ray.setFromCamera(ndc, camera);
+      ray.setFromCamera(ndc, cameraRef.current ?? camera);
       const entries = [...instancesRef.current.entries()];
       const roots = entries.map(([, v]) => v.group);
       const hits = ray.intersectObjects(roots, true);
@@ -660,8 +595,7 @@ export function UserAccessoriesOverlay({
 
     return () => {
       protoGenerationRef.current += 1;
-      cancelAnimationFrame(rafId);
-      window.removeEventListener('pcb3d:accessories-capture', onCaptureRequest);
+      unregister();
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('pointerup', onPointerUp, true);
@@ -679,13 +613,12 @@ export function UserAccessoriesOverlay({
       }
       protoCacheRef.current.clear();
       loadingRef.current.clear();
-      stepLoaderRef.current?.dispose();
-      stepLoaderRef.current = null;
-      renderer.dispose();
+      stepHandleRef.current?.release();
+      stepHandleRef.current = null;
       sceneRef.current = null;
       cameraRef.current = null;
     };
-  }, [visible]);
+  }, [visible, sharedHost]);
 
   // Synchronize accessory instances & O(1) transforms
   useEffect(() => {
@@ -704,10 +637,10 @@ export function UserAccessoriesOverlay({
     }
 
     const ensureStepLoader = () => {
-      if (!stepLoaderRef.current) {
-        stepLoaderRef.current = createFastStepLoader({ preset: 'balanced' });
+      if (!stepHandleRef.current) {
+        stepHandleRef.current = acquireSharedFastStepLoader({ preset: 'balanced' });
       }
-      return stepLoaderRef.current;
+      return stepHandleRef.current.loader;
     };
 
     // Shared across sync-effect runs: rerunning this effect (click off,
@@ -786,21 +719,13 @@ export function UserAccessoriesOverlay({
           }
         });
     }
+    sharedHost?.notifyDirty();
     return () => {
       // Only this run's instance insertion is cancelled; the shared proto
       // parse keeps going and caches for the next run.
       cancelled = true;
     };
-  }, [visible, accessories, selectedAccessoryId, xrayActive, isolatedAccessoryId, collidingAccessoryIds, lookup]);
+  }, [visible, sharedHost, accessories, selectedAccessoryId, xrayActive, isolatedAccessoryId, collidingAccessoryIds, lookup]);
 
-  const anyShown = accessories.some((a) => a.visible && (!isolatedAccessoryId || a.id === isolatedAccessoryId));
-  if (!visible || (accessories.length === 0 && !placementMode?.active)) return null;
-  return (
-    <canvas
-      ref={canvasRef}
-      data-testid="user-accessories-canvas"
-      data-accessories-hidden={anyShown ? '0' : '1'}
-      className="pointer-events-none absolute inset-0 z-10 h-full w-full"
-    />
-  );
+  return null;
 }

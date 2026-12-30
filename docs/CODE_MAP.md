@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4669 lines)
-- L314:App
+### pcb-3d-studio/src/App.tsx (4654 lines)
+- L320:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -417,6 +417,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L23:LayerVisibilityPanel
 ### pcb-3d-studio/src/components/SectionPanel.tsx (300 lines)
 - L44:SectionPanel
+### pcb-3d-studio/src/components/SharedOverlayHost.tsx (391 lines)
+- L29:SHARED_OVERLAY_CAPTURE_EVENT, L30:ACCESSORIES_CAPTURE_EVENT, L32:OVERLAY_ORDER, L78:useSharedOverlayHost, L83:sortOverlayLayers, L88:filterCaptureLayers, L102:composeSharedRenderKey
+- L125:SharedOverlayHost
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (734 lines)
@@ -500,6 +503,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:BUNDLED_SAMPLES
 ### pcb-3d-studio/src/core/spatialIndex.ts (173 lines)
 - L25:boxToPointDistXy, L31:boxToBoxDistXy, L37:boxToBoxDist3d, L63:SpatialIndex
+### pcb-3d-studio/src/hooks/accessoryCommandEntries.ts (79 lines)
+- L27:buildAccessoryCommandEntries
 ### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (381 lines)
 - L30:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (78 lines)
@@ -524,7 +529,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L27:useLayerControls
 ### pcb-3d-studio/src/hooks/useModelPipeline.ts (325 lines)
 - L68:useModelPipeline
-### pcb-3d-studio/src/hooks/useModelVault.ts (504 lines)
+### pcb-3d-studio/src/hooks/useModelVault.ts (505 lines)
 - L66:useModelVault
 ### pcb-3d-studio/src/hooks/useOverlaySlot.ts (69 lines)
 - L17:useOverlaySlot
@@ -569,8 +574,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L10:VIRTUAL_DEPOP_UNDO_CAP, L12:GHOST_PICK_DRAG_THRESHOLD_PX, L22:emptyVirtualDepop, L39:virtualDepopToggle, L47:virtualDepopRemoveMany, L58:virtualDepopReplace, L64:virtualDepopRestoreAll
 - L70:virtualDepopUndo, L83:virtualDepopForBoard, L94:whatIfBanner, L136:GHOST_DEPTH_TOLERANCE_M, L145:ghostHitTest, L169:isGhostPickDrag, L180:hasActivePowerTree
 - L187:shouldHandleVirtualDepopUndo, L204:virtualDepopImpactSummary
-### pcb-3d-studio/src/plugins/bom/VirtualDepopGhostOverlay.tsx (228 lines)
-- L33:ghostRectCorners, L42:buildGhostLinePositions, L65:VirtualDepopGhostOverlay
+### pcb-3d-studio/src/plugins/bom/VirtualDepopGhostOverlay.tsx (200 lines)
+- L32:ghostRectCorners, L41:buildGhostLinePositions, L64:VirtualDepopGhostOverlay
 ### pcb-3d-studio/src/plugins/bom/whatIfScenario.ts (346 lines)
 - L15:WHATIF_SCENARIO_KIND, L16:WHATIF_SCENARIO_SCHEMA_VERSION, L17:WHATIF_SCENARIO_MAX_BYTES, L18:WHATIF_SCENARIO_MAX_REMOVED, L19:WHATIF_SCENARIO_NAME_MAX, L20:WHATIF_SCENARIO_NOTE_MAX, L23:SCENARIO_EXPORT_REDACTED_MESSAGE
 - L26:SCENARIO_IMPORT_REDACTED_MESSAGE, L51:sanitizeScenarioText, L68:buildWhatIfScenario, L95:serializeWhatIfScenario, L113:parseWhatIfScenario, L223:resolveScenarioComponents, L252:formatScenarioRefDesList
@@ -608,8 +613,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:CLASS_COLORS, L20:CLASS_BADGE, L86:NetsTab, L477:GraphTab
 ### pcb-3d-studio/src/plugins/connectivity/connectivityXml.ts (362 lines)
 - L61:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L83:parseIpcConnectivityXml
-### pcb-3d-studio/src/plugins/connectivity/CopperIslandOverlay.tsx (457 lines)
-- L31:copperIslandOverlayRenderKey, L71:CopperIslandOverlay, L224:buildOverlayMesh
+### pcb-3d-studio/src/plugins/connectivity/CopperIslandOverlay.tsx (403 lines)
+- L28:copperIslandOverlayRenderKey, L68:CopperIslandOverlay, L170:buildOverlayMesh
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/connectivity/powerTree.ts (367 lines)
@@ -673,10 +678,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L56:MeasurePanel
 ### pcb-3d-studio/src/plugins/measure/MeasureWidgets.tsx (45 lines)
 - L11:MeasureWidgets
+### pcb-3d-studio/src/plugins/models/AccessoryEnvelopeGroupsBar.tsx (124 lines)
+- L29:AccessoryEnvelopeGroupsBar
 ### pcb-3d-studio/src/plugins/models/accessoryFit.ts (975 lines)
 - L40:ESTIMATED_LOCAL_BOUNDS_MM, L68:accessoryWorldBoxMm, L107:geometryBoxToBoardMm, L119:boardMmBoxToGeometryBox, L175:FIT_CAVEAT, L311:boardEdgeClearanceMm, L414:buildFitComponentIndex
 - L420:evaluateAccessoryFit, L502:buildSnapTargets, L580:normalizeYawDeg, L591:snapAccessoryToTarget, L636:accessoryBoardXyMm, L658:measureAccessoryToBox, L698:seatAccessoryOnSurface
 - L764:evaluateAccessoryToAccessoryFit, L877:evaluateHeightEnvelope, L953:cameraPoseForAccessory
+### pcb-3d-studio/src/plugins/models/AccessoryFitBomPanel.tsx (223 lines)
+- L23:AccessoryFitBomPanel
 ### pcb-3d-studio/src/plugins/models/boardSnapshotBundle.ts (794 lines)
 - L43:ACCESSORIES_PACK_KIND, L44:BOARD_SNAPSHOT_KIND, L45:BUNDLE_SCHEMA_VERSION, L47:SUPPORTED_BUNDLE_SCHEMA_VERSION, L48:WORKSPACE_SCHEMA_VERSION, L50:ASYNC_HASH_THRESHOLD_BYTES, L62:crc32Bytes
 - L77:zipReadStore, L265:normalizeSnapshotWorkspacePayload, L359:workspaceOptInSections, L406:buildAccessoriesPackZip, L440:bundleCompatibilityWarnings, L504:verifyDeferredModelHashesAsync, L530:parseAccessoriesPackZip
@@ -685,8 +694,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L82:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (559 lines)
-- L104:stepMeshDataToPart, L153:createFastStepLoader
+### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (603 lines)
+- L104:stepMeshDataToPart, L153:createFastStepLoader, L574:acquireSharedFastStepLoader, L600:getSharedFastStepLoaderRefCount
 ### pcb-3d-studio/src/plugins/models/footprintSignature.ts (479 lines)
 - L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L163:matchFootprintSignature, L213:applySignatureMatch, L258:learnFootprintSignatures, L319:packageResolveInputKey
 - L371:resolvePackageSpecsTwoPass, L438:loadStoredFootprintSignatures, L466:saveStoredFootprintSignatures
@@ -751,11 +760,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L449:accessoryToBomRow, L479:mergeBomWithAccessories, L490:ACCESSORY_NUDGE_STEPS_MM, L493:resetAccessoryTransform, L501:nudgeAccessory, L524:arrayAccessory, L559:flipAccessoryZ
 - L578:createLinkedMirrorPair, L601:groupAccessories, L615:ungroupAccessory, L637:applyGroupVisibility, L646:applyGroupLock, L655:deleteAccessoryGroup, L673:createPendingAccessoryAnchor
 - L684:pendingAnchorForBoard, L697:rayIntersectsAabb, L723:moveAccessoryGroup, L736:syncLinkedMirror
-### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (807 lines)
-- L120:StaleAccessoryProtoError, L137:loadSharedAccessoryProto, L177:loadSharedAccessoryProtoWithRetry, L213:resolveAccessoryMaterialOverride, L228:accessoryMaterialState, L306:localBoundsMmFromGroup, L321:shouldShowAccessoryInstance
-- L333:UserAccessoriesOverlay
-### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1270 lines)
-- L122:buildAccessoriesFromModels, L163:UserAccessoriesSection
+### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (732 lines)
+- L119:StaleAccessoryProtoError, L136:loadSharedAccessoryProto, L176:loadSharedAccessoryProtoWithRetry, L212:resolveAccessoryMaterialOverride, L227:accessoryMaterialState, L305:localBoundsMmFromGroup, L320:shouldShowAccessoryInstance
+- L332:UserAccessoriesOverlay
+### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1033 lines)
+- L120:buildAccessoriesFromModels, L161:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
@@ -769,11 +778,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L945:compareBenchmark, L982:compareBenchmarks
 ### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (307 lines)
 - L56:PerformancePanel
-### pcb-3d-studio/src/plugins/presentation/capture.ts (805 lines)
+### pcb-3d-studio/src/plugins/presentation/capture.ts (820 lines)
 - L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
-- L141:looksBlankJpeg, L168:collectSvgElements, L262:findViewerCanvas, L320:computeContentCropRect, L366:findAccessoriesCanvas, L373:shouldCompositeAccessoryCanvas, L384:resolveIncludeAccessories
-- L392:ACCESSORIES_CAPTURE_EVENT, L406:accessoryCaptureSize, L427:snapshotAccessoriesCanvasAtSize, L453:compositeDataUrlWithCanvas, L486:drawToJpeg, L580:withCapturedOverlayVisibility, L659:captureBoardViews
-- L739:rasterizeSvg, L784:rasterizeDeckSvgs
+- L141:looksBlankJpeg, L168:collectSvgElements, L262:findViewerCanvas, L320:computeContentCropRect, L366:findAccessoriesCanvas, L381:shouldCompositeAccessoryCanvas, L392:resolveIncludeAccessories
+- L400:ACCESSORIES_CAPTURE_EVENT, L414:accessoryCaptureSize, L435:snapshotAccessoriesCanvasAtSize, L463:compositeDataUrlWithCanvas, L501:drawToJpeg, L595:withCapturedOverlayVisibility, L674:captureBoardViews
+- L754:rasterizeSvg, L799:rasterizeDeckSvgs
 ### pcb-3d-studio/src/plugins/presentation/data.ts (763 lines)
 - L83:inferLayerFunction, L131:buildPresentationData
 ### pcb-3d-studio/src/plugins/presentation/deck.ts (932 lines)
@@ -816,8 +825,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L33:ReviewTabView
 ### pcb-3d-studio/src/plugins/review/reviewTemplates.ts (142 lines)
 - L24:CHECKLIST_TEMPLATES, L141:CHECKLIST_TEMPLATE_LIST
-### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (971 lines)
-- L611:Rework3DOverlay
+### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (922 lines)
+- L609:Rework3DOverlay
 ### pcb-3d-studio/src/plugins/rework/reworkBondPoints.ts (363 lines)
 - L33:polylineLengthMm, L42:projectPointToPolyline, L96:pointAtArcLength, L126:bondPointAtArcLength, L137:bondPointFromProjection, L152:reprojectBondPoints, L168:bondPointTMm
 - L180:seedBondPointsFromAuto, L189:DUPLICATE_STAKE_MIN_GAP_MM, L192:duplicateStakeHint, L212:addBondPointSeededWithVerdict, L237:addBondPointSeeded, L251:autoStakePoints, L298:sideAtArcLength
@@ -874,13 +883,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1712 lines)
 - L205:normalizePinRef, L346:buildCopperPathGraph, L1491:queryPinToPin, L1703:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (2034 lines)
-- L76:COPPER_PATH_OVERLAY_HOP_CAP, L82:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L125:COPPER_PATH_PICK_FALLBACK_CSS_PX, L142:ROUTE_OVERLAY_WARNING_COLOR, L144:ROUTE_OVERLAY_FALLBACK_COLOR, L147:ROUTE_OVERLAY_OPEN_RAIL_COLOR, L150:ROUTE_OVERLAY_JUMPER_COLOR
-- L153:DIFF_OVERLAY_SEVERED_COLOR, L154:DIFF_OVERLAY_REROUTED_COLOR, L155:DIFF_OVERLAY_BRIDGED_COLOR, L156:DIFF_OVERLAY_BRIDGED_JUMPER_COLOR, L157:DIFF_OVERLAY_LIFTED_COLOR, L162:POUR_VISUAL_MAX_HALF_WIDTH_MM, L163:POUR_VISUAL_MIN_HALF_WIDTH_MM
-- L164:TRACE_VISUAL_MAX_HALF_WIDTH_MM, L165:POUR_DASH_MAX_MM, L166:POUR_DASH_GAP_MAX_MM, L167:CHEVRON_MAX_SIZE_MM, L182:visualHalfWidthMm, L198:pourDashPatternMm, L207:chevronSizeMm
-- L214:ghostedRouteColor, L222:EMPTY_LEGS, L224:EMPTY_ROUTE_LEGS, L233:copperPathOverlayGeometryLegs, L245:buildRouteOverlayPlaceholderData, L267:buildRouteOverlayData, L295:buildCopperPathOverlayData
-- L342:copperPathLayerColor, L395:COPPER_PATH_OVERLAY_ID, L399:isCopperPathPickDisabled, L414:resolveStableViewerHost, L435:detachCopperPathOverlayMesh, L453:CopperPathOverlay, L747:disposeCopperPathOverlayMesh
-- L804:copperPathOverlayColorRanges, L811:copperPathOverlayPickSegments, L819:copperPathOverlayPickTargets, L848:lookupCopperPathRangeForFace, L877:COPPER_PATH_PICK_MAX_FALLBACK_CANDIDATES
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (1983 lines)
+- L74:COPPER_PATH_OVERLAY_HOP_CAP, L80:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L123:COPPER_PATH_PICK_FALLBACK_CSS_PX, L140:ROUTE_OVERLAY_WARNING_COLOR, L142:ROUTE_OVERLAY_FALLBACK_COLOR, L145:ROUTE_OVERLAY_OPEN_RAIL_COLOR, L148:ROUTE_OVERLAY_JUMPER_COLOR
+- L151:DIFF_OVERLAY_SEVERED_COLOR, L152:DIFF_OVERLAY_REROUTED_COLOR, L153:DIFF_OVERLAY_BRIDGED_COLOR, L154:DIFF_OVERLAY_BRIDGED_JUMPER_COLOR, L155:DIFF_OVERLAY_LIFTED_COLOR, L160:POUR_VISUAL_MAX_HALF_WIDTH_MM, L161:POUR_VISUAL_MIN_HALF_WIDTH_MM
+- L162:TRACE_VISUAL_MAX_HALF_WIDTH_MM, L163:POUR_DASH_MAX_MM, L164:POUR_DASH_GAP_MAX_MM, L165:CHEVRON_MAX_SIZE_MM, L180:visualHalfWidthMm, L196:pourDashPatternMm, L205:chevronSizeMm
+- L212:ghostedRouteColor, L220:EMPTY_LEGS, L222:EMPTY_ROUTE_LEGS, L231:copperPathOverlayGeometryLegs, L243:buildRouteOverlayPlaceholderData, L265:buildRouteOverlayData, L293:buildCopperPathOverlayData
+- L340:copperPathLayerColor, L393:COPPER_PATH_OVERLAY_ID, L397:isCopperPathPickDisabled, L412:resolveStableViewerHost, L433:detachCopperPathOverlayMesh, L451:CopperPathOverlay, L696:disposeCopperPathOverlayMesh
+- L753:copperPathOverlayColorRanges, L760:copperPathOverlayPickSegments, L768:copperPathOverlayPickTargets, L797:lookupCopperPathRangeForFace, L826:COPPER_PATH_PICK_MAX_FALLBACK_CANDIDATES
 ### pcb-3d-studio/src/plugins/signals/planeFill.ts (120 lines)
 - L19:PLANE_HOP_LEGEND_LABEL, L23:PLANE_HOP_MIN_AREA_MM2, L26:PLANE_HOP_MIN_BBOX_DIM_MM, L56:ringAreaMm2, L64:ringBbox, L76:isPlaneSizedPour, L87:isPlaneHop
 - L96:planeHopKey, L105:distinctPlaneHops
@@ -1102,9 +1111,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2437: modular lessons-sync, lessons-extractors, and lessons-export load standalone …
 - L2463: buildLessonSearchEntry memoizes repeated calls and invalidates on field chang…
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
-### tests/pcb-3d-accessories-e2e.test.js (171 lines, 1 cases)
+### tests/pcb-3d-accessories-e2e.test.js (174 lines, 1 cases)
 - L18: Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reopen …
-### tests/pcb-3d-e2e.test.js (1299 lines, 1 cases)
+### tests/pcb-3d-e2e.test.js (1302 lines, 1 cases)
 - L11: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
 ### tests/pcb-3d-ui-smoke-e2e.test.js (345 lines, 2 cases)
 - L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
@@ -1242,7 +1251,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L67: teardown-invalidated parse is disposed and retried in the live generation
 - L97: stale cleanup never deletes a newer generation load entry
 - L123: retry only for stale errors while the caller is still live
-### pcb-3d-studio/src/__tests__/accessoriesReviewFixes.test.ts (319 lines, 25 cases)
+### pcb-3d-studio/src/__tests__/accessoriesReviewFixes.test.ts (321 lines, 25 cases)
 - L67: workspace payload validation (malformed sections fail safe)
 - L68: drops non-array sections with warnings and keeps valid siblings
 - L91: normalizes entries inside sections instead of persisting garbage
@@ -1261,13 +1270,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L246: presentation deck capture composites accessories while excluding scene overla…
 - L252: PNG-pair composites accessories into populated only, bare stays bare
 - L259: accessory capture size matches board scale-2 pixels and caps runaway sizes
-- L267: overlay answers capture requests at target size; capture falls back to live c…
-- L276: Alt/Shift drag hit-test
-- L280: ray through the accessory box hits; ray elsewhere misses
-- L288: overlay only starts modifier drag on a hit inside the canvas
-- L296: group nudge XYZ
-- L297: moves every group member on X, Y, and Z; locked and non-members untouched
-- L313: group bar exposes X/Y/Z nudge buttons
+- L267: SharedOverlayHost answers capture requests at target size; capture guards sha…
+- L278: Alt/Shift drag hit-test
+- L282: ray through the accessory box hits; ray elsewhere misses
+- L290: overlay only starts modifier drag on a hit inside the canvas
+- L298: group nudge XYZ
+- L299: moves every group member on X, Y, and Z; locked and non-members untouched
+- L315: group bar exposes X/Y/Z nudge buttons
 ### pcb-3d-studio/src/__tests__/accessoryFit.test.ts (248 lines, 8 cases)
 - L50: accessoryFit
 - L51: world AABB from local bounds + scale + yaw rotation
@@ -2519,6 +2528,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L813: chooses readable footer text contrast for dark vs light backgrounds and resto…
 - L836: power-rail via info consistency
 - L837: info note excluded from warning counts; plane legend present
+### pcb-3d-studio/src/__tests__/sharedStepAndOverlay.test.ts (170 lines, 10 cases)
+- L26: acquireSharedFastStepLoader (#4)
+- L27: shares one loader across callers, handles idempotent release, and disposes at…
+- L51: both useModelVault and UserAccessoriesOverlay use acquireSharedFastStepLoader
+- L61: SharedOverlayHost pure helpers (#5)
+- L62: sorts layers deterministically by ascending order then id
+- L79: filters capture layers strictly by requested id, enabled, and capturable flags
+- L93: composes stable idle-skip render keys and forces redraw when any layer omits …
+- L109: keeps exactly one WebGLRenderer across all overlay modules
+- L126: buildAccessoryCommandEntries (#6)
+- L127: builds snapshot, conditional undo, and jump-to-accessory entries
 ### pcb-3d-studio/src/__tests__/signalAnalyzer.test.ts (130 lines, 4 cases)
 - L12: signalAnalyzer
 - L13: computes copper DC resistance R = rho * L / (W * t) and FR-4 propagation delay

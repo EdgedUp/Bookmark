@@ -26,7 +26,7 @@ describe('accessory overlay lifecycle (disappear-on-click-off regression)', () =
     expect(overlay).toContain('getCameraPoseRef.current = getCameraPose;');
     expect(overlay.match(/getCameraPoseRef\.current\(\)/g)).toHaveLength(2);
     expect(overlay).not.toContain('const pose = getCameraPose();');
-    expect(overlay).toContain('}, [visible]);');
+    expect(overlay).toContain('}, [visible, sharedHost]);');
     expect(overlay).not.toContain('[visible, getCameraPose]');
     // Sync-effect cleanup must not abort the shared proto parse.
     expect(overlay).not.toContain('abortCtrl');

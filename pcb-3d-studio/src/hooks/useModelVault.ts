@@ -10,7 +10,7 @@ import {
 import { objLoader } from '@boardui/models';
 import { registerModelLoader, type BoardViewerElement } from '@boardui/viewer';
 import {
-  createFastStepLoader,
+  acquireSharedFastStepLoader,
   type FastStepLoader,
   type StepLoadProgressEvent,
 } from '../plugins/models/fastStepLoader';
@@ -174,7 +174,8 @@ export function useModelVault({
 
   // Register optimized STEP/OBJ + procedural 3D loaders once on mount & dispose on unmount.
   useEffect(() => {
-    const step = createFastStepLoader({ preset: stepDetailPresetRef.current });
+    const sharedStep = acquireSharedFastStepLoader({ preset: stepDetailPresetRef.current });
+    const step = sharedStep.loader;
     stepLoaderRef.current = step;
     registerModelLoader('step', step);
     registerModelLoader('obj', objLoader());
@@ -212,7 +213,7 @@ export function useModelVault({
       window.removeEventListener('beforeunload', onBeforeUnload);
       unsubscribeProgress();
       void flushPendingTransformSaves();
-      step.dispose();
+      sharedStep.release();
       stepLoaderRef.current = null;
       if (transformSaveTimerRef.current !== null) window.clearTimeout(transformSaveTimerRef.current);
       clearSwapTimers();

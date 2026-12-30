@@ -7,19 +7,16 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
-  PerspectiveCamera,
   Scene,
   ShapeUtils,
   Vector2,
-  WebGLRenderer,
 } from 'three';
 import type { WorldBounds } from '@boardui/viewer';
 import type {
   CopperIslandOverlayData,
   CopperIslandOverlayPrimitive,
 } from './connectivity';
-import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
-import { VIEWER_CAMERA_FOV_DEG } from '../../core/cameraNavigation';
+import { OVERLAY_ORDER, useSharedOverlayHost } from '../../components/SharedOverlayHost';
 
 /**
  * Identity of everything that can change the overlay frame: camera
@@ -78,10 +75,10 @@ export function CopperIslandOverlay({
   viewerLayers,
   getCameraPose,
 }: CopperIslandOverlayProps) {
+  const sharedHost = useSharedOverlayHost();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rootRef = useRef<Group | null>(null);
-  // Bumped on every geometry rebuild so the render loop redraws even
+  // Bumped on every geometry rebuild so the shared render loop redraws even
   // when the camera pose and canvas size are unchanged.
   const geometryVersionRef = useRef(0);
   const getCameraPoseRef = useRef(getCameraPose);
@@ -93,77 +90,26 @@ export function CopperIslandOverlay({
     .map((l) => `${l.id}:${l.visible ? 1 : 0}`)
     .join('|');
 
-  // Renderer + camera-sync loop. Recreated only when shown/hidden;
-  // geometry rebuilds separately below so layer toggles do not churn
-  // WebGL contexts.
+  // Register layer scene once while shown; geometry rebuilds separately below.
   useEffect(() => {
-    if (!show) return;
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-    let renderer: WebGLRenderer;
-    try {
-      renderer = new WebGLRenderer({
-        canvas,
-        alpha: true,
-        antialias: true,
-        premultipliedAlpha: true,
-        // Enables screenshot/pixel assertions and composited captures.
-        preserveDrawingBuffer: true,
-      });
-    } catch {
-      return;
-    }
-    renderer.setPixelRatio(Math.min(getDevicePixelRatio(), 2));
-    renderer.setClearColor(0x000000, 0);
+    if (!show || !sharedHost) return;
     const scene = new Scene();
     const root = new Group();
     scene.add(root);
     rootRef.current = root;
-    const camera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 1e-4, 10);
-    camera.up.set(0, 1, 0);
-    let lastSizeKey = '';
-    let lastRenderKey = '';
-    let rafId = 0;
-    const tick = () => {
-      const pose = getCameraPoseRef.current();
-      const rect = container.getBoundingClientRect();
-      const w = Math.max(1, Math.floor(rect.width));
-      const h = Math.max(1, Math.floor(rect.height));
-      if (pose && w > 1 && h > 1) {
-        const pixelRatio = Math.min(getDevicePixelRatio(), 2);
-        const renderKey = copperIslandOverlayRenderKey(
-          pose, w, h, pixelRatio, geometryVersionRef.current,
-        );
-        // Idle frame: pose, size, pixel ratio and geometry all
-        // unchanged since the last render (preserveDrawingBuffer
-        // keeps the frame), so skip the GPU redraw entirely.
-        if (renderKey !== lastRenderKey) {
-          lastRenderKey = renderKey;
-          const sizeKey = `${w}x${h}@${pixelRatio}`;
-          if (sizeKey !== lastSizeKey) {
-            lastSizeKey = sizeKey;
-            renderer.setPixelRatio(pixelRatio);
-            renderer.setSize(w, h, false);
-            camera.aspect = w / h;
-            camera.updateProjectionMatrix();
-          }
-          camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
-          camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
-          camera.updateMatrixWorld(true);
-          renderer.render(scene, camera);
-        }
-      }
-      rafId = window.requestAnimationFrame(tick);
-    };
-    rafId = window.requestAnimationFrame(tick);
+    const unregister = sharedHost.registerLayer({
+      id: 'copper-island',
+      order: OVERLAY_ORDER.copperIsland,
+      scene,
+      getCameraPose: () => getCameraPoseRef.current(),
+      getRenderKey: () => String(geometryVersionRef.current),
+    });
     return () => {
-      window.cancelAnimationFrame(rafId);
+      unregister();
       disposeGroup(root);
-      renderer.dispose();
       rootRef.current = null;
     };
-  }, [show]);
+  }, [show, sharedHost]);
 
   // Geometry rebuild on data / layer-visibility / stackup change.
   useEffect(() => {
@@ -178,12 +124,14 @@ export function CopperIslandOverlay({
     });
     if (mesh) root.add(mesh);
     geometryVersionRef.current += 1;
+    sharedHost?.notifyDirty();
     return () => {
       disposeGroup(root);
       geometryVersionRef.current += 1;
+      sharedHost?.notifyDirty();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [show, data, boardThicknessMm, conductorKey, viewerLayersKey]);
+  }, [show, sharedHost, data, boardThicknessMm, conductorKey, viewerLayersKey]);
 
   if (!show || !data) return null;
   return (
@@ -196,9 +144,7 @@ export function CopperIslandOverlay({
       data-rendered-features={data.renderedFeatures}
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
       aria-hidden="true"
-    >
-      <canvas ref={canvasRef} data-testid="copper-island-canvas" className="block h-full w-full" />
-    </div>
+    />
   );
 }
 

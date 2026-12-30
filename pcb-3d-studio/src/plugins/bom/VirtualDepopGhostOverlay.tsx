@@ -1,11 +1,10 @@
 import { useEffect, useRef } from 'react';
 import {
   BufferGeometry, Float32BufferAttribute, Group, LineBasicMaterial,
-  LineSegments, PerspectiveCamera, Scene, Vector3, WebGLRenderer,
+  LineSegments, Scene, Vector3,
 } from 'three';
-import { VIEWER_CAMERA_FOV_DEG } from '../../core/cameraNavigation';
 import type { GeometryBox } from '../../core/geometryIndex';
-import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
+import { OVERLAY_ORDER, useSharedOverlayHost } from '../../components/SharedOverlayHost';
 import {
   ghostHitTest, isGhostPickDrag, type GhostRect,
 } from './virtualDepop';
@@ -65,8 +64,8 @@ export function buildGhostLinePositions(
 export function VirtualDepopGhostOverlay({
   visible, ghosts, xrayActive, getCameraPose, onGhostContextMenu,
 }: VirtualDepopGhostOverlayProps) {
+  const sharedHost = useSharedOverlayHost();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rectsRef = useRef<GhostRect[]>([]);
   const ghostsRef = useRef(ghosts);
   ghostsRef.current = ghosts;
@@ -74,30 +73,18 @@ export function VirtualDepopGhostOverlay({
   poseRef.current = getCameraPose;
   const menuRef = useRef(onGhostContextMenu);
   menuRef.current = onGhostContextMenu;
+  const xrayRef = useRef(xrayActive);
+  xrayRef.current = xrayActive;
   const show = visible && ghosts.length > 0;
   const ghostKey = ghosts.map((g) => [
     g.componentId, g.side, ...g.box.min, ...g.box.max,
   ].join(':')).join('|');
 
   useEffect(() => {
-    if (!show) return;
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-    let renderer: WebGLRenderer;
-    try {
-      renderer = new WebGLRenderer({
-        canvas, alpha: true, antialias: true, preserveDrawingBuffer: true,
-      });
-    } catch {
-      return;
-    }
-    renderer.setClearColor(0x000000, 0);
+    if (!show || !sharedHost) return;
     const scene = new Scene();
     const root = new Group();
     scene.add(root);
-    const camera = new PerspectiveCamera(VIEWER_CAMERA_FOV_DEG, 1, 1e-4, 10);
-    camera.up.set(0, 1, 0);
     // Geometry/material built ONCE per effect run (ghost set or
     // xray change re-runs the effect). Camera orbit must never
     // allocate/dispose GPU resources per frame.
@@ -111,75 +98,62 @@ export function VirtualDepopGhostOverlay({
     });
     root.add(new LineSegments(geo, material));
     const proj = new Vector3();
-    let lastKey = '';
-    let rafId = 0;
-    const tick = () => {
-      const pose = poseRef.current();
-      const rect = container.getBoundingClientRect();
-      const w = Math.max(1, Math.floor(rect.width));
-      const h = Math.max(1, Math.floor(rect.height));
-      if (pose && w > 1 && h > 1) {
-        const key = [w, h, ...pose.position, ...pose.target].join('|');
-        if (key !== lastKey) {
-          lastKey = key;
-          const pr = Math.min(getDevicePixelRatio(), 2);
-          renderer.setPixelRatio(pr);
-          renderer.setSize(w, h, false);
-          camera.aspect = w / h;
-          camera.updateProjectionMatrix();
-          camera.position.set(...pose.position);
-          camera.lookAt(...pose.target);
-          camera.updateMatrixWorld(true);
-          renderer.render(scene, camera);
-          // Project ghost rects for right-click hit-testing.
-          // Skip behind-camera (clip z outside [-1,1]) and, outside
-          // X-ray, ghosts on the far board face; record depth so
-          // nearest wins over smallest-area.
-          const rects: GhostRect[] = [];
-          for (const g of ghostsRef.current) {
-            const c = g.box.center;
-            if (!xrayActive) {
-              const normalY = g.side === 'BOTTOM' ? -1 : 1;
-              if ((pose.position[1] - c[1]) * normalY <= 0) continue;
-            }
-            let left = Infinity; let right = -Infinity;
-            let top = Infinity; let bottom = -Infinity;
-            let clipped = false;
-            for (const [x, y, z] of ghostRectCorners(g)) {
-              proj.set(x, y, z).project(camera);
-              if (proj.z < -1 || proj.z > 1) { clipped = true; break; }
-              const sx = rect.left + ((proj.x + 1) / 2) * rect.width;
-              const sy = rect.top + ((1 - proj.y) / 2) * rect.height;
-              if (sx < left) left = sx;
-              if (sx > right) right = sx;
-              if (sy < top) top = sy;
-              if (sy > bottom) bottom = sy;
-            }
-            if (clipped) continue;
-            rects.push({
-              componentId: g.componentId, refDes: g.refDes, side: g.side,
-              left, right, top, bottom,
-              depth: Math.hypot(
-                pose.position[0] - c[0],
-                pose.position[1] - c[1],
-                pose.position[2] - c[2],
-              ),
-            });
+
+    const unregister = sharedHost.registerLayer({
+      id: 'depop-ghosts',
+      order: OVERLAY_ORDER.depopGhosts,
+      scene,
+      getCameraPose: () => poseRef.current(),
+      getRenderKey: () => `${ghostKey}|${xrayRef.current ? 1 : 0}`,
+      onBeforeRender: (camera, _w, _h, pose) => {
+        const container = containerRef.current;
+        if (!container) return;
+        const rect = container.getBoundingClientRect();
+        // Project ghost rects for right-click hit-testing.
+        // Skip behind-camera (clip z outside [-1,1]) and, outside
+        // X-ray, ghosts on the far board face; record depth so
+        // nearest wins over smallest-area.
+        const rects: GhostRect[] = [];
+        for (const g of ghostsRef.current) {
+          const c = g.box.center;
+          if (!xrayRef.current) {
+            const normalY = g.side === 'BOTTOM' ? -1 : 1;
+            if ((pose.position[1] - c[1]) * normalY <= 0) continue;
           }
-          rectsRef.current = rects;
+          let left = Infinity; let right = -Infinity;
+          let top = Infinity; let bottom = -Infinity;
+          let clipped = false;
+          for (const [x, y, z] of ghostRectCorners(g)) {
+            proj.set(x, y, z).project(camera);
+            if (proj.z < -1 || proj.z > 1) { clipped = true; break; }
+            const sx = rect.left + ((proj.x + 1) / 2) * rect.width;
+            const sy = rect.top + ((1 - proj.y) / 2) * rect.height;
+            if (sx < left) left = sx;
+            if (sx > right) right = sx;
+            if (sy < top) top = sy;
+            if (sy > bottom) bottom = sy;
+          }
+          if (clipped) continue;
+          rects.push({
+            componentId: g.componentId, refDes: g.refDes, side: g.side,
+            left, right, top, bottom,
+            depth: Math.hypot(
+              pose.position[0] - c[0],
+              pose.position[1] - c[1],
+              pose.position[2] - c[2],
+            ),
+          });
         }
-      }
-      rafId = window.requestAnimationFrame(tick);
-    };
-    rafId = window.requestAnimationFrame(tick);
+        rectsRef.current = rects;
+      },
+    });
     return () => {
-      window.cancelAnimationFrame(rafId);
+      unregister();
       geo.dispose();
       material.dispose();
-      renderer.dispose();
       rectsRef.current = [];
     };
-  }, [show, ghostKey, xrayActive]);
+  }, [show, sharedHost, ghostKey, xrayActive]);
 
   // Right-click ghost pick: window capture runs before the viewport
   // camera handler; a hit consumes the gesture (no pad menu, no pan).
@@ -220,8 +194,6 @@ export function VirtualDepopGhostOverlay({
       data-ghost-count={ghosts.length}
       className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
       aria-hidden="true"
-    >
-      <canvas ref={canvasRef} className="block h-full w-full" />
-    </div>
+    />
   );
 }
