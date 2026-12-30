@@ -157,8 +157,8 @@ Notes on the snippet:
           cp scripts/bench-pcb3d.mjs scripts/check-pcb3d-assets.mjs ../pcb3d-base/scripts/
       - name: Install base dependencies and build base viewer
         run: |
-          cd ../pcb3d-base/pcb-3d-studio && npm ci
-          cd ../pcb3d-base && npm --prefix pcb-3d-studio run build
+          (cd ../pcb3d-base/pcb-3d-studio && npm ci)
+          (cd ../pcb3d-base && npm --prefix pcb-3d-studio run build)
       - name: Bench base (results only, same runner)
         env:
           CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}

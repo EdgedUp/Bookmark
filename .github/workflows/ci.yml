@@ -81,23 +81,53 @@ jobs:
   perf-budget:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: 'npm'
           cache-dependency-path: pcb-3d-studio/package-lock.json
-      - name: Install PCB 3D Studio dependencies
+      - name: Install Chrome (pinned for base and PR benches)
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v1
+      - name: Check out base commit as a worktree on this runner
+        run: git worktree add ../pcb3d-base ${{ github.event.pull_request.base.sha }}
+      - name: Sync bench harness from PR into base worktree
+        run: |
+          cp scripts/bench-pcb3d.mjs scripts/check-pcb3d-assets.mjs ../pcb3d-base/scripts/
+      - name: Install base dependencies and build base viewer
+        run: |
+          (cd ../pcb3d-base/pcb-3d-studio && npm ci)
+          (cd ../pcb3d-base && npm --prefix pcb-3d-studio run build)
+      - name: Bench base (results only, same runner)
+        env:
+          CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: >
+          cd ../pcb3d-base && node scripts/bench-pcb3d.mjs --results-only
+          --results-file=${{ runner.temp }}/pcb3d-base-results.json
+          --timeout-ms=300000
+      - name: Install PR dependencies
         run: cd pcb-3d-studio && npm ci
       - name: Verify PCB 3D bundle-size budgets and whitelists
         run: npm run assets:check
-      - name: Run large-board performance budget gate (median of 3 runs)
-        run: npm run bench:pcb3d:gate
-      - name: Upload benchmark JSON artifact
+      - name: Bench PR vs same-runner base results
+        env:
+          CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: >
+          node scripts/bench-pcb3d.mjs --build
+          --compare-to=${{ runner.temp }}/pcb3d-base-results.json
+          --results-file=${{ runner.temp }}/pcb3d-pr-results.json
+          --timeout-ms=300000
+      - name: Upload benchmark JSON artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pcb3d-bench-results
-          path: bench-results/latest.json
+          path: |
+            ${{ runner.temp }}/pcb3d-base-results.json
+            ${{ runner.temp }}/pcb3d-pr-results.json
           if-no-files-found: ignore
