@@ -36,6 +36,8 @@ import { createLocalSourceFromUrls } from '../plugins/models/localModelSource';
 import type { LoadTimings } from '../plugins/performance/performance';
 import { computeSha256Hex, useViewerStore } from '../state/viewerStore';
 import { isAbortError } from '../utils/asyncTask';
+import { createManagedWorker, type ManagedWorkerClient } from '../utils/managedWorker';
+import { disposeProceduralWorker, setProceduralWorkerBoardId } from '../plugins/models/proceduralPackages';
 import {
   estimateFeatureCount,
   resolveConversionToleranceDetails,
@@ -164,19 +166,13 @@ export function useBoardLoader({
   applyShareStateIfPending,
   showToast,
 }: UseBoardLoaderOptions) {
-  const boardParseWorkerRef = useRef<Worker | null>(null);
-  const boardParseReqIdRef = useRef(0);
+  const boardParseClientRef = useRef<
+    ManagedWorkerClient<
+      Omit<BoardParseWorkerRequest, 'id'>,
+      BoardParseWorkerResponse
+    > | null
+  >(null);
   const boardParseGenerationRef = useRef(0);
-  const boardParsePendingRef = useRef<
-    Map<
-      number,
-      {
-        resolve: (msg: BoardParseWorkerResponse) => void;
-        reject: (err: Error) => void;
-        onStage?: (stage: BoardParseStage) => void;
-      }
-    >
-  >(new Map());
   const pendingMetaRef = useRef<{
     sessionToken: number;
     boardName: string;
@@ -204,33 +200,20 @@ export function useBoardLoader({
   const drillNonPlated = useViewerStore((s) => s.importDrillNonPlated);
 
   const cancelPendingBoardParse = useCallback((reason = 'Board load superseded') => {
-    boardParseGenerationRef.current++;
+    const gen = ++boardParseGenerationRef.current;
+    setProceduralWorkerBoardId(gen);
     if (sampleAbortRef.current) {
       sampleAbortRef.current.abort();
       sampleAbortRef.current = null;
     }
-    if (boardParseWorkerRef.current) {
-      boardParseWorkerRef.current.terminate();
-      boardParseWorkerRef.current = null;
-    }
-    if (boardParsePendingRef.current.size > 0) {
-      const err = new Error(reason);
-      err.name = 'AbortError';
-      for (const entry of boardParsePendingRef.current.values()) {
-        entry.reject(err);
-      }
-      boardParsePendingRef.current.clear();
-    }
+    boardParseClientRef.current?.cancelAll(reason);
   }, []);
 
   useEffect(() => {
     return () => {
-      boardParseWorkerRef.current?.terminate();
-      boardParseWorkerRef.current = null;
-      for (const entry of boardParsePendingRef.current.values()) {
-        entry.reject(new Error('App unmounted'));
-      }
-      boardParsePendingRef.current.clear();
+      boardParseClientRef.current?.dispose();
+      boardParseClientRef.current = null;
+      disposeProceduralWorker();
     };
   }, []);
 
@@ -274,42 +257,29 @@ export function useBoardLoader({
       transfer: Transferable[] = [],
       onStage?: (stage: BoardParseStage) => void,
     ): Promise<BoardParseWorkerResponse> => {
-      return new Promise((resolve, reject) => {
-        try {
-          if (!boardParseWorkerRef.current) {
-            const w = new Worker(new URL('../core/boardParse.worker.ts', import.meta.url), {
+      if (!boardParseClientRef.current) {
+        boardParseClientRef.current = createManagedWorker<
+          Omit<BoardParseWorkerRequest, 'id'>,
+          BoardParseWorkerResponse
+        >({
+          createWorker: () =>
+            new Worker(new URL('../core/boardParse.worker.ts', import.meta.url), {
               type: 'module',
-            });
-            w.addEventListener('message', (ev: MessageEvent<BoardParseWorkerResponse>) => {
-              const entry = boardParsePendingRef.current.get(ev.data.id);
-              if (!entry) return;
-              if (ev.data.type === 'stage') {
-                entry.onStage?.(ev.data.stage);
-                return;
-              }
-              boardParsePendingRef.current.delete(ev.data.id);
-              if (ev.data.type === 'error') entry.reject(new Error(ev.data.error));
-              else entry.resolve(ev.data);
-            });
-            const failAll = (msg: string) => {
-              boardParseWorkerRef.current?.terminate();
-              boardParseWorkerRef.current = null;
-              for (const entry of boardParsePendingRef.current.values()) {
-                entry.reject(new Error(msg));
-              }
-              boardParsePendingRef.current.clear();
-            };
-            w.addEventListener('error', (ev) => failAll(ev.message || 'Board parse worker error'));
-            w.addEventListener('messageerror', () => failAll('Board parse worker serialization error'));
-            boardParseWorkerRef.current = w;
-          }
-          const id = ++boardParseReqIdRef.current;
-          boardParsePendingRef.current.set(id, { resolve, reject, onStage });
-          boardParseWorkerRef.current.postMessage({ ...request, id } as BoardParseWorkerRequest, transfer);
-        } catch (err) {
-          reject(err instanceof Error ? err : new Error(String(err)));
-        }
-      });
+            }),
+          isProgress: (msg) => msg.type === 'stage',
+          isError: (msg) => (msg.type === 'error' ? msg.error : null),
+        });
+      }
+      return boardParseClientRef.current.send(
+        request,
+        transfer,
+        onStage
+          ? (msg) => {
+              if (msg.type === 'stage') onStage(msg.stage);
+            }
+          : undefined,
+        { boardId: boardParseGenerationRef.current },
+      );
     },
     [],
   );

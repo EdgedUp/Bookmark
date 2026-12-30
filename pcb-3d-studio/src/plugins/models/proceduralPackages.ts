@@ -20,6 +20,13 @@ import {
   type ModelPart,
   type ModelSource,
 } from '@boardui/viewer';
+import { yieldToMain } from '../../utils/asyncTask';
+import {
+  createManagedWorker,
+  isFileProtocol,
+  type ManagedWorkerClient,
+  type WorkerLike,
+} from '../../utils/managedWorker';
 import {
   packageSpecKey,
   resolvePackageSpec,
@@ -1478,12 +1485,80 @@ export function getOrBuildProceduralGeometry(
   return cloneModelGeometry(built);
 }
 
-let procWorker: Worker | null | undefined;
-let procWorkerSeq = 0;
-const procPending = new Map<
-  number,
-  { resolve: (geom: ModelGeometry) => void; reject: (err: Error) => void }
->();
+export const PROCEDURAL_WORKER_IDLE_MS = 60_000;
+
+interface ProceduralWorkerRequest {
+  spec: PackageSpec;
+  quality: ResolvedModelQuality;
+}
+
+interface ProceduralWorkerResponse {
+  id: number;
+  parts?: Parameters<typeof deserializeProceduralParts>[0];
+  error?: string;
+}
+
+let procWorkerDisabled = false;
+let procActiveBoardId: string | number | null = null;
+let procCustomFactory: (() => WorkerLike) | null = null;
+let procClient: ManagedWorkerClient<ProceduralWorkerRequest, ProceduralWorkerResponse> | null = null;
+
+function defaultProceduralWorkerFactory(): WorkerLike {
+  return new Worker(new URL('./procedural.worker.ts', import.meta.url), {
+    type: 'module',
+  });
+}
+
+function getProceduralClient(): ManagedWorkerClient<ProceduralWorkerRequest, ProceduralWorkerResponse> | null {
+  if (procClient) return procClient;
+  if (procWorkerDisabled) return null;
+  if (
+    !procCustomFactory &&
+    (typeof Worker === 'undefined' || typeof window === 'undefined' || isFileProtocol())
+  ) {
+    procWorkerDisabled = true;
+    return null;
+  }
+  procClient = createManagedWorker<ProceduralWorkerRequest, ProceduralWorkerResponse>({
+    createWorker: () => (procCustomFactory ? procCustomFactory() : defaultProceduralWorkerFactory()),
+    idleTimeoutMs: PROCEDURAL_WORKER_IDLE_MS,
+    isError: (msg) => (msg.error || !msg.parts ? msg.error || 'Procedural worker failed' : null),
+  });
+  return procClient;
+}
+
+/** Update the active board identity; cancels in-flight procedural builds for the previous board. */
+export function setProceduralWorkerBoardId(boardId: string | number | null): number {
+  const prev = procActiveBoardId;
+  procActiveBoardId = boardId;
+  if (prev !== null && prev !== boardId && procClient) {
+    return procClient.cancelBoard(prev, 'Board changed');
+  }
+  return 0;
+}
+
+/** Cancel in-flight procedural worker builds belonging to a specific board. */
+export function cancelProceduralWorkerForBoard(boardId: string | number): number {
+  return procClient ? procClient.cancelBoard(boardId, 'Board changed') : 0;
+}
+
+/** Terminate the shared procedural worker and reject any pending requests. */
+export function disposeProceduralWorker(): void {
+  procClient?.dispose();
+  procClient = null;
+  procWorkerDisabled = false;
+}
+
+/** Test helper to inject a mock worker factory (pass `null` to restore default). */
+export function setProceduralWorkerFactory(factory: (() => WorkerLike) | null): void {
+  disposeProceduralWorker();
+  procCustomFactory = factory;
+}
+
+/** Inspect whether the shared procedural worker currently holds a live worker instance. */
+export function hasActiveProceduralWorker(): boolean {
+  return procClient?.hasWorker ?? false;
+}
 
 function deserializeProceduralParts(
   parts: Array<{
@@ -1517,53 +1592,16 @@ function deserializeProceduralParts(
   };
 }
 
-function getProceduralWorker(): Worker | null {
-  if (procWorker !== undefined) return procWorker;
-  if (
-    typeof Worker === 'undefined' ||
-    typeof window === 'undefined' ||
-    window.location?.protocol === 'file:'
-  ) {
-    procWorker = null;
-    return null;
-  }
-  try {
-    const w = new Worker(new URL('./procedural.worker.ts', import.meta.url), {
-      type: 'module',
-    });
-    w.onmessage = (ev: MessageEvent<{ id: number; parts?: Parameters<typeof deserializeProceduralParts>[0]; error?: string }>) => {
-      const pending = procPending.get(ev.data.id);
-      if (!pending) return;
-      procPending.delete(ev.data.id);
-      if (ev.data.error || !ev.data.parts) {
-        pending.reject(new Error(ev.data.error || 'Procedural worker failed'));
-      } else {
-        pending.resolve(deserializeProceduralParts(ev.data.parts));
-      }
-    };
-    w.onerror = () => {
-      for (const [, pending] of procPending) {
-        pending.reject(new Error('Procedural worker crashed'));
-      }
-      procPending.clear();
-      procWorker = null;
-    };
-    procWorker = w;
-    return w;
-  } catch {
-    procWorker = null;
-    return null;
-  }
-}
-
-function buildProceduralInWorker(spec: PackageSpec, quality: ResolvedModelQuality): Promise<ModelGeometry> | null {
-  const w = getProceduralWorker();
-  if (!w) return null;
-  const id = ++procWorkerSeq;
-  return new Promise<ModelGeometry>((resolve, reject) => {
-    procPending.set(id, { resolve, reject });
-    w.postMessage({ id, spec, quality });
-  });
+export function buildProceduralInWorker(
+  spec: PackageSpec,
+  quality: ResolvedModelQuality,
+  boardId: string | number | null = procActiveBoardId,
+): Promise<ModelGeometry> | null {
+  const client = getProceduralClient();
+  if (!client) return null;
+  return client
+    .send({ spec, quality }, [], undefined, boardId !== null ? { boardId } : undefined)
+    .then((res) => deserializeProceduralParts(res.parts!));
 }
 
 const proceduralLoader: ModelLoader = {
@@ -1647,12 +1685,4 @@ export function createProceduralModelSource(
   };
 }
 
-/**
- * Yields control back to the browser event loop between heavy procedural
- * model build batches, preferring `scheduler.yield()` when available.
- */
-export function yieldToMain(): Promise<void> {
-  const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
-  if (typeof sched?.yield === 'function') return sched.yield();
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
+export { yieldToMain };

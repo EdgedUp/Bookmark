@@ -29,6 +29,10 @@ import {
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import type { ConnectivityWorkerResponse } from './connectivity.worker';
 import {
+  createManagedWorker,
+  type ManagedWorkerClient,
+} from '../../utils/managedWorker';
+import {
   copyResultToast, copyToClipboard, downloadBlobFile, downloadTextFile, safeFileStem,
 } from '../../utils/exportPipeline';
 import { getActiveExportContext } from '../../utils/exportGateway';
@@ -250,13 +254,23 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   const [progressStage, setProgressStage] = useState('Starting connectivity worker…');
   const [cancelled, setCancelled] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
-  const connWorkerRef = useRef<Worker | null>(null);
+  const connClientRef = useRef<
+    ManagedWorkerClient<
+      {
+        nets: NetSummary[];
+        pins: PinSummary[];
+        bomRows: BomRow[];
+        ipcGeometry: IpcBoardGeometry | null;
+        rawXml: string | null;
+      },
+      ConnectivityWorkerResponse
+    > | null
+  >(null);
   const connReqIdRef = useRef(0);
 
   const cancelBuild = useCallback(() => {
     connReqIdRef.current += 1;
-    connWorkerRef.current?.terminate();
-    connWorkerRef.current = null;
+    connClientRef.current?.cancelAll('Connectivity build cancelled');
     setIsBuilding(false);
     setCancelled(true);
     setProgressStage('Cancelled');
@@ -303,69 +317,64 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     setIsBuilding(true);
     setCancelled(false);
     setElapsedSec(0);
-    let activeCleanup: (() => void) | undefined;
+    let cancelledByEffect = false;
 
     const runSyncFallback = () => {
-      if (connReqIdRef.current !== reqId) return;
+      if (cancelledByEffect || connReqIdRef.current !== reqId) return;
       setGraph(getCachedConnectivityMemo(cacheKey) ?? emptyGraph);
       setIsBuilding(false);
     };
 
     const startWorker = () => {
-      if (connReqIdRef.current !== reqId) return;
+      if (cancelledByEffect || connReqIdRef.current !== reqId) return;
       setProgressStage('Building graph in background worker…');
-      try {
-        if (!connWorkerRef.current) {
-          connWorkerRef.current = new Worker(new URL('./connectivity.worker.ts', import.meta.url), {
-            type: 'module',
-          });
-        }
-        const w = connWorkerRef.current;
-        const onMessage = (ev: MessageEvent<ConnectivityWorkerResponse>) => {
-          if (ev.data.id !== reqId) return;
-          if (ev.data.stage) {
-            setProgressStage(ev.data.stage);
-            return;
-          }
-          w.removeEventListener('message', onMessage);
-          w.removeEventListener('error', onError);
-          if (ev.data.graph) {
-            setCachedConnectivityMemo({ ...cacheKey, value: ev.data.graph });
-            setGraph(ev.data.graph);
+      if (!connClientRef.current) {
+        connClientRef.current = createManagedWorker({
+          createWorker: () =>
+            new Worker(new URL('./connectivity.worker.ts', import.meta.url), {
+              type: 'module',
+            }),
+          isProgress: (msg) => Boolean(msg.stage),
+        });
+      }
+      void connClientRef.current
+        .send(
+          {
+            nets,
+            pins,
+            bomRows,
+            ipcGeometry,
+            rawXml: rawXml ?? null,
+          },
+          [],
+          (msg) => {
+            if (!cancelledByEffect && connReqIdRef.current === reqId && msg.stage) {
+              setProgressStage(msg.stage);
+            }
+          },
+          { boardId: effectiveBoardKey },
+        )
+        .then((res) => {
+          if (cancelledByEffect || connReqIdRef.current !== reqId) return;
+          if (res.graph) {
+            setCachedConnectivityMemo({ ...cacheKey, value: res.graph });
+            setGraph(res.graph);
             setIsBuilding(false);
           } else {
             runSyncFallback();
           }
-        };
-        const onError = () => {
-          w.removeEventListener('message', onMessage);
-          w.removeEventListener('error', onError);
+        })
+        .catch(() => {
+          if (cancelledByEffect || connReqIdRef.current !== reqId) return;
           runSyncFallback();
-        };
-        w.addEventListener('message', onMessage);
-        w.addEventListener('error', onError);
-        w.postMessage({
-          id: reqId,
-          nets,
-          pins,
-          bomRows,
-          ipcGeometry,
-          rawXml: rawXml ?? null,
         });
-        activeCleanup = () => {
-          w.removeEventListener('message', onMessage);
-          w.removeEventListener('error', onError);
-        };
-      } catch {
-        runSyncFallback();
-      }
     };
 
     const pending = getPendingConnectivityMemo(cacheKey);
     if (pending) {
       setProgressStage('Waiting for background board prewarm…');
       void pending.then((prewarmed) => {
-        if (connReqIdRef.current !== reqId) return;
+        if (cancelledByEffect || connReqIdRef.current !== reqId) return;
         if (prewarmed) {
           setGraph(prewarmed);
           setIsBuilding(false);
@@ -374,14 +383,14 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
         startWorker();
       });
       return () => {
-        activeCleanup?.();
+        cancelledByEffect = true;
       };
     }
 
     setProgressStage('Checking saved browser cache…');
     void loadPersistedConnectivityGraph(effectiveBoardKey)
       .then((persisted) => {
-        if (connReqIdRef.current !== reqId) return;
+        if (cancelledByEffect || connReqIdRef.current !== reqId) return;
         if (persisted) {
           setCachedConnectivityMemo({ ...cacheKey, value: persisted });
           setGraph(persisted);
@@ -395,14 +404,14 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
       });
 
     return () => {
-      activeCleanup?.();
+      cancelledByEffect = true;
     };
   }, [effectiveBoardKey, nets, pins, bomRows, ipcGeometry, rawXml, emptyGraph, retryNonce]);
 
   useEffect(() => {
     return () => {
-      connWorkerRef.current?.terminate();
-      connWorkerRef.current = null;
+      connClientRef.current?.dispose();
+      connClientRef.current = null;
     };
   }, []);
   const layers = useMemo(() => allLayers(graph), [graph]);

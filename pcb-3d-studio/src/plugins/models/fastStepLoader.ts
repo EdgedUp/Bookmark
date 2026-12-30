@@ -18,6 +18,7 @@ import {
   type StepTessellationParams,
 } from './stepMesh';
 import { defaultStepMeshCache, type StepMeshCacheAdapter } from './stepMeshCache';
+import { createManagedWorker, type ManagedWorkerClient } from '../../utils/managedWorker';
 
 const DEFAULT_COLOR = new Color(0.6, 0.6, 0.6);
 const DEFAULT_IDLE_TIMEOUT = 300_000;
@@ -83,11 +84,14 @@ interface StepJob {
   settled: boolean;
 }
 
+type FastStepRequestPayload =
+  | { type: 'prewarm' }
+  | { type: 'parse'; data: ArrayBuffer; params: StepTessellationParams };
+
 interface WorkerSlot {
   name: 'primary' | 'burst';
   idleTimeout: number;
-  worker: StepWorkerLike | null;
-  idleTimer: ReturnType<typeof setTimeout> | null;
+  client: ManagedWorkerClient<FastStepRequestPayload, FastStepWorkerResponse>;
   currentJob: StepJob | null;
   currentId: number;
   prewarmingId: number | null;
@@ -169,26 +173,61 @@ export function createFastStepLoader(options: FastStepLoaderOptions = {}): FastS
   let nextId = 1;
   let disposed = false;
 
-  const primary: WorkerSlot = {
-    name: 'primary',
-    idleTimeout,
-    worker: null,
-    idleTimer: null,
-    currentJob: null,
-    currentId: 0,
-    prewarmingId: null,
-    prewarmed: false,
+  const makeSlot = (name: 'primary' | 'burst', slotIdleTimeout: number): WorkerSlot => {
+    const slot: WorkerSlot = {
+      name,
+      idleTimeout: slotIdleTimeout,
+      client: createManagedWorker<FastStepRequestPayload, FastStepWorkerResponse>({
+        createWorker,
+        idleTimeoutMs: slotIdleTimeout,
+        preventErrorDefault: true,
+        isProgress: (data) => data.type === 'stage',
+        isError: (data) => (data.type === 'error' ? data.error : null),
+        onResult: (data, id) => {
+          if (data.type === 'prewarm-done' && slot.prewarmingId === id) {
+            slot.prewarmingId = null;
+            slot.prewarmed = true;
+            pump();
+            return;
+          }
+          const job = slot.currentJob;
+          if (!job || slot.currentId !== id) return;
+          slot.currentJob = null;
+          slot.currentId = 0;
+          job.slot = null;
+          if (data.type === 'error') {
+            failJob(job, new Error(data.error));
+          } else if (data.type === 'result') {
+            resolveJob(job, data.meshes);
+          }
+          pump();
+        },
+        onCrash: (err) => {
+          const job = slot.currentJob;
+          slot.currentJob = null;
+          slot.currentId = 0;
+          slot.prewarmingId = null;
+          slot.prewarmed = false;
+          if (job) {
+            job.slot = null;
+            if (!job.settled) {
+              if (job.waiters.size === 0) finishJobCancel(job);
+              else failJob(job, new Error(err.message || 'The STEP worker failed'));
+            }
+          }
+          pump();
+        },
+      }),
+      currentJob: null,
+      currentId: 0,
+      prewarmingId: null,
+      prewarmed: false,
+    };
+    return slot;
   };
-  const burst: WorkerSlot = {
-    name: 'burst',
-    idleTimeout: burstIdleTimeout,
-    worker: null,
-    idleTimer: null,
-    currentJob: null,
-    currentId: 0,
-    prewarmingId: null,
-    prewarmed: false,
-  };
+
+  const primary = makeSlot('primary', idleTimeout);
+  const burst = makeSlot('burst', burstIdleTimeout);
 
   const emit = (event: StepLoadProgressEvent) => {
     for (const listener of listeners) {
@@ -200,27 +239,13 @@ export function createFastStepLoader(options: FastStepLoaderOptions = {}): FastS
     }
   };
 
-  const clearSlotIdle = (slot: WorkerSlot) => {
-    if (slot.idleTimer !== null) {
-      clearTimeout(slot.idleTimer);
-      slot.idleTimer = null;
-    }
-  };
-
   const terminateSlot = (slot: WorkerSlot, failCurrentWith?: Error) => {
-    clearSlotIdle(slot);
-    const worker = slot.worker;
-    slot.worker = null;
-    slot.prewarmingId = null;
-    slot.prewarmed = false;
     const job = slot.currentJob;
     slot.currentJob = null;
     slot.currentId = 0;
-    if (worker) {
-      worker.onmessage = null;
-      worker.onerror = null;
-      worker.terminate();
-    }
+    slot.prewarmingId = null;
+    slot.prewarmed = false;
+    slot.client.cancelAll(failCurrentWith?.message || 'STEP worker terminated');
     if (job) {
       job.slot = null;
       if (!job.settled) {
@@ -231,17 +256,6 @@ export function createFastStepLoader(options: FastStepLoaderOptions = {}): FastS
         }
       }
     }
-  };
-
-  const scheduleSlotIdle = (slot: WorkerSlot) => {
-    clearSlotIdle(slot);
-    if (slot.currentJob || slot.prewarmingId !== null) return;
-    slot.idleTimer = setTimeout(() => {
-      slot.idleTimer = null;
-      if (!slot.currentJob && slot.prewarmingId === null) {
-        terminateSlot(slot);
-      }
-    }, slot.idleTimeout);
   };
 
   const detachWaiter = (job: StepJob, waiter: Waiter) => {
@@ -298,51 +312,6 @@ export function createFastStepLoader(options: FastStepLoaderOptions = {}): FastS
     }
   };
 
-  const ensureSlotWorker = (slot: WorkerSlot): StepWorkerLike => {
-    clearSlotIdle(slot);
-    if (slot.worker) return slot.worker;
-    const worker = createWorker();
-    worker.onmessage = ({ data }) => {
-      if (slot.worker !== worker) return;
-      if (data.type === 'stage') {
-        if (slot.currentJob && slot.currentId === data.id) {
-          emit({ key: slot.currentJob.refKey, stage: data.stage, preset: slot.currentJob.preset });
-        }
-        return;
-      }
-      if (data.type === 'prewarm-done') {
-        if (slot.prewarmingId === data.id) {
-          slot.prewarmingId = null;
-          slot.prewarmed = true;
-          scheduleSlotIdle(slot);
-          pump();
-        }
-        return;
-      }
-      const job = slot.currentJob;
-      if (!job || slot.currentId !== data.id) return;
-      slot.currentJob = null;
-      slot.currentId = 0;
-      job.slot = null;
-      if (data.type === 'error') {
-        failJob(job, new Error(data.error));
-      } else {
-        resolveJob(job, data.meshes);
-      }
-      scheduleSlotIdle(slot);
-      pump();
-    };
-    worker.onerror = (event) => {
-      if (slot.worker !== worker) return;
-      event.preventDefault?.();
-      const err = new Error(event.message || 'The STEP worker failed');
-      terminateSlot(slot, err);
-      pump();
-    };
-    slot.worker = worker;
-    return worker;
-  };
-
   const sortQueue = () => {
     queue.sort((a, b) => b.priority - a.priority || a.startedAt - b.startedAt);
   };
@@ -353,14 +322,38 @@ export function createFastStepLoader(options: FastStepLoaderOptions = {}): FastS
     slot.currentJob = job;
     const id = nextId++;
     slot.currentId = id;
-    const worker = ensureSlotWorker(slot);
-    const request: FastStepWorkerRequest = {
-      type: 'parse',
-      id,
-      data: job.data,
-      params: job.params,
-    };
-    worker.postMessage(request, [job.data]);
+    void slot.client
+      .send(
+        { type: 'parse', data: job.data, params: job.params },
+        [job.data],
+        (data) => {
+          if (data.type === 'stage' && slot.currentJob === job && slot.currentId === id) {
+            emit({ key: job.refKey, stage: data.stage, preset: job.preset });
+          }
+        },
+        { id },
+      )
+      .then((data) => {
+        if (slot.currentJob !== job || slot.currentId !== id) return;
+        slot.currentJob = null;
+        slot.currentId = 0;
+        job.slot = null;
+        if (data.type === 'result') {
+          resolveJob(job, data.meshes);
+        }
+        pump();
+      })
+      .catch((err) => {
+        if (slot.currentJob !== job || slot.currentId !== id) return;
+        slot.currentJob = null;
+        slot.currentId = 0;
+        job.slot = null;
+        if (!job.settled) {
+          if (job.waiters.size === 0) finishJobCancel(job);
+          else failJob(job, err instanceof Error ? err : new Error(String(err)));
+        }
+        pump();
+      });
   };
 
   const pump = () => {
@@ -419,20 +412,31 @@ export function createFastStepLoader(options: FastStepLoaderOptions = {}): FastS
     },
     prewarm() {
       if (disposed || primary.currentJob || primary.prewarmed || primary.prewarmingId !== null) return;
-      try {
-        const id = nextId++;
-        primary.prewarmingId = id;
-        const worker = ensureSlotWorker(primary);
-        worker.postMessage({ type: 'prewarm', id });
-      } catch {
-        primary.prewarmingId = null;
-      }
+      const id = nextId++;
+      primary.prewarmingId = id;
+      void primary.client
+        .send({ type: 'prewarm' }, [], undefined, { id })
+        .then((data) => {
+          if (data.type === 'prewarm-done' && primary.prewarmingId === id) {
+            primary.prewarmingId = null;
+            primary.prewarmed = true;
+            pump();
+          }
+        })
+        .catch(() => {
+          if (primary.prewarmingId === id) {
+            primary.prewarmingId = null;
+            pump();
+          }
+        });
     },
     dispose() {
       disposed = true;
       const err = new Error('The STEP loader was disposed');
       terminateSlot(primary, err);
       terminateSlot(burst, err);
+      primary.client.dispose();
+      burst.client.dispose();
       while (queue.length > 0) {
         const job = queue.shift()!;
         failJob(job, err);

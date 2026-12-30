@@ -419,7 +419,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L35:ElementDetailsCard
 ### pcb-3d-studio/src/components/FeaturesPanel.tsx (141 lines)
 - L15:FeaturesPanel
-### pcb-3d-studio/src/components/FileProtocolNotice.tsx (30 lines)
+### pcb-3d-studio/src/components/FileProtocolNotice.tsx (31 lines)
 - L3:FileProtocolNotice
 ### pcb-3d-studio/src/components/HoverIsolatedViews.tsx (186 lines)
 - L17:PanelFallback, L26:OverlayLoadingFallback, L48:MeasurePinBanner, L92:HoverSelectionCard, L182:MeasurePanelWithHover
@@ -518,16 +518,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17:boxToPointDistXy, L23:boxToBoxDistXy, L29:boxToBoxDist3d, L88:SpatialIndex
 ### pcb-3d-studio/src/hooks/accessoryCommandEntries.ts (79 lines)
 - L27:buildAccessoryCommandEntries
-### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (556 lines)
-- L14:DRC_WORKER_IDLE_RELEASE_MS, L31:useAnalysisWorkers
+### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (508 lines)
+- L16:DRC_WORKER_IDLE_RELEASE_MS, L33:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (87 lines)
 - L8:useBareBoardView
 ### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (91 lines)
 - L25:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (1144 lines)
-- L98:warmBoardAnalyses, L156:useBoardLoader
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (1114 lines)
+- L100:warmBoardAnalyses, L158:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCinematicTour.ts (69 lines)
 - L13:useCinematicTour
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (181 lines)
@@ -611,8 +611,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L473:pointToSegEntryDistSq, L486:rectToSegEntryDist
 - L548:RADIUS_TIER_CAPS_MM, L549:radiusTier, L556:pointExcludedByHole, L589:pointInOrNearPolygon, L669:segIntersectT, L686:polygonsOverlapOutsideCutouts, L750:resolveLayerIndexForCompat
 - L807:layersCompatible, L833:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1952 lines)
-- L202:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1961 lines)
+- L206:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (628 lines)
 - L82:resolveEndpoint, L101:POWER_SHORTCUT_PENALTY, L102:GROUND_SHORTCUT_PENALTY, L103:CAPACITOR_HOP_PENALTY, L109:MULTI_PIN_IC_HOP_PENALTY, L112:MULTI_PIN_IC_REGULATOR_MAX_PINS, L118:VIRTUAL_JUMPER_HOP_PENALTY
 - L139:hasRegulatorKeyword, L154:isMultiPinIcHop, L166:multiPinIcHopPenalty, L311:toNode, L316:findPath, L544:findAlternatePaths, L565:formatPathReport
@@ -748,8 +748,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L82:ComponentContextMenu
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (603 lines)
-- L104:stepMeshDataToPart, L153:createFastStepLoader, L574:acquireSharedFastStepLoader, L600:getSharedFastStepLoaderRefCount
+### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (607 lines)
+- L108:stepMeshDataToPart, L157:createFastStepLoader, L578:acquireSharedFastStepLoader, L604:getSharedFastStepLoaderRefCount
 ### pcb-3d-studio/src/plugins/models/footprintSignature.ts (479 lines)
 - L58:FOOTPRINT_SIGNATURES_STORAGE_KEY, L60:SEED_FOOTPRINT_SIGNATURES, L111:signatureFromSpec, L163:matchFootprintSignature, L213:applySignatureMatch, L258:learnFootprintSignatures, L319:packageResolveInputKey
 - L371:resolvePackageSpecsTwoPass, L438:loadStoredFootprintSignatures, L466:saveStoredFootprintSignatures
@@ -794,10 +794,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:POLARITY_OVERRIDES_STORAGE_KEY, L15:loadPolarityOverrides, L33:savePolarityOverrides, L40:togglePolarityOverride
 ### pcb-3d-studio/src/plugins/models/procedural.worker.ts (101 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1659 lines)
-- L41:resolveModelQuality, L65:sampleArrayPoints, L136:classifyPackage, L507:isTallConnector, L514:hasConnectorPortFace, L528:buildConnectorEdgeGeometry, L625:buildProceduralPackageGeometry
-- L1357:buildFarSimplifiedPackageGeometry, L1388:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1389:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1390:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1442:getProceduralCacheStats, L1447:setProceduralGeometryCacheLimits, L1455:clearProceduralCaches
-- L1465:getOrBuildProceduralGeometry, L1595:registerProceduralModelLoader, L1614:createProceduralModelSource, L1654:yieldToMain
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1689 lines)
+- L48:resolveModelQuality, L72:sampleArrayPoints, L143:classifyPackage, L514:isTallConnector, L521:hasConnectorPortFace, L535:buildConnectorEdgeGeometry, L632:buildProceduralPackageGeometry
+- L1364:buildFarSimplifiedPackageGeometry, L1395:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1396:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1397:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1449:getProceduralCacheStats, L1454:setProceduralGeometryCacheLimits, L1462:clearProceduralCaches
+- L1472:getOrBuildProceduralGeometry, L1488:PROCEDURAL_WORKER_IDLE_MS, L1531:setProceduralWorkerBoardId, L1541:cancelProceduralWorkerForBoard, L1546:disposeProceduralWorker, L1553:setProceduralWorkerFactory, L1559:hasActiveProceduralWorker
+- L1595:buildProceduralInWorker, L1633:registerProceduralModelLoader, L1652:createProceduralModelSource
 ### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (682 lines)
 - L76:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/sha256Hex.ts (58 lines)
@@ -975,8 +976,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L318:SignalPathPanel
 ### pcb-3d-studio/src/plugins/signals/signals.worker.ts (35 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/signals/signalsWorkerClient.ts (207 lines)
-- L79:createSignalsWorkerClient, L203:sharedSignalsWorkerClient
+### pcb-3d-studio/src/plugins/signals/signalsWorkerClient.ts (172 lines)
+- L74:createSignalsWorkerClient, L168:sharedSignalsWorkerClient
 ### pcb-3d-studio/src/plugins/signals/signalsWorkerCore.ts (514 lines)
 - L39:stampsEqual, L168:perfTierForSegmentCount, L181:SignalsRequestTracker, L199:TOPOLOGY_CACHE_MAX_NETS, L200:TOPOLOGY_CACHE_MAX_EDGES, L214:SignalsWorkerCore, L478:autoPairEndpoints
 ### pcb-3d-studio/src/plugins/stackup/StackupCrossSection.tsx (432 lines)
@@ -991,8 +992,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L39:asBoardKey, L46:computeSha256Hex, L325:DEFAULT_APPEARANCE, L336:drawerOpenOnLoad, L403:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
 - L3:ACTIVE_BOM_STORAGE_KEY, L32:escapeCsvCell, L50:serializePcbBomToCsv, L69:saveActiveProjectBom, L88:loadActiveProjectBom
-### pcb-3d-studio/src/utils/asyncTask.ts (86 lines)
-- L22:isAbortError, L33:createAsyncTaskRunner
+### pcb-3d-studio/src/utils/asyncTask.ts (123 lines)
+- L22:isAbortError, L33:createAsyncTaskRunner, L91:yieldToMain, L108:createChunkYielder
 ### pcb-3d-studio/src/utils/boardStorage.ts (129 lines)
 - L12:BOARD_STORAGE_SCHEMA_VERSION, L26:isValidBoardKey, L31:buildBoardStorageKey, L64:readBoardStorageJson, L85:onBoardStorageError, L90:writeBoardStorageJson, L117:removeBoardStorageKey
 ### pcb-3d-studio/src/utils/contrast.ts (28 lines)
@@ -1027,8 +1028,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L37:prepareImportTransaction, L115:resolveBoardImportFailure, L143:restorePreviousBoardScene
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
-### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
-- L30:createManagedWorker
+### pcb-3d-studio/src/utils/managedWorker.ts (241 lines)
+- L69:isFileProtocol, L73:createManagedWorker
 ### pcb-3d-studio/src/utils/renderPerf.ts (140 lines)
 - L26:RENDER_PERF_ENABLED, L51:isRenderPerfEnabled, L79:recordRender, L82:recordCommit, L85:resetRenderPerf, L89:getRenderPerfCounts, L95:getRenderPerfSummary
 - L102:setRenderPerfEnabledForTest, L136:PerfProfiler
@@ -2085,6 +2086,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L20: localModelSource
 - L21: resolves explicit models.json rules before filename fallback
 - L57: falls back to matching component package filename when no mapping rule matches
+### pcb-3d-studio/src/__tests__/managedWorker.test.ts (298 lines, 9 cases)
+- L66: createManagedWorker
+- L67: routes progress, resolves results, and rejects declared error messages
+- L93: rejects pending requests on crash (error and messageerror), notifies onCrash,…
+- L128: cancels stale board requests without disturbing the new board (ignores late b…
+- L156: terminates worker after idleTimeoutMs with no pending requests and lazily res…
+- L198: supports custom idField and minimal onmessage/onerror WorkerLike mocks
+- L218: signalsWorkerClient falls back to local core after worker crash
+- L252: proceduralPackages worker supports dispose, board-change cancellation, and 60…
+- L290: yieldToMain and createChunkYielder yield cleanly on budget
 ### pcb-3d-studio/src/__tests__/measureMath.test.ts (47 lines, 4 cases)
 - L4: measureMath
 - L5: computes 3D Euclidean distance, deltas, and AABB clearance

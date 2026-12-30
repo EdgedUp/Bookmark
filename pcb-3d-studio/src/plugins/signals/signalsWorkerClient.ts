@@ -16,6 +16,7 @@
  * panels with independent counters would invalidate each other's
  * retained worker context and topology cache.
  */
+import { createManagedWorker, isFileProtocol, type ManagedWorkerClient } from '../../utils/managedWorker';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import type { CopperPathMetric, CopperPathQueryOptions, CopperPinRef } from './copperPathGraph';
@@ -50,12 +51,6 @@ export interface QueryPinPathArgs {
   ipcStackup?: IpcStackupData | null;
 }
 
-interface PendingRequest {
-  request: SignalsWorkerRequest;
-  options: SignalsWorkerSendOptions;
-  resolve: (response: SignalsWorkerResponse | null) => void;
-}
-
 export interface SignalsWorkerClient {
   stampFor(
     sessionId: number,
@@ -77,21 +72,31 @@ export interface SignalsWorkerClient {
 }
 
 export function createSignalsWorkerClient(
-  workerFactory: () => Worker = () => new Worker(
-    new URL('./signals.worker.ts', import.meta.url), { type: 'module' },
-  ),
+  workerFactory?: () => Worker,
 ): SignalsWorkerClient {
-  let worker: Worker | null = null;
-  let workerFailed = false;
+  const createWorker =
+    workerFactory ??
+    (() => new Worker(new URL('./signals.worker.ts', import.meta.url), { type: 'module' }));
+  let workerFailed = workerFactory === undefined && isFileProtocol();
   let localCore: SignalsWorkerCore | null = null;
   let seq = 0;
-  const pending = new Map<number, PendingRequest>();
   const geometryVersions = new WeakMap<object, number>();
   let geometrySeq = 0;
 
-  const runLocal = (entry: PendingRequest): SignalsWorkerResponse | null => {
+  const client: ManagedWorkerClient<SignalsWorkerRequest, SignalsWorkerResponse> =
+    createManagedWorker<SignalsWorkerRequest, SignalsWorkerResponse>({
+      createWorker,
+      idField: 'requestId',
+      onCrash: () => {
+        workerFailed = true;
+      },
+    });
+
+  const runLocal = (
+    request: SignalsWorkerRequest,
+    options: SignalsWorkerSendOptions,
+  ): SignalsWorkerResponse | null => {
     if (!localCore) localCore = new SignalsWorkerCore();
-    const { request, options } = entry;
     const localReq: SignalsWorkerRequest = request.kind === 'analyzeAll'
       ? request
       : {
@@ -103,54 +108,16 @@ export function createSignalsWorkerClient(
     return !options.accept || options.accept(response) ? response : null;
   };
 
-  const failWorker = () => {
-    workerFailed = true;
-    try { worker?.terminate(); } catch { /* already gone */ }
-    worker = null;
-    // Every in-flight request completes through the local core rather
-    // than hanging; the shared core then retains board + topology.
-    const entries = [...pending.values()];
-    pending.clear();
-    for (const entry of entries) entry.resolve(runLocal(entry));
-  };
-
-  const ensureWorker = (): Worker | null => {
-    if (workerFailed) return null;
-    if (worker) return worker;
+  const send: SignalsWorkerClient['send'] = async (build, options = {}) => {
+    const request = build(++seq);
+    if (workerFailed) return runLocal(request, options);
     try {
-      worker = workerFactory();
+      const response = await client.send(request, [], undefined, { id: request.requestId });
+      return !options.accept || options.accept(response) ? response : null;
     } catch {
       workerFailed = true;
-      return null;
+      return runLocal(request, options);
     }
-    worker.addEventListener('message', (ev: MessageEvent<SignalsWorkerResponse>) => {
-      const entry = pending.get(ev.data.requestId);
-      if (!entry) return;
-      pending.delete(ev.data.requestId);
-      entry.resolve(
-        !entry.options.accept || entry.options.accept(ev.data) ? ev.data : null,
-      );
-    });
-    worker.addEventListener('error', failWorker);
-    return worker;
-  };
-
-  const send: SignalsWorkerClient['send'] = (build, options = {}) => {
-    const request = build(++seq);
-    const entry: PendingRequest = { request, options, resolve: () => {} };
-    const w = ensureWorker();
-    if (!w) return Promise.resolve(runLocal(entry));
-    return new Promise((resolve) => {
-      entry.resolve = resolve;
-      pending.set(request.requestId, entry);
-      try {
-        w.postMessage(request);
-      } catch {
-        pending.delete(request.requestId);
-        failWorker();
-        resolve(runLocal(entry));
-      }
-    });
   };
 
   return {
@@ -187,9 +154,7 @@ export function createSignalsWorkerClient(
       return null;
     },
     dispose() {
-      try { worker?.terminate(); } catch { /* already gone */ }
-      worker = null;
-      pending.clear();
+      client.dispose();
       localCore = null;
     },
   };

@@ -389,11 +389,11 @@ describe('DRC worker host recovery wiring (useAnalysisWorkers)', () => {
       path.resolve(__dirname, '../hooks/useAnalysisWorkers.ts'),
       'utf8',
     );
-    expect(src).toContain("ev.data.code === 'missing-geometry'");
+    expect(src).toContain("res.code === 'missing-geometry'");
     expect(src).toContain('retriedMissingGeometry');
     expect(src).toContain('drcWorkerBoardKeyRef.current = null');
     expect(src).toContain('DRC_WORKER_IDLE_RELEASE_MS = 60_000');
-    expect(src).toContain('scheduleDrcWorkerIdleRelease');
+    expect(src).toContain('idleTimeoutMs: DRC_WORKER_IDLE_RELEASE_MS');
     // Board-swap subscription + before-load clear are the production
     // callers of the index-cache eviction.
     expect(src).toContain('useViewerStore.subscribe');

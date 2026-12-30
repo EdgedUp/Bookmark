@@ -8,6 +8,8 @@ import type { DrcWorkerRequest, DrcWorkerResponse } from '../plugins/drc/drc.wor
 import type { DrcRuleConfig, DrcViolation } from '../plugins/drc/drcEngine';
 import { useViewerStore } from '../state/viewerStore';
 import { drcIndexCacheRegistry } from '../plugins/drc/rules/indexCacheRegistry';
+import { isAbortError } from '../utils/asyncTask';
+import { createManagedWorker, type ManagedWorkerClient } from '../utils/managedWorker';
 
 /** Terminate the DRC worker after this long without a run, releasing the
  * retained board geometry clone + spatial indexes it holds for repeat runs. */
@@ -39,26 +41,16 @@ export function useAnalysisWorkers({
   showToast,
 }: UseAnalysisWorkersOptions) {
   const diffHighlightDisposersRef = useRef<Array<() => void>>([]);
-  const drcWorkerRef = useRef<Worker | null>(null);
-  const diffWorkerRef = useRef<Worker | null>(null);
+  const drcClientRef = useRef<
+    ManagedWorkerClient<Omit<Extract<DrcWorkerRequest, { type?: 'run' }>, 'id'>, DrcWorkerResponse> | null
+  >(null);
+  const diffClientRef = useRef<
+    ManagedWorkerClient<Omit<DiffWorkerRequest, 'id'>, DiffWorkerResponse> | null
+  >(null);
   const drcReqIdRef = useRef(0);
   const diffReqIdRef = useRef(0);
   const drcBoardKeyRef = useRef<{ geom: object | null; key: number }>({ geom: null, key: 0 });
   const drcWorkerBoardKeyRef = useRef<number | null>(null);
-  const drcIdleTimerRef = useRef<number | null>(null);
-  // Last dispatched run, kept so a worker/host boardKey desync
-  // ('missing-geometry') can resend geometry once instead of failing
-  // every repeat run until cancel/board change.
-  const drcPendingRunRef = useRef<{
-    reqId: number;
-    boardKey: number;
-    geometry: NonNullable<ReturnType<typeof useViewerStore.getState>['ipcGeometry']>;
-    bomRows: ReturnType<typeof useViewerStore.getState>['bomRows'];
-    nets: ReturnType<typeof useViewerStore.getState>['nets'];
-    pins: ReturnType<typeof useViewerStore.getState>['pins'];
-    config: DrcRuleConfig;
-    retriedMissingGeometry: boolean;
-  } | null>(null);
 
   const clearDiffHighlights = useCallback(() => {
     for (const dispose of diffHighlightDisposersRef.current) {
@@ -75,27 +67,9 @@ export function useAnalysisWorkers({
   // rule cannot receive messages until it yields, so termination is the only
   // immediate cancel. The next run recreates the worker.
   const terminateDrcWorker = useCallback(() => {
-    if (drcIdleTimerRef.current !== null) {
-      window.clearTimeout(drcIdleTimerRef.current);
-      drcIdleTimerRef.current = null;
-    }
-    try {
-      drcWorkerRef.current?.terminate();
-    } catch {
-      // ignore
-    }
-    drcWorkerRef.current = null;
+    drcClientRef.current?.cancelAll('DRC worker cancelled');
     drcWorkerBoardKeyRef.current = null;
-    drcPendingRunRef.current = null;
   }, []);
-
-  const scheduleDrcWorkerIdleRelease = useCallback(() => {
-    if (drcIdleTimerRef.current !== null) window.clearTimeout(drcIdleTimerRef.current);
-    drcIdleTimerRef.current = window.setTimeout(() => {
-      drcIdleTimerRef.current = null;
-      terminateDrcWorker();
-    }, DRC_WORKER_IDLE_RELEASE_MS);
-  }, [terminateDrcWorker]);
 
   const cancelPendingWorkers = useCallback(() => {
     // Called before a board load: evict the outgoing board's main-thread
@@ -125,12 +99,11 @@ export function useAnalysisWorkers({
 
   useEffect(() => {
     return () => {
-      if (drcIdleTimerRef.current !== null) window.clearTimeout(drcIdleTimerRef.current);
-      drcWorkerRef.current?.terminate();
-      drcWorkerRef.current = null;
+      drcClientRef.current?.dispose();
+      drcClientRef.current = null;
       drcWorkerBoardKeyRef.current = null;
-      diffWorkerRef.current?.terminate();
-      diffWorkerRef.current = null;
+      diffClientRef.current?.dispose();
+      diffClientRef.current = null;
     };
   }, []);
 
@@ -141,7 +114,7 @@ export function useAnalysisWorkers({
     return useViewerStore.subscribe((next, prev) => {
       if (next.ipcGeometry === prev.ipcGeometry) return;
       if (prev.ipcGeometry) drcIndexCacheRegistry.clear(prev.ipcGeometry);
-      if (drcWorkerRef.current) {
+      if (drcClientRef.current?.hasWorker) {
         drcReqIdRef.current++;
         terminateDrcWorker();
         const st = useViewerStore.getState();
@@ -151,6 +124,41 @@ export function useAnalysisWorkers({
     });
   }, [terminateDrcWorker]);
 
+  const getDrcClient = useCallback(() => {
+    if (!drcClientRef.current) {
+      drcClientRef.current = createManagedWorker<
+        Omit<Extract<DrcWorkerRequest, { type?: 'run' }>, 'id'>,
+        DrcWorkerResponse
+      >({
+        createWorker: () =>
+          new Worker(new URL('../plugins/drc/drc.worker.ts', import.meta.url), {
+            type: 'module',
+          }),
+        idleTimeoutMs: DRC_WORKER_IDLE_RELEASE_MS,
+        onIdleTerminate: () => {
+          drcWorkerBoardKeyRef.current = null;
+        },
+        onCrash: () => {
+          drcWorkerBoardKeyRef.current = null;
+        },
+        isProgress: (msg) => msg.type === 'progress' && Boolean(msg.progress),
+      });
+    }
+    return drcClientRef.current;
+  }, []);
+
+  const getDiffClient = useCallback(() => {
+    if (!diffClientRef.current) {
+      diffClientRef.current = createManagedWorker<Omit<DiffWorkerRequest, 'id'>, DiffWorkerResponse>({
+        createWorker: () =>
+          new Worker(new URL('../plugins/diff/diff.worker.ts', import.meta.url), {
+            type: 'module',
+          }),
+      });
+    }
+    return diffClientRef.current;
+  }, []);
+
   const handleRunDrc = useCallback(
     (config: DrcRuleConfig) => {
       const s = useViewerStore.getState();
@@ -158,7 +166,7 @@ export function useAnalysisWorkers({
         showToast('Load an IPC-2581 XML/CVG board to run Design Checks.');
         return;
       }
-      if (drcWorkerRef.current && s.drcRunning) {
+      if (drcClientRef.current?.hasWorker && s.drcRunning) {
         terminateDrcWorker();
       }
       const reqId = ++drcReqIdRef.current;
@@ -202,125 +210,79 @@ export function useAnalysisWorkers({
             });
         }, 0);
       };
-      if (!drcWorkerRef.current) {
-        try {
-          const w = new Worker(new URL('../plugins/drc/drc.worker.ts', import.meta.url), {
-            type: 'module',
-          });
-          w.addEventListener('message', (ev: MessageEvent<DrcWorkerResponse>) => {
-            if (ev.data.id !== drcReqIdRef.current) return;
-            const st = useViewerStore.getState();
-            if (ev.data.type === 'progress' && ev.data.progress) {
-              st.setDrcProgress(ev.data.progress);
-              return;
-            }
-            // Host/worker boardKey desync: reset the cached key and resend
-            // geometry once for this run instead of failing every repeat.
-            if (ev.data.code === 'missing-geometry') {
-              const pending = drcPendingRunRef.current;
-              drcWorkerBoardKeyRef.current = null;
-              if (pending && pending.reqId === ev.data.id && !pending.retriedMissingGeometry) {
-                pending.retriedMissingGeometry = true;
-                try {
-                  w.postMessage({
-                    type: 'run',
-                    id: pending.reqId,
-                    boardKey: pending.boardKey,
-                    geometry: pending.geometry,
-                    bomRows: pending.bomRows,
-                    nets: pending.nets,
-                    pins: pending.pins,
-                    config: pending.config,
-                  } satisfies DrcWorkerRequest);
-                  drcWorkerBoardKeyRef.current = pending.boardKey;
-                  return;
-                } catch {
-                  // fall through to error handling below
-                }
-              }
-            }
-            if (ev.data.type === 'cancelled' || ev.data.cancelled) {
-              st.setDrcRunning(false);
-              st.setDrcProgress(null);
-              scheduleDrcWorkerIdleRelease();
-              return;
-            }
-            st.setDrcRunning(false);
-            st.setDrcProgress(null);
-            scheduleDrcWorkerIdleRelease();
-            if (ev.data.error) {
-              showToast(`DRC worker error: ${ev.data.error}`);
-              return;
-            }
-            if (ev.data.report) {
-              st.setDrcReport(ev.data.report);
-              showToast(
-                `Design Checks done in ${ev.data.report.elapsedMs} ms (${ev.data.report.errorCount} err, ${ev.data.report.warningCount} warn)`,
-              );
-            }
-          });
-          const onWorkerFail = (msg: string) => {
-            if (drcIdleTimerRef.current !== null) {
-              window.clearTimeout(drcIdleTimerRef.current);
-              drcIdleTimerRef.current = null;
-            }
-            drcWorkerRef.current?.terminate();
-            drcWorkerRef.current = null;
-            drcWorkerBoardKeyRef.current = null;
-            const st = useViewerStore.getState();
-            st.setDrcRunning(false);
-            st.setDrcProgress(null);
-            showToast(`DRC worker failed: ${msg}`);
-          };
-          w.addEventListener('error', (ev) => onWorkerFail(ev.message || 'worker error'));
-          w.addEventListener('messageerror', () => onWorkerFail('message serialization error'));
-          drcWorkerRef.current = w;
-          drcWorkerBoardKeyRef.current = null;
-        } catch (err) {
-          runSyncFallback(err instanceof Error ? err.message : String(err));
-          return;
-        }
-      }
-      if (drcIdleTimerRef.current !== null) {
-        window.clearTimeout(drcIdleTimerRef.current);
-        drcIdleTimerRef.current = null;
-      }
+
       if (drcBoardKeyRef.current.geom !== s.ipcGeometry) {
         drcBoardKeyRef.current = { geom: s.ipcGeometry, key: drcBoardKeyRef.current.key + 1 };
       }
       const boardKey = drcBoardKeyRef.current.key;
-      const workerNeedsGeometry = drcWorkerBoardKeyRef.current !== boardKey;
-      const req: DrcWorkerRequest = {
-        type: 'run',
-        id: reqId,
-        boardKey,
-        ...(workerNeedsGeometry ? { geometry: s.ipcGeometry } : {}),
-        bomRows: s.bomRows,
-        nets: s.nets,
-        pins: s.pins,
-        config,
-      };
-      drcPendingRunRef.current = {
-        reqId,
-        boardKey,
-        geometry: s.ipcGeometry,
-        bomRows: s.bomRows,
-        nets: s.nets,
-        pins: s.pins,
-        config,
-        retriedMissingGeometry: false,
-      };
-      try {
-        drcWorkerRef.current.postMessage(req);
+      const geometry = s.ipcGeometry;
+      const client = getDrcClient();
+      const sendRun = (includeGeometry: boolean, retriedMissingGeometry: boolean) => {
+        const wasFreshWorker = !client.hasWorker;
+        if (wasFreshWorker) drcWorkerBoardKeyRef.current = null;
+        const workerNeedsGeometry = includeGeometry || drcWorkerBoardKeyRef.current !== boardKey;
+        const reqPayload: Omit<Extract<DrcWorkerRequest, { type?: 'run' }>, 'id'> = {
+          type: 'run',
+          boardKey,
+          ...(workerNeedsGeometry ? { geometry } : {}),
+          bomRows: s.bomRows,
+          nets: s.nets,
+          pins: s.pins,
+          config,
+        };
+        const sendPromise = client.send(
+          reqPayload,
+          [],
+          (msg) => {
+            if (reqId === drcReqIdRef.current && msg.progress) {
+              useViewerStore.getState().setDrcProgress(msg.progress);
+            }
+          },
+          { boardId: boardKey, id: reqId },
+        );
         drcWorkerBoardKeyRef.current = boardKey;
-      } catch (err) {
-        drcWorkerRef.current?.terminate();
-        drcWorkerRef.current = null;
-        drcWorkerBoardKeyRef.current = null;
-        runSyncFallback(err instanceof Error ? err.message : String(err));
-      }
+        void sendPromise
+          .then((res) => {
+            if (reqId !== drcReqIdRef.current) return;
+            // Host/worker boardKey desync: reset the cached key and resend
+            // geometry once for this run instead of failing every repeat.
+            if (res.code === 'missing-geometry' && !retriedMissingGeometry) {
+              drcWorkerBoardKeyRef.current = null;
+              sendRun(true, true);
+              return;
+            }
+            const st = useViewerStore.getState();
+            st.setDrcRunning(false);
+            st.setDrcProgress(null);
+            if (res.type === 'cancelled' || res.cancelled) return;
+            if (res.error) {
+              showToast(`DRC worker error: ${res.error}`);
+              return;
+            }
+            if (res.report) {
+              st.setDrcReport(res.report);
+              showToast(
+                `Design Checks done in ${res.report.elapsedMs} ms (${res.report.errorCount} err, ${res.report.warningCount} warn)`,
+              );
+            }
+          })
+          .catch((err) => {
+            if (reqId !== drcReqIdRef.current || isAbortError(err)) return;
+            drcWorkerBoardKeyRef.current = null;
+            const st = useViewerStore.getState();
+            if (wasFreshWorker) {
+              runSyncFallback(err instanceof Error ? err.message : String(err));
+              return;
+            }
+            st.setDrcRunning(false);
+            st.setDrcProgress(null);
+            showToast(`DRC worker failed: ${err instanceof Error ? err.message : String(err)}`);
+          });
+      };
+
+      sendRun(false, false);
     },
-    [showToast, terminateDrcWorker, scheduleDrcWorkerIdleRelease],
+    [getDrcClient, showToast, terminateDrcWorker],
   );
 
   const handleSelectDrcViolation = useCallback(
@@ -432,58 +394,48 @@ export function useAnalysisWorkers({
             });
         }, 0);
       };
-      if (!diffWorkerRef.current) {
-        try {
-          const w = new Worker(new URL('../plugins/diff/diff.worker.ts', import.meta.url), {
-            type: 'module',
-          });
-          w.addEventListener('message', (ev: MessageEvent<DiffWorkerResponse>) => {
-            if (ev.data.id !== diffReqIdRef.current) return;
-            const st = useViewerStore.getState();
-            st.setDiffRunning(false);
-            if (ev.data.error) {
-              showToast(`Diff worker error: ${ev.data.error}`);
-              return;
-            }
-            if (ev.data.report) {
-              st.setDiffReport(ev.data.report);
-              showToast(
-                `Diff complete in ${ev.data.report.elapsedMs} ms (BOM +${ev.data.report.summary.bomAdded}/−${ev.data.report.summary.bomRemoved}/Δ${ev.data.report.summary.bomModified})`,
-              );
-            }
-          });
-          const onWorkerFail = (msg: string) => {
-            diffWorkerRef.current?.terminate();
-            diffWorkerRef.current = null;
-            useViewerStore.getState().setDiffRunning(false);
-            showToast(`Diff worker failed: ${msg}`);
-          };
-          w.addEventListener('error', (ev) => onWorkerFail(ev.message || 'worker error'));
-          w.addEventListener('messageerror', () => onWorkerFail('message serialization error'));
-          diffWorkerRef.current = w;
-        } catch (err) {
-          runSyncFallback(err instanceof Error ? err.message : String(err));
-          return;
-        }
-      }
-      const req: DiffWorkerRequest = {
-        id: reqId,
-        revAName: s.boardName || 'Rev A',
-        revAGeom: s.ipcGeometry,
-        revAStackup: s.ipcStackup,
-        revBName,
-        revBXml,
-        rasterSize: 512,
-      };
-      try {
-        diffWorkerRef.current.postMessage(req);
-      } catch (err) {
-        diffWorkerRef.current?.terminate();
-        diffWorkerRef.current = null;
-        runSyncFallback(err instanceof Error ? err.message : String(err));
-      }
+      const client = getDiffClient();
+      const wasFreshWorker = !client.hasWorker;
+      void client
+        .send(
+          {
+            revAName: s.boardName || 'Rev A',
+            revAGeom: s.ipcGeometry,
+            revAStackup: s.ipcStackup,
+            revBName,
+            revBXml,
+            rasterSize: 512,
+          },
+          [],
+          undefined,
+          { id: reqId },
+        )
+        .then((res) => {
+          if (reqId !== diffReqIdRef.current) return;
+          const st = useViewerStore.getState();
+          st.setDiffRunning(false);
+          if (res.error) {
+            showToast(`Diff worker error: ${res.error}`);
+            return;
+          }
+          if (res.report) {
+            st.setDiffReport(res.report);
+            showToast(
+              `Diff complete in ${res.report.elapsedMs} ms (BOM +${res.report.summary.bomAdded}/−${res.report.summary.bomRemoved}/Δ${res.report.summary.bomModified})`,
+            );
+          }
+        })
+        .catch((err) => {
+          if (reqId !== diffReqIdRef.current || isAbortError(err)) return;
+          if (wasFreshWorker) {
+            runSyncFallback(err instanceof Error ? err.message : String(err));
+            return;
+          }
+          useViewerStore.getState().setDiffRunning(false);
+          showToast(`Diff worker failed: ${err instanceof Error ? err.message : String(err)}`);
+        });
     },
-    [clearDiffHighlights, showToast],
+    [clearDiffHighlights, getDiffClient, showToast],
   );
 
   const handleRunDiffSample = useCallback(

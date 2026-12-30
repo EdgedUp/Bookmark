@@ -83,3 +83,40 @@ export function createAsyncTaskRunner(): AsyncTaskRunner {
     },
   };
 }
+
+/**
+ * Yields control back to the browser event loop during main-thread fallback
+ * work, preferring `scheduler.yield()`, then `MessageChannel`, then `setTimeout`.
+ */
+export function yieldToMain(): Promise<void> {
+  const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  if (typeof sched?.yield === 'function') return sched.yield();
+  if (typeof MessageChannel === 'function') {
+    return new Promise((resolve) => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => resolve();
+      ch.port2.postMessage(undefined);
+    });
+  }
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * Returns an async yield function that yields roughly once per `budgetMs`
+ * (default 8 ms) so main-thread `file://` fallbacks stay responsive.
+ */
+export function createChunkYielder(budgetMs = 8): () => Promise<void> {
+  const now = () =>
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? performance.now()
+      : Date.now();
+  let lastYield = now();
+  return async () => {
+    const t = now();
+    if (t - lastYield >= budgetMs) {
+      await yieldToMain();
+      lastYield = now();
+    }
+  };
+}
+
