@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { BoardViewer } from '@boardui/react';
+import { recordRender } from './utils/renderPerf';
+import { LoadingProgressOverlay, ModelProgressOverlay, StoreShallowSlice, StoreSlice } from './components/AppStoreSlices';
 import {
   OPTIONAL_ROLES,
   type BoardAppearanceOptions,
@@ -326,6 +328,7 @@ const SplitCompareOverlay = lazy(() =>
 );
 
 export default function App() {
+  recordRender('App');
   const viewerRef = useRef<BoardViewerElement>(null);
   const viewportRef = useRef<HTMLElement>(null);
   const overlayHostRef = useRef<SharedOverlayHostApi | null>(null);
@@ -470,13 +473,45 @@ export default function App() {
     return new URLSearchParams(window.location.search).get('backend') === 'webgl';
   }, []);
 
-  // Everything except `hovered` (see hover-isolation components above);
-  // the Omit type makes any future `state.hovered` read in App a compile
-  // error, keeping hover commits from re-rendering the whole tree.
+  // Narrow App subscription: `hovered` remains excluded at compile time via Omit
+  // (only HoverIsolatedViews reads it). High-frequency & domain-specific slices
+  // (DRC progress/report, load/model progress, toast, diff, layers, selection)
+  // are pushed into StoreSlice / connected wrappers so they never re-render App.
   const state = useViewerStore(
     useShallow((s) => {
-      const { hovered, ...rest } = s;
+      const {
+        hovered,
+        drcRunning,
+        drcProgress,
+        drcReport,
+        drcActiveViolation,
+        progressText,
+        progressFraction,
+        modelStatus,
+        toastMessage,
+        diffRunning,
+        diffReport,
+        diffHighlight3d,
+        layers,
+        selection,
+        selectedComponentId,
+        ...rest
+      } = s;
       void hovered;
+      void drcRunning;
+      void drcProgress;
+      void drcReport;
+      void drcActiveViolation;
+      void progressText;
+      void progressFraction;
+      void modelStatus;
+      void toastMessage;
+      void diffRunning;
+      void diffReport;
+      void diffHighlight3d;
+      void layers;
+      void selection;
+      void selectedComponentId;
       return rest;
     }),
   );
@@ -989,27 +1024,27 @@ export default function App() {
     if (highlighted.length === 1) {
       return { input: { kind: 'net', netName: highlighted[0] }, label: highlighted[0] };
     }
-    const selectedRow = state.selectedComponentId
-      ? state.bomRows.find((row) => row.id === state.selectedComponentId)
-      : undefined;
-    const refDes = selectedRow?.refDes
-      || (typeof state.selection?.properties?.refDes === 'string'
-        ? state.selection.properties.refDes
-        : null);
-    if (refDes) return { input: { kind: 'refdes', refDes }, label: refDes };
     return null;
-  }, [routeOverlay, state.bomRows, state.highlightedNets, state.selectedComponentId, state.selection]);
+  }, [routeOverlay, state.highlightedNets]);
+  const resolveCrossProbeOutbound = useCallback((selId: string | null, sel: ElementInfo | null) => {
+    if (crossProbeOutbound) return crossProbeOutbound;
+    const selectedRow = selId ? state.bomRows.find((row) => row.id === selId) : undefined;
+    const refDes = selectedRow?.refDes
+      || (typeof sel?.properties?.refDes === 'string' ? sel.properties.refDes : null);
+    return refDes ? { input: { kind: 'refdes' as const, refDes }, label: refDes } : null;
+  }, [crossProbeOutbound, state.bomRows]);
 
   // Synchronous policy check + storage write + same-tab navigation in
   // the click handler; redaction refuses with a toast, no navigation.
   const handleOpenInEcadCrossProbe = useCallback(() => {
-    if (!crossProbeOutbound) return;
     const st = useViewerStore.getState();
+    const target = resolveCrossProbeOutbound(st.selectedComponentId, st.selection);
+    if (!target) return;
     const res = buildCrossProbeNavigation({
       baseHref: '../ecad-cross-probe/index.html',
       input: {
         source: 'pcb-3d',
-        ...crossProbeOutbound.input,
+        ...target.input,
         boardName: preferredCrossProbeBoardName(st),
       },
       redacted: st.redactionEnabled,
@@ -1020,7 +1055,7 @@ export default function App() {
     } else {
       showToast(res.toast);
     }
-  }, [crossProbeOutbound, showToast]);
+  }, [resolveCrossProbeOutbound, showToast]);
 
   // Resolve every package once from its name, IPC package/pin geometry,
   // placement, attributes, and placeholder bounds. KiCad alias matching and
@@ -1149,15 +1184,25 @@ export default function App() {
       xrayPrevVisibilityRef.current = null;
       return;
     }
-    if (xrayOptimizedRef.current) return;
-    const visible = state.layers.filter((l) => l.visible).length;
-    if (visible > 24) {
-      xrayOptimizedRef.current = true;
-      xrayPrevVisibilityRef.current = new Map(state.layers.map((l) => [l.id, l.visible]));
-      applyLayerPreset('no-planes');
-      showToast('X-Ray performance: hid GND/power planes (use Layers presets to change).');
-    }
-  }, [state.xray, state.layers, applyLayerPreset, showToast]);
+    const maybeOptimize = (layers: ReturnType<typeof useViewerStore.getState>['layers']) => {
+      if (xrayOptimizedRef.current) return;
+      const visible = layers.filter((l) => l.visible).length;
+      if (visible > 24) {
+        xrayOptimizedRef.current = true;
+        xrayPrevVisibilityRef.current = new Map(layers.map((l) => [l.id, l.visible]));
+        applyLayerPreset('no-planes');
+        showToast('X-Ray performance: hid GND/power planes (use Layers presets to change).');
+      }
+    };
+    maybeOptimize(useViewerStore.getState().layers);
+    let prevLayers = useViewerStore.getState().layers;
+    return useViewerStore.subscribe((next) => {
+      if (next.layers !== prevLayers) {
+        prevLayers = next.layers;
+        maybeOptimize(next.layers);
+      }
+    });
+  }, [state.xray, applyLayerPreset, showToast]);
 
   const resolveLiveBox = useCallback((id: string): GeometryBox | null => {
     const viewer = viewerRef.current;
@@ -2270,7 +2315,7 @@ export default function App() {
     bomRows: state.bomRows,
     nets: state.nets,
     pins: state.pins,
-    layers: state.layers,
+    layers: state.commandPaletteOpen ? useViewerStore.getState().layers : [],
     packageSpecById,
     polarityOverridesRef,
     clearAllHighlights: clearAllHighlightsAndPeek,
@@ -2341,28 +2386,22 @@ export default function App() {
     onSelectWorkspace: handleSelectWorkspace,
   });
 
-  const selectedSectionTarget = useMemo(() => {
-    if (!state.selection || !state.geometryIndex) return null;
-    const compId =
-      typeof state.selection.properties?.component === 'string'
-        ? state.selection.properties.component
-        : null;
-    const box =
-      state.geometryIndex.getBox(state.selection.id) ??
-      (compId ? state.geometryIndex.getBox(compId) : null);
+  const computeSelectedSectionTarget = useCallback((sel: ElementInfo | null) => {
+    if (!sel || !state.geometryIndex) return null;
+    const compId = typeof sel.properties?.component === 'string' ? sel.properties.component : null;
+    const box = state.geometryIndex.getBox(sel.id) ?? (compId ? state.geometryIndex.getBox(compId) : null);
     if (!box) return null;
     return {
-      label: state.selection.id,
+      label: sel.id,
       worldCenter: box.center as [number, number, number],
     };
-  }, [state.geometryIndex, state.selection]);
+  }, [state.geometryIndex]);
 
   // Note: Rework wire Start/End/Waypoint placement is intentionally restricted to the
   // right-click context menu (or explicit "Use Sel" / pin picker controls) so normal
   // left-clicking on the 3D board never accidentally overwrites wire anchors.
 
-  const activeDrcSectionTarget = useMemo(() => {
-    const v = state.drcActiveViolation;
+  const computeActiveDrcSectionTarget = useCallback((v: ReturnType<typeof useViewerStore.getState>['drcActiveViolation']) => {
     if (!v || v.xMm === undefined || v.yMm === undefined) return null;
     const bounds = viewerRef.current?.loaded ? viewerRef.current.getBoardBounds() : null;
     const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
@@ -2370,17 +2409,15 @@ export default function App() {
       label: `DRC ${v.rule} (${v.xMm.toFixed(1)}, ${v.yMm.toFixed(1)} mm)`,
       worldCenter: [v.xMm / 1000, yCenter, -v.yMm / 1000] as [number, number, number],
     };
-  }, [state.drcActiveViolation]);
+  }, []);
 
-  const selectedTracePower = (() => {
-    if (!state.selectedComponentId) return null;
-    const row = state.bomRows.find((r) => r.id === state.selectedComponentId);
+  const computeSelectedTracePower = useCallback((selId: string | null) => {
+    if (!selId) return null;
+    const row = state.bomRows.find((r) => r.id === selId);
     if (!row) return null;
-    const pins = state.pins.filter(
-      (pin) => pin.componentId === row.id || pin.refDes === row.refDes,
-    );
+    const pins = state.pins.filter((pin) => pin.componentId === row.id || pin.refDes === row.refDes);
     return pickTracePowerTarget(row.refDes, pins);
-  })();
+  }, [state.bomRows, state.pins]);
 
   return (
     <div
@@ -2494,6 +2531,8 @@ export default function App() {
               onError={handleViewerError}
               style={{ width: '100%', height: '100%' }}
             >
+              <StoreShallowSlice selector={(s) => ({ drcReport: s.drcReport, drcActiveViolation: s.drcActiveViolation })}>
+                {({ drcReport, drcActiveViolation }) => (
               <ViewportOverlays
                 annotations={state.annotations}
                 showAnnotationWidgets={state.showAnnotationWidgets}
@@ -2510,9 +2549,9 @@ export default function App() {
                 measureEndId={state.measureEndId}
                 activeMeasurement={state.activeMeasurement}
                 measureUnit={state.measureUnit}
-                drcViolations={state.drcReport?.violations ?? []}
-                showDrcPins={!drcPinsHidden && Boolean(state.drcReport && state.drcReport.violations.length > 0) && (state.activeTab === 'drc' || state.drcActiveViolation !== null)}
-                activeDrcViolationId={state.drcActiveViolation?.id ?? null}
+                drcViolations={drcReport?.violations ?? []}
+                showDrcPins={!drcPinsHidden && Boolean(drcReport && drcReport.violations.length > 0) && (state.activeTab === 'drc' || drcActiveViolation !== null)}
+                activeDrcViolationId={drcActiveViolation?.id ?? null}
                 onSelectDrcViolation={handleSelectDrcViolation}
                 planeCrossings={planeCrossings}
                 showCrossingPins={showCrossingPins && state.activeTab === 'signals'}
@@ -2541,6 +2580,8 @@ export default function App() {
                   state.setActiveTab('rework');
                 }}
               />
+                )}
+              </StoreShallowSlice>
             </BoardViewer>
           )}
 
@@ -3097,42 +3138,9 @@ export default function App() {
             </div>
           )}
 
-          {/* Progress overlay */}
-          {state.loading && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm">
-              <div className="w-72 rounded-lg border border-slate-700 bg-slate-900 p-4 text-xs shadow-2xl">
-                <div className="mb-2 flex items-center justify-between font-medium text-slate-100">
-                  <span>{state.progressText || 'Converting IPC-2581...'}</span>
-                  <span className="font-mono text-cyan-400">
-                    {Math.round(Math.min(1, Math.max(0, state.progressFraction)) * 100)}%
-                  </span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
-                  <div
-                    className="h-full bg-cyan-500 transition-all duration-150"
-                    style={{ width: `${Math.max(5, Math.min(100, state.progressFraction * 100))}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Model loading progress */}
-          {!state.loading && state.modelsShown && effectiveModelSources.length > 0 && state.modelStatus && !state.modelStatus.complete && state.modelStatus.total > 0 && (
-            <div className={`absolute left-1/2 z-20 w-80 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-900/95 p-3 text-xs shadow-2xl ${state.measureMode || state.pinMode ? 'top-12' : 'top-3'}`}>
-              <div className="mb-1.5 flex items-center justify-between text-slate-100">
-                <span>Loading component models…</span>
-                <span className="font-mono text-cyan-400">
-                  {state.modelStatus.done} / {state.modelStatus.total} ({Math.round((state.modelStatus.done / state.modelStatus.total) * 100)}%)
-                </span>
-              </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
-                <div className="h-full bg-cyan-500 transition-all duration-300"
-                  style={{ width: `${Math.max(2, Math.min(100, (state.modelStatus.done / state.modelStatus.total) * 100))}%` }} />
-              </div>
-              <div className="mt-1 text-[10px] text-slate-400">Board is usable while models stream in; bar disappears at 100%.</div>
-            </div>
-          )}
+          {/* Progress overlays isolated so ticks never re-render App */}
+          <LoadingProgressOverlay />
+          <ModelProgressOverlay hasSources={effectiveModelSources.length > 0} />
 
           {measureOverlay && (
             <svg className="pointer-events-none fixed inset-0 z-30 h-full w-full">
@@ -3198,23 +3206,24 @@ export default function App() {
           <MeasurePinBanner resolveLiveBox={resolveLiveBox} />
 
           {/* Live Hover / Selection Details Card */}
+          <StoreShallowSlice selector={(s) => ({ selectedComponentId: s.selectedComponentId, selection: s.selection })}>
+            {({ selectedComponentId, selection }) => {
+              const cp = resolveCrossProbeOutbound(selectedComponentId, selection);
+              const tp = computeSelectedTracePower(selectedComponentId);
+              return (
           <HoverSelectionCard
             hasBoard={hasBoard}
             onClose={() => selectAndFocus(null)}
             onFocus={focusElement}
             highlightNet={highlightNet}
             onCopyCoords={handleCopyCoords}
-            selectedRefDes={state.selectedComponentId
-              ? (state.bomRows.find((r) => r.id === state.selectedComponentId)?.refDes ?? null)
+            selectedRefDes={selectedComponentId
+              ? (state.bomRows.find((r) => r.id === selectedComponentId)?.refDes ?? null)
               : null}
-            selectedManuallyRemoved={Boolean(
-              state.selectedComponentId && depopRemovedIds.has(state.selectedComponentId),
-            )}
-            selectedInRework={Boolean(
-              state.selectedComponentId && reworkDnpIds.has(state.selectedComponentId),
-            )}
-            onToggleSelectedRemove={state.selectedComponentId ? () => {
-              const id = state.selectedComponentId!;
+            selectedManuallyRemoved={Boolean(selectedComponentId && depopRemovedIds.has(selectedComponentId))}
+            selectedInRework={Boolean(selectedComponentId && reworkDnpIds.has(selectedComponentId))}
+            onToggleSelectedRemove={selectedComponentId ? () => {
+              const id = selectedComponentId;
               const row = state.bomRows.find((r) => r.id === id);
               const wasRemoved = depopRemovedIds.has(id);
               depopControls.toggle(id);
@@ -3231,17 +3240,15 @@ export default function App() {
                 showToast(`${row?.refDes ?? id} virtually removed (what-if); bare pads remain visible.`);
               }
             } : undefined}
-            onPromoteSelectedToRework={state.selectedComponentId
-              ? () => promoteDepopToRework(state.selectedComponentId!)
+            onPromoteSelectedToRework={selectedComponentId
+              ? () => promoteDepopToRework(selectedComponentId)
               : undefined}
-            crossProbeLabel={crossProbeOutbound
-              ? (state.redactionEnabled ? '' : crossProbeOutbound.label)
-              : null}
-            onOpenCrossProbe={crossProbeOutbound ? handleOpenInEcadCrossProbe : undefined}
-            tracePowerLabel={selectedTracePower?.target ?? null}
-            onTracePower={selectedTracePower ? () => {
+            crossProbeLabel={cp ? (state.redactionEnabled ? '' : cp.label) : null}
+            onOpenCrossProbe={cp ? handleOpenInEcadCrossProbe : undefined}
+            tracePowerLabel={tp?.target ?? null}
+            onTracePower={tp ? () => {
               setConnectivityFocus({
-                netName: selectedTracePower.target,
+                netName: tp.target,
                 token: Date.now(),
                 mode: 'power',
               });
@@ -3256,6 +3263,9 @@ export default function App() {
               }
             }}
           />
+              );
+            }}
+          </StoreShallowSlice>
 
           {/* Live Split-Curtain Compare (Bare vs. Assembled) */}
           {splitCompareUrl && hasBoard && (
@@ -3395,6 +3405,13 @@ export default function App() {
                   </button>
                 </div>
               )}
+              <StoreShallowSlice selector={(s) => ({
+                hasSelection: Boolean(s.selection),
+                hasDrcVisual: Boolean(s.drcActiveViolation || (!drcPinsHidden && s.drcReport && s.activeTab === 'drc')),
+                diffHighlight3d: s.diffHighlight3d,
+                hasHiddenLayer: s.layers.some((l) => !(l.role && OPTIONAL_ROLES.has(l.role)) && !l.visible),
+              })}>
+                {({ hasSelection, hasDrcVisual, diffHighlight3d, hasHiddenLayer }) => (
               <ViewportDock
                 xray={state.xray}
                 bareBoard={bareBoard}
@@ -3405,17 +3422,17 @@ export default function App() {
                 activeVisualCount={
                   state.highlightedNets.length +
                   planePeekVisualCount(planePeek.activeKey) +
-                  (state.selection ? 1 : 0) +
-                  (state.drcActiveViolation || (!drcPinsHidden && state.drcReport && state.activeTab === 'drc') ? 1 : 0) +
+                  (hasSelection ? 1 : 0) +
+                  (hasDrcVisual ? 1 : 0) +
                   (activeCrossingKey ? 1 : 0) +
-                  (state.diffHighlight3d ? 1 : 0) +
+                  (diffHighlight3d ? 1 : 0) +
                   (state.xray ? 1 : 0) +
                   (bareBoard ? 1 : 0) +
                   (state.explodeFactor > 0.001 ? 1 : 0) +
                   (state.clippingPlane ? 1 : 0) +
                   (state.measureMode || state.measureStartId || state.measureEndId || measureOverlay ? 1 : 0) +
                   (state.pinMode ? 1 : 0) +
-                  (state.layers.some((l) => !(l.role && OPTIONAL_ROLES.has(l.role)) && !l.visible) ? 1 : 0)
+                  (hasHiddenLayer ? 1 : 0)
                 }
                 onClearVisuals={() => {
                   const s = useViewerStore.getState();
@@ -3531,6 +3548,8 @@ export default function App() {
                   if (next) state.setActiveTab('annotations');
                 }}
               />
+                )}
+              </StoreShallowSlice>
             </div>
           )}
 
@@ -3556,6 +3575,8 @@ export default function App() {
           {/* Section & Explode popover */}
           {state.sectionOpen && (
             <Suspense fallback={null}>
+              <StoreShallowSlice selector={(s) => ({ selection: s.selection, drcActiveViolation: s.drcActiveViolation })}>
+                {({ selection, drcActiveViolation }) => (
               <SectionPanel
                 open={state.sectionOpen}
                 explodeFactor={state.explodeFactor}
@@ -3565,8 +3586,8 @@ export default function App() {
                 boardBounds={
                   viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
                 }
-                selectedTarget={selectedSectionTarget}
-                activeDrcTarget={activeDrcSectionTarget}
+                selectedTarget={computeSelectedSectionTarget(selection)}
+                activeDrcTarget={computeActiveDrcSectionTarget(drcActiveViolation)}
                 onChangeExplode={handleChangeExplode}
                 onToggleExplodeAnimated={(on) => state.setExplodeAnimated(on)}
                 onChangeClipping={handleChangeClipping}
@@ -3577,6 +3598,8 @@ export default function App() {
                 }}
                 onClose={() => state.setSectionOpen(false)}
               />
+                )}
+              </StoreShallowSlice>
             </Suspense>
           )}
 
@@ -3713,6 +3736,8 @@ export default function App() {
 
           {copperIslandOverlay && (
             <Suspense fallback={null}>
+              <StoreSlice selector={(s) => s.layers}>
+                {(layers) => (
               <CopperIslandOverlay
                 key={`${state.session.id}:${copperIslandOverlay.netId}`}
                 visible={hasBoard}
@@ -3720,7 +3745,7 @@ export default function App() {
                 boardThicknessMm={state.boardThicknessMm}
                 conductorLayers={state.ipcGeometry?.conductorLayers ?? []}
                 layerSides={state.ipcGeometry?.layerSides ?? {}}
-                viewerLayers={state.layers}
+                viewerLayers={layers}
                 boardBounds={
                   viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
                 }
@@ -3731,11 +3756,15 @@ export default function App() {
                   return pose ? { position: pose.position, target: pose.target } : null;
                 }}
               />
+                )}
+              </StoreSlice>
             </Suspense>
           )}
 
           {(copperPathOverlay || routeOverlay) && (
             <Suspense fallback={null}>
+              <StoreSlice selector={(s) => s.layers}>
+                {(layers) => (
               <CopperPathOverlay
                 key={`${state.session.id}:${overlaySlot?.kind ?? ''}`}
                 visible={hasBoard}
@@ -3743,7 +3772,7 @@ export default function App() {
                 boardThicknessMm={state.boardThicknessMm}
                 conductorLayers={state.ipcGeometry?.conductorLayers ?? []}
                 layerSides={state.ipcGeometry?.layerSides ?? {}}
-                viewerLayers={state.layers}
+                viewerLayers={layers}
                 boardBounds={
                   viewerRef.current?.loaded ? (viewerRef.current.getBoardBounds() as WorldBounds | null) : null
                 }
@@ -3759,10 +3788,16 @@ export default function App() {
                 explodeActive={state.explodeFactor > 0.001}
                 onRegisterPickAttempt={registerOverlayPickAttempt}
               />
+                )}
+              </StoreSlice>
             </Suspense>
           )}
           </SharedOverlayHost>
 
+          <StoreShallowSlice selector={(s) => ({ drcActiveViolation: s.drcActiveViolation, selection: s.selection })}>
+            {({ drcActiveViolation, selection }) => {
+              const selTgt = computeSelectedSectionTarget(selection);
+              return (
           <BoardMiniMapHud
             visible={hasBoard}
             themeMode={themeMode}
@@ -3790,27 +3825,26 @@ export default function App() {
               );
             }}
             activeMarkerMm={
-              state.drcActiveViolation?.xMm !== undefined && state.drcActiveViolation?.yMm !== undefined
+              drcActiveViolation?.xMm !== undefined && drcActiveViolation?.yMm !== undefined
                 ? {
-                    xMm: state.drcActiveViolation.xMm,
-                    yMm: state.drcActiveViolation.yMm,
-                    label: state.drcActiveViolation.rule,
-                    color: state.drcActiveViolation.severity === 'error' ? '#f43f5e' : '#f59e0b',
+                    xMm: drcActiveViolation.xMm,
+                    yMm: drcActiveViolation.yMm,
+                    label: drcActiveViolation.rule,
+                    color: drcActiveViolation.severity === 'error' ? '#f43f5e' : '#f59e0b',
                   }
                 : null
             }
             selectedMarkerMm={
-              selectedSectionTarget
-                ? {
-                    xMm: selectedSectionTarget.worldCenter[0] * 1000,
-                    yMm: -selectedSectionTarget.worldCenter[2] * 1000,
-                    label: selectedSectionTarget.label,
-                  }
+              selTgt
+                ? { xMm: selTgt.worldCenter[0] * 1000, yMm: -selTgt.worldCenter[2] * 1000, label: selTgt.label }
                 : null
             }
             silkscreenLabelsVisible={state.silkscreenLabelsVisible}
             onToggleSilkscreenLabels={handleToggleSilkscreenLabels}
           />
+              );
+            }}
+          </StoreShallowSlice>
 
           {/* Drag-and-drop overlay */}
           {dragActive && (
@@ -3824,6 +3858,8 @@ export default function App() {
         </section>
 
         {/* Right 5-Workspace Activity Rail & Contextual Inspector Drawer */}
+        <StoreShallowSlice selector={(s) => ({ drcErrors: s.drcReport?.errorCount ?? 0, drcWarnings: s.drcReport?.warningCount ?? 0 })}>
+          {({ drcErrors, drcWarnings }) => (
         <WorkspaceInspector
           key={state.session.id}
           activeTab={state.activeTab}
@@ -3832,8 +3868,8 @@ export default function App() {
           onSelectTab={(tab) => state.setActiveTab(tab)}
           onToggleSidebar={(open) => state.setSidebarOpen(open ?? !state.sidebarOpen)}
           badges={{
-            drcErrors: state.drcReport?.errorCount ?? 0,
-            drcWarnings: state.drcReport?.warningCount ?? 0,
+            drcErrors,
+            drcWarnings,
             highlightedNets: state.highlightedNets.length,
             openPins: state.annotations.filter((a) => a.status === 'open').length,
             exploreRemovals: effectiveRemovedIds.size,
@@ -3852,6 +3888,8 @@ export default function App() {
           }}
         >
               {state.activeTab === 'bom' && (
+                <StoreSlice selector={(s) => s.selectedComponentId}>
+                  {(selectedComponentId) => (
                 <BomCrossProbePanel
                   boardName={state.boardName}
                   bomRows={userAccessories.effectiveBomRows}
@@ -3860,7 +3898,7 @@ export default function App() {
                   selectedComponentId={
                     userAccessories.selectedAccessoryId
                       ? `acc/${userAccessories.selectedAccessoryId}`
-                      : state.selectedComponentId
+                      : selectedComponentId
                   }
                   onSelectComponent={(id) => {
                     if (isUserAccessoryBomId(id)) {
@@ -3880,13 +3918,17 @@ export default function App() {
                   onToast={showToast}
                   depop={depopControls}
                 />
+                  )}
+                </StoreSlice>
               )}
 
               <Suspense fallback={<PanelFallback />}>
                 {state.activeTab === 'stackup' && (
+                  <StoreSlice selector={(s) => s.layers}>
+                    {(layers) => (
                   <StackupCrossSection
                     viewer={viewerRef.current}
-                    layers={state.layers}
+                    layers={layers}
                     ipcStackup={state.ipcStackup}
                     stackupSanitization={state.stackupSanitization}
                     autoRepairStackup={state.autoRepairStackup}
@@ -3896,6 +3938,8 @@ export default function App() {
                     onRestoreDefaults={() => applyLayerPreset('all-board')}
                     onToast={showToast}
                   />
+                    )}
+                  </StoreSlice>
                 )}
 
                 {state.activeTab === 'nets' && (
@@ -3910,12 +3954,16 @@ export default function App() {
                 )}
 
                 {state.activeTab === 'layers' && (
-                  <LayerVisibilityPanel
-                    layers={state.layers}
-                    onToggleLayer={toggleLayer}
-                    onIsolateLayer={isolateLayer}
-                    onApplyPreset={applyLayerPreset}
-                  />
+                  <StoreSlice selector={(s) => s.layers}>
+                    {(layers) => (
+                      <LayerVisibilityPanel
+                        layers={layers}
+                        onToggleLayer={toggleLayer}
+                        onIsolateLayer={isolateLayer}
+                        onApplyPreset={applyLayerPreset}
+                      />
+                    )}
+                  </StoreSlice>
                 )}
 
                 {state.activeTab === 'signals' && (
@@ -4010,10 +4058,12 @@ export default function App() {
                 )}
 
                 {state.activeTab === 'annotations' && (
+                  <StoreSlice selector={(s) => s.selection}>
+                    {(selection) => (
                   <AnnotationsPanel
                     boardName={state.boardName}
                     boardSha256={state.boardSha256}
-                    selection={state.selection}
+                    selection={selection}
                     annotations={state.annotations}
                     pinMode={state.pinMode}
                     showWidgets={state.showAnnotationWidgets}
@@ -4024,9 +4074,13 @@ export default function App() {
                     onFocusTarget={(id) => selectAndFocus(id, true)}
                     onToast={showToast}
                   />
+                    )}
+                  </StoreSlice>
                 )}
 
                 {state.activeTab === 'measure' && (
+                  <StoreSlice selector={(s) => s.selection?.id ?? null}>
+                    {(selectedId) => (
                   <MeasurePanelWithHover
                     boardName={state.boardName}
                     measureMode={state.measureMode}
@@ -4038,7 +4092,7 @@ export default function App() {
                     nets={state.nets}
                     startId={state.measureStartId}
                     endId={state.measureEndId}
-                    selectedId={state.selection?.id ?? null}
+                    selectedId={selectedId}
                     activeMeasurement={state.activeMeasurement}
                     savedMeasurements={state.savedMeasurements}
                     resolveBox={resolveLiveBox}
@@ -4067,9 +4121,13 @@ export default function App() {
                     onClearAll={() => state.clearSavedMeasurements()}
                     onToast={showToast}
                   />
+                    )}
+                  </StoreSlice>
                 )}
 
                 {state.activeTab === 'models' && (
+                  <StoreSlice selector={(s) => s.modelStatus}>
+                    {(modelStatus) => (
                   <RuntimeModelsPanel
                     modelsShown={state.modelsShown}
                     proceduralModelsEnabled={state.proceduralModelsEnabled}
@@ -4079,7 +4137,7 @@ export default function App() {
                     diagnostics={modelDiagnostics}
                     localModelCount={state.localModelCount}
                     localModelLabel={state.localModelLabel}
-                    modelStatus={state.modelStatus}
+                    modelStatus={modelStatus}
                     stepDetailPreset={stepDetailPreset}
                     onChangeStepDetailPreset={handleChangeStepDetailPreset}
                     onToggleModelsShown={(on) => state.setModelsShown(on)}
@@ -4301,17 +4359,26 @@ export default function App() {
                       </section>
                     )}
                   />
+                    )}
+                  </StoreSlice>
                 )}
 
                 {state.activeTab === 'drc' && (
+                  <StoreShallowSlice selector={(s) => ({
+                    drcRunning: s.drcRunning,
+                    drcProgress: s.drcProgress,
+                    drcReport: s.drcReport,
+                    drcActiveViolation: s.drcActiveViolation,
+                  })}>
+                    {({ drcRunning, drcProgress, drcReport, drcActiveViolation }) => (
                   <DrcPanel
                     boardName={state.boardName}
                     boardKey={state.boardSha256}
                     hasGeometry={Boolean(state.ipcGeometry)}
-                    running={state.drcRunning}
-                    progress={state.drcProgress}
-                    report={state.drcReport}
-                    activeViolationId={state.drcActiveViolation?.id ?? null}
+                    running={drcRunning}
+                    progress={drcProgress}
+                    report={drcReport}
+                    activeViolationId={drcActiveViolation?.id ?? null}
                     onRunChecks={(cfg) => {
                       setDrcPinsHidden(false);
                       handleRunDrc(cfg);
@@ -4401,15 +4468,23 @@ export default function App() {
                     }}
                     onToast={showToast}
                   />
+                    )}
+                  </StoreShallowSlice>
                 )}
 
                 {state.activeTab === 'diff' && (
+                  <StoreShallowSlice selector={(s) => ({
+                    diffRunning: s.diffRunning,
+                    diffReport: s.diffReport,
+                    diffHighlight3d: s.diffHighlight3d,
+                  })}>
+                    {({ diffRunning, diffReport, diffHighlight3d }) => (
                   <BoardDiffPanel
                     revAName={state.boardName}
                     hasRevA={Boolean(state.ipcGeometry)}
-                    running={state.diffRunning}
-                    report={state.diffReport}
-                    highlight3d={state.diffHighlight3d}
+                    running={diffRunning}
+                    report={diffReport}
+                    highlight3d={diffHighlight3d}
                     onRunDiffWithXml={handleRunDiff}
                     onRunDiffWithSample={(s) => void handleRunDiffSample(s)}
                     onSimulateRevB={handleSimulateRevB}
@@ -4441,6 +4516,8 @@ export default function App() {
                     }}
                     onToast={showToast}
                   />
+                    )}
+                  </StoreShallowSlice>
                 )}
 
                 {state.activeTab === 'conformance' && (
@@ -4466,6 +4543,8 @@ export default function App() {
                 )}
 
                 {state.activeTab === 'connectivity' && (
+                  <StoreSlice selector={(s) => s.selection?.id ?? null}>
+                    {(selectionId) => (
                   <ConnectivityPanel
                     boardName={state.boardName}
                     boardKey={state.boardSha256}
@@ -4476,7 +4555,7 @@ export default function App() {
                     ipcStackup={state.ipcStackup}
                     rawXml={state.rawOriginalXmlText}
                     highlightedNets={state.highlightedNets}
-                    selectionId={state.selection?.id ?? null}
+                    selectionId={selectionId}
                     focusNetName={connectivityFocus?.netName ?? null}
                     focusRequestToken={connectivityFocus?.token}
                     focusMode={connectivityFocus?.mode ?? 'net'}
@@ -4563,9 +4642,17 @@ export default function App() {
                     }}
                     onToast={showToast}
                   />
+                    )}
+                  </StoreSlice>
                 )}
 
                 {state.activeTab === 'review' && (
+                  <StoreShallowSlice selector={(s) => ({
+                    drcReport: s.drcReport,
+                    diffReport: s.diffReport,
+                    selection: s.selection,
+                  })}>
+                    {({ drcReport, diffReport, selection }) => (
                   <ReviewTabView
                     key={state.session.id}
                     boardName={state.boardName}
@@ -4576,10 +4663,10 @@ export default function App() {
                     ipcGeometry={state.ipcGeometry}
                     rawOriginalXmlText={state.rawOriginalXmlText}
                     stackupSanitization={state.stackupSanitization}
-                    drcReport={state.drcReport}
-                    diffReport={state.diffReport}
+                    drcReport={drcReport}
+                    diffReport={diffReport}
                     modelGroups={modelDiagnostics.groups}
-                    selection={state.selection ? { id: state.selection.id, label: String(state.selection.properties?.name ?? state.selection.properties?.refDes ?? state.selection.id), kind: state.selection.kind } : null}
+                    selection={selection ? { id: selection.id, label: String(selection.properties?.name ?? selection.properties?.refDes ?? selection.id), kind: selection.kind } : null}
                     pendingFindingDraft={pendingFindingDraft}
                     onConsumePendingDraft={() => setPendingFindingDraft(null)}
                     onFocusElement={focusElement}
@@ -4591,9 +4678,15 @@ export default function App() {
                     }}
                     onToast={showToast}
                   />
+                    )}
+                  </StoreShallowSlice>
                 )}
 
                 {state.activeTab === 'rework' && (
+                  <StoreSlice selector={(s) => s.selection}>
+                    {(selection) => {
+                      const selTgt = computeSelectedSectionTarget(selection);
+                      return (
                   <ReworkPanel
                     key={state.session.id}
                     boardName={state.boardName}
@@ -4757,13 +4850,10 @@ export default function App() {
                       }
                       return results;
                     }}
-                    selectedTargetId={state.selection?.id ?? null}
+                    selectedTargetId={selection?.id ?? null}
                     selectedTargetPtMm={
-                      selectedSectionTarget
-                        ? {
-                            xMm: Number((selectedSectionTarget.worldCenter[0] * 1000).toFixed(2)),
-                            yMm: Number((-selectedSectionTarget.worldCenter[2] * 1000).toFixed(2)),
-                          }
+                      selTgt
+                        ? { xMm: Number((selTgt.worldCenter[0] * 1000).toFixed(2)), yMm: Number((-selTgt.worldCenter[2] * 1000).toFixed(2)) }
                         : null
                     }
                     pickingTarget={reworkPickTarget}
@@ -4789,9 +4879,14 @@ export default function App() {
                     }}
                     onToast={showToast}
                   />
+                      );
+                    }}
+                  </StoreSlice>
                 )}
 
                 {state.activeTab === 'present' && (
+                  <StoreShallowSlice selector={(s) => ({ layers: s.layers, drcReport: s.drcReport })}>
+                    {({ layers, drcReport }) => (
                   <PresentationTabView
                     key={state.session.id}
                     boardName={state.boardName}
@@ -4802,23 +4897,27 @@ export default function App() {
                     bomRows={state.bomRows}
                     nets={state.nets}
                     pins={state.pins}
-                    layers={state.layers}
+                    layers={layers}
                     geometryIndex={state.geometryIndex}
                     ipcGeometry={state.ipcGeometry}
                     ipcStackup={state.ipcStackup}
                     stackupSanitization={state.stackupSanitization}
                     packageSpecById={packageSpecById}
                     modelDiagnostics={modelDiagnostics}
-                    drcReport={state.drcReport}
+                    drcReport={drcReport}
                     rawOriginalXmlText={state.rawOriginalXmlText}
                     rawXmlText={state.rawXmlText}
                     reworkMods={reworkMods}
                     getViewer={() => viewerRef.current}
                     onToast={showToast}
                   />
+                    )}
+                  </StoreShallowSlice>
                 )}
 
                 {state.activeTab === 'stats' && (
+                  <StoreSlice selector={(s) => s.layers.length}>
+                    {(layerCount) => (
                   <BoardStatsPanel
                     viewer={viewerRef.current}
                     boardName={state.boardName}
@@ -4829,7 +4928,7 @@ export default function App() {
                     componentCount={state.bomRows.length}
                     netCount={state.nets.length}
                     pinCount={state.pins.length}
-                    layerCount={state.layers.length}
+                    layerCount={layerCount}
                     drillHoleCount={state.ipcGeometry?.holes.length ?? 0}
                     drillPadsRewritten={drillPadsRewritten}
                     drillNonPlated={drillNonPlated}
@@ -4844,11 +4943,17 @@ export default function App() {
                     rawXmlText={state.rawXmlText}
                     onToast={showToast}
                   />
+                    )}
+                  </StoreSlice>
                 )}
               </Suspense>
         </WorkspaceInspector>
+          )}
+        </StoreShallowSlice>
       </main>
 
+      <StoreSlice selector={(s) => s.toastMessage}>
+        {(toastMessage) => (
       <AppGlobalOverlays
         warningsPanelOpen={state.warningsPanelOpen}
         onCloseWarningsPanel={() => state.setWarningsPanelOpen(false)}
@@ -4862,11 +4967,13 @@ export default function App() {
         onCloseAbout={() => state.setAboutOpen(false)}
         vaultExportConfirm={vaultExportConfirm}
         onClearVaultExportConfirm={() => setVaultExportConfirm(null)}
-        toastMessage={state.toastMessage}
+        toastMessage={toastMessage}
         toasts={toasts}
         onDismissToast={dismissToastById}
         onToast={showToast}
       />
+        )}
+      </StoreSlice>
     </div>
   );
 }

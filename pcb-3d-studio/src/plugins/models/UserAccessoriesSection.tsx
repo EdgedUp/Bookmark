@@ -5,6 +5,7 @@
  * BOM reflection, and exporting/importing portable bundles.
  * Uses semantic .pcb-* design tokens for dark/light WCAG AA parity.
  */
+import { recordRender } from '../../utils/renderPerf';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
@@ -193,6 +194,7 @@ export function UserAccessoriesSection({
   onImportAccessoriesPack,
   onToast,
 }: UserAccessoriesSectionProps) {
+  recordRender('UserAccessoriesSection');
   const uploadRef = useRef<HTMLInputElement>(null);
   const importPackRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);

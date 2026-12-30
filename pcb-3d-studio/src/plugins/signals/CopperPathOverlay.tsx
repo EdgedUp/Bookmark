@@ -1,3 +1,4 @@
+import { recordRender } from '../../utils/renderPerf';
 import { useEffect, useRef } from 'react';
 import {
   BoxGeometry,
@@ -469,6 +470,7 @@ export function CopperPathOverlay({
   explodeActive = false,
   onRegisterPickAttempt,
 }: CopperPathOverlayProps) {
+  recordRender('CopperPathOverlay');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<Group | null>(null);
   const meshRef = useRef<Mesh | null>(null);

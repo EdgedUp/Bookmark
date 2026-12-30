@@ -1,3 +1,4 @@
+import { recordRender } from '../../utils/renderPerf';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Crosshair, Download, Highlighter, Loader2, Network, Plus, Trash2, X, Zap,
@@ -199,6 +200,7 @@ function loadPersisted(boardKey: string): Persisted {
 }
 
 export function ConnectivityPanel(props: ConnectivityPanelProps) {
+  recordRender('ConnectivityPanel');
   const {
     boardName, boardKey, nets, pins, bomRows, ipcGeometry, ipcStackup = null, rawXml,
     highlightedNets = [], selectionId, onHighlightNet, onRemoveHighlight,

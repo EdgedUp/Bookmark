@@ -399,14 +399,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4873 lines)
-- L328:App
+### pcb-3d-studio/src/App.tsx (4980 lines)
+- L330:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
 - L62:AppearancePanel
 ### pcb-3d-studio/src/components/AppGlobalOverlays.tsx (236 lines)
 - L51:AppGlobalOverlays
+### pcb-3d-studio/src/components/AppStoreSlices.tsx (114 lines)
+- L14:StoreSlice, L25:StoreShallowSlice, L40:LoadingProgressOverlay, L71:ModelProgressOverlay
 ### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (432 lines)
 - L24:selectTopFootprints, L129:BoardMiniMapHud
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
@@ -559,7 +561,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L57:useVirtualDepop
 ### pcb-3d-studio/src/hooks/whatIfCommandEntries.ts (153 lines)
 - L35:buildWhatIfCommandEntries
-### pcb-3d-studio/src/main.tsx (16 lines)
+### pcb-3d-studio/src/main.tsx (19 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
 - L41:annotationStorageKey, L45:loadAnnotationsFromStorage, L55:saveAnnotationsToStorage, L60:validateAnnotationsList, L112:serializeAnnotationBundle, L127:parseAnnotationBundleJson
@@ -608,8 +610,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L473:pointToSegEntryDistSq, L486:rectToSegEntryDist
 - L548:RADIUS_TIER_CAPS_MM, L549:radiusTier, L556:pointExcludedByHole, L589:pointInOrNearPolygon, L669:segIntersectT, L686:polygonsOverlapOutsideCutouts, L750:resolveLayerIndexForCompat
 - L807:layersCompatible, L833:walkSegmentGridCells
-### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1950 lines)
-- L201:ConnectivityPanel
+### pcb-3d-studio/src/plugins/connectivity/ConnectivityPanel.tsx (1952 lines)
+- L202:ConnectivityPanel
 ### pcb-3d-studio/src/plugins/connectivity/connectivityPaths.ts (628 lines)
 - L82:resolveEndpoint, L101:POWER_SHORTCUT_PENALTY, L102:GROUND_SHORTCUT_PENALTY, L103:CAPACITOR_HOP_PENALTY, L109:MULTI_PIN_IC_HOP_PENALTY, L112:MULTI_PIN_IC_REGULATOR_MAX_PINS, L118:VIRTUAL_JUMPER_HOP_PENALTY
 - L139:hasRegulatorKeyword, L154:isMultiPinIcHop, L166:multiPinIcHopPenalty, L311:toNode, L316:findPath, L544:findAlternatePaths, L565:formatPathReport
@@ -686,8 +688,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L43:createDrcWorkerHandler
 ### pcb-3d-studio/src/plugins/drc/drcEngine.ts (332 lines)
 - L53:ALL_DRC_RULES, L67:DRC_PRESETS, L109:selectActiveDrcRules, L261:runDrcChecks, L282:runDrcChecksAsync, L298:serializeDrcReportCsv
-### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (781 lines)
-- L52:DrcPanel
+### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (783 lines)
+- L53:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/drcWaivers.ts (53 lines)
 - L17:drcViolationKey, L28:loadDrcWaivers, L49:saveDrcWaivers
 ### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (102 lines)
@@ -812,8 +814,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (732 lines)
 - L119:StaleAccessoryProtoError, L136:loadSharedAccessoryProto, L176:loadSharedAccessoryProtoWithRetry, L212:resolveAccessoryMaterialOverride, L227:accessoryMaterialState, L305:localBoundsMmFromGroup, L320:shouldShowAccessoryInstance
 - L332:UserAccessoriesOverlay
-### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1033 lines)
-- L120:buildAccessoriesFromModels, L161:UserAccessoriesSection
+### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1035 lines)
+- L121:buildAccessoriesFromModels, L162:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
@@ -841,8 +843,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1409:deckTablesCsv, L1429:presentationFileName
 ### pcb-3d-studio/src/plugins/presentation/index.ts (36 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1064 lines)
-- L423:PresentationPanel
+### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1066 lines)
+- L424:PresentationPanel
 ### pcb-3d-studio/src/plugins/presentation/PresentationTabView.tsx (179 lines)
 - L42:PresentationTabView
 ### pcb-3d-studio/src/plugins/presentation/types.ts (131 lines)
@@ -864,8 +866,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:buildAutoFindings, L144:buildEcoChanges
 ### pcb-3d-studio/src/plugins/review/reviewMergeRedact.ts (240 lines)
 - L70:mergeReviewSessions, L186:redactSession
-### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1467 lines)
-- L121:ReviewPanel
+### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1469 lines)
+- L122:ReviewPanel
 ### pcb-3d-studio/src/plugins/review/ReviewPanelHelpers.tsx (79 lines)
 - L9:severityCls, L18:statusCls, L31:Badge, L39:Bar, L49:downloadText, L53:loadOrCreateReviewSession
 ### pcb-3d-studio/src/plugins/review/reviewReports.ts (385 lines)
@@ -874,8 +876,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L33:ReviewTabView
 ### pcb-3d-studio/src/plugins/review/reviewTemplates.ts (142 lines)
 - L24:CHECKLIST_TEMPLATES, L141:CHECKLIST_TEMPLATE_LIST
-### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (922 lines)
-- L609:Rework3DOverlay
+### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (924 lines)
+- L610:Rework3DOverlay
 ### pcb-3d-studio/src/plugins/rework/reworkBondPoints.ts (363 lines)
 - L33:polylineLengthMm, L42:projectPointToPolyline, L96:pointAtArcLength, L126:bondPointAtArcLength, L137:bondPointFromProjection, L152:reprojectBondPoints, L168:bondPointTMm
 - L180:seedBondPointsFromAuto, L189:DUPLICATE_STAKE_MIN_GAP_MM, L192:duplicateStakeHint, L212:addBondPointSeededWithVerdict, L237:addBondPointSeeded, L251:autoStakePoints, L298:sideAtArcLength
@@ -899,14 +901,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L113:isEligibleJumperMod, L216:resolveVirtualJumpers, L407:emptyReworkJumperSync, L412:reworkJumperSyncForBoard, L419:isReworkJumperSyncOn
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1872 lines)
-- L134:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1874 lines)
+- L135:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
 - L6:ReworkReferenceTab
-### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (1558 lines)
-- L130:ReworkRoutePreview
+### pcb-3d-studio/src/plugins/rework/ReworkRoutePreview.tsx (1560 lines)
+- L131:ReworkRoutePreview
 ### pcb-3d-studio/src/plugins/rework/reworkRouterCamera.ts (322 lines)
 - L24:ROUTER_MIN_ZOOM, L25:ROUTER_MAX_ZOOM, L27:ROUTER_DRAG_THRESHOLD_PX, L29:clampRouterZoom, L34:cameraBounds, L46:mmToSvg, L53:svgToMm
 - L67:clientToSvgPoint, L84:clientToMmPoint, L100:zoomCameraAt, L114:panCameraBySvgDelta, L127:pinchCamera, L143:fitCameraToPoints, L169:isBeyondDragThreshold
@@ -937,13 +939,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1712 lines)
 - L205:normalizePinRef, L346:buildCopperPathGraph, L1491:queryPinToPin, L1703:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (2096 lines)
-- L74:COPPER_PATH_OVERLAY_HOP_CAP, L80:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L123:COPPER_PATH_PICK_FALLBACK_CSS_PX, L140:ROUTE_OVERLAY_WARNING_COLOR, L142:ROUTE_OVERLAY_FALLBACK_COLOR, L145:ROUTE_OVERLAY_OPEN_RAIL_COLOR, L148:ROUTE_OVERLAY_JUMPER_COLOR
-- L151:DIFF_OVERLAY_SEVERED_COLOR, L152:DIFF_OVERLAY_REROUTED_COLOR, L153:DIFF_OVERLAY_BRIDGED_COLOR, L154:DIFF_OVERLAY_BRIDGED_JUMPER_COLOR, L155:DIFF_OVERLAY_LIFTED_COLOR, L159:ITINERARY_OVERLAY_PASS_COLOR, L160:ITINERARY_OVERLAY_FAIL_COLOR
-- L161:ITINERARY_OVERLAY_UNKNOWN_COLOR, L166:POUR_VISUAL_MAX_HALF_WIDTH_MM, L167:POUR_VISUAL_MIN_HALF_WIDTH_MM, L168:TRACE_VISUAL_MAX_HALF_WIDTH_MM, L169:POUR_DASH_MAX_MM, L170:POUR_DASH_GAP_MAX_MM, L171:CHEVRON_MAX_SIZE_MM
-- L186:visualHalfWidthMm, L202:pourDashPatternMm, L211:chevronSizeMm, L218:ghostedRouteColor, L226:EMPTY_LEGS, L228:EMPTY_ROUTE_LEGS, L237:copperPathOverlayGeometryLegs
-- L249:buildRouteOverlayPlaceholderData, L271:buildRouteOverlayData, L299:buildCopperPathOverlayData, L346:copperPathLayerColor, L399:COPPER_PATH_OVERLAY_ID, L403:isCopperPathPickDisabled, L418:resolveStableViewerHost
-- L439:detachCopperPathOverlayMesh, L457:CopperPathOverlay, L702:disposeCopperPathOverlayMesh, L759:copperPathOverlayColorRanges, L766:copperPathOverlayPickSegments
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (2098 lines)
+- L75:COPPER_PATH_OVERLAY_HOP_CAP, L81:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L124:COPPER_PATH_PICK_FALLBACK_CSS_PX, L141:ROUTE_OVERLAY_WARNING_COLOR, L143:ROUTE_OVERLAY_FALLBACK_COLOR, L146:ROUTE_OVERLAY_OPEN_RAIL_COLOR, L149:ROUTE_OVERLAY_JUMPER_COLOR
+- L152:DIFF_OVERLAY_SEVERED_COLOR, L153:DIFF_OVERLAY_REROUTED_COLOR, L154:DIFF_OVERLAY_BRIDGED_COLOR, L155:DIFF_OVERLAY_BRIDGED_JUMPER_COLOR, L156:DIFF_OVERLAY_LIFTED_COLOR, L160:ITINERARY_OVERLAY_PASS_COLOR, L161:ITINERARY_OVERLAY_FAIL_COLOR
+- L162:ITINERARY_OVERLAY_UNKNOWN_COLOR, L167:POUR_VISUAL_MAX_HALF_WIDTH_MM, L168:POUR_VISUAL_MIN_HALF_WIDTH_MM, L169:TRACE_VISUAL_MAX_HALF_WIDTH_MM, L170:POUR_DASH_MAX_MM, L171:POUR_DASH_GAP_MAX_MM, L172:CHEVRON_MAX_SIZE_MM
+- L187:visualHalfWidthMm, L203:pourDashPatternMm, L212:chevronSizeMm, L219:ghostedRouteColor, L227:EMPTY_LEGS, L229:EMPTY_ROUTE_LEGS, L238:copperPathOverlayGeometryLegs
+- L250:buildRouteOverlayPlaceholderData, L272:buildRouteOverlayData, L300:buildCopperPathOverlayData, L347:copperPathLayerColor, L400:COPPER_PATH_OVERLAY_ID, L404:isCopperPathPickDisabled, L419:resolveStableViewerHost
+- L440:detachCopperPathOverlayMesh, L458:CopperPathOverlay, L704:disposeCopperPathOverlayMesh, L761:copperPathOverlayColorRanges, L768:copperPathOverlayPickSegments
 ### pcb-3d-studio/src/plugins/signals/planeFill.ts (120 lines)
 - L19:PLANE_HOP_LEGEND_LABEL, L23:PLANE_HOP_MIN_AREA_MM2, L26:PLANE_HOP_MIN_BBOX_DIM_MM, L56:ringAreaMm2, L64:ringBbox, L76:isPlaneSizedPour, L87:isPlaneHop
 - L96:planeHopKey, L105:distinctPlaneHops
@@ -966,8 +968,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/signals/signalExport.ts (462 lines)
 - L31:pinRefLabel, L35:pathViaCount, L40:pathLayers, L50:confidenceLabel, L58:electricalLabel, L84:serializeSignalReportCsvExtended, L312:serializeSignalReportJson
 - L378:serializePinPathSummary, L433:serializeDiffPairSummary
-### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1835 lines)
-- L317:SignalPathPanel
+### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1837 lines)
+- L318:SignalPathPanel
 ### pcb-3d-studio/src/plugins/signals/signals.worker.ts (35 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/signals/signalsWorkerClient.ts (207 lines)
@@ -980,6 +982,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:buildStackupModel
 ### pcb-3d-studio/src/state/hoverCoalesce.ts (142 lines)
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
+### pcb-3d-studio/src/state/storeSlices.ts (126 lines)
+- L12:useAppStoreSelector, L16:useAppStoreShallow, L20:useSelectionState, L27:useHasSelection, L31:useLayerState, L35:useHasHiddenRequiredLayer, L41:useDrcState
+- L50:useDiffState, L58:useLoadProgressState, L66:useModelStatusState, L70:useToastMessage, L74:useAppearanceSlice, L83:useExplodeActive, L87:useHasClippingPlane
+- L91:useMeasureState, L103:useAnnotationState, L111:useAssemblyState, L120:useRedactionState
 ### pcb-3d-studio/src/state/viewerStore.ts (845 lines)
 - L39:asBoardKey, L46:computeSha256Hex, L325:DEFAULT_APPEARANCE, L336:drawerOpenOnLoad, L403:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
@@ -1020,6 +1026,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
 - L30:createManagedWorker
+### pcb-3d-studio/src/utils/renderPerf.ts (112 lines)
+- L31:isRenderPerfEnabled, L44:recordRender, L49:recordCommit, L57:resetRenderPerf, L61:getRenderPerfCounts, L67:getRenderPerfSummary, L74:setRenderPerfEnabledForTest
+- L108:PerfProfiler
 ### pcb-3d-studio/src/utils/safeStorage.ts (36 lines)
 - L13:safeStorageSet
 ### pcb-3d-studio/src/utils/themeSync.ts (75 lines)
@@ -1357,6 +1366,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L8: annotationSchema
 - L9: round-trips a valid annotation bundle JSON
 - L35: rejects malformed payloads and skips invalid entries
+### pcb-3d-studio/src/__tests__/appRenderIsolation.test.ts (263 lines, 5 cases)
+- L99: App store subscription isolation (Prompt 3)
+- L100: excludes hovered from AppSafeState at compile time
+- L108: keeps all 15 high-frequency/isolated fields excluded from App.tsx root useSha…
+- L122: reduces App re-renders by >= 60% (ceiling 0) across isolated store scenarios
+- L241: tracks renders and commit durations cleanly in renderPerf when enabled
 ### pcb-3d-studio/src/__tests__/arcSegment.test.ts (110 lines, 7 cases)
 - L25: core/geometry/arcSegment
 - L26: passes non-arc segments through unchanged

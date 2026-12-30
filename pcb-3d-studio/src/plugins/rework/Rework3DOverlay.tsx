@@ -1,3 +1,4 @@
+import { recordRender } from '../../utils/renderPerf';
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
   BoxGeometry,
@@ -618,6 +619,7 @@ export function Rework3DOverlay({
   renderNowRef,
   getCameraPose,
 }: Rework3DOverlayProps) {
+  recordRender('Rework3DOverlay');
   const sharedHost = useSharedOverlayHost();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const labelLayerRef = useRef<HTMLDivElement | null>(null);

@@ -1,3 +1,4 @@
+import { recordRender } from '../../utils/renderPerf';
 import { useEffect, useMemo, useState } from 'react';
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
 import {
@@ -74,6 +75,7 @@ export function DrcPanel({
   onToggleDrcPins,
   onToast,
 }: DrcPanelProps) {
+  recordRender('DrcPanel');
   const effectiveBoardKey = boardKey ?? '';
   const [preset, setPreset] = useState<DrcPresetId>('standard');
   const [config, setConfig] = useState<DrcRuleConfig>({ ...DRC_PRESETS.standard.config });

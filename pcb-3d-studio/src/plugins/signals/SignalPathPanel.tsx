@@ -1,3 +1,4 @@
+import { recordRender } from '../../utils/renderPerf';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, AlertTriangle, ArrowLeftRight, ChevronDown, ChevronRight,
@@ -337,6 +338,7 @@ export function SignalPathPanel({
   onSelectElement,
   planePeek = null,
 }: SignalPathPanelProps) {
+  recordRender('SignalPathPanel');
   const [defaultCopperOz, setDefaultCopperOz] = useState(1);
   const [defaultEr, setDefaultEr] = useState(4.2);
   const [temperatureC, setTemperatureC] = useState(25);

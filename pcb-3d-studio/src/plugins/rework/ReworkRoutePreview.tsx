@@ -1,3 +1,4 @@
+import { recordRender } from '../../utils/renderPerf';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
@@ -150,6 +151,7 @@ export function ReworkRoutePreview({
   canUndo = false,
   canRedo = false,
 }: ReworkRoutePreviewProps) {
+  recordRender('ReworkRoutePreview');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);

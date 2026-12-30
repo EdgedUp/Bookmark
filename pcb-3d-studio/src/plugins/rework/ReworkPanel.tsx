@@ -1,3 +1,4 @@
+import { recordRender } from '../../utils/renderPerf';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight, BookOpen, Cable, ClipboardCheck,
@@ -166,6 +167,7 @@ export function ReworkPanel({
   onPushToReview,
   onToast,
 }: ReworkPanelProps) {
+  recordRender('ReworkPanel');
   const [subTab, setSubTab] = useState<SubTab>(() => {
     const initial = sanitizeSubTab('rework', initialSubTab);
     return initial === 'reference' || initial === 'export' ? initial : 'editor';

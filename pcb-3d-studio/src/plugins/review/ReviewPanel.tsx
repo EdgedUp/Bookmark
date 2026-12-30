@@ -1,3 +1,4 @@
+import { recordRender } from '../../utils/renderPerf';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileText, GitBranch,
@@ -119,6 +120,7 @@ import {
 } from './ReviewPanelHelpers';
 
 export function ReviewPanel(props: ReviewPanelProps) {
+  recordRender('ReviewPanel');
   const {
     boardName, boardKey, selection, autoFindings, ecoChanges, ecoBaselineLabel,
     pendingFindingDraft, onConsumePendingDraft, onFocusElement,

@@ -4,12 +4,15 @@ import App from './App';
 import './index.css';
 import { applyPcbTheme } from './utils/themeSync';
 import { installWebGpuDeviceTracker } from './utils/gpuRecovery';
+import { PerfProfiler } from './utils/renderPerf';
 
 installWebGpuDeviceTracker();
 applyPcbTheme();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <PerfProfiler id="App">
+      <App />
+    </PerfProfiler>
   </StrictMode>,
 );

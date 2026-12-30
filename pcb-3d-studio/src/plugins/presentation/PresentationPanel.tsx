@@ -9,6 +9,7 @@
  * the five standard 3D views from the live viewer (see capture.ts); the
  * camera/explode/layers are restored by the capture helper.
  */
+import { recordRender } from '../../utils/renderPerf';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
 import {
@@ -421,6 +422,7 @@ function SlideView({ slide, deck, index }: { slide: Slide; deck: Deck; index: nu
 /* ------------------------------------------------------------------ */
 
 export function PresentationPanel({ boardName, boardKey, input, getViewer, onToast }: PresentationPanelProps) {
+  recordRender('PresentationPanel');
   // Options are keyed by board so a board switch can never persist the
   // previous board's options under the new board's key.
   const [persisted, setPersisted] = useState<{ key: string } & PersistedOptions>(() => ({
