@@ -42,5 +42,30 @@ describe('SpatialIndex', () => {
     expect(empty.size).toBe(0);
     expect(empty.search({ minX: 0, minY: 0, maxX: 10, maxY: 10 })).toEqual([]);
     expect(empty.kNearest(0, 0, 5)).toEqual([]);
+    const visited: string[] = [];
+    empty.forEachInBox(0, 0, 10, 10, (e) => visited.push(e.item));
+    expect(visited).toEqual([]);
+  });
+
+  it('forEachInBox matches search() exactly in items and traversal order', () => {
+    const entries: SpatialEntry<number>[] = [];
+    for (let i = 0; i < 400; i++) {
+      const x = (i * 17) % 100;
+      const y = (i * 31) % 100;
+      entries.push({ minX: x, minY: y, maxX: x + 3, maxY: y + 2, item: i });
+    }
+    const idx = SpatialIndex.bulkLoad(entries);
+    const boxes = [
+      { minX: 0, minY: 0, maxX: 25, maxY: 25 },
+      { minX: 20, minY: 20, maxX: 20, maxY: 20 }, // point / boundary-touching
+      { minX: 99, minY: 99, maxX: 105, maxY: 105 },
+      { minX: 200, minY: 200, maxX: 210, maxY: 210 }, // miss
+    ];
+    for (const box of boxes) {
+      const expected = idx.search(box).map((e) => e.item);
+      const actual: number[] = [];
+      idx.forEachInBox(box.minX, box.minY, box.maxX, box.maxY, (e) => actual.push(e.item));
+      expect(actual).toEqual(expected);
+    }
   });
 });

@@ -11,7 +11,8 @@ import {
 export interface DrcWorkerRunRequest {
   type?: 'run';
   id: number;
-  geometry: IpcBoardGeometry;
+  boardKey?: number;
+  geometry?: IpcBoardGeometry;
   bomRows: BomRow[];
   nets: NetSummary[];
   pins: PinSummary[];
@@ -39,10 +40,16 @@ export interface DrcWorkerResponse {
  * already-finished id is ignored instead of leaking into a permanent set,
  * and both sets are cleaned when a run settles. The host also terminates
  * the worker on cancel, so this is the cooperative path between rules.
+ *
+ * Also retains the single most recent keyed `geometry` so repeat DRC runs
+ * on the same board reuse the worker's WeakMap spatial index cache without
+ * re-cloning the full geometry across the worker boundary.
  */
 export function createDrcWorkerHandler(postMessage: (msg: DrcWorkerResponse) => void) {
   const activeIds = new Set<number>();
   const cancelledIds = new Set<number>();
+  let cachedBoardKey: number | null = null;
+  let cachedGeometry: IpcBoardGeometry | null = null;
 
   const handle = (data: DrcWorkerRequest): void => {
     if (data.type === 'cancel') {
@@ -50,7 +57,28 @@ export function createDrcWorkerHandler(postMessage: (msg: DrcWorkerResponse) => 
       return;
     }
 
-    const { id, geometry, bomRows, nets, pins, config } = data;
+    const { id, boardKey, bomRows, nets, pins, config } = data;
+    let geometry: IpcBoardGeometry | null = data.geometry ?? null;
+    if (geometry) {
+      if (boardKey !== undefined) {
+        cachedBoardKey = boardKey;
+        cachedGeometry = geometry;
+      } else {
+        cachedBoardKey = null;
+        cachedGeometry = null;
+      }
+    } else if (boardKey !== undefined && boardKey === cachedBoardKey) {
+      geometry = cachedGeometry;
+    }
+    if (!geometry) {
+      postMessage({
+        id,
+        type: 'error',
+        error: 'DRC worker missing board geometry for cached boardKey',
+      });
+      return;
+    }
+
     activeIds.add(id);
     cancelledIds.delete(id);
 

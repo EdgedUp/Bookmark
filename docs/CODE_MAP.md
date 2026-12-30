@@ -513,11 +513,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/samples.ts (64 lines)
 - L15:BUNDLED_SAMPLES
-### pcb-3d-studio/src/core/spatialIndex.ts (173 lines)
-- L25:boxToPointDistXy, L31:boxToBoxDistXy, L37:boxToBoxDist3d, L63:SpatialIndex
+### pcb-3d-studio/src/core/spatialIndex.ts (201 lines)
+- L17:boxToPointDistXy, L23:boxToBoxDistXy, L29:boxToBoxDist3d, L88:SpatialIndex
 ### pcb-3d-studio/src/hooks/accessoryCommandEntries.ts (79 lines)
 - L27:buildAccessoryCommandEntries
-### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (441 lines)
+### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (455 lines)
 - L30:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (87 lines)
 - L8:useBareBoardView
@@ -684,10 +684,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/procrustes.ts (150 lines)
 - L25:computeProcrustes2D, L91:computeProcrustesRobust2D, L130:detectNetRenames
-### pcb-3d-studio/src/plugins/drc/drc.worker.ts (106 lines)
-- L43:createDrcWorkerHandler
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (332 lines)
-- L53:ALL_DRC_RULES, L67:DRC_PRESETS, L109:selectActiveDrcRules, L261:runDrcChecks, L282:runDrcChecksAsync, L298:serializeDrcReportCsv
+### pcb-3d-studio/src/plugins/drc/drc.worker.ts (134 lines)
+- L48:createDrcWorkerHandler
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (333 lines)
+- L54:ALL_DRC_RULES, L68:DRC_PRESETS, L110:selectActiveDrcRules, L262:runDrcChecks, L283:runDrcChecksAsync, L299:serializeDrcReportCsv
 ### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (783 lines)
 - L53:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/drcWaivers.ts (53 lines)
@@ -702,8 +702,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:traceClearanceRule, L12:drillClearanceRule
 ### pcb-3d-studio/src/plugins/drc/rules/componentOverlap.ts (64 lines)
 - L9:componentOverlapRule
-### pcb-3d-studio/src/plugins/drc/rules/context.ts (961 lines)
-- L132:createDrcContext
+### pcb-3d-studio/src/plugins/drc/rules/context.ts (1170 lines)
+- L210:clearDrcIndexCache, L218:createDrcContext
 ### pcb-3d-studio/src/plugins/drc/rules/edgeClearance.ts (76 lines)
 - L3:edgeClearanceRule
 ### pcb-3d-studio/src/plugins/drc/rules/floatingCopper.ts (35 lines)
@@ -1747,24 +1747,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L655: alias encoding wins over appended conductor listing; layerless pad not intern…
 - L675: P1-10 DRC profile outlines/cutouts
 - L676: inside = any outline minus cutouts; edge clearance sees cutout and second-out…
-### pcb-3d-studio/src/__tests__/drcRuleModules.test.ts (275 lines, 17 cases)
-- L36: DRC rule modules golden snapshots (exact stored order and IDs)
-- L37: registers every rule in ALL_DRC_RULES exactly once with declared indexes
-- L48: reproduces golden violations exactly (order + IDs) for ${fx.id}
-- L61: synthetic all-rules fixture triggers every rule in stored violations
-- L73: golden corpus covers every rule across fixtures
-- L84: DrcContext lazy shared spatial indexes, filtering, progress, and cancellation
-- L85: builds zero spatial indexes when only non-spatial rules are enabled
-- L98: reuses a single holes R-tree across hole-clearance and thermal-relief
-- L108: emits per-rule progress and respects enabledRules / disabledRules
-- L134: cancels cooperatively between rules and inside hot loops
-- L145: supports async rule-stepped execution and cancellation
-- L171: DRC streaming caps, timing attribution, and worker bookkeeping
-- L172: streams findings through caps with exact counts and first-stored IDs
-- L212: attributes index builds and shared clearance scan outside rule timings
-- L227: worker handler ignores idle cancels and cleans up after cancel/result
-- L250: DRC big-board benchmark (testcase10-RevC-Full.xml, informational)
-- L254: logs a warmed median and exact counts
+### pcb-3d-studio/src/__tests__/drcRuleModules.test.ts (342 lines, 19 cases)
+- L37: DRC rule modules golden snapshots (exact stored order and IDs)
+- L38: registers every rule in ALL_DRC_RULES exactly once with declared indexes
+- L49: reproduces golden violations exactly (order + IDs) for ${fx.id}
+- L62: synthetic all-rules fixture triggers every rule in stored violations
+- L74: golden corpus covers every rule across fixtures
+- L85: DrcContext lazy shared spatial indexes, filtering, progress, and cancellation
+- L86: builds zero spatial indexes when only non-spatial rules are enabled
+- L99: reuses a single holes R-tree across hole-clearance and thermal-relief
+- L109: emits per-rule progress and respects enabledRules / disabledRules
+- L135: cancels cooperatively between rules and inside hot loops
+- L146: supports async rule-stepped execution and cancellation
+- L172: DRC streaming caps, timing attribution, and worker bookkeeping
+- L173: streams findings through caps with exact counts and first-stored IDs
+- L213: attributes index builds and shared clearance scan outside rule timings
+- L228: worker handler ignores idle cancels and cleans up after cancel/result
+- L250: reuses cached spatial indexes across configs, invalidates on mutation, and ho…
+- L294: worker handler caches keyed geometry across repeat runs and rejects unknown b…
+- L317: DRC big-board benchmark (testcase10-RevC-Full.xml, informational)
+- L321: logs a warmed median and exact counts
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly
@@ -2728,10 +2730,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L263: tiered perf budgets
 - L264: classifies small / medium / dense segment counts
 - L271: segmented chain queries stay within tier order of magnitude
-### pcb-3d-studio/src/__tests__/spatialIndex.test.ts (47 lines, 3 cases)
+### pcb-3d-studio/src/__tests__/spatialIndex.test.ts (72 lines, 4 cases)
 - L4: SpatialIndex
 - L5: handles bbox search, radius search, and kNearest queries accurately
 - L40: handles empty indexes gracefully
+- L50: forEachInBox matches search() exactly in items and traversal order
 ### pcb-3d-studio/src/__tests__/stepOptimization.test.ts (370 lines, 13 cases)
 - L82: STEP tessellation presets & storage
 - L83: uses adaptive bounding_box_ratio for fast/balanced/high and absolute 0.02 mm …

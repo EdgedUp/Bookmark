@@ -42,6 +42,8 @@ export function useAnalysisWorkers({
   const diffWorkerRef = useRef<Worker | null>(null);
   const drcReqIdRef = useRef(0);
   const diffReqIdRef = useRef(0);
+  const drcBoardKeyRef = useRef<{ geom: object | null; key: number }>({ geom: null, key: 0 });
+  const drcWorkerBoardKeyRef = useRef<number | null>(null);
 
   const clearDiffHighlights = useCallback(() => {
     for (const dispose of diffHighlightDisposersRef.current) {
@@ -64,6 +66,7 @@ export function useAnalysisWorkers({
       // ignore
     }
     drcWorkerRef.current = null;
+    drcWorkerBoardKeyRef.current = null;
   }, []);
 
   const cancelPendingWorkers = useCallback(() => {
@@ -92,6 +95,7 @@ export function useAnalysisWorkers({
     return () => {
       drcWorkerRef.current?.terminate();
       drcWorkerRef.current = null;
+      drcWorkerBoardKeyRef.current = null;
       diffWorkerRef.current?.terminate();
       diffWorkerRef.current = null;
     };
@@ -181,6 +185,7 @@ export function useAnalysisWorkers({
           const onWorkerFail = (msg: string) => {
             drcWorkerRef.current?.terminate();
             drcWorkerRef.current = null;
+            drcWorkerBoardKeyRef.current = null;
             const st = useViewerStore.getState();
             st.setDrcRunning(false);
             st.setDrcProgress(null);
@@ -189,15 +194,22 @@ export function useAnalysisWorkers({
           w.addEventListener('error', (ev) => onWorkerFail(ev.message || 'worker error'));
           w.addEventListener('messageerror', () => onWorkerFail('message serialization error'));
           drcWorkerRef.current = w;
+          drcWorkerBoardKeyRef.current = null;
         } catch (err) {
           runSyncFallback(err instanceof Error ? err.message : String(err));
           return;
         }
       }
+      if (drcBoardKeyRef.current.geom !== s.ipcGeometry) {
+        drcBoardKeyRef.current = { geom: s.ipcGeometry, key: drcBoardKeyRef.current.key + 1 };
+      }
+      const boardKey = drcBoardKeyRef.current.key;
+      const workerNeedsGeometry = drcWorkerBoardKeyRef.current !== boardKey;
       const req: DrcWorkerRequest = {
         type: 'run',
         id: reqId,
-        geometry: s.ipcGeometry,
+        boardKey,
+        ...(workerNeedsGeometry ? { geometry: s.ipcGeometry } : {}),
         bomRows: s.bomRows,
         nets: s.nets,
         pins: s.pins,
@@ -205,9 +217,11 @@ export function useAnalysisWorkers({
       };
       try {
         drcWorkerRef.current.postMessage(req);
+        drcWorkerBoardKeyRef.current = boardKey;
       } catch (err) {
         drcWorkerRef.current?.terminate();
         drcWorkerRef.current = null;
+        drcWorkerBoardKeyRef.current = null;
         runSyncFallback(err instanceof Error ? err.message : String(err));
       }
     },

@@ -14,14 +14,6 @@ interface RTreeNode<T> extends SpatialBBox {
   children: Array<RTreeNode<T> | SpatialEntry<T>>;
 }
 
-function emptyBox(): SpatialBBox {
-  return { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-}
-
-function intersects(a: SpatialBBox, b: SpatialBBox): boolean {
-  return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
-}
-
 export function boxToPointDistXy(box: SpatialBBox, x: number, y: number): number {
   const dx = x < box.minX ? box.minX - x : x > box.maxX ? x - box.maxX : 0;
   const dy = y < box.minY ? box.minY - y : y > box.maxY ? y - box.maxY : 0;
@@ -44,15 +36,48 @@ export function boxToBoxDist3d(
   return Math.hypot(dx, dy, dz);
 }
 
-function computeBounds(items: ReadonlyArray<SpatialBBox>): SpatialBBox {
-  const out = emptyBox();
-  for (const b of items) {
-    if (b.minX < out.minX) out.minX = b.minX;
-    if (b.minY < out.minY) out.minY = b.minY;
-    if (b.maxX > out.maxX) out.maxX = b.maxX;
-    if (b.maxY > out.maxY) out.maxY = b.maxY;
+function makeNode<T>(
+  children: Array<RTreeNode<T> | SpatialEntry<T>>,
+  leaf: boolean,
+): RTreeNode<T> {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < children.length; i++) {
+    const b = children[i];
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
   }
-  return out;
+  return { minX, minY, maxX, maxY, leaf, children };
+}
+
+function visitBox<T>(
+  node: RTreeNode<T>,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  visitor: (entry: SpatialEntry<T>) => void,
+): void {
+  if (node.minX > maxX || node.maxX < minX || node.minY > maxY || node.maxY < minY) return;
+  const children = node.children;
+  if (node.leaf) {
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i] as SpatialEntry<T>;
+      if (child.minX <= maxX && child.maxX >= minX && child.minY <= maxY && child.maxY >= minY) {
+        visitor(child);
+      }
+    }
+  } else {
+    // Traverse internal children in reverse to preserve the original LIFO
+    // stack order of search() (keeps exact golden DRC violation ordering).
+    for (let i = children.length - 1; i >= 0; i--) {
+      visitBox(children[i] as RTreeNode<T>, minX, minY, maxX, maxY, visitor);
+    }
+  }
 }
 
 const DEFAULT_MAX_ENTRIES = 16;
@@ -76,8 +101,7 @@ export class SpatialIndex<T> {
 
     const buildLevel = (nodes: Array<RTreeNode<T> | SpatialEntry<T>>, leaf: boolean): RTreeNode<T> => {
       if (nodes.length <= nodeCap) {
-        const b = computeBounds(nodes);
-        return { ...b, leaf, children: nodes };
+        return makeNode(nodes, leaf);
       }
       const sliceCount = Math.ceil(Math.sqrt(Math.ceil(nodes.length / nodeCap)));
       const sliceSize = Math.ceil(nodes.length / sliceCount);
@@ -85,12 +109,11 @@ export class SpatialIndex<T> {
 
       const parents: RTreeNode<T>[] = [];
       for (let i = 0; i < nodes.length; i += sliceSize) {
-        const slice = nodes.slice(i, i + sliceSize);
+        const end = Math.min(i + sliceSize, nodes.length);
+        const slice = nodes.slice(i, end);
         slice.sort((a, b) => (a.minY + a.maxY) - (b.minY + b.maxY));
         for (let j = 0; j < slice.length; j += nodeCap) {
-          const chunk = slice.slice(j, j + nodeCap);
-          const b = computeBounds(chunk);
-          parents.push({ ...b, leaf, children: chunk });
+          parents.push(makeNode(slice.slice(j, Math.min(j + nodeCap, slice.length)), leaf));
         }
       }
       return buildLevel(parents, false);
@@ -100,23 +123,28 @@ export class SpatialIndex<T> {
     return new SpatialIndex<T>(root, entries.length);
   }
 
+  /**
+   * Zero-allocation bounding-box query: invokes `visitor` for every entry
+   * intersecting `[minX, minY, maxX, maxY]` without allocating a query box,
+   * traversal stack, or output array.
+   */
+  forEachInBox(
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+    visitor: (entry: SpatialEntry<T>) => void,
+  ): void {
+    const root = this.#root;
+    if (!root) return;
+    visitBox(root, minX, minY, maxX, maxY, visitor);
+  }
+
   search(bbox: SpatialBBox): SpatialEntry<T>[] {
     const out: SpatialEntry<T>[] = [];
-    if (!this.#root) return out;
-    const stack: RTreeNode<T>[] = [this.#root];
-    while (stack.length > 0) {
-      const node = stack.pop()!;
-      if (!intersects(node, bbox)) continue;
-      if (node.leaf) {
-        for (const child of node.children as SpatialEntry<T>[]) {
-          if (intersects(child, bbox)) out.push(child);
-        }
-      } else {
-        for (const child of node.children as RTreeNode<T>[]) {
-          if (intersects(child, bbox)) stack.push(child);
-        }
-      }
-    }
+    this.forEachInBox(bbox.minX, bbox.minY, bbox.maxX, bbox.maxY, (entry) => {
+      out.push(entry);
+    });
     return out;
   }
 

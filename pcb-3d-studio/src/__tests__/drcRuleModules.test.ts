@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseIpc2581Geometry } from '../core/ipcGeometryParser';
 import {
   ALL_DRC_RULES,
+  clearDrcIndexCache,
   createDrcContext,
   DRC_PRESETS,
   DRC_RULES,
@@ -244,6 +245,72 @@ describe('DRC streaming caps, timing attribution, and worker bookkeeping', () =>
     expect(responses.some((r) => r.type === 'result')).toBe(true);
     expect(handler.activeCount()).toBe(0);
     expect(handler.cancelledCount()).toBe(0);
+  });
+
+  it('reuses cached spatial indexes across configs, invalidates on mutation, and honors clearDrcIndexCache', () => {
+    const { geom, bomRows, nets, pins } = loadFixture(DRC_GOLDEN_FIXTURES[4].relPath);
+    clearDrcIndexCache(geom);
+
+    const cold = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
+    expect(cold.indexTimingsMs?.copperByLayer).toBeGreaterThan(0);
+
+    // Repeat run with a different rule preset reuses geometry indexes (0 ms rebuild).
+    const warmAdv = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.advanced.config);
+    expect(warmAdv.indexTimingsMs?.copperByLayer).toBe(0);
+    expect(warmAdv.indexTimingsMs?.holes).toBe(0);
+    expect(warmAdv.indexTimingsMs?.components).toBe(0);
+
+    // Exact parity against a freshly rebuilt advanced run.
+    clearDrcIndexCache(geom);
+    const coldAdv = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.advanced.config);
+    expect(coldAdv.indexTimingsMs?.copperByLayer).toBeGreaterThan(0);
+    expect(JSON.stringify(warmAdv.violations)).toBe(JSON.stringify(coldAdv.violations));
+
+    // clearDrcIndexCache() with no argument clears all entries.
+    clearDrcIndexCache();
+    const afterClearAll = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
+    expect(afterClearAll.indexTimingsMs?.copperByLayer).toBeGreaterThan(0);
+
+    // Mutating array length invalidates the cached slot automatically.
+    const saved = geom.traces.pop()!;
+    const afterLenChange = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
+    expect(afterLenChange.indexTimingsMs?.copperByLayer).toBeGreaterThan(0);
+    geom.traces.push(saved);
+
+    // Restoring original length also invalidates, then next run hits cache.
+    const rebuiltAfterRestore = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
+    expect(rebuiltAfterRestore.indexTimingsMs?.copperByLayer).toBeGreaterThan(0);
+
+    // Same-length in-place swap of the first element ref also invalidates.
+    const warmAgain = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
+    expect(warmAgain.indexTimingsMs?.copperByLayer).toBe(0);
+    const origFirst = geom.traces[0];
+    geom.traces[0] = { ...origFirst, widthMm: origFirst.widthMm + 0.05 };
+    const afterSwap = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
+    expect(afterSwap.indexTimingsMs?.copperByLayer).toBeGreaterThan(0);
+    geom.traces[0] = origFirst;
+  });
+
+  it('worker handler caches keyed geometry across repeat runs and rejects unknown boardKey without geometry', async () => {
+    const responses: Array<{ id?: number; type?: string; error?: string; report?: { indexTimingsMs?: Record<string, number>; errorCount: number } }> = [];
+    const handler = createDrcWorkerHandler((msg) => responses.push(msg));
+
+    // Unknown boardKey without geometry fails explicitly instead of running empty DRC.
+    handler.handle({ type: 'run', id: 1, boardKey: 7, bomRows: [], nets: [], pins: [], config: DRC_PRESETS.standard.config });
+    expect(responses[0]).toMatchObject({ id: 1, type: 'error' });
+
+    const { geom, bomRows, nets, pins } = loadFixture(DRC_GOLDEN_FIXTURES[4].relPath);
+    clearDrcIndexCache(geom);
+    handler.handle({ type: 'run', id: 2, boardKey: 7, geometry: geom, bomRows, nets, pins, config: DRC_PRESETS.standard.config });
+    await new Promise((r) => setTimeout(r, 200));
+    const first = responses.find((r) => r.id === 2 && r.type === 'result');
+    expect(first?.report?.indexTimingsMs?.copperByLayer).toBeGreaterThan(0);
+
+    // Repeat run omits geometry and reuses both cached geometry and WeakMap indexes.
+    handler.handle({ type: 'run', id: 3, boardKey: 7, bomRows, nets, pins, config: DRC_PRESETS.advanced.config });
+    await new Promise((r) => setTimeout(r, 200));
+    const second = responses.find((r) => r.id === 3 && r.type === 'result');
+    expect(second?.report?.indexTimingsMs?.copperByLayer).toBe(0);
   });
 });
 

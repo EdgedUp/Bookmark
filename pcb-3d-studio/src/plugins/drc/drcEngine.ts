@@ -1,7 +1,7 @@
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
-import { createDrcContext } from './rules/context';
+import { clearDrcIndexCache, createDrcContext } from './rules/context';
 import { DRC_RULES } from './rules';
 import {
   DrcCancelledError,
@@ -26,6 +26,7 @@ import {
 } from './rules/types';
 
 export {
+  clearDrcIndexCache,
   createDrcContext,
   DRC_RULES,
   DrcCancelledError,

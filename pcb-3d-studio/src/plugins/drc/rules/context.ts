@@ -129,6 +129,92 @@ function decomposePinCross(
   return boxes;
 }
 
+interface CachedDrcIndexes {
+  signature: string;
+  firstRefs: unknown[];
+  lastRefs: unknown[];
+  profile?: ProfileData;
+  copperByLayer?: CopperLayerData;
+  holes?: { entries: SpatialEntry<HoleIndexEntry>[]; tree: SpatialIndex<HoleIndexEntry> | null };
+  planeSolids?: Map<string, PlaneSolidEntry[]>;
+  components?: { entries: SpatialEntry<ComponentIndexEntry>[]; tree: SpatialIndex<ComponentIndexEntry> | null };
+}
+
+let drcIndexCache = new WeakMap<IpcBoardGeometry, CachedDrcIndexes>();
+
+function arraySig<T>(arr: readonly T[] | undefined): string {
+  if (!arr || arr.length === 0) return '0';
+  return `${arr.length}`;
+}
+
+function geometryIndexSignature(g: IpcBoardGeometry): {
+  lenKey: string;
+  firstRefs: Array<unknown>;
+  lastRefs: Array<unknown>;
+} {
+  const polys = g.polygons;
+  const arrays: Array<readonly unknown[] | undefined> = [
+    g.conductorLayers,
+    g.traces,
+    g.pads,
+    g.holes,
+    g.components,
+    polys,
+    g.profileOutline,
+    g.profileOutlines,
+    g.profileCutouts,
+  ];
+  return {
+    lenKey: [
+      g.conductorLayers.length,
+      g.conductorLayers[0] ?? '',
+      g.conductorLayers[g.conductorLayers.length - 1] ?? '',
+      arraySig(g.traces),
+      arraySig(g.pads),
+      arraySig(g.holes),
+      arraySig(g.components),
+      arraySig(polys),
+      arraySig(g.profileOutline),
+      arraySig(g.profileOutlines),
+      arraySig(g.profileCutouts),
+    ].join('|'),
+    firstRefs: arrays.map((a) => (a && a.length > 0 ? a[0] : undefined)),
+    lastRefs: arrays.map((a) => (a && a.length > 0 ? a[a.length - 1] : undefined)),
+  };
+}
+
+function refsMatch(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function getGeometryCacheSlot(g: IpcBoardGeometry): CachedDrcIndexes {
+  const sig = geometryIndexSignature(g);
+  let slot = drcIndexCache.get(g);
+  if (
+    !slot ||
+    slot.signature !== sig.lenKey ||
+    !refsMatch(slot.firstRefs, sig.firstRefs) ||
+    !refsMatch(slot.lastRefs, sig.lastRefs)
+  ) {
+    slot = { signature: sig.lenKey, firstRefs: sig.firstRefs, lastRefs: sig.lastRefs };
+    drcIndexCache.set(g, slot);
+  }
+  return slot;
+}
+
+/** Evict cached geometry-derived DRC spatial indexes (single board or all). */
+export function clearDrcIndexCache(geometry?: IpcBoardGeometry): void {
+  if (geometry) {
+    drcIndexCache.delete(geometry);
+  } else {
+    drcIndexCache = new WeakMap<IpcBoardGeometry, CachedDrcIndexes>();
+  }
+}
+
 export function createDrcContext(
   geometry: IpcBoardGeometry,
   bomRows: readonly BomRow[],
@@ -145,11 +231,19 @@ export function createDrcContext(
     }
   };
 
+  const cacheSlot = getGeometryCacheSlot(geometry);
   const builtIndexes: DrcSpatialIndexId[] = [];
   const indexTimingsMs: Partial<Record<DrcSpatialIndexId, number>> = {};
   const recordBuild = <T>(id: DrcSpatialIndexId, fn: () => T): T => {
+    const cached = cacheSlot[id] as T | undefined;
+    if (cached !== undefined) {
+      builtIndexes.push(id);
+      indexTimingsMs[id] = 0;
+      return cached;
+    }
     const t0 = nowMs();
     const result = fn();
+    (cacheSlot as unknown as Record<string, unknown>)[id] = result;
     builtIndexes.push(id);
     indexTimingsMs[id] = Number((nowMs() - t0).toFixed(2));
     return result;
@@ -259,90 +353,127 @@ export function createDrcContext(
   const getCopperLayerData = (): CopperLayerData => {
     if (copperCache) return copperCache;
     copperCache = recordBuild('copperByLayer', () => {
+      const layerIdxCache = new Map<string, number | null>();
       const resolveLayerIdx = (layerName: string | undefined): number | null => {
         if (!layerName) return null;
+        const cached = layerIdxCache.get(layerName);
+        if (cached !== undefined) return cached;
         const s = layerName.trim().toLowerCase();
-        if (/(?:mask|silk|paste|solder|legend|fab|assembly|courtyard)/.test(s)) return null;
         const n = geometry.conductorLayers.length;
-        if (n === 0) return null;
-        const aliasM = /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via)_?(\d+)(?:[^0-9]|$)/.exec(s);
-        if (aliasM) {
-          const idx = Number(aliasM[1]);
-          if (idx >= 1 && idx <= n) return idx - 1;
-        }
-        const exact = conductorOrder.get(s);
-        if (exact !== undefined) return exact;
-        if (s === 'f.cu' || s === 'top' || s === 'gtl') return 0;
-        if (s === 'b.cu' || s === 'bot' || s === 'bottom' || s === 'gbl') return n - 1;
-        const inM = /(?:^|[^a-z])(?:in|inner)_?(\d+)(?:\.cu|[^0-9]|$)/.exec(s);
-        if (inM) {
-          const num = Number(inM[1]);
-          return num >= 1 && num < n ? num : null;
-        }
-        for (const re of [
-          /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via|layer|cu|sig|signal|plane)_?(\d+)(?:[^0-9]|$)/,
-          /(?:^|[^a-z])l(\d+)(?:\.cu|[^0-9]|$)/,
-        ]) {
-          const m = re.exec(s);
-          if (m) {
-            const idx = Number(m[1]);
-            return idx >= 1 && idx <= n ? idx - 1 : null;
+        let result: number | null = null;
+        if (n > 0 && !/(?:mask|silk|paste|solder|legend|fab|assembly|courtyard)/.test(s)) {
+          const aliasM = /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via)_?(\d+)(?:[^0-9]|$)/.exec(s);
+          if (aliasM && Number(aliasM[1]) >= 1 && Number(aliasM[1]) <= n) {
+            result = Number(aliasM[1]) - 1;
+          } else {
+            const exact = conductorOrder.get(s);
+            if (exact !== undefined) result = exact;
+            else if (s === 'f.cu' || s === 'top' || s === 'gtl') result = 0;
+            else if (s === 'b.cu' || s === 'bot' || s === 'bottom' || s === 'gbl') result = n - 1;
+            else {
+              const inM = /(?:^|[^a-z])(?:in|inner)_?(\d+)(?:\.cu|[^0-9]|$)/.exec(s);
+              if (inM) {
+                const num = Number(inM[1]);
+                result = num >= 1 && num < n ? num : null;
+              } else {
+                for (const re of [
+                  /(?:^|[^a-z])(?:top_pads|bot_pads|pads|drill|via|layer|cu|sig|signal|plane)_?(\d+)(?:[^0-9]|$)/,
+                  /(?:^|[^a-z])l(\d+)(?:\.cu|[^0-9]|$)/,
+                ]) {
+                  const m = re.exec(s);
+                  if (m) {
+                    const idx = Number(m[1]);
+                    result = idx >= 1 && idx <= n ? idx - 1 : null;
+                    break;
+                  }
+                }
+                if (result === null) {
+                  if (/^top(?:_|$)/.test(s)) result = 0;
+                  else if (/^(?:bot|bottom)(?:_|$)/.test(s)) result = n - 1;
+                }
+              }
+            }
           }
         }
-        if (/^top(?:_|$)/.test(s)) return 0;
-        if (/^(?:bot|bottom)(?:_|$)/.test(s)) return n - 1;
-        return null;
+        layerIdxCache.set(layerName, result);
+        return result;
       };
+      const layerKeyCache = new Map<string, string>();
       const layerKeyOf = (layerName: string | undefined): string => {
+        const raw = layerName ?? '';
+        const cached = layerKeyCache.get(raw);
+        if (cached !== undefined) return cached;
         const idx = resolveLayerIdx(layerName);
-        if (idx !== null) return `L${idx}`;
-        return `N:${(layerName ?? '').trim().toLowerCase()}`;
+        const key = idx !== null ? `L${idx}` : `N:${raw.trim().toLowerCase()}`;
+        layerKeyCache.set(raw, key);
+        return key;
       };
       const layerDisplayOf = (key: string, fallback: string): string =>
         key.startsWith('L') ? geometry.conductorLayers[Number(key.slice(1))] ?? fallback : fallback;
+      const spanCache = new Map<string, string[] | null>();
       const spanLayerKeys = (fromLayer?: string, toLayer?: string): string[] | null => {
         if (!fromLayer && !toLayer) return null;
+        const sk = `${fromLayer ?? ''}\0${toLayer ?? ''}`;
+        const cached = spanCache.get(sk);
+        if (cached !== undefined) return cached;
         const i1 = resolveLayerIdx(fromLayer);
         const i2 = resolveLayerIdx(toLayer);
-        if (fromLayer && toLayer && (i1 === null || i2 === null)) return null;
-        if (i1 === null && i2 === null) return null;
-        const lo = Math.min(i1 ?? i2!, i2 ?? i1!);
-        const hi = Math.max(i1 ?? i2!, i2 ?? i1!);
-        const keys: string[] = [];
-        for (let i = lo; i <= hi; i++) keys.push(`L${i}`);
+        let keys: string[] | null = null;
+        if (!(fromLayer && toLayer && (i1 === null || i2 === null)) && !(i1 === null && i2 === null)) {
+          const lo = Math.min(i1 ?? i2!, i2 ?? i1!);
+          const hi = Math.max(i1 ?? i2!, i2 ?? i1!);
+          keys = [];
+          for (let i = lo; i <= hi; i++) keys.push(`L${i}`);
+        }
+        spanCache.set(sk, keys);
         return keys;
+      };
+      const coordKeyUm = (xMm: number, yMm: number): number | string => {
+        const xi = Math.round(xMm * 1000) + 0x1000000;
+        const yi = Math.round(yMm * 1000) + 0x1000000;
+        if (xi >= 0 && xi < 0x2000000 && yi >= 0 && yi < 0x2000000) {
+          return xi * 0x2000000 + yi;
+        }
+        return `${Math.round(xMm * 1000)}|${Math.round(yMm * 1000)}`;
       };
       const allConductorKeys = geometry.conductorLayers.map((_, i) => `L${i}`);
 
       const itemsByLayer = new Map<string, CopperItem[]>();
       const addItem = (item: CopperItem) => {
-        const list = itemsByLayer.get(item.layerKey) ?? [];
-        list.push(item);
-        itemsByLayer.set(item.layerKey, list);
+        const list = itemsByLayer.get(item.layerKey);
+        if (list) list.push(item);
+        else itemsByLayer.set(item.layerKey, [item]);
+      };
+
+      const addTracePart = (part: (typeof geometry.traces)[number]) => {
+        const hw = Math.max(0, part.widthMm) / 2;
+        const key = layerKeyOf(part.layerName);
+        const x1 = part.x1, y1 = part.y1, x2 = part.x2, y2 = part.y2;
+        addItem({
+          kind: 'trace',
+          net: part.net,
+          label: `Trace (${part.net})`,
+          layerKey: key,
+          layerName: layerDisplayOf(key, part.layerName),
+          minX: (x1 < x2 ? x1 : x2) - hw,
+          minY: (y1 < y2 ? y1 : y2) - hw,
+          maxX: (x1 > x2 ? x1 : x2) + hw,
+          maxY: (y1 > y2 ? y1 : y2) + hw,
+          cx: (x1 + x2) / 2,
+          cy: (y1 + y2) / 2,
+          seg: part,
+          checkAllNets: isDummyNetName(part.net),
+        });
       };
 
       for (let ti = 0; ti < geometry.traces.length; ti++) {
         checkCancelled(ti);
         const seg = geometry.traces[ti];
         if (!seg.net) continue;
-        for (const part of expandArcSegment(seg)) {
-          const hw = Math.max(0, part.widthMm) / 2;
-          const key = layerKeyOf(part.layerName);
-          addItem({
-            kind: 'trace',
-            net: part.net,
-            label: `Trace (${part.net})`,
-            layerKey: key,
-            layerName: layerDisplayOf(key, part.layerName),
-            minX: Math.min(part.x1, part.x2) - hw,
-            minY: Math.min(part.y1, part.y2) - hw,
-            maxX: Math.max(part.x1, part.x2) + hw,
-            maxY: Math.max(part.y1, part.y2) + hw,
-            cx: (part.x1 + part.x2) / 2,
-            cy: (part.y1 + part.y2) / 2,
-            seg: part,
-            checkAllNets: isDummyNetName(part.net),
-          });
+        if (!seg.isArc) {
+          addTracePart(seg);
+        } else {
+          for (const part of expandArcSegment(seg)) addTracePart(part);
         }
       }
 
@@ -382,51 +513,104 @@ export function createDrcContext(
         map.set(k, list);
       }
 
+      const cutoutTreesByLayerKey = new Map<string, SpatialIndex<{ points: ReadonlyArray<{ x: number; y: number }>; bb: LocalBox }>>();
+      for (const [k, list] of cutoutsByLayerKey.entries()) {
+        if (list.length >= 16) {
+          cutoutTreesByLayerKey.set(
+            k,
+            SpatialIndex.bulkLoad(
+              list.map((c) => ({ minX: c.bb.minX, minY: c.bb.minY, maxX: c.bb.maxX, maxY: c.bb.maxY, item: c })),
+            ),
+          );
+        }
+      }
+
       const foreignPourState = (layerKey: string, net: string, x: number, y: number): 'cutout' | 'solid' | null => {
+        const solids = solidsByLayerKey.get(layerKey);
+        if (!solids) return null;
         let covered = false;
-        for (const poly of solidsByLayerKey.get(layerKey) ?? []) {
+        for (let si = 0; si < solids.length; si++) {
+          const poly = solids[si];
           if (poly.net && poly.net === net) continue;
           const bb = poly.bb;
           if (x < bb.minX || x > bb.maxX || y < bb.minY || y > bb.maxY) continue;
           if (!pointInPolygon(x, y, poly.points)) continue;
           covered = true;
-          for (const cut of cutoutsByLayerKey.get(layerKey) ?? []) {
-            const cb = cut.bb;
-            if (x < cb.minX || x > cb.maxX || y < cb.minY || y > cb.maxY) continue;
-            if (pointInPolygon(x, y, cut.points)) return 'cutout';
+          const cutTree = cutoutTreesByLayerKey.get(layerKey);
+          if (cutTree) {
+            let hitCutout = false;
+            cutTree.forEachInBox(x, y, x, y, (entry) => {
+              if (hitCutout) return;
+              if (pointInPolygon(x, y, entry.item.points)) hitCutout = true;
+            });
+            if (hitCutout) return 'cutout';
+          } else {
+            const cuts = cutoutsByLayerKey.get(layerKey);
+            if (cuts) {
+              for (let ci = 0; ci < cuts.length; ci++) {
+                const cut = cuts[ci];
+                const cb = cut.bb;
+                if (x < cb.minX || x > cb.maxX || y < cb.minY || y > cb.maxY) continue;
+                if (pointInPolygon(x, y, cut.points)) return 'cutout';
+              }
+            }
           }
         }
         return covered ? 'solid' : null;
       };
 
-      const padItemXY = new Set<string>();
+      const padItemXY = new Map<string, Set<number | string>>();
+      const padDiamByLayerXY = new Map<string, Map<number | string, number>>();
+      const outerConductorKeys = allConductorKeys.length
+        ? [...new Set([allConductorKeys[0], allConductorKeys[allConductorKeys.length - 1]])]
+        : ['N:'];
       for (let pi = 0; pi < geometry.pads.length; pi++) {
         checkCancelled(pi);
         const pad = geometry.pads[pi];
+        const padCk = coordKeyUm(pad.x, pad.y);
+        const padLayerKey = pad.layerName ? layerKeyOf(pad.layerName) : undefined;
+        if (pad.layerName && padLayerKey) {
+          const d = Math.max(pad.diameterMm ?? 0, pad.widthMm ?? 0, pad.heightMm ?? 0);
+          if (d > 0) {
+            let dMap = padDiamByLayerXY.get(padLayerKey);
+            if (!dMap) {
+              dMap = new Map();
+              padDiamByLayerXY.set(padLayerKey, dMap);
+            }
+            const prevD = dMap.get(padCk);
+            if (prevD === undefined || d > prevD) dMap.set(padCk, d);
+          }
+        }
         if (!pad.net) continue;
         const shape = padShape(pad);
         if (!shape) continue;
         let keys: string[];
         const span = spanLayerKeys(pad.fromLayer, pad.toLayer);
-        if (pad.layerName && resolveLayerIdx(pad.layerName) !== null) keys = [layerKeyOf(pad.layerName)];
+        if (pad.layerName && resolveLayerIdx(pad.layerName) !== null) keys = [padLayerKey!];
         else if (span) keys = span;
         else if (pad.layerName) {
-          if (!knownLayerKeys.has(layerKeyOf(pad.layerName))) continue;
-          keys = [layerKeyOf(pad.layerName)];
+          if (!knownLayerKeys.has(padLayerKey!)) continue;
+          keys = [padLayerKey!];
         } else {
-          keys = allConductorKeys.length
-            ? [...new Set([allConductorKeys[0], allConductorKeys[allConductorKeys.length - 1]])]
-            : ['N:'];
+          keys = outerConductorKeys;
         }
-        keys = keys.filter((key) => {
-          if (foreignPourState(key, pad.net, pad.x, pad.y) !== 'solid') return true;
-          const idx = key.startsWith('L') ? Number(key.slice(1)) : -1;
-          const isInternal = idx > 0 && idx < geometry.conductorLayers.length - 1;
-          return !((pad.padUsage ?? '').toUpperCase() === 'VIA' || isInternal);
-        });
+        if (solidsByLayerKey.size > 0) {
+          keys = keys.filter((key) => {
+            if (!solidsByLayerKey.has(key)) return true;
+            if (foreignPourState(key, pad.net, pad.x, pad.y) !== 'solid') return true;
+            const idx = key.startsWith('L') ? Number(key.slice(1)) : -1;
+            const isInternal = idx > 0 && idx < geometry.conductorLayers.length - 1;
+            return !((pad.padUsage ?? '').toUpperCase() === 'VIA' || isInternal);
+          });
+        }
         if (!keys.length) continue;
         for (const key of keys) {
-          padItemXY.add(`${key}|${Math.round(pad.x * 1000)}|${Math.round(pad.y * 1000)}`);
+          let pSet = padItemXY.get(key);
+          if (!pSet) {
+            pSet = new Set();
+            padItemXY.set(key, pSet);
+          }
+          pSet.add(padCk);
           addItem({
             kind: 'pad',
             net: pad.net,
@@ -500,55 +684,79 @@ export function createDrcContext(
         });
       }
 
-      const padDiamByLayerXY = new Map<string, number>();
-      for (const pad of geometry.pads) {
-        if (!pad.layerName) continue;
-        const d = Math.max(pad.diameterMm ?? 0, pad.widthMm ?? 0, pad.heightMm ?? 0);
-        if (!(d > 0)) continue;
-        const k = `${layerKeyOf(pad.layerName)}|${Math.round(pad.x * 1000)}|${Math.round(pad.y * 1000)}`;
-        padDiamByLayerXY.set(k, Math.max(padDiamByLayerXY.get(k) ?? 0, d));
-      }
+      const fallbackHoleKeys = [...new Set([...allConductorKeys, ...itemsByLayer.keys()])];
+      const hasAnyPads = geometry.pads.length > 0;
+      const holeLayerMetaCache = new Map<
+        string,
+        {
+          layerName: string;
+          isOuter: boolean;
+          hasSolids: boolean;
+          padDiams: Map<number | string, number> | undefined;
+          padXY: Set<number | string> | undefined;
+        }
+      >();
+      const getHoleLayerMeta = (key: string) => {
+        let meta = holeLayerMetaCache.get(key);
+        if (!meta) {
+          const idx = key.startsWith('L') ? Number(key.slice(1)) : -1;
+          meta = {
+            layerName: layerDisplayOf(key, key),
+            isOuter: idx === 0 || idx === geometry.conductorLayers.length - 1,
+            hasSolids: solidsByLayerKey.has(key),
+            padDiams: padDiamByLayerXY.get(key),
+            padXY: padItemXY.get(key),
+          };
+          holeLayerMetaCache.set(key, meta);
+        }
+        return meta;
+      };
       for (let hi = 0; hi < geometry.holes.length; hi++) {
         checkCancelled(hi);
         const hole = geometry.holes[hi];
         const isNonPlated = !hole.net || hole.platingStatus === 'NONPLATED';
         if (!(hole.diameterMm > 0)) continue;
         const span = spanLayerKeys(hole.fromLayer, hole.toLayer);
-        const keys = span ?? [...new Set([...allConductorKeys, ...itemsByLayer.keys()])];
+        const keys = span ?? fallbackHoleKeys;
         const spanTag = !hole.fromLayer && !hole.toLayer ? '[TH]' : `[${hole.fromLayer ?? '?'}–${hole.toLayer ?? '?'}]`;
-        for (const key of keys) {
+        const holeLabel = hole.net ? `Via/Hole (${hole.net}) ${spanTag}` : `NPTH drill ${spanTag}`;
+        const holeCheckAll = isNonPlated || isDummyNetName(hole.net);
+        const holeCk = isNonPlated ? 0 : coordKeyUm(hole.x, hole.y);
+        const spanLo = span?.[0];
+        const spanHi = span?.[span.length - 1];
+        const holeHalfD = hole.diameterMm / 2;
+        const holePadD = hole.padDiameterMm ?? 0;
+        for (let ki = 0; ki < keys.length; ki++) {
+          const key = keys[ki];
+          const meta = getHoleLayerMeta(key);
           let effD = hole.diameterMm;
           if (!isNonPlated) {
-            const xyKey = `${key}|${Math.round(hole.x * 1000)}|${Math.round(hole.y * 1000)}`;
-            const matchD = padDiamByLayerXY.get(xyKey);
-            const idx = key.startsWith('L') ? Number(key.slice(1)) : -1;
-            const isOuter = idx === 0 || idx === geometry.conductorLayers.length - 1;
-            const spanLo = span?.[0];
-            const spanHi = span?.[span.length - 1];
+            const matchD = meta.padDiams?.get(holeCk);
             const isSpanEndpoint = !!span && (key === spanLo || key === spanHi);
-            const pourState = foreignPourState(key, hole.net, hole.x, hole.y);
-            if (padItemXY.has(xyKey)) effD = hole.diameterMm;
+            const pourState = meta.hasSolids ? foreignPourState(key, hole.net, hole.x, hole.y) : null;
+            if (meta.padXY?.has(holeCk)) effD = hole.diameterMm;
             else if (pourState === 'solid') effD = hole.diameterMm;
             else if (matchD && pourState !== 'cutout') effD = Math.max(hole.diameterMm, matchD);
-            else if (isOuter || isSpanEndpoint || geometry.pads.length === 0 || pourState === 'cutout') {
-              effD = Math.max(hole.diameterMm, hole.padDiameterMm ?? 0, matchD ?? 0);
+            else if (meta.isOuter || isSpanEndpoint || !hasAnyPads || pourState === 'cutout') {
+              effD = Math.max(hole.diameterMm, holePadD, matchD ?? 0);
             }
           }
+          const r = effD === hole.diameterMm ? holeHalfD : effD / 2;
           addItem({
             kind: 'hole',
             net: hole.net,
-            label: hole.net ? `Via/Hole (${hole.net}) ${spanTag}` : `NPTH drill ${spanTag}`,
+            label: holeLabel,
             layerKey: key,
-            layerName: layerDisplayOf(key, key),
-            minX: hole.x - effD / 2,
-            minY: hole.y - effD / 2,
-            maxX: hole.x + effD / 2,
-            maxY: hole.y + effD / 2,
+            layerName: meta.layerName,
+            minX: hole.x - r,
+            minY: hole.y - r,
+            maxX: hole.x + r,
+            maxY: hole.y + r,
             cx: hole.x,
             cy: hole.y,
-            circleR: effD / 2,
+            circleR: r,
             holeSpanTag: spanTag,
-            checkAllNets: isNonPlated || isDummyNetName(hole.net),
+            checkAllNets: holeCheckAll,
           });
         }
       }
@@ -737,33 +945,34 @@ export function createDrcContext(
       for (let i = 0; i < items.length; i++) {
         checkCancelled(iter++);
         const a = items[i];
-        const candidates = tree.search({
-          minX: a.minX - minClear,
-          minY: a.minY - minClear,
-          maxX: a.maxX + minClear,
-          maxY: a.maxY + minClear,
-        });
-        for (const cand of candidates) {
-          if (cand.item.idx <= i) continue;
-          const b = cand.item.item;
-          if (a.net && b.net && a.net === b.net && !a.checkAllNets && !b.checkAllNets) continue;
-          if (!a.net && !a.checkAllNets) continue;
-          if (!b.net && !b.checkAllNets) continue;
-          const bboxGap = Math.hypot(
-            Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX)),
-            Math.max(0, Math.max(a.minY - b.maxY, b.minY - a.maxY)),
-          );
-          if (bboxGap >= minClear && minClear > 0) continue;
-          const gap = copperGap(a, b);
-          if (!(gap < minClear - 1e-5)) continue;
-          const anchor = a.kind === 'pad' || a.kind === 'hole' ? a : b.kind === 'pad' || b.kind === 'hole' ? b : null;
-          const x = anchor ? anchor.cx : (a.cx + b.cx) / 2;
-          const y = anchor ? anchor.cy : (a.cy + b.cy) / 2;
-          const netsPair = [a.net || '__NPTH__', b.net || '__NPTH__'].sort();
-          const mapKey = `${a.layerKey}|${netsPair[0]}|${netsPair[1]}|${Math.round(x * 10)}|${Math.round(y * 10)}`;
-          const prev = worst.get(mapKey);
-          if (!prev || gap < prev.gap) worst.set(mapKey, { a, b, gap, x, y });
-        }
+        if (!a.net && !a.checkAllNets) continue;
+        tree.forEachInBox(
+          a.minX - minClear,
+          a.minY - minClear,
+          a.maxX + minClear,
+          a.maxY + minClear,
+          (cand) => {
+            if (cand.item.idx <= i) return;
+            const b = cand.item.item;
+            if (!b.net && !b.checkAllNets) return;
+            if (a.net && b.net && a.net === b.net && !a.checkAllNets && !b.checkAllNets) return;
+            const dx = a.minX > b.maxX ? a.minX - b.maxX : b.minX > a.maxX ? b.minX - a.maxX : 0;
+            const dy = a.minY > b.maxY ? a.minY - b.maxY : b.minY > a.maxY ? b.minY - a.maxY : 0;
+            if (minClear > 0 && dx * dx + dy * dy >= minClear * minClear) return;
+            const gap = copperGap(a, b);
+            if (!(gap < minClear - 1e-5)) return;
+            const anchor = a.kind === 'pad' || a.kind === 'hole' ? a : b.kind === 'pad' || b.kind === 'hole' ? b : null;
+            const x = anchor ? anchor.cx : (a.cx + b.cx) / 2;
+            const y = anchor ? anchor.cy : (a.cy + b.cy) / 2;
+            const nA = a.net || '__NPTH__';
+            const nB = b.net || '__NPTH__';
+            const p0 = nA < nB ? nA : nB;
+            const p1 = nA < nB ? nB : nA;
+            const mapKey = `${a.layerKey}|${p0}|${p1}|${Math.round(x * 10)}|${Math.round(y * 10)}`;
+            const prev = worst.get(mapKey);
+            if (!prev || gap < prev.gap) worst.set(mapKey, { a, b, gap, x, y });
+          },
+        );
       }
     }
 
