@@ -274,7 +274,7 @@ export function StackupCrossSection({
         </div>
       )}
 
-      <div className="overflow-x-auto rounded border border-slate-800 bg-slate-950/60 p-1">
+      <div className="shrink-0 overflow-x-auto rounded border border-slate-800 bg-slate-950/60 p-1">
         <svg
           id="stackupCrossSectionSvg"
           width="100%"
@@ -389,7 +389,7 @@ export function StackupCrossSection({
       </div>
 
       {/* Detailed stackup table */}
-      <div className="divide-y divide-slate-800/70 rounded border border-slate-800 bg-slate-900/80 text-[11px]">
+      <div className="shrink-0 divide-y divide-slate-800/70 rounded border border-slate-800 bg-slate-900/80 text-[11px]">
         {model.layers.map((layer) => (
           <div
             key={layer.id}
