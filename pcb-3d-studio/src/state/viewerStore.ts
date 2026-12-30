@@ -18,7 +18,7 @@ import type { BomRow, NetSummary, PinSummary, PluginTabId } from '../core/plugin
 import type { ReviewAnnotation } from '../plugins/annotations/annotationSchema';
 import type { AssemblyPlacedMap } from '../plugins/assembly/assemblyStorage';
 import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
-import type { DrcReport, DrcViolation } from '../plugins/drc/drcEngine';
+import type { DrcProgressEvent, DrcReport, DrcViolation } from '../plugins/drc/drcEngine';
 import type { MeasureUnit, MeasurementResult, SnapKind } from '../plugins/measure/measureMath';
 import { HoverCoalescer, isSameHover } from './hoverCoalesce';
 import type { ConversionToleranceDetails } from '../utils/conversionTolerance';
@@ -181,6 +181,7 @@ export interface PcbViewerState {
 
   // DFM/ERC Worker
   drcRunning: boolean;
+  drcProgress: DrcProgressEvent | null;
   drcReport: DrcReport | null;
   drcActiveViolation: DrcViolation | null;
 
@@ -313,6 +314,7 @@ export interface PcbViewerState {
   setAssemblyActiveGroupKey: (key: string | null) => void;
   setAssemblyPlaced: (placed: AssemblyPlacedMap) => void;
   setDrcRunning: (running: boolean) => void;
+  setDrcProgress: (progress: DrcProgressEvent | null) => void;
   setDrcReport: (report: DrcReport | null) => void;
   setDrcActiveViolation: (v: DrcViolation | null) => void;
   setDiffRunning: (running: boolean) => void;
@@ -387,6 +389,7 @@ const EMPTY_BOARD_SCOPED_STATE = {
   assemblyMode: false,
   assemblyActiveGroupKey: null,
   drcRunning: false,
+  drcProgress: null as DrcProgressEvent | null,
   drcReport: null,
   drcActiveViolation: null,
   diffRunning: false,
@@ -490,6 +493,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   assemblyPlaced: {},
 
   drcRunning: false,
+  drcProgress: null,
   drcReport: null,
   drcActiveViolation: null,
 
@@ -551,6 +555,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
       assemblyMode: false,
       assemblyActiveGroupKey: null,
       drcRunning: false,
+      drcProgress: null,
       drcReport: null,
       drcActiveViolation: null,
       diffRunning: false,
@@ -807,6 +812,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   setAssemblyActiveGroupKey: (assemblyActiveGroupKey) => set({ assemblyActiveGroupKey }),
   setAssemblyPlaced: (assemblyPlaced) => set({ assemblyPlaced }),
   setDrcRunning: (drcRunning) => set({ drcRunning }),
+  setDrcProgress: (drcProgress) => set({ drcProgress }),
   setDrcReport: (drcReport) => set({ drcReport }),
   setDrcActiveViolation: (drcActiveViolation) => set({ drcActiveViolation }),
   setDiffRunning: (diffRunning) => set({ diffRunning }),

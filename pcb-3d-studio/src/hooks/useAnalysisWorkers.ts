@@ -55,9 +55,36 @@ export function useAnalysisWorkers({
   }, []);
 
   const cancelPendingWorkers = useCallback(() => {
+    const activeDrcId = drcReqIdRef.current;
+    if (drcWorkerRef.current) {
+      try {
+        drcWorkerRef.current.postMessage({ type: 'cancel', id: activeDrcId });
+      } catch {
+        // ignore
+      }
+    }
     drcReqIdRef.current++;
     diffReqIdRef.current++;
+    const st = useViewerStore.getState();
+    if (st.drcRunning) st.setDrcRunning(false);
+    if (st.drcProgress) st.setDrcProgress(null);
   }, []);
+
+  const handleCancelDrc = useCallback(() => {
+    const activeDrcId = drcReqIdRef.current;
+    if (drcWorkerRef.current) {
+      try {
+        drcWorkerRef.current.postMessage({ type: 'cancel', id: activeDrcId });
+      } catch {
+        // ignore
+      }
+    }
+    drcReqIdRef.current++;
+    const st = useViewerStore.getState();
+    st.setDrcRunning(false);
+    st.setDrcProgress(null);
+    showToast('Design Checks cancelled.');
+  }, [showToast]);
 
   const resetDiffHighlightsRef = useCallback(() => {
     diffHighlightDisposersRef.current = [];
@@ -79,8 +106,16 @@ export function useAnalysisWorkers({
         showToast('Load an IPC-2581 XML/CVG board to run Design Checks.');
         return;
       }
+      if (drcWorkerRef.current && s.drcRunning) {
+        try {
+          drcWorkerRef.current.postMessage({ type: 'cancel', id: drcReqIdRef.current });
+        } catch {
+          // ignore
+        }
+      }
       const reqId = ++drcReqIdRef.current;
       s.setDrcRunning(true);
+      s.setDrcProgress(null);
       s.setDrcActiveViolation(null);
       const runSyncFallback = (reason?: string) => {
         window.setTimeout(() => {
@@ -88,8 +123,16 @@ export function useAnalysisWorkers({
             .then(({ runDrcChecks }) => {
               if (reqId !== drcReqIdRef.current) return;
               const st = useViewerStore.getState();
-              const report = runDrcChecks(s.ipcGeometry!, s.bomRows, s.nets, s.pins, config);
+              const report = runDrcChecks(s.ipcGeometry!, s.bomRows, s.nets, s.pins, config, {
+                isCancelled: () => reqId !== drcReqIdRef.current,
+                onProgress: (progress) => {
+                  if (reqId === drcReqIdRef.current) {
+                    useViewerStore.getState().setDrcProgress(progress);
+                  }
+                },
+              });
               st.setDrcRunning(false);
+              st.setDrcProgress(null);
               st.setDrcReport(report);
               showToast(
                 `Design Checks done in ${report.elapsedMs} ms (${report.errorCount} err, ${report.warningCount} warn)${reason ? ' [main thread]' : ''}`,
@@ -97,7 +140,10 @@ export function useAnalysisWorkers({
             })
             .catch((err) => {
               if (reqId !== drcReqIdRef.current) return;
-              useViewerStore.getState().setDrcRunning(false);
+              const st = useViewerStore.getState();
+              st.setDrcRunning(false);
+              st.setDrcProgress(null);
+              if (err instanceof Error && err.name === 'DrcCancelledError') return;
               showToast(`DRC error: ${err instanceof Error ? err.message : String(err)}`);
             });
         }, 0);
@@ -110,7 +156,17 @@ export function useAnalysisWorkers({
           w.addEventListener('message', (ev: MessageEvent<DrcWorkerResponse>) => {
             if (ev.data.id !== drcReqIdRef.current) return;
             const st = useViewerStore.getState();
+            if (ev.data.type === 'progress' && ev.data.progress) {
+              st.setDrcProgress(ev.data.progress);
+              return;
+            }
+            if (ev.data.type === 'cancelled' || ev.data.cancelled) {
+              st.setDrcRunning(false);
+              st.setDrcProgress(null);
+              return;
+            }
             st.setDrcRunning(false);
+            st.setDrcProgress(null);
             if (ev.data.error) {
               showToast(`DRC worker error: ${ev.data.error}`);
               return;
@@ -125,7 +181,9 @@ export function useAnalysisWorkers({
           const onWorkerFail = (msg: string) => {
             drcWorkerRef.current?.terminate();
             drcWorkerRef.current = null;
-            useViewerStore.getState().setDrcRunning(false);
+            const st = useViewerStore.getState();
+            st.setDrcRunning(false);
+            st.setDrcProgress(null);
             showToast(`DRC worker failed: ${msg}`);
           };
           w.addEventListener('error', (ev) => onWorkerFail(ev.message || 'worker error'));
@@ -137,6 +195,7 @@ export function useAnalysisWorkers({
         }
       }
       const req: DrcWorkerRequest = {
+        type: 'run',
         id: reqId,
         geometry: s.ipcGeometry,
         bomRows: s.bomRows,
@@ -370,6 +429,7 @@ export function useAnalysisWorkers({
     clearDiffHighlights,
     resetDiffHighlightsRef,
     handleRunDrc,
+    handleCancelDrc,
     handleSelectDrcViolation,
     handleRunDiff,
     handleRunDiffSample,

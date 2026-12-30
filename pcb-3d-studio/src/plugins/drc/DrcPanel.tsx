@@ -10,6 +10,7 @@ import {
   DRC_PRESETS,
   serializeDrcReportCsv,
   type DrcPresetId,
+  type DrcProgressEvent,
   type DrcReport,
   type DrcRuleConfig,
   type DrcRuleId,
@@ -27,9 +28,11 @@ export interface DrcPanelProps {
   boardKey?: string;
   hasGeometry: boolean;
   running: boolean;
+  progress?: DrcProgressEvent | null;
   report: DrcReport | null;
   activeViolationId: string | null;
   onRunChecks: (config: DrcRuleConfig) => void;
+  onCancelChecks?: () => void;
   onSelectViolation: (v: DrcViolation) => void;
   onCreateFinding?: (v: DrcViolation) => void;
   onFixWithRework?: (v: DrcViolation) => void;
@@ -51,9 +54,11 @@ export function DrcPanel({
   boardKey,
   hasGeometry,
   running,
+  progress = null,
   report,
   activeViolationId,
   onRunChecks,
+  onCancelChecks,
   onSelectViolation,
   onCreateFinding,
   onFixWithRework,
@@ -231,7 +236,26 @@ export function DrcPanel({
             <Play className="h-3 w-3" />
             {running ? 'Running...' : 'Run Checks'}
           </button>
+          {running && onCancelChecks && (
+            <button
+              id="drcCancelBtn"
+              data-testid="drc-cancel-btn"
+              type="button"
+              onClick={onCancelChecks}
+              className="rounded border border-rose-500/50 bg-rose-950/60 px-2 py-1 text-[10px] font-medium text-rose-200 hover:bg-rose-900/70"
+            >
+              Cancel
+            </button>
+          )}
         </div>
+        {running && progress && (
+          <div
+            data-testid="drc-progress"
+            className="rounded border border-cyan-500/30 bg-cyan-950/30 px-2 py-1 font-mono text-[10px] text-cyan-200"
+          >
+            Checking {progress.label} ({progress.completedRules}/{progress.totalRules}) · {progress.elapsedMs.toFixed(0)} ms
+          </div>
+        )}
 
         <div className="grid grid-cols-3 gap-1">
           {(Object.keys(DRC_PRESETS) as DrcPresetId[]).map((id) => (
@@ -316,17 +340,30 @@ export function DrcPanel({
           </button>
           {showRules && (
             <div className="grid grid-cols-2 gap-1 rounded border border-slate-800 bg-slate-900/50 p-1.5 text-[10px]">
-              {ALL_DRC_RULES.map((rule) => (
-                <label key={rule.id} className="flex cursor-pointer items-center gap-1 text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={!disabledRules.has(rule.id)}
-                    onChange={() => toggleRule(rule.id)}
-                    className="h-3 w-3 accent-cyan-500"
-                  />
-                  <span className="truncate">{rule.label}</span>
-                </label>
-              ))}
+              {ALL_DRC_RULES.map((rule) => {
+                const timingMs = report?.ruleTimingsMs?.[rule.id];
+                return (
+                  <label key={rule.id} className="flex cursor-pointer items-center justify-between gap-1 text-slate-300">
+                    <span className="flex min-w-0 items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={!disabledRules.has(rule.id)}
+                        onChange={() => toggleRule(rule.id)}
+                        className="h-3 w-3 shrink-0 accent-cyan-500"
+                      />
+                      <span className="truncate">{rule.label}</span>
+                    </span>
+                    {timingMs !== undefined && (
+                      <span
+                        data-testid={`drc-rule-timing-${rule.id}`}
+                        className="shrink-0 font-mono text-[9px] text-slate-400"
+                      >
+                        {timingMs.toFixed(timingMs >= 10 ? 0 : 1)}ms
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
             </div>
           )}
         </div>
@@ -369,6 +406,25 @@ export function DrcPanel({
               <div className="font-mono text-[10px] text-slate-400">
                 Checked {report.checkedTraces} traces · {report.checkedHoles} holes · {report.checkedComponents} parts · {report.checkedNets} nets
               </div>
+              {report.ruleTimingsMs && Object.keys(report.ruleTimingsMs).length > 0 && (
+                <div
+                  data-testid="drc-rule-timings"
+                  className="flex flex-wrap gap-1 pt-0.5"
+                >
+                  {Object.entries(report.ruleTimingsMs)
+                    .filter(([, ms]) => typeof ms === 'number')
+                    .sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))
+                    .map(([ruleId, ms]) => (
+                      <span
+                        key={ruleId}
+                        className="rounded border border-slate-800 bg-slate-950/70 px-1 py-0.5 font-mono text-[9px] text-slate-400"
+                        title={`Rule ${ruleId} took ${(ms ?? 0).toFixed(2)} ms`}
+                      >
+                        {ruleId} {(ms ?? 0).toFixed((ms ?? 0) >= 10 ? 0 : 1)}ms
+                      </span>
+                    ))}
+                </div>
+              )}
               {report.truncated && (
                 <div className="text-[9px] text-amber-300">
                   Violation list capped at {report.violations.length}.

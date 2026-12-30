@@ -1116,6 +1116,7 @@ export default function App() {
     cancelPendingWorkers,
     resetDiffHighlightsRef,
     handleRunDrc,
+    handleCancelDrc,
     handleSelectDrcViolation,
     handleRunDiff,
     handleRunDiffSample,
@@ -4308,12 +4309,14 @@ export default function App() {
                     boardKey={state.boardSha256}
                     hasGeometry={Boolean(state.ipcGeometry)}
                     running={state.drcRunning}
+                    progress={state.drcProgress}
                     report={state.drcReport}
                     activeViolationId={state.drcActiveViolation?.id ?? null}
                     onRunChecks={(cfg) => {
                       setDrcPinsHidden(false);
                       handleRunDrc(cfg);
                     }}
+                    onCancelChecks={handleCancelDrc}
                     onSelectViolation={(v) => {
                       setDrcPinsHidden(false);
                       handleSelectDrcViolation(v);
