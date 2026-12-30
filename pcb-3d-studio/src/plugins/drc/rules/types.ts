@@ -62,12 +62,20 @@ export interface DrcReport {
   warningCount: number;
   truncated: boolean;
   elapsedMs: number;
+  /** Per-rule emit/filter time, excluding spatial-index builds and shared computations below. */
   ruleTimingsMs?: Partial<Record<DrcRuleId, number>>;
+  /** Lazy spatial-index build time, excluded from ruleTimingsMs. */
   indexTimingsMs?: Partial<Record<DrcSpatialIndexId, number>>;
+  /** Shared computations (e.g. trace+drill clearance pair scan), excluded from ruleTimingsMs. */
+  sharedTimingsMs?: Partial<Record<DrcSharedComputationId, number>>;
   violations: DrcViolation[];
 }
 
+export type DrcSharedComputationId = 'clearance';
+
 export interface DrcProgressEvent {
+  /** 'starting' fires before the rule runs; 'completed' after it finishes. */
+  phase: 'starting' | 'completed';
   completedRules: number;
   totalRules: number;
   currentRule: DrcRuleId;
@@ -183,7 +191,10 @@ export interface DrcContext {
   readonly pinsByNet: Map<string, number>;
   getProfile(): ProfileData;
   getCopperLayerData(): CopperLayerData;
-  getClearanceViolations(): DrcViolationInput[];
+  iterateClearanceViolations(rule: 'trace-clearance' | 'drill-clearance'): Iterable<DrcViolationInput>;
+  /** Build declared spatial indexes up front so their cost is not attributed to a rule. */
+  ensureIndexes(ids: readonly DrcSpatialIndexId[]): void;
+  getSharedComputationTimingsMs(): Partial<Record<DrcSharedComputationId, number>>;
   getHoleIndex(): { entries: SpatialEntry<HoleIndexEntry>[]; tree: SpatialIndex<HoleIndexEntry> | null };
   getPlaneSolidsByLayer(): Map<string, PlaneSolidEntry[]>;
   getComponentIndex(): { entries: SpatialEntry<ComponentIndexEntry>[]; tree: SpatialIndex<ComponentIndexEntry> | null };
@@ -200,7 +211,8 @@ export interface DrcRuleModule {
   readonly id: DrcRuleId;
   readonly label: string;
   readonly requiredIndexes: readonly DrcSpatialIndexId[];
-  run(ctx: DrcContext): DrcViolationInput[];
+  /** Stream findings; the engine counts/caps each one without retaining the full list. */
+  run(ctx: DrcContext): Iterable<DrcViolationInput>;
 }
 
 /* ------------------------------------------- Shared geometry primitives */

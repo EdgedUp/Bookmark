@@ -4,9 +4,8 @@ export const unroutedNetRule: DrcRuleModule = {
   id: 'unrouted-net',
   label: 'Unrouted Net',
   requiredIndexes: [],
-  run(ctx): DrcViolationInput[] {
-    if (ctx.geometry.traces.length === 0) return [];
-    const out: DrcViolationInput[] = [];
+  *run(ctx): Iterable<DrcViolationInput> {
+    if (ctx.geometry.traces.length === 0) return;
     for (let i = 0; i < ctx.nets.length; i++) {
       ctx.checkCancelled(i);
       const n = ctx.nets[i];
@@ -18,15 +17,14 @@ export const unroutedNetRule: DrcRuleModule = {
         (ctx.netPolygonCounts.get(n.name) ?? 0) > 0 ||
         (ctx.netPadCounts.get(n.name) ?? 0) > 1;
       if (!hasCopper) {
-        out.push({
+        yield {
           rule: 'unrouted-net',
           severity: 'error',
           message: `Multi-pin net "${n.name}" (${pinCount} pins) has no copper trace, pour, or multi-pad geometry`,
           netName: n.name,
           targetIds: [n.id],
-        });
+        };
       }
     }
-    return out;
   },
 };

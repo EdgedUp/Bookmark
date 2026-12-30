@@ -4,16 +4,14 @@ export const thermalReliefRule: DrcRuleModule = {
   id: 'thermal-relief',
   label: 'Thermal Relief',
   requiredIndexes: ['holes', 'planeSolids'],
-  run(ctx): DrcViolationInput[] {
+  *run(ctx): Iterable<DrcViolationInput> {
     if (!ctx.geometry.polygons?.length || ctx.geometry.pads.length === 0 || ctx.geometry.holes.length < 3) {
-      return [];
+      return;
     }
     const planeSolidsByLayer = ctx.getPlaneSolidsByLayer();
-    if (planeSolidsByLayer.size === 0) return [];
+    if (planeSolidsByLayer.size === 0) return;
     const { tree: foreignHoleIndex } = ctx.getHoleIndex();
-    if (!foreignHoleIndex) return [];
-
-    const out: DrcViolationInput[] = [];
+    if (!foreignHoleIndex) return;
     for (let i = 0; i < ctx.geometry.pads.length; i++) {
       ctx.checkCancelled(i);
       const pad = ctx.geometry.pads[i];
@@ -44,7 +42,7 @@ export const thermalReliefRule: DrcRuleModule = {
         if (Math.hypot(n.item.h.x - pad.x, n.item.h.y - pad.y) <= radius) foreignCount++;
       }
       if (foreignCount >= 3) {
-        out.push({
+        yield {
           rule: 'thermal-relief',
           severity: 'warning',
           message: `Potential starved thermal relief on ${pad.componentRef} (${pad.net}) on ${pad.layerName}: ${foreignCount} foreign drills within ${radius.toFixed(2)} mm`,
@@ -54,9 +52,8 @@ export const thermalReliefRule: DrcRuleModule = {
           xMm: pad.x,
           yMm: pad.y,
           targetIds: [`net/${pad.net}`, `cmp/${pad.componentRef}`],
-        });
+        };
       }
     }
-    return out;
   },
 };

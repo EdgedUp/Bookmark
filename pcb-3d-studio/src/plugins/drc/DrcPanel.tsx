@@ -253,7 +253,7 @@ export function DrcPanel({
             data-testid="drc-progress"
             className="rounded border border-cyan-500/30 bg-cyan-950/30 px-2 py-1 font-mono text-[10px] text-cyan-200"
           >
-            Checking {progress.label} ({progress.completedRules}/{progress.totalRules}) · {progress.elapsedMs.toFixed(0)} ms
+            {progress.phase === 'completed' ? 'Completed' : 'Checking'} {progress.label} ({progress.completedRules}/{progress.totalRules}) · {progress.elapsedMs.toFixed(0)} ms
           </div>
         )}
 
@@ -423,6 +423,29 @@ export function DrcPanel({
                         {ruleId} {(ms ?? 0).toFixed((ms ?? 0) >= 10 ? 0 : 1)}ms
                       </span>
                     ))}
+                </div>
+              )}
+              {((report.indexTimingsMs && Object.keys(report.indexTimingsMs).length > 0) ||
+                (report.sharedTimingsMs && Object.keys(report.sharedTimingsMs).length > 0)) && (
+                <div data-testid="drc-index-timings" className="flex flex-wrap gap-1 pt-0.5">
+                  {Object.entries(report.indexTimingsMs ?? {}).map(([indexId, ms]) => (
+                    <span
+                      key={`index-${indexId}`}
+                      className="rounded border border-slate-800 bg-slate-950/70 px-1 py-0.5 font-mono text-[9px] text-slate-500"
+                      title={`Spatial index ${indexId} build took ${(ms ?? 0).toFixed(2)} ms (excluded from rule timings)`}
+                    >
+                      index:{indexId} {(ms ?? 0).toFixed((ms ?? 0) >= 10 ? 0 : 1)}ms
+                    </span>
+                  ))}
+                  {Object.entries(report.sharedTimingsMs ?? {}).map(([sharedId, ms]) => (
+                    <span
+                      key={`shared-${sharedId}`}
+                      className="rounded border border-slate-800 bg-slate-950/70 px-1 py-0.5 font-mono text-[9px] text-slate-500"
+                      title={`Shared ${sharedId} computation took ${(ms ?? 0).toFixed(2)} ms (excluded from rule timings)`}
+                    >
+                      shared:{sharedId} {(ms ?? 0).toFixed((ms ?? 0) >= 10 ? 0 : 1)}ms
+                    </span>
+                  ))}
                 </div>
               )}
               {report.truncated && (

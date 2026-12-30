@@ -19,6 +19,7 @@ import {
   type DrcRuleConfig,
   type DrcRuleId,
   type DrcRuleModule,
+  type DrcSharedComputationId,
   type DrcSpatialIndexId,
   type DrcViolation,
   type DrcViolationInput,
@@ -43,6 +44,7 @@ export type {
   DrcRuleConfig,
   DrcRuleId,
   DrcRuleModule,
+  DrcSharedComputationId,
   DrcSpatialIndexId,
   DrcViolation,
   DrcViolationInput,
@@ -151,6 +153,7 @@ function createViolationAccumulator(config: DrcRuleConfig) {
     elapsedMs: number,
     ruleTimingsMs: Partial<Record<DrcRuleId, number>>,
     indexTimingsMs: Partial<Record<DrcSpatialIndexId, number>>,
+    sharedTimingsMs: Partial<Record<DrcSharedComputationId, number>>,
   ): DrcReport => {
     const violations = [
       ...errorViolations,
@@ -167,11 +170,92 @@ function createViolationAccumulator(config: DrcRuleConfig) {
       elapsedMs: Number(elapsedMs.toFixed(2)),
       ruleTimingsMs,
       indexTimingsMs,
+      sharedTimingsMs,
       violations,
     };
   };
 
   return { push, finalize };
+}
+
+interface DrcRunState {
+  ctx: DrcContext;
+  acc: ReturnType<typeof createViolationAccumulator>;
+  activeRules: DrcRuleModule[];
+  ruleTimingsMs: Partial<Record<DrcRuleId, number>>;
+  t0: number;
+}
+
+function createRunState(
+  geometry: IpcBoardGeometry,
+  bomRows: readonly BomRow[],
+  nets: readonly NetSummary[],
+  pins: readonly PinSummary[],
+  config: DrcRuleConfig,
+  options: DrcCheckOptions,
+): DrcRunState {
+  return {
+    ctx: createDrcContext(geometry, bomRows, nets, pins, config, options),
+    acc: createViolationAccumulator(config),
+    activeRules: selectActiveDrcRules(config),
+    ruleTimingsMs: {},
+    t0: nowMs(),
+  };
+}
+
+function emitProgress(
+  state: DrcRunState,
+  options: DrcCheckOptions,
+  phase: DrcProgressEvent['phase'],
+  ruleIndex: number,
+): void {
+  const rule = state.activeRules[ruleIndex];
+  options.onProgress?.({
+    phase,
+    completedRules: phase === 'completed' ? ruleIndex + 1 : ruleIndex,
+    totalRules: state.activeRules.length,
+    currentRule: rule.id,
+    label: rule.label,
+    elapsedMs: Number((nowMs() - state.t0).toFixed(2)),
+  });
+}
+
+function runOneRule(state: DrcRunState, options: DrcCheckOptions, ruleIndex: number): void {
+  if (options.isCancelled?.()) throw new DrcCancelledError();
+  const rule = state.activeRules[ruleIndex];
+  emitProgress(state, options, 'starting', ruleIndex);
+  // Index builds and shared computations are timed separately (indexTimingsMs /
+  // sharedTimingsMs) so a rule's own timing is not inflated by whichever rule
+  // happened to trigger a lazy build or the shared clearance pair scan.
+  state.ctx.ensureIndexes(rule.requiredIndexes);
+  const sharedBefore = state.ctx.getSharedComputationTimingsMs();
+  const r0 = nowMs();
+  for (const finding of rule.run(state.ctx)) {
+    state.acc.push(finding);
+  }
+  const sharedAfter = state.ctx.getSharedComputationTimingsMs();
+  let sharedDelta = 0;
+  for (const [id, ms] of Object.entries(sharedAfter)) {
+    sharedDelta += (ms ?? 0) - (sharedBefore[id as DrcSharedComputationId] ?? 0);
+  }
+  state.ruleTimingsMs[rule.id] = Number(Math.max(0, nowMs() - r0 - sharedDelta).toFixed(2));
+  emitProgress(state, options, 'completed', ruleIndex);
+}
+
+function finalizeRun(
+  state: DrcRunState,
+  geometry: IpcBoardGeometry,
+  nets: readonly NetSummary[],
+): DrcReport {
+  const { indexTimingsMs } = state.ctx.getIndexBuildStats();
+  return state.acc.finalize(
+    geometry,
+    nets,
+    nowMs() - state.t0,
+    state.ruleTimingsMs,
+    indexTimingsMs,
+    state.ctx.getSharedComputationTimingsMs(),
+  );
 }
 
 export function runDrcChecks(
@@ -182,38 +266,18 @@ export function runDrcChecks(
   config: DrcRuleConfig,
   options: DrcCheckOptions = {},
 ): DrcReport {
-  const t0 = nowMs();
-  const activeRules = selectActiveDrcRules(config);
-  const ctx = createDrcContext(geometry, bomRows, nets, pins, config, options);
-  const acc = createViolationAccumulator(config);
-  const ruleTimingsMs: Partial<Record<DrcRuleId, number>> = {};
-
-  for (let i = 0; i < activeRules.length; i++) {
-    if (options.isCancelled?.()) throw new DrcCancelledError();
-    const rule = activeRules[i];
-    const r0 = nowMs();
-    const findings = rule.run(ctx);
-    for (let j = 0; j < findings.length; j++) {
-      acc.push(findings[j]);
-    }
-    const elapsedRule = Number((nowMs() - r0).toFixed(2));
-    ruleTimingsMs[rule.id] = elapsedRule;
-    options.onProgress?.({
-      completedRules: i + 1,
-      totalRules: activeRules.length,
-      currentRule: rule.id,
-      label: rule.label,
-      elapsedMs: Number((nowMs() - t0).toFixed(2)),
-    });
+  const state = createRunState(geometry, bomRows, nets, pins, config, options);
+  for (let i = 0; i < state.activeRules.length; i++) {
+    runOneRule(state, options, i);
   }
-
-  const { indexTimingsMs } = ctx.getIndexBuildStats();
-  return acc.finalize(geometry, nets, nowMs() - t0, ruleTimingsMs, indexTimingsMs);
+  return finalizeRun(state, geometry, nets);
 }
 
 /**
- * Yields to the macrotask queue between rules so worker cancellation messages
- * can interrupt long DRC runs cleanly while posting per-rule progress updates.
+ * Yields to the macrotask queue before every rule so progress can paint,
+ * worker cancellation messages can land between rules, and a main-thread
+ * fallback stays cancellable between rules. A single long rule still runs
+ * to completion once started; the worker path is terminated on cancel.
  */
 export async function runDrcChecksAsync(
   geometry: IpcBoardGeometry,
@@ -223,35 +287,12 @@ export async function runDrcChecksAsync(
   config: DrcRuleConfig,
   options: DrcCheckOptions = {},
 ): Promise<DrcReport> {
-  const t0 = nowMs();
-  const activeRules = selectActiveDrcRules(config);
-  const ctx = createDrcContext(geometry, bomRows, nets, pins, config, options);
-  const acc = createViolationAccumulator(config);
-  const ruleTimingsMs: Partial<Record<DrcRuleId, number>> = {};
-
-  for (let i = 0; i < activeRules.length; i++) {
-    if (options.isCancelled?.()) throw new DrcCancelledError();
-    const rule = activeRules[i];
-    const r0 = nowMs();
-    const findings = rule.run(ctx);
-    for (let j = 0; j < findings.length; j++) {
-      acc.push(findings[j]);
-    }
-    ruleTimingsMs[rule.id] = Number((nowMs() - r0).toFixed(2));
-    options.onProgress?.({
-      completedRules: i + 1,
-      totalRules: activeRules.length,
-      currentRule: rule.id,
-      label: rule.label,
-      elapsedMs: Number((nowMs() - t0).toFixed(2)),
-    });
-    if (i + 1 < activeRules.length) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
+  const state = createRunState(geometry, bomRows, nets, pins, config, options);
+  for (let i = 0; i < state.activeRules.length; i++) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    runOneRule(state, options, i);
   }
-
-  const { indexTimingsMs } = ctx.getIndexBuildStats();
-  return acc.finalize(geometry, nets, nowMs() - t0, ruleTimingsMs, indexTimingsMs);
+  return finalizeRun(state, geometry, nets);
 }
 
 export function serializeDrcReportCsv(report: DrcReport): string {

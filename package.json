@@ -8,8 +8,8 @@
   },
   "scripts": {
     "test": "npm run test:unit && npm run test:ecad && npm run test:pcb3d",
-    "test:unit": "node --test tests/catalog-utils.test.js tests/engineering-tools.test.js tests/workbenches-passives.test.js tests/workbenches-labs-calcs.test.js tests/lessons-learned.test.js tests/export-gateway-parity.test.mjs tests/cross-probe-handoff-parity.test.mjs tests/pcb3d-assets-prune.test.mjs",
-    "test:unit:quiet": "node --test --test-reporter=dot tests/catalog-utils.test.js tests/engineering-tools.test.js tests/workbenches-passives.test.js tests/workbenches-labs-calcs.test.js tests/lessons-learned.test.js tests/export-gateway-parity.test.mjs tests/cross-probe-handoff-parity.test.mjs tests/pcb3d-assets-prune.test.mjs",
+    "test:unit": "node --test tests/catalog-utils.test.js tests/engineering-tools.test.js tests/workbenches-passives.test.js tests/workbenches-labs-calcs.test.js tests/lessons-learned.test.js tests/export-gateway-parity.test.mjs tests/cross-probe-handoff-parity.test.mjs tests/pcb3d-assets-prune.test.mjs tests/bench-pcb3d.test.mjs",
+    "test:unit:quiet": "node --test --test-reporter=dot tests/catalog-utils.test.js tests/engineering-tools.test.js tests/workbenches-passives.test.js tests/workbenches-labs-calcs.test.js tests/lessons-learned.test.js tests/export-gateway-parity.test.mjs tests/cross-probe-handoff-parity.test.mjs tests/pcb3d-assets-prune.test.mjs tests/bench-pcb3d.test.mjs",
     "test:e2e": "node --test --test-concurrency=1 tests/e2e.test.js tests/e2e-workflows.test.js tests/ce-quiz-e2e.test.js tests/ecad-e2e.test.js tests/pcb-3d-e2e.test.js tests/rework-e2e.test.js tests/precap-3d-e2e.test.js tests/wirebond-3d-e2e.test.js tests/xray-3d-e2e.test.js tests/csam-3d-e2e.test.js tests/lessons-e2e.test.js tests/lessons-e2e-sync.test.js",
     "test:e2e:quiet": "node --test --test-concurrency=1 --test-reporter=dot tests/e2e.test.js tests/e2e-workflows.test.js tests/ce-quiz-e2e.test.js tests/ecad-e2e.test.js tests/pcb-3d-e2e.test.js tests/rework-e2e.test.js tests/precap-3d-e2e.test.js tests/wirebond-3d-e2e.test.js tests/xray-3d-e2e.test.js tests/csam-3d-e2e.test.js tests/lessons-e2e.test.js tests/lessons-e2e-sync.test.js",
     "test:ecad": "npm --prefix ecad-studio test",
@@ -33,6 +33,7 @@
     "hooks:install": "git config core.hooksPath .githooks",
     "serve": "node scripts/lessons-server.mjs",
     "serve:static": "npx --yes http-server . -p 8080 -c-1",
-    "assets:prune": "node scripts/check-pcb3d-assets.mjs --prune"
+    "assets:prune": "node scripts/check-pcb3d-assets.mjs --prune",
+    "capture:drc-golden": "node scripts/capture-drc-golden.mjs"
   }
 }

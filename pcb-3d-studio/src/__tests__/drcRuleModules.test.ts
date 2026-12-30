@@ -13,22 +13,17 @@ import {
   selectActiveDrcRules,
   type DrcProgressEvent,
 } from '../plugins/drc/drcEngine';
+import { createDrcWorkerHandler } from '../plugins/drc/drc.worker';
 import {
+  buildSyntheticAllRulesFixture,
   deriveInputsFromGeometry,
   DRC_GOLDEN_FIXTURES,
-  sortViolationsCanonical,
+  type DrcGoldenFile,
 } from './drcGoldenCapture';
 
 const goldenPath = path.resolve(__dirname, 'fixtures/drc-golden-snapshots.json');
-const golden = JSON.parse(fs.readFileSync(goldenPath, 'utf8')) as Record<
-  string,
-  {
-    errorCount: number;
-    warningCount: number;
-    truncated: boolean;
-    violationsJson: string;
-  }
->;
+const goldenFile = JSON.parse(fs.readFileSync(goldenPath, 'utf8')) as DrcGoldenFile;
+const golden = goldenFile.fixtures;
 const studioRoot = path.resolve(__dirname, '../..');
 
 function loadFixture(relPath: string) {
@@ -38,7 +33,7 @@ function loadFixture(relPath: string) {
   return { geom, bomRows, nets, pins };
 }
 
-describe('DRC rule modules golden snapshot parity (byte-for-byte)', () => {
+describe('DRC rule modules golden snapshots (exact stored order and IDs)', () => {
   it('registers every rule in ALL_DRC_RULES exactly once with declared indexes', () => {
     const ruleIds = DRC_RULES.map((r) => r.id).sort();
     const allIds = ALL_DRC_RULES.map((r) => r.id).sort();
@@ -50,18 +45,40 @@ describe('DRC rule modules golden snapshot parity (byte-for-byte)', () => {
   });
 
   for (const fx of DRC_GOLDEN_FIXTURES) {
-    it(`reproduces golden violations byte-for-byte for ${fx.id}`, () => {
+    it(`reproduces golden violations exactly (order + IDs) for ${fx.id}`, () => {
       const { geom, bomRows, nets, pins } = loadFixture(fx.relPath);
       const report = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
       const expected = golden[fx.id];
       expect(report.errorCount).toBe(expected.errorCount);
       expect(report.warningCount).toBe(expected.warningCount);
       expect(report.truncated).toBe(expected.truncated);
-      const actualJson = JSON.stringify(sortViolationsCanonical(report.violations));
+      const actualJson = JSON.stringify(report.violations);
       expect(actualJson).toBe(expected.violationsJson);
       expect(Object.keys(report.ruleTimingsMs ?? {}).length).toBe(DRC_RULES.length);
     }, 30_000);
   }
+
+  it('synthetic all-rules fixture triggers every rule in stored violations', () => {
+    const { geom, bomRows, nets, pins } = buildSyntheticAllRulesFixture();
+    const report = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
+    const expected = golden['synthetic-all-rules'];
+    expect(report.errorCount).toBe(expected.errorCount);
+    expect(report.warningCount).toBe(expected.warningCount);
+    expect(JSON.stringify(report.violations)).toBe(expected.violationsJson);
+    expect(new Set(report.violations.map((v) => v.rule))).toEqual(
+      new Set(ALL_DRC_RULES.map((r) => r.id)),
+    );
+  });
+
+  it('golden corpus covers every rule across fixtures', () => {
+    const covered = new Set<string>();
+    for (const entry of Object.values(golden)) {
+      for (const v of JSON.parse(entry.violationsJson) as Array<{ rule: string }>) covered.add(v.rule);
+    }
+    expect(covered).toEqual(new Set(ALL_DRC_RULES.map((r) => r.id)));
+    expect(goldenFile.schemaVersion).toBe(2);
+    expect(goldenFile.generatedBy).toContain('capture-drc-golden');
+  });
 });
 
 describe('DrcContext lazy shared spatial indexes, filtering, progress, and cancellation', () => {
@@ -74,7 +91,7 @@ describe('DrcContext lazy shared spatial indexes, filtering, progress, and cance
     const active = selectActiveDrcRules({
       enabledRules: ['annular-ring', 'trace-width', 'single-pin-net', 'unrouted-net'],
     });
-    for (const r of active) r.run(ctx);
+    for (const r of active) for (const _finding of r.run(ctx)) { /* consume stream */ }
     expect(ctx.getIndexBuildStats().builtIndexes).toEqual([]);
   });
 
@@ -82,7 +99,7 @@ describe('DrcContext lazy shared spatial indexes, filtering, progress, and cance
     const { geom, bomRows, nets, pins } = loadFixture(DRC_GOLDEN_FIXTURES[4].relPath);
     const ctx = createDrcContext(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
     const holeRules = selectActiveDrcRules({ enabledRules: ['hole-clearance', 'thermal-relief'] });
-    for (const r of holeRules) r.run(ctx);
+    for (const r of holeRules) for (const _finding of r.run(ctx)) { /* consume stream */ }
     const { builtIndexes } = ctx.getIndexBuildStats();
     expect(builtIndexes.filter((id) => id === 'holes')).toHaveLength(1);
     expect(builtIndexes).toContain('planeSolids');
@@ -103,8 +120,13 @@ describe('DrcContext lazy shared spatial indexes, filtering, progress, and cance
       },
       { onProgress: (p) => events.push(p) },
     );
-    expect(events.map((e) => e.currentRule)).toEqual(['annular-ring', 'edge-clearance']);
-    expect(events.map((e) => e.completedRules)).toEqual([1, 2]);
+    expect(events.map((e) => `${e.phase}:${e.currentRule}`)).toEqual([
+      'starting:annular-ring',
+      'completed:annular-ring',
+      'starting:edge-clearance',
+      'completed:edge-clearance',
+    ]);
+    expect(events.map((e) => e.completedRules)).toEqual([0, 1, 1, 2]);
     expect(events.every((e) => e.totalRules === 2)).toBe(true);
     expect(Object.keys(report.ruleTimingsMs ?? {})).toEqual(['annular-ring', 'edge-clearance']);
   });
@@ -129,7 +151,7 @@ describe('DrcContext lazy shared spatial indexes, filtering, progress, and cance
       nets,
       pins,
       DRC_PRESETS.standard.config,
-      { onProgress: (p) => seen.push(p.currentRule) },
+      { onProgress: (p) => { if (p.phase === 'completed') seen.push(p.currentRule); } },
     );
     expect(seen).toHaveLength(DRC_RULES.length);
     expect(report.errorCount).toBe(golden['ldo-pcb'].errorCount);
@@ -138,7 +160,7 @@ describe('DrcContext lazy shared spatial indexes, filtering, progress, and cance
     await expect(
       runDrcChecksAsync(geom, bomRows, nets, pins, DRC_PRESETS.standard.config, {
         onProgress: (p) => {
-          if (p.completedRules >= 2) cancel = true;
+          if (p.phase === 'completed' && p.completedRules >= 2) cancel = true;
         },
         isCancelled: () => cancel,
       }),
@@ -146,12 +168,92 @@ describe('DrcContext lazy shared spatial indexes, filtering, progress, and cance
   });
 });
 
-describe('DRC big-board benchmark (testcase10-RevC-Full.xml)', () => {
-  // Baseline recorded before refactor: [499.78, 500.59, 468.62] ms -> median 499.78 ms.
-  const BASELINE_MEDIAN_MS = 499.78;
+describe('DRC streaming caps, timing attribution, and worker bookkeeping', () => {
+  it('streams findings through caps with exact counts and first-stored IDs', () => {
+    const traces = Array.from({ length: 5000 }, (_, i) => ({
+      layerName: 'TOP',
+      net: 'N',
+      x1: i % 100,
+      y1: Math.floor(i / 100),
+      x2: (i % 100) + 0.5,
+      y2: Math.floor(i / 100),
+      widthMm: 0.1,
+      lengthMm: 0.5,
+      isArc: false,
+    }));
+    const geom = {
+      unit: 'MILLIMETER',
+      conductorLayers: ['TOP'],
+      layerSides: { TOP: 'TOP' },
+      profileOutline: [
+        { x: -10, y: -10 },
+        { x: 200, y: -10 },
+        { x: 200, y: 200 },
+        { x: -10, y: 200 },
+      ],
+      boardBoundsMm: { minX: -10, minY: -10, maxX: 200, maxY: 200 },
+      traces,
+      pads: [],
+      holes: [],
+      components: [],
+      netPins: {},
+    } as Parameters<typeof runDrcChecks>[0];
+    const report = runDrcChecks(geom, [], [], [], {
+      ...DRC_PRESETS.standard.config,
+      enabledRules: ['trace-width'],
+    });
+    expect(report.warningCount).toBe(5000);
+    expect(report.violations).toHaveLength(60);
+    expect(report.violations[0].id).toBe('drc-1');
+    expect(report.violations[59].id).toBe('drc-60');
+    expect(report.truncated).toBe(true);
+  });
 
-  it('runs faster than or equal to baseline median with shared spatial indexes', () => {
+  it('attributes index builds and shared clearance scan outside rule timings', () => {
+    const { geom, bomRows, nets, pins } = loadFixture(DRC_GOLDEN_FIXTURES[4].relPath);
+    const report = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
+    expect(report.indexTimingsMs?.copperByLayer).toBeGreaterThanOrEqual(0);
+    expect(report.sharedTimingsMs?.clearance).toBeGreaterThan(0);
+    for (const ms of Object.values(report.ruleTimingsMs ?? {})) {
+      expect(Number.isFinite(ms)).toBe(true);
+      expect(ms).toBeGreaterThanOrEqual(0);
+    }
+    // requiredIndexes are actually ensured by the engine, not just declared.
+    const ctx = createDrcContext(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
+    ctx.ensureIndexes(['holes']);
+    expect(ctx.getIndexBuildStats().builtIndexes).toEqual(['holes']);
+  });
+
+  it('worker handler ignores idle cancels and cleans up after cancel/result', async () => {
+    const responses: Array<{ type?: string }> = [];
+    const handler = createDrcWorkerHandler((msg) => responses.push(msg));
+    handler.handle({ type: 'cancel', id: 999 });
+    expect(handler.activeCount()).toBe(0);
+    expect(handler.cancelledCount()).toBe(0);
+
+    const { geom, bomRows, nets, pins } = buildSyntheticAllRulesFixture();
+    handler.handle({ type: 'run', id: 1, geometry: geom, bomRows, nets, pins, config: DRC_PRESETS.standard.config });
+    handler.handle({ type: 'cancel', id: 1 });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(responses.some((r) => r.type === 'cancelled')).toBe(true);
+    expect(handler.activeCount()).toBe(0);
+    expect(handler.cancelledCount()).toBe(0);
+
+    handler.handle({ type: 'run', id: 2, geometry: geom, bomRows, nets, pins, config: DRC_PRESETS.standard.config });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(responses.some((r) => r.type === 'result')).toBe(true);
+    expect(handler.activeCount()).toBe(0);
+    expect(handler.cancelledCount()).toBe(0);
+  });
+});
+
+describe('DRC big-board benchmark (testcase10-RevC-Full.xml, informational)', () => {
+  // No absolute-ms assertion: author-machine baselines fail on slower/faster
+  // runners. Regression gating is the same-runner perf budget
+  // (scripts/bench-pcb3d.mjs --compare-to); this only logs a local median.
+  it('logs a warmed median and exact counts', () => {
     const { geom, bomRows, nets, pins } = loadFixture(DRC_GOLDEN_FIXTURES[5].relPath);
+    runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config); // warmup
     const samples: number[] = [];
     let lastReport = null;
     for (let i = 0; i < 3; i++) {
@@ -159,13 +261,14 @@ describe('DRC big-board benchmark (testcase10-RevC-Full.xml)', () => {
       lastReport = runDrcChecks(geom, bomRows, nets, pins, DRC_PRESETS.standard.config);
       samples.push(Number((performance.now() - t0).toFixed(2)));
     }
-    const sorted = [...samples].sort((a, b) => a - b);
-    const medianMs = sorted[1];
+    const medianMs = [...samples].sort((a, b) => a - b)[1];
     console.log(
-      `[DRC bench testcase10] baseline=${BASELINE_MEDIAN_MS}ms runs=${JSON.stringify(samples)} median=${medianMs}ms speedup=${(BASELINE_MEDIAN_MS / medianMs).toFixed(2)}x indexes=${JSON.stringify(lastReport!.indexTimingsMs)} rules=${JSON.stringify(lastReport!.ruleTimingsMs)}`,
+      `[DRC bench testcase10] runs=${JSON.stringify(samples)} median=${medianMs}ms indexes=${JSON.stringify(lastReport!.indexTimingsMs)} shared=${JSON.stringify(lastReport!.sharedTimingsMs)} rules=${JSON.stringify(lastReport!.ruleTimingsMs)}`,
     );
-    // Parallel vitest runs contend heavily for CPU; guard against >=2x regression here
-    // (isolated benchmark runs are ~491–496 ms vs 499.78 ms baseline, i.e. ~1.01–1.02x).
-    expect(medianMs).toBeLessThan(BASELINE_MEDIAN_MS * 2);
+    expect(Number.isFinite(medianMs)).toBe(true);
+    expect(medianMs).toBeGreaterThan(0);
+    expect(lastReport!.errorCount).toBe(golden['testcase10'].errorCount);
+    expect(lastReport!.warningCount).toBe(golden['testcase10'].warningCount);
+    expect(lastReport!.violations.length).toBeLessThanOrEqual(DRC_PRESETS.standard.config.maxViolations);
   }, 60_000);
 });

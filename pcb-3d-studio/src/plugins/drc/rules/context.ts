@@ -15,12 +15,14 @@ import {
   rectToRectDist,
   segmentToRectDist,
   segmentToSegmentDist,
+  type ClearancePair,
   type ComponentIndexEntry,
   type CopperItem,
   type CopperLayerData,
   type DrcCheckOptions,
   type DrcContext,
   type DrcRuleConfig,
+  type DrcSharedComputationId,
   type DrcSpatialIndexId,
   type DrcViolationInput,
   type HoleIndexEntry,
@@ -206,7 +208,10 @@ export function createDrcContext(
   // Lazy cached indexes
   let profileCache: ProfileData | null = null;
   let copperCache: CopperLayerData | null = null;
-  let clearanceCache: DrcViolationInput[] | null = null;
+  // Deduped worst pair per location/net-pair; violation objects are streamed
+  // from this cache per rule and never materialized as a full list.
+  let clearanceCache: ClearancePair[] | null = null;
+  const sharedTimingsMs: Partial<Record<DrcSharedComputationId, number>> = {};
   let holeIndexCache: { entries: SpatialEntry<HoleIndexEntry>[]; tree: SpatialIndex<HoleIndexEntry> | null } | null = null;
   let planeSolidsCache: Map<string, PlaneSolidEntry[]> | null = null;
   let componentIndexCache: { entries: SpatialEntry<ComponentIndexEntry>[]; tree: SpatialIndex<ComponentIndexEntry> | null } | null = null;
@@ -566,8 +571,9 @@ export function createDrcContext(
     return copperCache;
   };
 
-  const getClearanceViolations = (): DrcViolationInput[] => {
+  const computeClearancePairs = (): ClearancePair[] => {
     if (clearanceCache) return clearanceCache;
+    const sharedT0 = nowMs();
     const { itemsByLayer, treesByLayer } = getCopperLayerData();
     const minClear = config.minTraceClearanceMm;
     const cutoutBboxCache = new WeakMap<object, LocalBox>();
@@ -761,12 +767,23 @@ export function createDrcContext(
       }
     }
 
-    const out: DrcViolationInput[] = [];
-    for (const { a, b, gap, x, y } of worst.values()) {
+    clearanceCache = [...worst.values()];
+    sharedTimingsMs.clearance = Number((nowMs() - sharedT0).toFixed(2));
+    return clearanceCache;
+  };
+
+  function* iterateClearanceViolations(
+    rule: 'trace-clearance' | 'drill-clearance',
+  ): Iterable<DrcViolationInput> {
+    const minClear = config.minTraceClearanceMm;
+    let i = 0;
+    for (const { a, b, gap, x, y } of computeClearancePairs()) {
+      checkCancelled(i++);
       const isDrill = a.kind === 'hole' || b.kind === 'hole';
+      if ((isDrill ? 'drill-clearance' : 'trace-clearance') !== rule) continue;
       const detail = gap < 0 ? `overlap ${Math.abs(gap).toFixed(3)} mm` : `clearance ${gap.toFixed(3)} mm`;
-      out.push({
-        rule: isDrill ? 'drill-clearance' : 'trace-clearance',
+      yield {
+        rule,
         severity: gap < minClear * (isDrill ? 0.5 : 0.6) ? 'error' : 'warning',
         message: `${a.label} ${detail} to ${b.label} on ${a.layerName} < ${minClear.toFixed(3)} mm`,
         measuredMm: Math.max(0, gap),
@@ -776,11 +793,9 @@ export function createDrcContext(
         xMm: x,
         yMm: y,
         targetIds: [a.net ? `net/${a.net}` : '', b.net ? `net/${b.net}` : ''].filter(Boolean),
-      });
+      };
     }
-    clearanceCache = out;
-    return out;
-  };
+  }
 
   // Shared single hole R-tree reused by both hole-clearance and thermal-relief!
   const getHoleIndex = () => {
@@ -906,6 +921,16 @@ export function createDrcContext(
     return componentIndexCache;
   };
 
+  const ensureIndexes = (ids: readonly DrcSpatialIndexId[]): void => {
+    for (const id of ids) {
+      if (id === 'profile') getProfile();
+      else if (id === 'copperByLayer') getCopperLayerData();
+      else if (id === 'holes') getHoleIndex();
+      else if (id === 'planeSolids') getPlaneSolidsByLayer();
+      else if (id === 'components') getComponentIndex();
+    }
+  };
+
   return {
     geometry,
     bomRows,
@@ -918,7 +943,9 @@ export function createDrcContext(
     pinsByNet,
     getProfile,
     getCopperLayerData,
-    getClearanceViolations,
+    iterateClearanceViolations,
+    ensureIndexes,
+    getSharedComputationTimingsMs: () => ({ ...sharedTimingsMs }),
     getHoleIndex,
     getPlaneSolidsByLayer,
     getComponentIndex,

@@ -4,12 +4,11 @@ export const holeClearanceRule: DrcRuleModule = {
   id: 'hole-clearance',
   label: 'Hole-to-Hole Wall',
   requiredIndexes: ['holes'],
-  run(ctx): DrcViolationInput[] {
+  *run(ctx): Iterable<DrcViolationInput> {
     const minHoleToHoleMm = ctx.config.minHoleToHoleMm ?? 0.25;
-    if (ctx.geometry.holes.length <= 1 || minHoleToHoleMm <= 0) return [];
+    if (ctx.geometry.holes.length <= 1 || minHoleToHoleMm <= 0) return;
     const { entries, tree } = ctx.getHoleIndex();
-    if (!tree) return [];
-    const out: DrcViolationInput[] = [];
+    if (!tree) return;
     for (let i = 0; i < entries.length; i++) {
       ctx.checkCancelled(i);
       const a = entries[i];
@@ -29,7 +28,7 @@ export const holeClearanceRule: DrcRuleModule = {
             wallGap < 0
               ? `overlap ${Math.abs(wallGap).toFixed(3)} mm`
               : `wall spacing ${wallGap.toFixed(3)} mm`;
-          out.push({
+          yield {
             rule: 'hole-clearance',
             severity: wallGap < minHoleToHoleMm * 0.5 ? 'error' : 'warning',
             message: `Hole-to-hole ${detail} between ${a.item.h.name || a.item.h.net || 'drill'} and ${b.item.h.name || b.item.h.net || 'drill'} < ${minHoleToHoleMm.toFixed(3)} mm`,
@@ -42,10 +41,9 @@ export const holeClearanceRule: DrcRuleModule = {
               a.item.h.net ? `net/${a.item.h.net}` : '',
               b.item.h.net ? `net/${b.item.h.net}` : '',
             ].filter(Boolean),
-          });
+          };
         }
       }
     }
-    return out;
   },
 };

@@ -130,6 +130,10 @@ export function pruneOrphanedPcb3dAssets(repoRoot = rootDir) {
   return { pruned: result.orphaned, live: result.live, total: result.total };
 }
 
+const WORKER_ASSET_RE = /(?:^worker-|\.worker-)[^/]+\.js$/i;
+const NAMED_WORKER_CHUNK_RE = /\.worker-[^/]+\.js$/i;
+const OVERSIZED_CHECK_EXT_RE = /\.(js|mjs|wasm)$/i;
+
 export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASSET_BUDGETS) {
   const viewerDir = path.join(repoRoot, 'pcb-3d-viewer');
   const indexPath = path.join(viewerDir, 'index.html');
@@ -141,6 +145,8 @@ export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASS
   let eagerJsBytes = 0;
   const eagerJsFiles = [];
   const oversizedUnwhitelisted = [];
+  const workerAssets = [];
+  const unknownWorkerAssets = [];
 
   if (fs.existsSync(assetsDir)) {
     for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {
@@ -150,9 +156,19 @@ export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASS
       totalBytes += size;
       if (/\.(js|mjs|css)$/i.test(entry.name)) jsCssBytes += size;
       if (/^index-.*\.js$/i.test(entry.name)) entryJsBytes += size;
+      if (WORKER_ASSET_RE.test(entry.name)) {
+        const whitelisted = WHITELISTED_WORKER_PATTERNS.some((p) => p.test(entry.name));
+        workerAssets.push({ name: entry.name, size, whitelisted });
+        // A new *.worker-*.js chunk must be audited and added to
+        // WHITELISTED_WORKER_PATTERNS deliberately, whatever its size.
+        if (!whitelisted && NAMED_WORKER_CHUNK_RE.test(entry.name)) {
+          unknownWorkerAssets.push({ name: entry.name, size });
+        }
+      }
       const isWhitelisted = WHITELISTED_LARGE_ASSETS.some((w) => w.pattern.test(entry.name));
       if (
         budgets.maxUnwhitelistedAssetBytes !== undefined &&
+        OVERSIZED_CHECK_EXT_RE.test(entry.name) &&
         size > budgets.maxUnwhitelistedAssetBytes &&
         !isWhitelisted
       ) {
@@ -160,6 +176,8 @@ export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASS
       }
     }
   }
+  workerAssets.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  unknownWorkerAssets.sort((a, b) => a.name.localeCompare(b.name, 'en'));
 
   if (fs.existsSync(indexPath) && fs.existsSync(assetsDir)) {
     const html = fs.readFileSync(indexPath, 'utf8');
@@ -208,8 +226,48 @@ export function measurePcb3dAssetBudgets(repoRoot = rootDir, budgets = PCB3D_ASS
       `non-whitelisted oversized asset ${item.name} (${(item.size / 1000).toFixed(1)} KB > ${(budgets.maxUnwhitelistedAssetBytes / 1000).toFixed(1)} KB)`,
     );
   }
+  for (const item of unknownWorkerAssets) {
+    violations.push(
+      `unknown worker chunk ${item.name} (${(item.size / 1000).toFixed(1)} KB) is not in ` +
+        'WHITELISTED_WORKER_PATTERNS; audit it and whitelist deliberately if intentional',
+    );
+  }
 
-  return { count, totalBytes, jsCssBytes, entryJsBytes, eagerJsBytes, eagerJsFiles, oversizedUnwhitelisted, violations };
+  const headroomFor = (bytes, budget) =>
+    budget === undefined || budget === null
+      ? { bytes, budgetBytes: null, headroomBytes: null, headroomPct: null }
+      : {
+          bytes,
+          budgetBytes: budget,
+          headroomBytes: budget - bytes,
+          headroomPct: Number((((budget - bytes) / budget) * 100).toFixed(2)),
+        };
+  const entryHeadroom = headroomFor(entryJsBytes, budgets.maxEntryJsBytes);
+  const eagerHeadroom = headroomFor(eagerJsBytes, budgets.maxEagerJsBytes);
+  const headroom = {
+    entryJsBytes,
+    entryBudgetBytes: entryHeadroom.budgetBytes,
+    entryHeadroomBytes: entryHeadroom.headroomBytes,
+    entryHeadroomPct: entryHeadroom.headroomPct,
+    eagerJsBytes,
+    eagerBudgetBytes: eagerHeadroom.budgetBytes,
+    eagerHeadroomBytes: eagerHeadroom.headroomBytes,
+    eagerHeadroomPct: eagerHeadroom.headroomPct,
+  };
+
+  return {
+    count,
+    totalBytes,
+    jsCssBytes,
+    entryJsBytes,
+    eagerJsBytes,
+    eagerJsFiles,
+    oversizedUnwhitelisted,
+    workerAssets,
+    unknownWorkerAssets,
+    headroom,
+    violations,
+  };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -249,6 +307,22 @@ if (isMain && process.argv.includes('--prune')) {
     process.exit(1);
   }
   const metrics = measurePcb3dAssetBudgets();
+  const { headroom } = metrics;
+  console.log(
+    `Bundle headroom: entry JS ${(headroom.entryJsBytes / 1024).toFixed(1)} KiB of ` +
+      `${(headroom.entryBudgetBytes / 1024).toFixed(1)} KiB (${headroom.entryHeadroomPct}% headroom); ` +
+      `eager JS ${(headroom.eagerJsBytes / 1000).toFixed(1)} KB of ` +
+      `${(headroom.eagerBudgetBytes / 1000).toFixed(1)} KB (${headroom.eagerHeadroomPct}% headroom); ` +
+      `${metrics.workerAssets.length} worker chunk(s), all whitelisted: ` +
+      `${metrics.unknownWorkerAssets.length === 0}.`,
+  );
+  if (headroom.entryHeadroomPct !== null && headroom.entryHeadroomPct < 5) {
+    console.warn(
+      `WARNING: entry JS headroom is ${headroom.entryHeadroomPct}% (< 5% of the ` +
+        `${(headroom.entryBudgetBytes / 1024).toFixed(1)} KiB cap). The next feature may breach the ` +
+        'entry budget; split a lazy chunk or raise PCB3D_ASSET_BUDGETS.maxEntryJsBytes with justification.',
+    );
+  }
   if (metrics.violations.length > 0) {
     console.error(
       `pcb-3d-viewer/assets/ exceeded bundle budget:\n  ${metrics.violations.join('\n  ')}\n` +

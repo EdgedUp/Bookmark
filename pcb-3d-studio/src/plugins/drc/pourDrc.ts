@@ -20,17 +20,16 @@ export interface AnnularRingFinding {
   annularRingMm: number;
 }
 
-export function checkAnnularRings(
+export function* iterateAnnularRings(
   holes: readonly IpcHoleFeature[],
   minAnnularRingMm = 0.125,
-): AnnularRingFinding[] {
-  const findings: AnnularRingFinding[] = [];
+): Iterable<AnnularRingFinding> {
   for (const h of holes) {
     if (/non[-_ ]?plated|npth/i.test(h.platingStatus ?? '')) continue;
     if (h.padDiameterMm === null || h.padDiameterMm <= 0 || h.diameterMm <= 0) continue;
     const ring = computeAnnularRingMm(h.padDiameterMm, h.diameterMm);
     if (ring < minAnnularRingMm) {
-      findings.push({
+      yield {
         holeName: h.name || 'Unnamed',
         net: h.net || '',
         xMm: h.x,
@@ -38,10 +37,16 @@ export function checkAnnularRings(
         padDiameterMm: h.padDiameterMm,
         drillDiameterMm: h.diameterMm,
         annularRingMm: Number(ring.toFixed(4)),
-      });
+      };
     }
   }
-  return findings;
+}
+
+export function checkAnnularRings(
+  holes: readonly IpcHoleFeature[],
+  minAnnularRingMm = 0.125,
+): AnnularRingFinding[] {
+  return [...iterateAnnularRings(holes, minAnnularRingMm)];
 }
 
 /**

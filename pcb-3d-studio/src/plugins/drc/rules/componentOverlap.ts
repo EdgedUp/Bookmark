@@ -10,11 +10,10 @@ export const componentOverlapRule: DrcRuleModule = {
   id: 'component-overlap',
   label: 'Component Overlap',
   requiredIndexes: ['components'],
-  run(ctx): DrcViolationInput[] {
+  *run(ctx): Iterable<DrcViolationInput> {
     const { entries, tree } = ctx.getComponentIndex();
-    if (!tree) return [];
+    if (!tree) return;
     const limit = ctx.config.minComponentClearanceMm;
-    const out: DrcViolationInput[] = [];
     for (let i = 0; i < entries.length; i++) {
       ctx.checkCancelled(i);
       const a = entries[i];
@@ -47,7 +46,7 @@ export const componentOverlapRule: DrcRuleModule = {
         if (gap < limit - 1e-5) {
           const dist = Math.hypot((a.minX + a.maxX - b.minX - b.maxX) / 2, (a.minY + a.maxY - b.minY - b.maxY) / 2);
           const modeTag = a.item.isCross || b.item.isCross ? 'cross' : 'box';
-          out.push({
+          yield {
             rule: 'component-overlap',
             severity: gap === 0 ? 'error' : 'warning',
             message: `Close component courtyards: ${a.item.refDes} ↔ ${b.item.refDes} (gap ${gap.toFixed(2)} mm, centers ${dist.toFixed(2)} mm on ${a.item.side}) [${modeTag}]`,
@@ -56,10 +55,9 @@ export const componentOverlapRule: DrcRuleModule = {
             xMm: bestMidX,
             yMm: bestMidY,
             targetIds: [a.item.id, b.item.id],
-          });
+          };
         }
       }
     }
-    return out;
   },
 };

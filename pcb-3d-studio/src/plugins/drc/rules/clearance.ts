@@ -1,11 +1,11 @@
-import type { DrcRuleModule } from './types';
+import type { DrcRuleModule, DrcViolationInput } from './types';
 
 export const traceClearanceRule: DrcRuleModule = {
   id: 'trace-clearance',
   label: 'Trace Clearance',
   requiredIndexes: ['copperByLayer'],
-  run(ctx) {
-    return ctx.getClearanceViolations().filter((v) => v.rule === 'trace-clearance');
+  *run(ctx): Iterable<DrcViolationInput> {
+    yield* ctx.iterateClearanceViolations('trace-clearance');
   },
 };
 
@@ -13,7 +13,7 @@ export const drillClearanceRule: DrcRuleModule = {
   id: 'drill-clearance',
   label: 'Drill Clearance',
   requiredIndexes: ['copperByLayer'],
-  run(ctx) {
-    return ctx.getClearanceViolations().filter((v) => v.rule === 'drill-clearance');
+  *run(ctx): Iterable<DrcViolationInput> {
+    yield* ctx.iterateClearanceViolations('drill-clearance');
   },
 };

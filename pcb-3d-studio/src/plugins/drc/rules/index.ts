@@ -11,8 +11,9 @@ import type { DrcRuleModule } from './types';
 import { unroutedNetRule } from './unroutedNet';
 
 /**
- * Ordered list of all DRC rule modules. Preserves original execution order
- * so global/per-rule truncation matches baseline golden outputs byte-for-byte.
+ * Ordered list of all DRC rule modules. Execution order determines violation
+ * IDs and which findings survive global/per-rule caps; golden snapshots pin
+ * the exact stored order and IDs for the fixture corpus.
  */
 export const DRC_RULES: readonly DrcRuleModule[] = [
   annularRingRule,

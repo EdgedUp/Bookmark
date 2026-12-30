@@ -310,11 +310,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## Scripts (scripts/)
 
-### scripts/bench-pcb3d.mjs (578 lines)
-- L26:parseArgs, L44:median, L51:round2, L59:buildNodeDriverBundle, L77:deriveInputsFromGeometry, L194:runNodeBenchmark, L213:runSingleBrowserSample
-- L349:runBrowserBenchmark, L366:buildMetricsSummary, L413:formatValue, L420:compareWithBaseline, L468:renderMarkdownTable, L492:main
-### scripts/check-pcb3d-assets.mjs (267 lines)
-- L16:PCB3D_ASSET_BUDGETS, L32:WHITELISTED_LARGE_ASSETS, L42:WHITELISTED_WORKER_PATTERNS, L59:findOrphanedPcb3dAssets, L116:pruneOrphanedPcb3dAssets, L133:measurePcb3dAssetBudgets
+### scripts/bench-pcb3d.mjs (1142 lines)
+- L34:DEFAULT_MAX_REGRESSION_PCT, L35:BYTE_GROWTH_MAX_PCT, L36:DEFAULT_TIMEOUT_MS, L38:METRIC_DEFINITIONS, L60:parseArgs, L123:machineFingerprint, L144:fingerprintMismatches
+- L159:normalizeFixturePath, L164:fixtureIdentityOf, L179:validateFixtureIdentity, L201:median, L208:round2, L212:GATED_METRICS, L225:formatValue
+- L232:formatDelta, L254:compareMetrics, L385:compareWithBaseline, L391:planBaselineWrite, L398:buildBaselinePayload, L431:withTimeout, L446:loadChromeHelper
+- L453:loadEsbuild, L464:runBuild, L486:buildNodeDriverBundle, L505:deriveInputsFromGeometry, L623:runNodeBenchmark, L652:chromeVersionOf, L665:runSingleBrowserSample
+- L853:runBrowserBenchmark, L874:buildMetricsSummary, L910:renderMarkdownTable, L942:readJsonFile, L950:main
+### scripts/capture-drc-golden.mjs (44 lines)
+- (no top-level named functions/exports)
+### scripts/check-pcb3d-assets.mjs (341 lines)
+- L16:PCB3D_ASSET_BUDGETS, L32:WHITELISTED_LARGE_ASSETS, L42:WHITELISTED_WORKER_PATTERNS, L59:findOrphanedPcb3dAssets, L116:pruneOrphanedPcb3dAssets, L137:measurePcb3dAssetBudgets
 ### scripts/gen-index.mjs (268 lines)
 - L10:toPosix, L14:readLines, L18:listFiles, L28:listFilesRecursive, L49:wrapItems, L57:truncate, L62:collectHtmlSection
 - L98:extractSymbolsFromModule, L134:collectModulesSection, L165:collectCssSection, L201:collectTestsSection, L233:buildCodeMap
@@ -677,44 +682,44 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/procrustes.ts (150 lines)
 - L25:computeProcrustes2D, L91:computeProcrustesRobust2D, L130:detectNetRenames
-### pcb-3d-studio/src/plugins/drc/drc.worker.ts (82 lines)
-- (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/drc/drcEngine.ts (291 lines)
-- L51:ALL_DRC_RULES, L65:DRC_PRESETS, L107:selectActiveDrcRules, L177:runDrcChecks, L218:runDrcChecksAsync, L257:serializeDrcReportCsv
-### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (758 lines)
+### pcb-3d-studio/src/plugins/drc/drc.worker.ts (106 lines)
+- L43:createDrcWorkerHandler
+### pcb-3d-studio/src/plugins/drc/drcEngine.ts (332 lines)
+- L53:ALL_DRC_RULES, L67:DRC_PRESETS, L109:selectActiveDrcRules, L261:runDrcChecks, L282:runDrcChecksAsync, L298:serializeDrcReportCsv
+### pcb-3d-studio/src/plugins/drc/DrcPanel.tsx (781 lines)
 - L52:DrcPanel
 ### pcb-3d-studio/src/plugins/drc/drcWaivers.ts (53 lines)
 - L17:drcViolationKey, L28:loadDrcWaivers, L49:saveDrcWaivers
 ### pcb-3d-studio/src/plugins/drc/DrcWidgets.tsx (102 lines)
 - L16:DrcWidgets
-### pcb-3d-studio/src/plugins/drc/pourDrc.ts (67 lines)
-- L23:checkAnnularRings, L51:evaluatePointPourClearance
-### pcb-3d-studio/src/plugins/drc/rules/annularRing.ts (29 lines)
+### pcb-3d-studio/src/plugins/drc/pourDrc.ts (72 lines)
+- L45:checkAnnularRings, L56:evaluatePointPourClearance
+### pcb-3d-studio/src/plugins/drc/rules/annularRing.ts (26 lines)
 - L4:annularRingRule
 ### pcb-3d-studio/src/plugins/drc/rules/clearance.ts (20 lines)
 - L3:traceClearanceRule, L12:drillClearanceRule
-### pcb-3d-studio/src/plugins/drc/rules/componentOverlap.ts (66 lines)
+### pcb-3d-studio/src/plugins/drc/rules/componentOverlap.ts (64 lines)
 - L9:componentOverlapRule
-### pcb-3d-studio/src/plugins/drc/rules/context.ts (934 lines)
-- L130:createDrcContext
-### pcb-3d-studio/src/plugins/drc/rules/edgeClearance.ts (78 lines)
+### pcb-3d-studio/src/plugins/drc/rules/context.ts (961 lines)
+- L132:createDrcContext
+### pcb-3d-studio/src/plugins/drc/rules/edgeClearance.ts (76 lines)
 - L3:edgeClearanceRule
-### pcb-3d-studio/src/plugins/drc/rules/floatingCopper.ts (37 lines)
+### pcb-3d-studio/src/plugins/drc/rules/floatingCopper.ts (35 lines)
 - L3:floatingCopperRule
-### pcb-3d-studio/src/plugins/drc/rules/holeClearance.ts (52 lines)
+### pcb-3d-studio/src/plugins/drc/rules/holeClearance.ts (50 lines)
 - L3:holeClearanceRule
-### pcb-3d-studio/src/plugins/drc/rules/index.ts (44 lines)
-- L17:DRC_RULES
-### pcb-3d-studio/src/plugins/drc/rules/singlePinNet.ts (27 lines)
+### pcb-3d-studio/src/plugins/drc/rules/index.ts (45 lines)
+- L18:DRC_RULES
+### pcb-3d-studio/src/plugins/drc/rules/singlePinNet.ts (25 lines)
 - L3:singlePinNetRule
-### pcb-3d-studio/src/plugins/drc/rules/thermalRelief.ts (63 lines)
+### pcb-3d-studio/src/plugins/drc/rules/thermalRelief.ts (60 lines)
 - L3:thermalReliefRule
-### pcb-3d-studio/src/plugins/drc/rules/traceWidth.ts (32 lines)
+### pcb-3d-studio/src/plugins/drc/rules/traceWidth.ts (30 lines)
 - L3:traceWidthRule
-### pcb-3d-studio/src/plugins/drc/rules/types.ts (390 lines)
-- L84:DrcCancelledError, L210:isDummyNetName, L216:pointToSegmentDist, L253:segmentToSegmentDist, L272:pointToPolygonEdgeDist, L288:pointInPolygon, L306:bboxOfPoints
-- L320:rectCorners, L332:pointToRectDist, L341:segmentToRectDist, L360:rectToRectDist, L387:nowMs
-### pcb-3d-studio/src/plugins/drc/rules/unroutedNet.ts (33 lines)
+### pcb-3d-studio/src/plugins/drc/rules/types.ts (402 lines)
+- L92:DrcCancelledError, L222:isDummyNetName, L228:pointToSegmentDist, L265:segmentToSegmentDist, L284:pointToPolygonEdgeDist, L300:pointInPolygon, L318:bboxOfPoints
+- L332:rectCorners, L344:pointToRectDist, L353:segmentToRectDist, L372:rectToRectDist, L399:nowMs
+### pcb-3d-studio/src/plugins/drc/rules/unroutedNet.ts (31 lines)
 - L3:unroutedNetRule
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)
 - L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances, L294:computeMinNetClearanceMm
@@ -1723,18 +1728,24 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L655: alias encoding wins over appended conductor listing; layerless pad not intern…
 - L675: P1-10 DRC profile outlines/cutouts
 - L676: inside = any outline minus cutouts; edge clearance sees cutout and second-out…
-### pcb-3d-studio/src/__tests__/drcRuleModules.test.ts (172 lines, 11 cases)
-- L41: DRC rule modules golden snapshot parity (byte-for-byte)
-- L42: registers every rule in ALL_DRC_RULES exactly once with declared indexes
-- L53: reproduces golden violations byte-for-byte for ${fx.id}
-- L67: DrcContext lazy shared spatial indexes, filtering, progress, and cancellation
-- L68: builds zero spatial indexes when only non-spatial rules are enabled
-- L81: reuses a single holes R-tree across hole-clearance and thermal-relief
-- L91: emits per-rule progress and respects enabledRules / disabledRules
-- L112: cancels cooperatively between rules and inside hot loops
-- L123: supports async rule-stepped execution and cancellation
-- L149: DRC big-board benchmark (testcase10-RevC-Full.xml)
-- L153: runs faster than or equal to baseline median with shared spatial indexes
+### pcb-3d-studio/src/__tests__/drcRuleModules.test.ts (275 lines, 17 cases)
+- L36: DRC rule modules golden snapshots (exact stored order and IDs)
+- L37: registers every rule in ALL_DRC_RULES exactly once with declared indexes
+- L48: reproduces golden violations exactly (order + IDs) for ${fx.id}
+- L61: synthetic all-rules fixture triggers every rule in stored violations
+- L73: golden corpus covers every rule across fixtures
+- L84: DrcContext lazy shared spatial indexes, filtering, progress, and cancellation
+- L85: builds zero spatial indexes when only non-spatial rules are enabled
+- L98: reuses a single holes R-tree across hole-clearance and thermal-relief
+- L108: emits per-rule progress and respects enabledRules / disabledRules
+- L134: cancels cooperatively between rules and inside hot loops
+- L145: supports async rule-stepped execution and cancellation
+- L171: DRC streaming caps, timing attribution, and worker bookkeeping
+- L172: streams findings through caps with exact counts and first-stored IDs
+- L212: attributes index builds and shared clearance scan outside rule timings
+- L227: worker handler ignores idle cancels and cleans up after cancel/result
+- L250: DRC big-board benchmark (testcase10-RevC-Full.xml, informational)
+- L254: logs a warmed median and exact counts
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly

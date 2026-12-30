@@ -54,37 +54,35 @@ export function useAnalysisWorkers({
     diffHighlightDisposersRef.current = [];
   }, []);
 
-  const cancelPendingWorkers = useCallback(() => {
-    const activeDrcId = drcReqIdRef.current;
-    if (drcWorkerRef.current) {
-      try {
-        drcWorkerRef.current.postMessage({ type: 'cancel', id: activeDrcId });
-      } catch {
-        // ignore
-      }
+  // Terminate rather than post a cooperative cancel: a worker inside one long
+  // rule cannot receive messages until it yields, so termination is the only
+  // immediate cancel. The next run recreates the worker.
+  const terminateDrcWorker = useCallback(() => {
+    try {
+      drcWorkerRef.current?.terminate();
+    } catch {
+      // ignore
     }
+    drcWorkerRef.current = null;
+  }, []);
+
+  const cancelPendingWorkers = useCallback(() => {
+    terminateDrcWorker();
     drcReqIdRef.current++;
     diffReqIdRef.current++;
     const st = useViewerStore.getState();
     if (st.drcRunning) st.setDrcRunning(false);
     if (st.drcProgress) st.setDrcProgress(null);
-  }, []);
+  }, [terminateDrcWorker]);
 
   const handleCancelDrc = useCallback(() => {
-    const activeDrcId = drcReqIdRef.current;
-    if (drcWorkerRef.current) {
-      try {
-        drcWorkerRef.current.postMessage({ type: 'cancel', id: activeDrcId });
-      } catch {
-        // ignore
-      }
-    }
+    terminateDrcWorker();
     drcReqIdRef.current++;
     const st = useViewerStore.getState();
     st.setDrcRunning(false);
     st.setDrcProgress(null);
     showToast('Design Checks cancelled.');
-  }, [showToast]);
+  }, [showToast, terminateDrcWorker]);
 
   const resetDiffHighlightsRef = useCallback(() => {
     diffHighlightDisposersRef.current = [];
@@ -107,23 +105,24 @@ export function useAnalysisWorkers({
         return;
       }
       if (drcWorkerRef.current && s.drcRunning) {
-        try {
-          drcWorkerRef.current.postMessage({ type: 'cancel', id: drcReqIdRef.current });
-        } catch {
-          // ignore
-        }
+        terminateDrcWorker();
       }
       const reqId = ++drcReqIdRef.current;
       s.setDrcRunning(true);
       s.setDrcProgress(null);
+      // Never leave a previous run's report on screen during/after a new run:
+      // it describes a different config (or board) than the one being checked.
+      s.setDrcReport(null);
       s.setDrcActiveViolation(null);
       const runSyncFallback = (reason?: string) => {
         window.setTimeout(() => {
           void import('../plugins/drc/drcEngine')
-            .then(({ runDrcChecks }) => {
+            .then(async ({ runDrcChecksAsync }) => {
               if (reqId !== drcReqIdRef.current) return;
               const st = useViewerStore.getState();
-              const report = runDrcChecks(s.ipcGeometry!, s.bomRows, s.nets, s.pins, config, {
+              // Async variant yields between rules so progress paints and
+              // Cancel (reqId bump) lands between rules on the main thread.
+              const report = await runDrcChecksAsync(s.ipcGeometry!, s.bomRows, s.nets, s.pins, config, {
                 isCancelled: () => reqId !== drcReqIdRef.current,
                 onProgress: (progress) => {
                   if (reqId === drcReqIdRef.current) {
@@ -131,6 +130,7 @@ export function useAnalysisWorkers({
                   }
                 },
               });
+              if (reqId !== drcReqIdRef.current) return;
               st.setDrcRunning(false);
               st.setDrcProgress(null);
               st.setDrcReport(report);
@@ -211,7 +211,7 @@ export function useAnalysisWorkers({
         runSyncFallback(err instanceof Error ? err.message : String(err));
       }
     },
-    [showToast],
+    [showToast, terminateDrcWorker],
   );
 
   const handleSelectDrcViolation = useCallback(

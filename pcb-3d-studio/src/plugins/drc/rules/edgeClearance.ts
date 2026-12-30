@@ -4,10 +4,9 @@ export const edgeClearanceRule: DrcRuleModule = {
   id: 'edge-clearance',
   label: 'Board Edge',
   requiredIndexes: ['profile'],
-  run(ctx): DrcViolationInput[] {
+  *run(ctx): Iterable<DrcViolationInput> {
     const { hasProfile, edgeRings } = ctx.getProfile();
-    if (!hasProfile) return [];
-    const out: DrcViolationInput[] = [];
+    if (!hasProfile) return;
     const limit = ctx.config.minEdgeClearanceMm;
 
     const segmentToPolygonEdgeDist = (x1: number, y1: number, x2: number, y2: number): number => {
@@ -39,7 +38,7 @@ export const edgeClearanceRule: DrcRuleModule = {
       const midY = (seg.y1 + seg.y2) / 2;
       const edgeDist = segmentToPolygonEdgeDist(seg.x1, seg.y1, seg.x2, seg.y2) - seg.widthMm / 2;
       if (edgeDist < limit - 1e-5) {
-        out.push({
+        yield {
           rule: 'edge-clearance',
           severity: edgeDist < 0.05 ? 'error' : 'warning',
           message: `Trace edge clearance ${Math.max(0, edgeDist).toFixed(3)} mm on ${seg.layerName} < ${limit.toFixed(3)} mm`,
@@ -50,7 +49,7 @@ export const edgeClearanceRule: DrcRuleModule = {
           xMm: midX,
           yMm: midY,
           targetIds: seg.net ? [`net/${seg.net}`] : [],
-        });
+        };
       }
     }
     for (let i = 0; i < ctx.geometry.holes.length; i++) {
@@ -59,7 +58,7 @@ export const edgeClearanceRule: DrcRuleModule = {
       const holeRadius = Math.max(h.diameterMm, h.padDiameterMm ?? 0) / 2;
       const edgeDist = pointToEdgeDist(h.x, h.y) - holeRadius;
       if (edgeDist < limit - 1e-5) {
-        out.push({
+        yield {
           rule: 'edge-clearance',
           severity: edgeDist < 0.05 ? 'error' : 'warning',
           message: `Hole ${h.name || 'via'} edge clearance ${Math.max(0, edgeDist).toFixed(3)} mm < ${limit.toFixed(3)} mm`,
@@ -69,9 +68,8 @@ export const edgeClearanceRule: DrcRuleModule = {
           xMm: h.x,
           yMm: h.y,
           targetIds: h.net ? [`net/${h.net}`] : [],
-        });
+        };
       }
     }
-    return out;
   },
 };

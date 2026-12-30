@@ -4,8 +4,7 @@ export const floatingCopperRule: DrcRuleModule = {
   id: 'floating-copper',
   label: 'Floating Copper',
   requiredIndexes: ['profile'],
-  run(ctx): DrcViolationInput[] {
-    const out: DrcViolationInput[] = [];
+  *run(ctx): Iterable<DrcViolationInput> {
     const { hasProfile, isPointInsideBoard } = ctx.getProfile();
     const traces = ctx.geometry.traces;
     for (let i = 0; i < traces.length; i++) {
@@ -20,7 +19,7 @@ export const floatingCopperRule: DrcRuleModule = {
         isPointInsideBoard(seg.x2, seg.y2) ||
         isPointInsideBoard(midX, midY)
       ) {
-        out.push({
+        yield {
           rule: 'floating-copper',
           severity: 'warning',
           message: `Unassigned copper segment on ${seg.layerName} (${seg.lengthMm.toFixed(2)} mm)`,
@@ -28,9 +27,8 @@ export const floatingCopperRule: DrcRuleModule = {
           xMm: midX,
           yMm: midY,
           targetIds: [],
-        });
+        };
       }
     }
-    return out;
   },
 };
