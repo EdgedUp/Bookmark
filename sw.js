@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'dla-milspec-finder-0d61bb0b';
+const CACHE_NAME = 'dla-milspec-finder-51bc989e';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -122,7 +122,6 @@ const OPTIONAL_APP_ASSETS = [
   './pcb-3d-viewer/assets/CommandPalette-Chaq1hmW.js',
   './pcb-3d-viewer/assets/ComponentContextMenu-DpTj6wNi.js',
   './pcb-3d-viewer/assets/ConformancePanel-DiAS93Dy.js',
-  './pcb-3d-viewer/assets/connectivity.worker-EXl75oGb.js',
   './pcb-3d-viewer/assets/ConnectivityPanel-D_MkpNVm.js',
   './pcb-3d-viewer/assets/CopperIslandOverlay-C_7baWM6.js',
   './pcb-3d-viewer/assets/CopperPathOverlay-CERXzXWr.js',
@@ -160,7 +159,6 @@ const OPTIONAL_APP_ASSETS = [
   './pcb-3d-viewer/assets/SectionPanel-BYTPGY6m.js',
   './pcb-3d-viewer/assets/SignalCrossingWidgets-gD1S9KYk.js',
   './pcb-3d-viewer/assets/SignalPathPanel-BHkWYlk-.js',
-  './pcb-3d-viewer/assets/signals.worker-BWelSQB9.js',
   './pcb-3d-viewer/assets/signalsWorkerClient-CyGsT1Lx.js',
   './pcb-3d-viewer/assets/SplitCompareOverlay-BlpiS4FE.js',
   './pcb-3d-viewer/assets/StackupCrossSection-Dc0IGS-x.js',
