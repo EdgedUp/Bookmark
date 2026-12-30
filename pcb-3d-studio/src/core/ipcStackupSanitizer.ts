@@ -131,60 +131,173 @@ function findBlockEnd(xml: string, tagName: string, openStart: number, openEnd: 
   return xml.length;
 }
 
-function specHints(xml: string, ignored: readonly [number, number][]): Map<string, string> {
-  const hints = new Map<string, string>();
-  const pattern = /<(?:[\w.-]+:)?Spec\b[^>]*>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(xml)) !== null) {
-    if (ignored.length > 0 && isIgnored(match.index, ignored)) continue;
-    const attrs = parseAttrs(match[0], match.index);
-    const name = attrByName(attrs, 'name')?.value;
-    const end = findBlockEnd(xml, 'Spec', match.index, match.index + match[0].length);
-    if (name) {
-      const block = xml.slice(match.index, end);
-      const pieces = [name];
-      const propertyPattern = /<(?:[\w.-]+:)?Property\b[^>]*>/gi;
-      let property: RegExpExecArray | null;
-      while ((property = propertyPattern.exec(block)) !== null) {
-        const propertyAttrs = parseAttrs(property[0], 0);
-        for (const key of ['text', 'value']) {
-          const value = attrByName(propertyAttrs, key)?.value;
-          if (value) pieces.push(value);
-        }
-      }
-      const typePattern = /<(?:[\w.-]+:)?(?:Dielectric|Conductor|General)\b[^>]*\btype\s*=\s*(["'])(.*?)\1/gi;
-      let typeMatch: RegExpExecArray | null;
-      while ((typeMatch = typePattern.exec(block)) !== null) pieces.push(typeMatch[2]);
-      hints.set(name, pieces.join(' '));
-    }
-    pattern.lastIndex = Math.max(pattern.lastIndex, end);
-  }
-  return hints;
+interface TagSpan {
+  index: number;
+  text: string;
 }
 
-function layerFeatureCounts(
-  xml: string,
-  wanted: ReadonlySet<string>,
-  ignored: readonly [number, number][],
-): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const name of wanted) counts.set(name, 0);
-  if (wanted.size === 0) return counts;
-  const pattern = /<(?:[\w.-]+:)?LayerFeature\b[^>]*>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(xml)) !== null) {
-    if (ignored.length > 0 && isIgnored(match.index, ignored)) continue;
-    const attrs = parseAttrs(match[0], match.index);
-    const layerRef = attrByName(attrs, 'layerRef')?.value;
-    if (!layerRef || !wanted.has(layerRef)) continue;
-    const end = findBlockEnd(xml, 'LayerFeature', match.index, match.index + match[0].length);
-    const block = xml.slice(match.index + match[0].length, end);
-    if (COPPER_FEATURE_TAG.test(block)) {
-      counts.set(layerRef, (counts.get(layerRef) ?? 0) + 1);
+interface SanitizerScanIndex {
+  cadHeader: TagSpan | null;
+  stackup: TagSpan | null;
+  firstStepIndex: number;
+  specs: Map<string, string>;
+  layers: Map<string, LayerInfo>;
+  featureCounts: Map<string, number>;
+}
+
+const SPEC_PROPERTY_RE = /<(?:[\w.-]+:)?Property\b[^>]*>/gi;
+const SPEC_TYPE_RE = /<(?:[\w.-]+:)?(?:Dielectric|Conductor|General)\b[^>]*\btype\s*=\s*(["'])(.*?)\1/gi;
+
+function scanSanitizerIndex(xml: string): SanitizerScanIndex {
+  const specs = new Map<string, string>();
+  const layers = new Map<string, LayerInfo>();
+  const featureCounts = new Map<string, number>();
+  let cadHeader: TagSpan | null = null;
+  let stackup: TagSpan | null = null;
+  let firstStepIndex = -1;
+
+  const len = xml.length;
+  let i = 0;
+  while (i < len) {
+    const lt = xml.indexOf('<', i);
+    if (lt < 0) break;
+    const c1 = xml.charCodeAt(lt + 1);
+    if (c1 === 33 /* '!' */) {
+      if (xml.startsWith('<!--', lt)) {
+        const end = xml.indexOf('-->', lt + 4);
+        i = end < 0 ? len : end + 3;
+        continue;
+      }
+      if (xml.startsWith('<![CDATA[', lt)) {
+        const end = xml.indexOf(']]>', lt + 9);
+        i = end < 0 ? len : end + 3;
+        continue;
+      }
+      i = lt + 2;
+      continue;
     }
-    pattern.lastIndex = Math.max(pattern.lastIndex, end);
+    if (c1 === 63 /* '?' */) {
+      const end = xml.indexOf('?>', lt + 2);
+      i = end < 0 ? len : end + 2;
+      continue;
+    }
+    if (c1 === 47 /* '/' */) {
+      i = lt + 2;
+      continue;
+    }
+    const nameStart = lt + 1;
+    let nameEnd = nameStart;
+    while (nameEnd < len) {
+      const ch = xml.charCodeAt(nameEnd);
+      if (ch <= 32 || ch === 47 || ch === 62) break;
+      nameEnd++;
+    }
+    if (nameEnd === nameStart) {
+      i = lt + 2;
+      continue;
+    }
+    // Strip optional namespace prefix before checking the first character.
+    let localStart = nameStart;
+    for (let k = nameStart; k < nameEnd; k++) {
+      if (xml.charCodeAt(k) === 58 /* ':' */) {
+        localStart = k + 1;
+        break;
+      }
+    }
+    const first = xml.charCodeAt(localStart) | 32; // ASCII lowercase
+    if (first !== 99 /* 'c' */ && first !== 108 /* 'l' */ && first !== 115 /* 's' */) {
+      i = nameEnd;
+      continue;
+    }
+    const localLen = nameEnd - localStart;
+    let tagKind: 'cadheader' | 'stackup' | 'spec' | 'step' | 'layer' | 'layerfeature' | null = null;
+    if (first === 99 && localLen === 9) {
+      if (xml.slice(localStart, nameEnd).toLowerCase() === 'cadheader') tagKind = 'cadheader';
+    } else if (first === 108 && localLen === 5) {
+      if (xml.slice(localStart, nameEnd).toLowerCase() === 'layer') tagKind = 'layer';
+    } else if (first === 108 && localLen === 12) {
+      if (xml.slice(localStart, nameEnd).toLowerCase() === 'layerfeature') tagKind = 'layerfeature';
+    } else if (first === 115 && localLen === 4) {
+      const low = xml.slice(localStart, nameEnd).toLowerCase();
+      if (low === 'spec') tagKind = 'spec';
+      else if (low === 'step' && localStart === nameStart) tagKind = 'step';
+    } else if (first === 115 && localLen === 7) {
+      if (xml.slice(localStart, nameEnd).toLowerCase() === 'stackup') tagKind = 'stackup';
+    }
+    if (tagKind === null) {
+      i = nameEnd;
+      continue;
+    }
+    const gt = xml.indexOf('>', nameEnd);
+    if (gt < 0) break;
+    const tagEnd = gt + 1;
+    if (tagKind === 'step') {
+      if (firstStepIndex < 0) firstStepIndex = lt;
+      i = tagEnd;
+      continue;
+    }
+    const tagText = xml.slice(lt, tagEnd);
+
+    if (tagKind === 'cadheader') {
+      if (!cadHeader) cadHeader = { index: lt, text: tagText };
+      i = tagEnd;
+    } else if (tagKind === 'stackup') {
+      if (!stackup) stackup = { index: lt, text: tagText };
+      i = tagEnd;
+    } else if (tagKind === 'layer') {
+      const attrs = parseAttrs(tagText, lt);
+      const name = attrByName(attrs, 'name')?.value;
+      if (name && !layers.has(name)) {
+        const functionAttr = attrByName(attrs, 'layerFunction');
+        const layerFunction = (functionAttr?.value ?? '').toUpperCase();
+        layers.set(name, {
+          name,
+          layerFunction,
+          finalFunction: layerFunction,
+          side: (attrByName(attrs, 'side')?.value ?? '').toUpperCase(),
+          functionAttr,
+          tagStart: lt,
+          tagText,
+        });
+      }
+      i = tagEnd;
+    } else if (tagKind === 'spec') {
+      const attrs = parseAttrs(tagText, lt);
+      const name = attrByName(attrs, 'name')?.value;
+      const end = findBlockEnd(xml, 'Spec', lt, tagEnd);
+      if (name) {
+        const block = xml.slice(lt, end);
+        const pieces = [name];
+        SPEC_PROPERTY_RE.lastIndex = 0;
+        let property: RegExpExecArray | null;
+        while ((property = SPEC_PROPERTY_RE.exec(block)) !== null) {
+          const propertyAttrs = parseAttrs(property[0], 0);
+          for (const key of ['text', 'value']) {
+            const value = attrByName(propertyAttrs, key)?.value;
+            if (value) pieces.push(value);
+          }
+        }
+        SPEC_TYPE_RE.lastIndex = 0;
+        let typeMatch: RegExpExecArray | null;
+        while ((typeMatch = SPEC_TYPE_RE.exec(block)) !== null) pieces.push(typeMatch[2]);
+        specs.set(name, pieces.join(' '));
+      }
+      i = Math.max(tagEnd, end);
+    } else {
+      // layerfeature
+      const attrs = parseAttrs(tagText, lt);
+      const layerRef = attrByName(attrs, 'layerRef')?.value;
+      const end = findBlockEnd(xml, 'LayerFeature', lt, tagEnd);
+      if (layerRef) {
+        const block = xml.slice(tagEnd, end);
+        if (COPPER_FEATURE_TAG.test(block)) {
+          featureCounts.set(layerRef, (featureCounts.get(layerRef) ?? 0) + 1);
+        }
+      }
+      i = Math.max(tagEnd, end);
+    }
   }
-  return counts;
+  return { cadHeader, stackup, firstStepIndex, specs, layers, featureCounts };
 }
 
 function applyEdits(xml: string, edits: readonly Edit[]): string {
@@ -310,55 +423,30 @@ function scaleLabel(unit: IpcUnit, scale: number, copperOnly: boolean): string {
  */
 /** Unit repair is always on (no opt-out flag): mixed-unit thicknesses are rescaled when detected. */
 export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
-  const ignored = ignoredRanges(xml);
-  const findFirstActiveTag = (pattern: RegExp): RegExpExecArray | null => {
-    const rx = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
-    let m: RegExpExecArray | null;
-    while ((m = rx.exec(xml)) !== null) {
-      if (ignored.length === 0 || !isIgnored(m.index, ignored)) return m;
-    }
-    return null;
-  };
-  const cadHeaderMatch = findFirstActiveTag(/<(?:[\w.-]+:)?CadHeader\b[^>]*>/i);
+  const scan = scanSanitizerIndex(xml);
   const unit = parseUnit(
-    cadHeaderMatch
-      ? attrByName(parseAttrs(cadHeaderMatch[0], cadHeaderMatch.index), 'units')?.value
+    scan.cadHeader
+      ? attrByName(parseAttrs(scan.cadHeader.text, scan.cadHeader.index), 'units')?.value
       : undefined,
   );
-  const specs = specHints(xml, ignored);
+  const specs = scan.specs;
+  const layers = scan.layers;
+  const allFeatureCounts = scan.featureCounts;
 
-  const layers = new Map<string, LayerInfo>();
-  const layerPattern = /<(?:[\w.-]+:)?Layer\b[^>]*>/gi;
-  let layerMatch: RegExpExecArray | null;
-  while ((layerMatch = layerPattern.exec(xml)) !== null) {
-    if (ignored.length > 0 && isIgnored(layerMatch.index, ignored)) continue;
-    const attrs = parseAttrs(layerMatch[0], layerMatch.index);
-    const name = attrByName(attrs, 'name')?.value;
-    if (!name || layers.has(name)) continue;
-    const layerFunction = (attrByName(attrs, 'layerFunction')?.value ?? '').toUpperCase();
-    layers.set(name, {
-      name,
-      layerFunction,
-      finalFunction: layerFunction,
-      side: (attrByName(attrs, 'side')?.value ?? '').toUpperCase(),
-      functionAttr: attrByName(attrs, 'layerFunction'),
-      tagStart: layerMatch.index,
-      tagText: layerMatch[0],
-    });
-  }
-
-  const stackupMatch = findFirstActiveTag(/<(?:[\w.-]+:)?Stackup\b[^>]*>/i);
   let overallRaw: number | null = null;
   let overallAttr: Attr | null = null;
   let stackupStart = -1;
   let stackupEnd = -1;
-  if (stackupMatch) {
-    const attrs = parseAttrs(stackupMatch[0], stackupMatch.index);
+  if (scan.stackup) {
+    const attrs = parseAttrs(scan.stackup.text, scan.stackup.index);
     overallAttr = attrByName(attrs, 'overallThickness');
     overallRaw = parseNumber(overallAttr?.value);
-    stackupStart = stackupMatch.index;
-    stackupEnd = findBlockEnd(xml, 'Stackup', stackupStart, stackupStart + stackupMatch[0].length);
+    stackupStart = scan.stackup.index;
+    stackupEnd = findBlockEnd(xml, 'Stackup', stackupStart, stackupStart + scan.stackup.text.length);
   }
+  const ignored = stackupStart >= 0
+    ? ignoredRanges(xml.slice(stackupStart, stackupEnd)).map(([s, e]): [number, number] => [stackupStart + s, stackupStart + e])
+    : [];
   const overallThicknessMm = overallRaw !== null ? unitToMm(overallRaw, unit) : null;
 
   const entries: StackupEntry[] = [];
@@ -495,11 +583,10 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
     if (!entryByLayer.has(layer.name)) return false;
     return DIELECTRIC_HINT.test(hintForLayer(layer));
   });
-  const featureCounts = layerFeatureCounts(
-    xml,
-    new Set(misclassifiedCandidates.map((layer) => layer.name)),
-    ignored,
-  );
+  const featureCounts = new Map<string, number>();
+  for (const layer of misclassifiedCandidates) {
+    featureCounts.set(layer.name, allFeatureCounts.get(layer.name) ?? 0);
+  }
   for (const layer of misclassifiedCandidates) {
     if ((featureCounts.get(layer.name) ?? 0) > 0) continue;
     const nextFunction = PREPREG_HINT.test(hintForLayer(layer)) ? 'DIELPREG' : 'DIELCORE';
@@ -779,8 +866,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
             `<Layer name="${name}" layerFunction="DIELPREG" side="INTERNAL"/>`,
         )
         .join('');
-      const stepMatch = findFirstActiveTag(/<Step\b[^>]*>/i);
-      const declInsertAt = stepMatch ? stepMatch.index : stackupStart;
+      const declInsertAt = scan.firstStepIndex >= 0 ? scan.firstStepIndex : stackupStart;
       if (declInsertAt >= 0) {
         edits.push({ start: declInsertAt, end: declInsertAt, text: layerDecls });
       }
@@ -1199,7 +1285,7 @@ export function sanitizeIpc2581Stackup(xml: string): StackupSanitizationResult {
   );
   const diagnosticFeatureCounts =
     !healthyThickness || dielectricLayerCount === 0 || issues.length > 0
-      ? layerFeatureCounts(xml, new Set(entries.map((entry) => entry.layerName)), ignored)
+      ? allFeatureCounts
       : featureCounts;
   const diagnosticLayers: StackupDiagnosticLayer[] = [];
   {

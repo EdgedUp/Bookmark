@@ -33,47 +33,76 @@ function segSegDistance(
   );
 }
 
+function checkCellKey(ix: number, iy: number): number | string {
+  const ox = ix + 0x2000000;
+  const oy = iy + 0x2000000;
+  if (ox >= 0 && ox < 0x4000000 && oy >= 0 && oy < 0x4000000) {
+    return ox * 0x4000000 + oy;
+  }
+  return `${ix}:${iy}`;
+}
+
 /** Same-layer copper of different nets closer than the sum of half-widths. */
 export function findShortCandidates(
   geom: IpcBoardGeometry, limit = 100,
 ): Array<{ netA: string; netB: string; layer: string; gapMm: number; x: number; y: number }> {
   const cell = 2; // mm
-  const buckets = new Map<string, number[]>();
-  const traces = geom.traces.filter((t) => t.net);
-  traces.forEach((t, i) => {
+  const layerBuckets = new Map<string, Map<number | string, number[]>>();
+  const traces: typeof geom.traces = [];
+  for (let i = 0; i < geom.traces.length; i++) {
+    const t = geom.traces[i];
+    if (t.net) traces.push(t);
+  }
+  const traceCount = traces.length;
+  for (let i = 0; i < traceCount; i++) {
+    const t = traces[i];
     const halfW = Math.max(0, t.widthMm / 2);
     const minX = Math.floor((Math.min(t.x1, t.x2) - halfW) / cell);
     const maxX = Math.floor((Math.max(t.x1, t.x2) + halfW) / cell);
     const minY = Math.floor((Math.min(t.y1, t.y2) - halfW) / cell);
     const maxY = Math.floor((Math.max(t.y1, t.y2) + halfW) / cell);
-    if ((maxX - minX + 1) * (maxY - minY + 1) > 400) return; // pathological long segment: skip bucketing
-    for (let gx = minX; gx <= maxX; gx++) for (let gy = minY; gy <= maxY; gy++) {
-      const k = `${t.layerName}|${gx}:${gy}`;
-      const list = buckets.get(k) ?? [];
-      list.push(i);
-      buckets.set(k, list);
+    if ((maxX - minX + 1) * (maxY - minY + 1) > 400) continue; // pathological long segment: skip bucketing
+    let buckets = layerBuckets.get(t.layerName);
+    if (!buckets) { buckets = new Map(); layerBuckets.set(t.layerName, buckets); }
+    for (let gx = minX; gx <= maxX; gx++) {
+      for (let gy = minY; gy <= maxY; gy++) {
+        const k = checkCellKey(gx, gy);
+        const list = buckets.get(k);
+        if (list) list.push(i);
+        else buckets.set(k, [i]);
+      }
     }
-  });
-  const seen = new Set<string>();
+  }
+  const seen = new Set<number | string>();
+  const useNumericPair = traceCount <= 90_000_000;
   const out: Array<{ netA: string; netB: string; layer: string; gapMm: number; x: number; y: number }> = [];
-  for (const list of buckets.values()) {
-    for (let i = 0; i < list.length && out.length < limit; i++) {
-      for (let j = i + 1; j < list.length && out.length < limit; j++) {
-        const a = traces[list[i]]; const b = traces[list[j]];
-        if (a.net === b.net) continue;
-        const pairKey = list[i] < list[j] ? `${list[i]}:${list[j]}` : `${list[j]}:${list[i]}`;
-        if (seen.has(pairKey)) continue;
-        seen.add(pairKey);
-        const d = segSegDistance(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2);
-        const clearance = (a.widthMm + b.widthMm) / 2;
-        if (d < clearance) {
-          const [netA, netB] = [a.net, b.net].sort();
-          out.push({
-            netA, netB, layer: a.layerName, gapMm: d - clearance,
-            x: (a.x1 + a.x2) / 2, y: (a.y1 + a.y2) / 2,
-          });
+  for (const buckets of layerBuckets.values()) {
+    for (const list of buckets.values()) {
+      for (let i = 0; i < list.length && out.length < limit; i++) {
+        const idxA = list[i];
+        const a = traces[idxA];
+        for (let j = i + 1; j < list.length && out.length < limit; j++) {
+          const idxB = list[j];
+          const b = traces[idxB];
+          if (a.net === b.net) continue;
+          const lo = idxA < idxB ? idxA : idxB;
+          const hi = idxA < idxB ? idxB : idxA;
+          const pairKey = useNumericPair ? lo * traceCount + hi : `${lo}:${hi}`;
+          if (seen.has(pairKey)) continue;
+          seen.add(pairKey);
+          const d = segSegDistance(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2);
+          const clearance = (a.widthMm + b.widthMm) / 2;
+          if (d < clearance) {
+            const netA = a.net < b.net ? a.net : b.net;
+            const netB = a.net < b.net ? b.net : a.net;
+            out.push({
+              netA, netB, layer: a.layerName, gapMm: d - clearance,
+              x: (a.x1 + a.x2) / 2, y: (a.y1 + a.y2) / 2,
+            });
+          }
         }
       }
+      if (out.length >= limit) break;
     }
     if (out.length >= limit) break;
   }
@@ -94,43 +123,67 @@ export function groundReturnDistances(
   const groundNames = new Set(
     graph.nets.filter((n) => n.netClass === 'ground').map((n) => n.name.toLowerCase()),
   );
-  const cell = 5;
-  const grid = new Map<string, Array<{ x: number; y: number }>>();
-  const addPt = (x: number, y: number) => {
-    const k = `${Math.floor(x / cell)}:${Math.floor(y / cell)}`;
-    const list = grid.get(k) ?? [];
-    list.push({ x, y });
-    grid.set(k, list);
-  };
-  for (const t of geom.traces) if (groundNames.has(t.net.toLowerCase())) { addPt(t.x1, t.y1); addPt(t.x2, t.y2); }
-  for (const p of geom.pads) if (groundNames.has(p.net.toLowerCase())) addPt(p.x, p.y);
   const result = new Map<string, number>();
+  if (groundNames.size === 0) return result;
+  const cell = 5;
+  const grid = new Map<number | string, number[]>();
+  const addPt = (x: number, y: number) => {
+    const k = checkCellKey(Math.floor(x / cell), Math.floor(y / cell));
+    const list = grid.get(k);
+    if (list) list.push(x, y);
+    else grid.set(k, [x, y]);
+  };
+  for (let i = 0; i < geom.traces.length; i++) {
+    const t = geom.traces[i];
+    if (t.net && groundNames.has(t.net.toLowerCase())) { addPt(t.x1, t.y1); addPt(t.x2, t.y2); }
+  }
+  for (let i = 0; i < geom.pads.length; i++) {
+    const p = geom.pads[i];
+    if (p.net && groundNames.has(p.net.toLowerCase())) addPt(p.x, p.y);
+  }
   if (grid.size === 0) return result;
   const nearest = (x: number, y: number): number => {
-    let best = Infinity;
+    let bestSq = Infinity;
     const bx = Math.floor(x / cell); const by = Math.floor(y / cell);
-    for (let ring = 0; ring <= 3 && best === Infinity; ring++) {
-      for (let dx = -ring; dx <= ring; dx++) for (let dy = -ring; dy <= ring; dy++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
-        for (const pt of grid.get(`${bx + dx}:${by + dy}`) ?? []) {
-          best = Math.min(best, Math.hypot(pt.x - x, pt.y - y));
+    for (let ring = 0; ring <= 3 && bestSq === Infinity; ring++) {
+      for (let dx = -ring; dx <= ring; dx++) {
+        const ix = bx + dx;
+        const absDx = dx < 0 ? -dx : dx;
+        for (let dy = -ring; dy <= ring; dy++) {
+          const absDy = dy < 0 ? -dy : dy;
+          if (absDx !== ring && absDy !== ring) continue;
+          const list = grid.get(checkCellKey(ix, by + dy));
+          if (!list) continue;
+          for (let k = 0; k < list.length; k += 2) {
+            const ex = list[k] - x;
+            const ey = list[k + 1] - y;
+            const dSq = ex * ex + ey * ey;
+            if (dSq < bestSq) bestSq = dSq;
+          }
         }
       }
     }
-    return best;
+    return bestSq === Infinity ? Infinity : Math.sqrt(bestSq);
   };
-  const samples = new Map<string, Array<{ x: number; y: number }>>();
-  for (const t of geom.traces) {
-    if (!t.net || groundNames.has(t.net.toLowerCase())) continue;
-    const list = samples.get(t.net) ?? [];
-    if (list.length < 24) list.push({ x: (t.x1 + t.x2) / 2, y: (t.y1 + t.y2) / 2 });
-    samples.set(t.net, list);
+  const samples = new Map<string, number[]>();
+  const groundCache = new Map<string, boolean>();
+  const isGround = (net: string): boolean => {
+    let g = groundCache.get(net);
+    if (g === undefined) { g = groundNames.has(net.toLowerCase()); groundCache.set(net, g); }
+    return g;
+  };
+  for (let i = 0; i < geom.traces.length; i++) {
+    const t = geom.traces[i];
+    if (!t.net || isGround(t.net)) continue;
+    let list = samples.get(t.net);
+    if (!list) { list = []; samples.set(t.net, list); }
+    if (list.length < 48) list.push((t.x1 + t.x2) / 2, (t.y1 + t.y2) / 2);
   }
-  for (const [net, pts] of samples) {
+  for (const [net, coords] of samples) {
     let worst = 0;
-    for (const pt of pts) {
-      const d = nearest(pt.x, pt.y);
-      if (Number.isFinite(d)) worst = Math.max(worst, d);
+    for (let k = 0; k < coords.length; k += 2) {
+      const d = nearest(coords[k], coords[k + 1]);
+      if (Number.isFinite(d) && d > worst) worst = d;
     }
     if (worst > 0) result.set(net, worst);
   }

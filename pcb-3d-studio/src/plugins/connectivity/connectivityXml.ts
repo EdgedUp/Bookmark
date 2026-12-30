@@ -6,7 +6,7 @@
  * physical analyzer stay smaller and easier to navigate.
  */
 import {
-  createXmlTokenStream, decodeXmlEntities, type XmlTokenStream,
+  createXmlTokenStream, forEachXmlTokenSlim, parseXmlAttrsLower, type XmlTokenStream,
 } from '../../core/ipcXmlScanner';
 import {
   reachableStepIndices,
@@ -34,16 +34,7 @@ export interface XmlConnectivity {
   layersByNet: Map<string, Set<string>>;
 }
 
-function parseAttrsLoose(raw: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const re = /([A-Za-z_:][A-Za-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-  let m: RegExpExecArray | null;
-  // Decode entities so net/refdes names match the geometry parser's decoded
-  // names (`BUS&lt;1&gt;` here vs `BUS<1>` there otherwise split one net
-  // into two phantom nets).
-  while ((m = re.exec(raw)) !== null) attrs[m[1].toLowerCase()] = decodeXmlEntities(m[2] ?? m[3] ?? '');
-  return attrs;
-}
+const EMPTY_ATTRS: Record<string, string> = {};
 
 /**
  * Size cap for building a raw {@link XmlTokenStream} inside
@@ -156,7 +147,9 @@ export function parseIpcConnectivityXml(
     }
     // Only relevant tags need attribute parsing; on via-heavy boards most
     // tokens are Pad/Polyline/etc. whose attrs this scan never reads.
-    const a = CONNECTIVITY_XML_TAGS.has(name) ? parseAttrsLoose(rawAttrs) : {};
+    const a = rawAttrs.length > 0 && CONNECTIVITY_XML_TAGS.has(name)
+      ? parseXmlAttrsLower(rawAttrs)
+      : EMPTY_ATTRS;
     switch (name) {
       case 'content':
         contentDepth++;
@@ -308,19 +301,9 @@ export function parseIpcConnectivityXml(
       );
     }
   } else {
-    const clean = xml.includes('<!--') || xml.includes('<![CDATA[') || xml.includes('<?')
-      ? xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/g, '')
-      : xml;
-    const tagRe = /<(\/?)([A-Za-z_][A-Za-z0-9_.:-]*)([^>]*?)(\/?)>/g;
-    let m: RegExpExecArray | null;
-    while ((m = tagRe.exec(clean)) !== null) {
-      processTag(
-        m[1] === '/',
-        m[2].toLowerCase().split(':').pop() ?? '',
-        m[4] === '/',
-        m[3] || '',
-      );
-    }
+    forEachXmlTokenSlim(xml, (isClose, localName, selfClosing, rawAttrs) => {
+      processTag(isClose, localName.toLowerCase(), selfClosing, rawAttrs);
+    });
   }
   if (currentPackage) out.packages.push(currentPackage);
   // Merge only the selected Step + transitively StepRepeat-referenced

@@ -7,7 +7,7 @@
  */
 import { isCopperLayerFunction } from './layerFunction';
 import {
-  forEachXmlToken,
+  forEachXmlTokenSlim,
   parseXmlAttrs as parseAttrs,
   type XmlTokenStream,
 } from './ipcXmlScanner';
@@ -221,9 +221,9 @@ export function layerPreScan(input: string | XmlTokenStream): LayerPreScan {
     stackupEntries.set(entry.layerName, prev);
   };
 
-  forEachXmlToken(input, (token) => {
-    const name = token.localName.toLowerCase();
-    if (token.isClose) {
+  forEachXmlTokenSlim(input, (isClose, localName, selfClosing, rawAttrs) => {
+    const name = localName.toLowerCase();
+    if (isClose) {
       if (name === 'stackup') {
         if (stackupDepth > 0) stackupDepth--;
         if (stackupDepth === 0) inFirstStackup = false;
@@ -243,40 +243,41 @@ export function layerPreScan(input: string | XmlTokenStream): LayerPreScan {
       }
       return;
     }
-    if (COPPER_FEATURE_TAGS.has(name) && layerFeatureStack.length > 0) {
-      for (const layerRef of layerFeatureStack) {
+    if (layerFeatureStack.length > 0 && COPPER_FEATURE_TAGS.has(name)) {
+      for (let i = 0; i < layerFeatureStack.length; i++) {
+        const layerRef = layerFeatureStack[i];
         if (layerRef) layersWithCopperFeatures.add(layerRef);
       }
     }
-    if (name === 'stackup' && !token.selfClosing) {
+    if (name === 'stackup' && !selfClosing) {
       if (!seenStackup) { seenStackup = true; inFirstStackup = true; }
       stackupDepth++;
     } else if (name === 'layergroup') {
-      const attrs = parseAttrs(token.rawAttrs);
+      const attrs = parseAttrs(rawAttrs);
       const group = { name: attrs.name || '', members: [] as string[] };
-      if (token.selfClosing) {
+      if (selfClosing) {
         if (group.name && !layerGroups.has(group.name)) layerGroups.set(group.name, group.members);
       } else layerGroupStack.push(group);
     } else if (name === 'layerref' && layerGroupStack.length > 0) {
-      const attrs = parseAttrs(token.rawAttrs);
+      const attrs = parseAttrs(rawAttrs);
       if (attrs.name) layerGroupStack[layerGroupStack.length - 1].members.push(attrs.name);
     } else if (name === 'layer') {
-      const attrs = parseAttrs(token.rawAttrs);
+      const attrs = parseAttrs(rawAttrs);
       if (attrs.name && !layerDecls.has(attrs.name)) {
         layerDecls.set(attrs.name, {
           fn: (attrs.layerFunction || '').toUpperCase(),
           side: (attrs.side || '').toUpperCase(),
         });
       }
-      currentLayerDecl = !token.selfClosing && attrs.name ? attrs.name : null;
+      currentLayerDecl = !selfClosing && attrs.name ? attrs.name : null;
     } else if (name === 'span' && currentLayerDecl) {
-      const attrs = parseAttrs(token.rawAttrs);
+      const attrs = parseAttrs(rawAttrs);
       const decl = layerDecls.get(currentLayerDecl);
       if (decl && decl.fn === 'DRILL' && attrs.fromLayer && attrs.toLayer) {
         drillSpans.set(currentLayerDecl, { fromLayer: attrs.fromLayer, toLayer: attrs.toLayer });
       }
     } else if (name === 'stackuplayer') {
-      const attrs = parseAttrs(token.rawAttrs);
+      const attrs = parseAttrs(rawAttrs);
       const entry = {
         layerName: attrs.layerOrGroupRef || attrs.name || '',
         materialType: attrs.materialType || '',
@@ -290,27 +291,27 @@ export function layerPreScan(input: string | XmlTokenStream): LayerPreScan {
           idx: stackupEntriesOrdered.length,
         });
       }
-      if (token.selfClosing) recordStackupEntry(entry);
+      if (selfClosing) recordStackupEntry(entry);
       else stackupStack.push(entry);
     } else if (name === 'specref' && stackupStack.length > 0) {
-      const attrs = parseAttrs(token.rawAttrs);
+      const attrs = parseAttrs(rawAttrs);
       if (attrs.id) stackupStack[stackupStack.length - 1].specRefs.push(attrs.id);
     } else if (name === 'spec') {
-      const attrs = parseAttrs(token.rawAttrs);
+      const attrs = parseAttrs(rawAttrs);
       const spec = { name: attrs.name || '', pieces: attrs.name ? [attrs.name] : [] };
-      if (token.selfClosing) {
+      if (selfClosing) {
         if (spec.name) specHints.set(spec.name, spec.pieces.join(' '));
       } else {
         specStack.push(spec);
       }
     } else if (specStack.length > 0 && (name === 'property' || name === 'dielectric' || name === 'conductor' || name === 'general')) {
-      const attrs = parseAttrs(token.rawAttrs);
+      const attrs = parseAttrs(rawAttrs);
       const pieces = specStack[specStack.length - 1].pieces;
       for (const key of ['text', 'value', 'type']) {
         if (attrs[key]) pieces.push(attrs[key]);
       }
-    } else if (name === 'layerfeature' && !token.selfClosing) {
-      const attrs = parseAttrs(token.rawAttrs);
+    } else if (name === 'layerfeature' && !selfClosing) {
+      const attrs = parseAttrs(rawAttrs);
       layerFeatureStack.push(attrs.layerRef || null);
     }
   });

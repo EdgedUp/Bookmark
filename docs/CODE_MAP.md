@@ -489,26 +489,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L113:formatImportSummaryChip, L143:buildImportReport, L340:redactImportReport, L385:serializeRedactedImportReportJson
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (703 lines)
 - L143:transformDrillPadsToHoles, L516:normalizeIpc2581Compatibility
-### pcb-3d-studio/src/core/ipcGeometryHelpers.ts (412 lines)
+### pcb-3d-studio/src/core/ipcGeometryHelpers.ts (413 lines)
 - L16:num, L31:prim, L34:unionPrims, L51:IDENTITY_AFFINE, L53:isIdentityAffine, L58:affineFromLocRotMirror, L68:composeAffine
 - L80:applyAffine, L84:applyAffineLinear, L88:affineDet, L91:normalizeDeg, L95:parseMirrorAttr, L100:arcLengthMm, L122:appendArcPoints
-- L191:layerPreScan, L377:orderConductorsByStackup
+- L191:layerPreScan, L378:orderConductorsByStackup
 ### pcb-3d-studio/src/core/ipcGeometryParser.ts (1978 lines)
 - L212:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (276 lines)
 - L147:parseIpc2581Stackup
-### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1316 lines)
-- L312:sanitizeIpc2581Stackup
+### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1402 lines)
+- L425:sanitizeIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizerTypes.ts (89 lines)
 - L83:summarizeStackupSanitization
 ### pcb-3d-studio/src/core/ipcStepSelection.ts (102 lines)
 - L43:selectPrimaryStepIndex, L80:reachableStepIndices
 ### pcb-3d-studio/src/core/ipcUnits.ts (89 lines)
 - L56:parseIpcUnit, L61:unitFactorMm, L66:unitToMm, L71:mmToUnit, L77:parseIpcNumber, L86:isRecognizedIpcUnit
-### pcb-3d-studio/src/core/ipcXmlScanner.ts (436 lines)
+### pcb-3d-studio/src/core/ipcXmlScanner.ts (611 lines)
 - L49:decodeXmlEntities, L65:escapeXmlAttribute, L73:stripXmlPrefix, L82:computeIgnoredRanges, L125:isOffsetIgnored, L143:findTagEnd, L163:scanXmlAttrs
-- L187:parseXmlAttrs, L198:parseXmlAttrsMap, L213:forEachXmlTag, L293:extractTagBlocks, L351:createXmlTokenStream, L360:isXmlTokenStream, L372:tokenStreamTagBlocks
-- L410:forEachXmlToken, L424:findFirstTag
+- L272:parseXmlAttrs, L282:parseXmlAttrsMap, L292:parseXmlAttrsLower, L306:forEachXmlTag, L387:forEachXmlTokenSlim, L468:extractTagBlocks, L526:createXmlTokenStream
+- L535:isXmlTokenStream, L547:tokenStreamTagBlocks, L585:forEachXmlToken, L599:findFirstTag
 ### pcb-3d-studio/src/core/layerFunction.ts (143 lines)
 - L71:normalizeLayerFunction, L75:classifyLayerFunction, L88:isCopperLayerFunction, L92:isDielectricLayerFunction, L97:isVendorDielectricLayerFunction, L103:isVendorCopperLayerFunction, L108:isKnownNonDielectricLayerFunction
 - L117:canonicalDielectricFunction, L139:canonicalCopperFunction
@@ -601,13 +601,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L13:WhatIfScenarioControls
 ### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
 - L22:inferComponentKind, L41:isCapacitorComponent
-### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2436 lines)
+### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2553 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
-- L1534:buildCopperIslandOverlay, L1747:buildConnectivity, L2194:articulationPoints, L2429:buildConnectivityMemo
+- L1651:buildCopperIslandOverlay, L1864:buildConnectivity, L2311:articulationPoints, L2546:buildConnectivityMemo
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.worker.ts (47 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/connectivity/connectivityChecks.ts (296 lines)
-- L37:findShortCandidates, L91:groundReturnDistances, L140:computeIntegrityChecks
+### pcb-3d-studio/src/plugins/connectivity/connectivityChecks.ts (349 lines)
+- L46:findShortCandidates, L120:groundReturnDistances, L193:computeIntegrityChecks
 ### pcb-3d-studio/src/plugins/connectivity/connectivityGeometry.ts (887 lines)
 - L16:CONTACT_EPS_MM, L17:TRACE_CELL_MM, L37:padContactShape, L158:resolveSpanLayers, L303:distPointToRingBoundary, L322:pointToOrientedRectDist, L333:segmentToOrientedRectDist
 - L361:rectCorners, L374:orientedRectDistance, L399:arcPolyline, L411:arcTraceBboxMm, L413:segEntryDistance, L473:pointToSegEntryDistSq, L486:rectToSegEntryDist
@@ -628,8 +628,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L386:serializePowerTreeJson
 ### pcb-3d-studio/src/plugins/connectivity/ConnectivitySubTabs.tsx (612 lines)
 - L15:CLASS_COLORS, L20:CLASS_BADGE, L86:NetsTab, L477:GraphTab
-### pcb-3d-studio/src/plugins/connectivity/connectivityXml.ts (362 lines)
-- L61:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L83:parseIpcConnectivityXml
+### pcb-3d-studio/src/plugins/connectivity/connectivityXml.ts (345 lines)
+- L52:CONNECTIVITY_RAW_STREAM_MAX_CHARS, L74:parseIpcConnectivityXml
 ### pcb-3d-studio/src/plugins/connectivity/CopperIslandOverlay.tsx (403 lines)
 - L28:copperIslandOverlayRenderKey, L68:CopperIslandOverlay, L170:buildOverlayMesh
 ### pcb-3d-studio/src/plugins/connectivity/index.ts (4 lines)

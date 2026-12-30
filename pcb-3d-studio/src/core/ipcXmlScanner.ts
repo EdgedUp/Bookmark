@@ -183,25 +183,118 @@ export function scanXmlAttrs(raw: string, baseOffset = 0): XmlAttr[] {
   return attrs;
 }
 
+function isXmlNameStart(c: number): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 58;
+}
+
+function isXmlNameChar(c: number): boolean {
+  return isXmlNameStart(c) || (c >= 48 && c <= 57) || c === 46 || c === 45;
+}
+
+function isAsciiWs(c: number): boolean {
+  return c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11;
+}
+
+function forEachXmlAttrFast(
+  raw: string,
+  emit: (name: string, value: string) => void,
+): void {
+  const len = raw.length;
+  let i = 0;
+  while (i < len) {
+    let c = raw.charCodeAt(i);
+    if (!isXmlNameStart(c)) {
+      i++;
+      continue;
+    }
+    const nameStart = i;
+    i++;
+    while (i < len && isXmlNameChar(raw.charCodeAt(i))) i++;
+    const nameEnd = i;
+    while (i < len) {
+      c = raw.charCodeAt(i);
+      if (isAsciiWs(c)) { i++; continue; }
+      if (c >= 128) {
+        // Non-ASCII whitespace edge case: match regex semantics exactly.
+        ATTR_RE.lastIndex = nameStart;
+        const m = ATTR_RE.exec(raw);
+        if (!m) return;
+        const v = m[3];
+        emit(m[1], v.indexOf('&') >= 0 ? decodeXmlEntities(v) : v);
+        i = ATTR_RE.lastIndex;
+        c = -1;
+        break;
+      }
+      break;
+    }
+    if (c === -1) continue;
+    if (i >= len || c !== 61 /* '=' */) {
+      if (i < len && !isXmlNameStart(c)) i++;
+      continue;
+    }
+    i++;
+    while (i < len) {
+      c = raw.charCodeAt(i);
+      if (isAsciiWs(c)) { i++; continue; }
+      if (c >= 128) {
+        ATTR_RE.lastIndex = nameStart;
+        const m = ATTR_RE.exec(raw);
+        if (!m) return;
+        const v = m[3];
+        emit(m[1], v.indexOf('&') >= 0 ? decodeXmlEntities(v) : v);
+        i = ATTR_RE.lastIndex;
+        c = -1;
+        break;
+      }
+      break;
+    }
+    if (c === -1) continue;
+    if (i >= len || (c !== 34 /* '"' */ && c !== 39 /* "'" */)) {
+      if (i < len && !isXmlNameStart(c)) i++;
+      continue;
+    }
+    const valStart = i + 1;
+    const quoteChar = c === 34 ? '"' : "'";
+    const valEnd = raw.indexOf(quoteChar, valStart);
+    if (valEnd < 0) {
+      i = valStart;
+      continue;
+    }
+    const ampIdx = raw.indexOf('&', valStart);
+    const rawVal = raw.slice(valStart, valEnd);
+    const value = ampIdx >= 0 && ampIdx < valEnd ? decodeXmlEntities(rawVal) : rawVal;
+    emit(raw.slice(nameStart, nameEnd), value);
+    i = valEnd + 1;
+  }
+}
+
 /** Parses XML attributes into a plain object keyed by raw attribute name. */
 export function parseXmlAttrs(raw: string): Record<string, string> {
   const attrs: Record<string, string> = {};
-  ATTR_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = ATTR_RE.exec(raw)) !== null) {
-    attrs[match[1]] = decodeXmlEntities(match[3]);
-  }
+  if (raw.length === 0) return attrs;
+  forEachXmlAttrFast(raw, (name, value) => {
+    attrs[name] = value;
+  });
   return attrs;
 }
 
 /** Parses XML attributes into a `Map<string, string>` keyed by raw attribute name. */
 export function parseXmlAttrsMap(raw: string): Map<string, string> {
   const attrs = new Map<string, string>();
-  ATTR_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = ATTR_RE.exec(raw)) !== null) {
-    attrs.set(match[1], decodeXmlEntities(match[3]));
-  }
+  if (raw.length === 0) return attrs;
+  forEachXmlAttrFast(raw, (name, value) => {
+    attrs.set(name, value);
+  });
+  return attrs;
+}
+
+/** Parses XML attributes into a plain object keyed by lowercased attribute name. */
+export function parseXmlAttrsLower(raw: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  if (raw.length === 0) return attrs;
+  forEachXmlAttrFast(raw, (name, value) => {
+    attrs[name.toLowerCase()] = value;
+  });
   return attrs;
 }
 
@@ -253,11 +346,11 @@ export function forEachXmlTag(
       if (ch <= 32 || ch === 47 || ch === 62) break;
       nameEnd++;
     }
-    const name = xml.slice(nameStart, nameEnd);
-    if (!name || !/^[A-Za-z_:]/.test(name)) {
+    if (nameEnd === nameStart || !isXmlNameStart(xml.charCodeAt(nameStart))) {
       i = gt + 1;
       continue;
     }
+    const name = xml.slice(nameStart, nameEnd);
 
     let innerEnd = gt;
     let selfClosing = false;
@@ -282,6 +375,88 @@ export function forEachXmlTag(
       rawAttrsStart: nameEnd,
     });
     if (keepGoing === false) return;
+    i = gt + 1;
+  }
+}
+
+/**
+ * Allocation-free variant of {@link forEachXmlTag} for parsers that do not
+ * need source offsets or `tagText` slices. Emits identical tag order and
+ * skips comments, CDATA, DOCTYPE, and PIs with the exact same rules.
+ */
+export function forEachXmlTokenSlim(
+  input: string | XmlTokenStream,
+  handler: (isClose: boolean, localName: string, selfClosing: boolean, rawAttrs: string) => boolean | void,
+): void {
+  if (typeof input !== 'string') {
+    for (const token of input.tokens) {
+      if (handler(token.isClose, token.localName, token.selfClosing, token.rawAttrs) === false) return;
+    }
+    return;
+  }
+  const xml = input;
+  const len = xml.length;
+  let i = 0;
+  while (i < len) {
+    const lt = xml.indexOf('<', i);
+    if (lt < 0) break;
+    const next = xml.charCodeAt(lt + 1);
+    if (next === 33) {
+      if (xml.startsWith('<!--', lt)) {
+        const end = xml.indexOf('-->', lt + 4);
+        i = end < 0 ? len : end + 3;
+        continue;
+      }
+      if (xml.startsWith('<![CDATA[', lt)) {
+        const end = xml.indexOf(']]>', lt + 9);
+        i = end < 0 ? len : end + 3;
+        continue;
+      }
+      const end = findTagEnd(xml, lt);
+      i = end < 0 ? len : end + 1;
+      continue;
+    }
+    if (next === 63) {
+      const end = xml.indexOf('?>', lt + 2);
+      i = end < 0 ? len : end + 2;
+      continue;
+    }
+
+    const gt = findTagEnd(xml, lt);
+    if (gt < 0) break;
+    const isClose = next === 47; // '/'
+    const nameStart = isClose ? lt + 2 : lt + 1;
+    let nameEnd = nameStart;
+    while (nameEnd < gt) {
+      const ch = xml.charCodeAt(nameEnd);
+      if (ch <= 32 || ch === 47 || ch === 62) break;
+      nameEnd++;
+    }
+    if (nameEnd === nameStart || !isXmlNameStart(xml.charCodeAt(nameStart))) {
+      i = gt + 1;
+      continue;
+    }
+    let localStart = nameStart;
+    for (let k = nameStart; k < nameEnd; k++) {
+      if (xml.charCodeAt(k) === 58 /* ':' */) {
+        localStart = k + 1;
+        break;
+      }
+    }
+    const localName = xml.slice(localStart, nameEnd);
+
+    let innerEnd = gt;
+    let selfClosing = false;
+    if (!isClose) {
+      let back = gt - 1;
+      while (back >= nameEnd && xml.charCodeAt(back) <= 32) back--;
+      if (back >= nameEnd && xml.charCodeAt(back) === 47) {
+        selfClosing = true;
+        innerEnd = back;
+      }
+    }
+    const rawAttrs = nameEnd < innerEnd ? xml.slice(nameEnd, innerEnd) : '';
+    if (handler(isClose, localName, selfClosing, rawAttrs) === false) return;
     i = gt + 1;
   }
 }

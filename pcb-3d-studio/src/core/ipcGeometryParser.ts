@@ -2,7 +2,7 @@ import { parseIpcUnit as parseUnit, unitToMm, type IpcUnit } from './ipcUnits';
 import { isCopperLayerFunction } from './layerFunction';
 import {
   findFirstTag,
-  forEachXmlToken,
+  forEachXmlTokenSlim,
   parseXmlAttrs as parseAttrs,
   type XmlTokenStream,
 } from './ipcXmlScanner';
@@ -807,7 +807,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
 
   const finalizeOpenTag = (rawName: string, attrText: string, selfClosing: boolean) => {
     const name = rawName.toLowerCase();
-    const attrs = attrText.trim() ? parseAttrs(attrText) : {};
+    const attrs = attrText.length > 0 ? parseAttrs(attrText) : {};
     const addPrimShape = (shape: PrimitiveSize) => {
       if (dictEntryStack.length) {
         const shapes=dictEntryStack[dictEntryStack.length-1].shapes;
@@ -1614,13 +1614,13 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     }
   };
 
-  forEachXmlToken(input, (token) => {
-    if (token.isClose) {
-      finalizeCloseTag(token.localName);
-      const low = token.localName.toLowerCase();
+  forEachXmlTokenSlim(input, (isClose, localName, selfClosing, rawAttrs) => {
+    if (isClose) {
+      finalizeCloseTag(localName);
+      const low = localName.toLowerCase();
       if (stack.length && stack[stack.length - 1] === low) stack.pop();
     } else {
-      finalizeOpenTag(token.localName, token.rawAttrs, token.selfClosing);
+      finalizeOpenTag(localName, rawAttrs, selfClosing);
     }
   });
 
