@@ -41,7 +41,19 @@ import { createLocalSourceFromUrls } from '../plugins/models/localModelSource';
 import type { LoadTimings } from '../plugins/performance/performance';
 import { computeSha256Hex, useViewerStore } from '../state/viewerStore';
 import { isAbortError } from '../utils/asyncTask';
-import { estimateFeatureCount, resolveConversionTolerance } from '../utils/conversionTolerance';
+import {
+  estimateFeatureCount,
+  resolveConversionToleranceDetails,
+  type ConversionToleranceDetails,
+} from '../utils/conversionTolerance';
+import {
+  classifyImportError,
+  isOutOfMemoryError,
+  isWorkerCrashError,
+  preflightValidateIpc2581,
+  readPreflightSlices,
+} from '../utils/importErrors';
+import { resolveBoardImportFailure } from '../utils/importTransaction';
 import type { ShareableViewState } from '../utils/urlState';
 
 function viewerLayerZRanges(viewer: BoardViewerElement): GlbLayerZRange[] {
@@ -178,6 +190,11 @@ export function useBoardLoader({
   const sampleAbortRef = useRef<AbortController | null>(null);
   const loadInProgressRef = useRef(false);
   const localModelIsSampleRef = useRef(false);
+  const lastFailedFileRef = useRef<{
+    file: File;
+    sampleId: string | null;
+    sampleModels?: BundledSample['models'];
+  } | null>(null);
   const [loadTimings, setLoadTimings] = useState<LoadTimings>({
     parseMs: null,
     conversionMs: null,
@@ -320,15 +337,140 @@ export function useBoardLoader({
       const baseName = file.name.replace(/\.(xml|cvg|glb)$/i, '');
       const lower = file.name.toLowerCase();
       const sourceKind = lower.endsWith('.glb') ? 'glb' : sampleId ? 'sample' : 'ipc2581';
+      const previousSnapshot = store.captureBoardSnapshot();
       let xmlTextForDiagnostics: string | null = null;
       let stackupSanitization: StackupSanitizationSummary | null = null;
+      let toleranceDetails: ConversionToleranceDetails | null = null;
       let conversionStage = lower.endsWith('.glb') ? 'Loading GLB...' : 'Starting WASM converter...';
+
+      // Preflight validation runs BEFORE beginSession/onBeforeBoardLoad so
+      // oversize, non-IPC-2581, unsupported-revision, or truncated replacement
+      // imports never disturb a loaded board.
+      if (!lower.endsWith('.glb')) {
+        try {
+          const sizeOnly = preflightValidateIpc2581({ name: file.name, size: file.size });
+          if (!sizeOnly.ok) {
+            const err = sizeOnly.error;
+            const exception = createConversionExceptionRecord(new Error(err.message), null, 'Preflight validation');
+            const diag = buildConversionDiagnosticBundle({
+              rawXmlText: null,
+              warnings: [],
+              exception,
+              fileName: file.name,
+              boardName: baseName,
+            });
+            resolveBoardImportFailure({
+              previousSnapshot,
+              onPreservePrevious: () => {
+                useViewerStore.getState().setLastImportError(err, file.name, diag);
+              },
+              onClearToNoBoard: () => {
+                const failToken = useViewerStore.getState().beginSession(sourceKind, baseName);
+                useViewerStore.getState().failBoardLoad(failToken, {
+                  errorText: err.message,
+                  rawXmlName: file.name,
+                  rawXmlText: null,
+                  rawOriginalXmlText: null,
+                  stackupSanitization: null,
+                  conversionDiagnostics: diag,
+                  lastException: exception,
+                });
+                useViewerStore.getState().setLastImportError(err, file.name, diag);
+              },
+            });
+            showToast(previousSnapshot ? `${err.title} — previous board kept.` : err.message);
+            loadInProgressRef.current = false;
+            return;
+          }
+          if (sizeOnly.warnLargeFile && !sampleId && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+            const proceed = window.confirm(
+              `"${file.name}" is ${(file.size / 1048576).toFixed(1)} MB (above 50 MB). Large IPC-2581 files use substantial memory and may take a while to convert. Continue?`,
+            );
+            if (!proceed) {
+              loadInProgressRef.current = false;
+              showToast('Import cancelled — previous board unchanged.');
+              return;
+            }
+          }
+          const slices = await readPreflightSlices(file);
+          xmlTextForDiagnostics = slices.head;
+          const framing = preflightValidateIpc2581({ name: file.name, size: file.size }, slices.head, slices.tail);
+          if (!framing.ok) {
+            const err = framing.error;
+            const exception = createConversionExceptionRecord(new Error(err.message), slices.head, 'Preflight validation');
+            const diag = buildConversionDiagnosticBundle({
+              rawXmlText: slices.head,
+              warnings: [],
+              exception,
+              fileName: file.name,
+              boardName: baseName,
+            });
+            resolveBoardImportFailure({
+              previousSnapshot,
+              onPreservePrevious: () => {
+                useViewerStore.getState().setLastImportError(err, file.name, diag);
+              },
+              onClearToNoBoard: () => {
+                const failToken = useViewerStore.getState().beginSession(sourceKind, baseName);
+                useViewerStore.getState().failBoardLoad(failToken, {
+                  errorText: err.message,
+                  rawXmlName: file.name,
+                  rawXmlText: slices.head,
+                  rawOriginalXmlText: slices.head,
+                  stackupSanitization: null,
+                  conversionDiagnostics: diag,
+                  lastException: exception,
+                });
+                useViewerStore.getState().setLastImportError(err, file.name, diag);
+              },
+            });
+            showToast(previousSnapshot ? `${err.title} — previous board kept.` : err.message);
+            loadInProgressRef.current = false;
+            return;
+          }
+        } catch (preflightErr) {
+          const classified = classifyImportError(preflightErr, { fileName: file.name, fileSize: file.size, stage: 'Preflight validation' });
+          if (classified.retryable) lastFailedFileRef.current = { file, sampleId, sampleModels };
+          const exception = createConversionExceptionRecord(preflightErr, xmlTextForDiagnostics, 'Preflight validation');
+          const diag = buildConversionDiagnosticBundle({
+            rawXmlText: xmlTextForDiagnostics,
+            warnings: [],
+            exception,
+            fileName: file.name,
+            boardName: baseName,
+          });
+          resolveBoardImportFailure({
+            previousSnapshot,
+            onPreservePrevious: () => {
+              useViewerStore.getState().setLastImportError(classified, file.name, diag);
+            },
+            onClearToNoBoard: () => {
+              const failToken = useViewerStore.getState().beginSession(sourceKind, baseName);
+              useViewerStore.getState().failBoardLoad(failToken, {
+                errorText: classified.message,
+                rawXmlName: file.name,
+                rawXmlText: xmlTextForDiagnostics,
+                rawOriginalXmlText: xmlTextForDiagnostics,
+                stackupSanitization: null,
+                conversionDiagnostics: diag,
+                lastException: exception,
+              });
+              useViewerStore.getState().setLastImportError(classified, file.name, diag);
+            },
+          });
+          showToast(previousSnapshot ? `${classified.title} — previous board kept.` : classified.message);
+          loadInProgressRef.current = false;
+          return;
+        }
+      }
+
       // Invalidate in-flight worker jobs, sample fetches, swap polls, cinematic tour, and prior model outcomes.
       cancelPendingBoardParse('New board load started');
       const sessionToken = store.beginSession(sourceKind, baseName);
       onBeforeBoardLoad();
       store.setConversionDiagnostics(null);
       store.setLastException(null);
+      store.setLastImportError(null);
       store.setWarningsPanelOpen(false);
       store.setBoardLoading(true, conversionStage, 0.02);
 
@@ -418,7 +560,12 @@ export function useBoardLoader({
             compatCounts = prep.compatibility;
             parseMs = prep.parseMs;
           } catch (workerErr) {
-            if (isAbortError(workerErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
+            if (
+              isAbortError(workerErr) ||
+              isOutOfMemoryError(workerErr) ||
+              isWorkerCrashError(workerErr) ||
+              !useViewerStore.getState().isSessionCurrent(sessionToken)
+            ) {
               throw workerErr;
             }
             xmlText = await file.text();
@@ -453,7 +600,12 @@ export function useBoardLoader({
               return { ipcStackup: res.ipcStackup, ipcGeometry: res.ipcGeometry };
             })
             .catch((ipcErr): { ipcStackup: IpcStackupData; ipcGeometry: IpcBoardGeometry } => {
-              if (isAbortError(ipcErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
+              if (
+                isAbortError(ipcErr) ||
+                isOutOfMemoryError(ipcErr) ||
+                isWorkerCrashError(ipcErr) ||
+                !useViewerStore.getState().isSessionCurrent(sessionToken)
+              ) {
                 throw ipcErr;
               }
               // Main-thread fallback: one shared stream bound to the
@@ -464,16 +616,17 @@ export function useBoardLoader({
                 ipcGeometry: parseIpc2581Geometry(tokenStream),
               };
             });
+          toleranceDetails = resolveConversionToleranceDetails(
+            effectiveXmlText.length,
+            estimateFeatureCount(effectiveXmlText),
+          );
           const [result, parsedIpc] = await Promise.all([
             viewer.loadIpc2581(
               new Blob([effectiveXmlText], { type: 'application/xml' }),
               {
                 // Step 6: scale chord deviation with board size/density;
                 // small boards keep the 5 µm converter default exactly.
-                tolerance: resolveConversionTolerance(
-                  effectiveXmlText.length,
-                  estimateFeatureCount(effectiveXmlText),
-                ),
+                tolerance: toleranceDetails.toleranceM,
                 onProgress: (p: LoadProgress) => {
                   conversionStage = `${p.step || 'Converting'}...`;
                   useViewerStore
@@ -680,7 +833,15 @@ export function useBoardLoader({
           return;
         }
         pendingMetaRef.current = null;
-        const message = err instanceof Error ? err.message : String(err);
+        const classified = classifyImportError(err, {
+          fileName: file.name,
+          fileSize: file.size,
+          stage: conversionStage,
+          xmlText: xmlTextForDiagnostics,
+        });
+        if (classified.retryable) {
+          lastFailedFileRef.current = { file, sampleId, sampleModels };
+        }
         const exception = createConversionExceptionRecord(
           err,
           xmlTextForDiagnostics,
@@ -693,19 +854,38 @@ export function useBoardLoader({
           fileName: lower.endsWith('.glb') ? null : file.name,
           boardName: baseName,
         });
-        useViewerStore.getState().failBoardLoad(sessionToken, {
-          errorText: message,
-          rawXmlName: lower.endsWith('.glb') ? null : file.name,
-          rawXmlText: xmlTextForDiagnostics,
-          rawOriginalXmlText: xmlTextForDiagnostics,
-          stackupSanitization,
-          conversionDiagnostics,
-          lastException: exception,
+        resolveBoardImportFailure({
+          previousSnapshot,
+          onPreservePrevious: (snap) => {
+            useViewerStore.getState().restoreBoardSnapshotAfterFailure(
+              sessionToken,
+              snap,
+              classified,
+              lower.endsWith('.glb') ? null : file.name,
+              conversionDiagnostics,
+            );
+          },
+          onClearToNoBoard: () => {
+            useViewerStore.getState().failBoardLoad(sessionToken, {
+              errorText: classified.message,
+              rawXmlName: lower.endsWith('.glb') ? null : file.name,
+              rawXmlText: xmlTextForDiagnostics,
+              rawOriginalXmlText: xmlTextForDiagnostics,
+              stackupSanitization,
+              conversionDiagnostics,
+              lastException: exception,
+            });
+            useViewerStore.getState().setLastImportError(
+              classified,
+              lower.endsWith('.glb') ? null : file.name,
+              conversionDiagnostics,
+            );
+          },
         });
         showToast(
-          /borrowed|ownership of Rust/i.test(message)
-            ? 'Converter was still busy from the previous load — reload the page, then load the file once and let it finish.'
-            : `Load error: ${message}`,
+          previousSnapshot
+            ? `${classified.title} — previous board kept.`
+            : `${classified.title}: ${classified.message}`,
         );
       } finally {
         loadInProgressRef.current = false;
@@ -735,7 +915,7 @@ export function useBoardLoader({
         return;
       }
       cancelPendingBoardParse('New sample load started');
-      const fetchToken = useViewerStore.getState().beginSession('sample', sample.name);
+      const previousSnapshot = useViewerStore.getState().captureBoardSnapshot();
       const controller = new AbortController();
       sampleAbortRef.current = controller;
       useViewerStore.getState().setBoardLoading(true, `Fetching ${sample.name}...`, 0.05);
@@ -743,39 +923,69 @@ export function useBoardLoader({
         const resp = await fetch(sample.xmlUrl, { signal: controller.signal });
         if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${sample.xmlUrl}`);
         const blob = await resp.blob();
-        if (controller.signal.aborted || !useViewerStore.getState().isSessionCurrent(fetchToken)) {
+        if (controller.signal.aborted) {
           return;
         }
         const filename = sample.xmlUrl.split('/').pop() || `${sample.id}${sample.format}`;
         const file = new File([blob], filename, { type: 'application/xml' });
         await loadIpcFile(file, sample.id, sample.models);
       } catch (err) {
-        if (isAbortError(err) || controller.signal.aborted || !useViewerStore.getState().isSessionCurrent(fetchToken)) {
+        if (isAbortError(err) || controller.signal.aborted) {
           return;
         }
-        const message = err instanceof Error ? err.message : String(err);
-        const exception = createConversionExceptionRecord(err, null, `Fetching ${sample.name}...`);
-        useViewerStore.getState().failBoardLoad(fetchToken, {
-          errorText: message,
-          rawXmlName: null,
-          rawXmlText: null,
-          rawOriginalXmlText: null,
-          stackupSanitization: null,
-          conversionDiagnostics: buildConversionDiagnosticBundle({
-            rawXmlText: null,
-            warnings: [],
-            exception,
-            boardName: sample.name,
-          }),
-          lastException: exception,
+        const classified = classifyImportError(err, {
+          fileName: sample.name,
+          stage: `Fetching ${sample.name}`,
         });
-        showToast(`Sample load failed: ${message}`);
+        const exception = createConversionExceptionRecord(err, null, `Fetching ${sample.name}...`);
+        const diag = buildConversionDiagnosticBundle({
+          rawXmlText: null,
+          warnings: [],
+          exception,
+          boardName: sample.name,
+        });
+        resolveBoardImportFailure({
+          previousSnapshot,
+          onPreservePrevious: () => {
+            useViewerStore.getState().setBoardLoading(false, '', 0);
+            useViewerStore.getState().setLastImportError(classified, sample.name, diag);
+          },
+          onClearToNoBoard: () => {
+            const failToken = useViewerStore.getState().beginSession('sample', sample.name);
+            useViewerStore.getState().failBoardLoad(failToken, {
+              errorText: classified.message,
+              rawXmlName: null,
+              rawXmlText: null,
+              rawOriginalXmlText: null,
+              stackupSanitization: null,
+              conversionDiagnostics: diag,
+              lastException: exception,
+            });
+            useViewerStore.getState().setLastImportError(classified, sample.name, diag);
+          },
+        });
+        showToast(
+          previousSnapshot
+            ? `Sample load failed — previous board kept.`
+            : `Sample load failed: ${classified.message}`,
+        );
       } finally {
         if (sampleAbortRef.current === controller) sampleAbortRef.current = null;
       }
     },
     [cancelPendingBoardParse, isFileProtocol, loadIpcFile, showToast],
   );
+
+  const retryLastImport = useCallback(async () => {
+    const failed = lastFailedFileRef.current;
+    if (!failed) return;
+    useViewerStore.getState().setLastImportError(null);
+    await loadIpcFile(failed.file, failed.sampleId, failed.sampleModels);
+  }, [loadIpcFile]);
+
+  const dismissImportError = useCallback(() => {
+    useViewerStore.getState().setLastImportError(null);
+  }, []);
 
   const reloadWithStackupMode = useCallback(
     async (autoRepair: boolean) => {
@@ -866,6 +1076,8 @@ export function useBoardLoader({
     cancelPendingBoardParse,
     loadIpcFile,
     loadSampleBoard,
+    retryLastImport,
+    dismissImportError,
     reloadWithStackupMode,
     handleBoardLoad,
   };

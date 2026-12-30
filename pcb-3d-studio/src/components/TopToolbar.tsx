@@ -55,6 +55,8 @@ export interface TopToolbarProps {
   warningTotalOccurrences: number;
   exceptionCount: number;
   onOpenWarnings: () => void;
+  importQualityChip?: { label: string; confidence: 'High' | 'Medium' | 'Low' } | null;
+  onOpenImportReport?: () => void;
   redactionEnabled?: boolean;
   redactionClassification?: string;
   onSetRedactionPolicy?: (enabled: boolean, classification?: string) => void;
@@ -108,6 +110,8 @@ export function TopToolbar({
   warningTotalOccurrences,
   exceptionCount,
   onOpenWarnings,
+  importQualityChip = null,
+  onOpenImportReport,
   redactionEnabled = false,
   redactionClassification = 'Internal',
   onSetRedactionPolicy,
@@ -308,6 +312,25 @@ export function TopToolbar({
                 ? `! ${exceptionCount}${warningUniqueCount ? ` · ${formatCompactCount(warningUniqueCount)} / ${formatCompactCount(warningTotalOccurrences)}` : ''}`
                 : `${formatCompactCount(warningUniqueCount)} / ${formatCompactCount(warningTotalOccurrences)}`}
             </span>
+          </button>
+        )}
+        {hasBoard && importQualityChip && onOpenImportReport && (
+          <button
+            id="importQualityChip"
+            data-testid="import-quality-chip"
+            data-confidence={importQualityChip.confidence}
+            type="button"
+            onClick={onOpenImportReport}
+            className={`hidden min-h-[28px] max-w-[210px] shrink-0 items-center truncate rounded-md border px-2 py-1 font-mono text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 lg:inline-flex ${
+              importQualityChip.confidence === 'High'
+                ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200 hover:bg-emerald-950/70'
+                : importQualityChip.confidence === 'Medium'
+                  ? 'border-amber-500/40 bg-amber-950/40 text-amber-200 hover:bg-amber-950/70'
+                  : 'border-rose-500/50 bg-rose-950/50 text-rose-200 hover:bg-rose-950/80'
+            }`}
+            title={`${importQualityChip.label} (${importQualityChip.confidence} confidence) — click to open Import Quality Report`}
+          >
+            <span className="truncate">{importQualityChip.label}</span>
           </button>
         )}
       </div>

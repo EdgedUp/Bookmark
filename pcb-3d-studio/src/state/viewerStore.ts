@@ -20,6 +20,8 @@ import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
 import type { DrcReport, DrcViolation } from '../plugins/drc/drcEngine';
 import type { MeasureUnit, MeasurementResult, SnapKind } from '../plugins/measure/measureMath';
 import { HoverCoalescer, isSameHover } from './hoverCoalesce';
+import type { ConversionToleranceDetails } from '../utils/conversionTolerance';
+import type { ClassifiedImportError } from '../utils/importErrors';
 import {
   popToolHistory,
   pushToolHistory,
@@ -97,6 +99,10 @@ export interface PcbViewerState {
   autoRepairStackup: boolean;
   conversionDiagnostics: ConversionDiagnosticBundle | null;
   lastException: ConversionExceptionRecord | null;
+  importTolerance: ConversionToleranceDetails | null;
+  lastImportError: ClassifiedImportError | null;
+  lastImportErrorDiagnostics: ConversionDiagnosticBundle | null;
+  lastImportFileName: string | null;
   warningsPanelOpen: boolean;
 
   // Derived metadata
@@ -200,6 +206,20 @@ export interface PcbViewerState {
     token: number,
     payload: Parameters<PcbViewerState['setConversionFailure']>[0],
   ) => boolean;
+  captureBoardSnapshot: () => Partial<PcbViewerState> | null;
+  restoreBoardSnapshotAfterFailure: (
+    token: number,
+    snapshot: Partial<PcbViewerState>,
+    error: ClassifiedImportError,
+    fileName: string | null,
+    diagnostics?: ConversionDiagnosticBundle | null,
+  ) => boolean;
+  setImportTolerance: (tolerance: ConversionToleranceDetails | null) => void;
+  setLastImportError: (
+    error: ClassifiedImportError | null,
+    fileName?: string | null,
+    diagnostics?: ConversionDiagnosticBundle | null,
+  ) => void;
   setBoardLoading: (loading: boolean, text?: string, fraction?: number) => void;
   setBoardError: (error: string | null) => void;
   setConversionFailure: (payload: {
@@ -323,6 +343,10 @@ const EMPTY_BOARD_SCOPED_STATE = {
   stackupSanitization: null,
   conversionDiagnostics: null,
   lastException: null,
+  importTolerance: null as ConversionToleranceDetails | null,
+  lastImportError: null as ClassifiedImportError | null,
+  lastImportErrorDiagnostics: null as ConversionDiagnosticBundle | null,
+  lastImportFileName: null as string | null,
   errorText: null,
   warningsPanelOpen: false,
   toast: null,
@@ -381,6 +405,10 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   autoRepairStackup: true,
   conversionDiagnostics: null,
   lastException: null,
+  importTolerance: null,
+  lastImportError: null,
+  lastImportErrorDiagnostics: null,
+  lastImportFileName: null,
   warningsPanelOpen: false,
 
   geometryIndex: null,
@@ -486,6 +514,9 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
       progressText: '',
       progressFraction: 1,
       errorText: null,
+      lastImportError: null,
+      lastImportErrorDiagnostics: null,
+      lastImportFileName: null,
       snapshotSource: null,
       warningsPanelOpen: false,
       externalBomColumns: [],
@@ -530,6 +561,84 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     });
     return true;
   },
+  captureBoardSnapshot: () => {
+    const s = get();
+    if (s.session.status !== 'ready' || !s.boardName) return null;
+    const snap: Partial<PcbViewerState> = {
+      session: { ...s.session },
+      boardName: s.boardName,
+      boardSha256: s.boardSha256,
+      boardThicknessMm: s.boardThicknessMm,
+      exportedBy: s.exportedBy,
+      functionMode: s.functionMode,
+      sampleId: s.sampleId,
+      conversion: s.conversion,
+      glbBytes: s.glbBytes,
+      rawXmlName: s.rawXmlName,
+      rawXmlText: s.rawXmlText,
+      rawOriginalXmlText: s.rawOriginalXmlText,
+      snapshotSource: s.snapshotSource,
+      stackupSanitization: s.stackupSanitization,
+      conversionDiagnostics: s.conversionDiagnostics,
+      lastException: s.lastException,
+      importTolerance: s.importTolerance,
+      geometryIndex: s.geometryIndex,
+      ipcStackup: s.ipcStackup,
+      ipcGeometry: s.ipcGeometry,
+      layers: s.layers.slice(),
+      bomRows: s.bomRows.slice(),
+      externalBomColumns: s.externalBomColumns.slice(),
+      externalBomFileName: s.externalBomFileName,
+      nets: s.nets.slice(),
+      pins: s.pins.slice(),
+      annotations: s.annotations.slice(),
+      assemblyPlaced: { ...s.assemblyPlaced },
+      selection: s.selection,
+      selectedComponentId: s.selectedComponentId,
+      highlightedNets: s.highlightedNets.slice(),
+      measureStartId: s.measureStartId,
+      measureEndId: s.measureEndId,
+      activeMeasurement: s.activeMeasurement,
+      savedMeasurements: s.savedMeasurements.slice(),
+      modelStatus: s.modelStatus,
+      assemblyMode: s.assemblyMode,
+      assemblyActiveGroupKey: s.assemblyActiveGroupKey,
+      drcReport: s.drcReport,
+      drcActiveViolation: s.drcActiveViolation,
+      diffReport: s.diffReport,
+      diffHighlight3d: s.diffHighlight3d,
+      clippingPlane: s.clippingPlane ? { ...s.clippingPlane } : null,
+      bomUndoSnapshot: s.bomUndoSnapshot,
+      annotationUndoSnapshot: s.annotationUndoSnapshot,
+    };
+    return snap;
+  },
+  restoreBoardSnapshotAfterFailure: (token, snapshot, error, fileName, diagnostics = null) => {
+    const cur = get().session;
+    if (token !== cur.id) return false;
+    hoverCoalescer.cancel();
+    set({
+      ...snapshot,
+      // Keep monotonically increasing session id so any in-flight tasks from
+      // the failed attempt remain invalidated.
+      session: {
+        ...(snapshot.session ?? cur),
+        id: cur.id,
+        status: 'ready',
+      },
+      loading: false,
+      progressText: '',
+      progressFraction: 0,
+      errorText: null,
+      lastImportError: error,
+      lastImportFileName: fileName,
+      lastImportErrorDiagnostics: diagnostics,
+    });
+    return true;
+  },
+  setImportTolerance: (importTolerance) => set({ importTolerance }),
+  setLastImportError: (lastImportError, lastImportFileName = null, lastImportErrorDiagnostics = null) =>
+    set({ lastImportError, lastImportFileName, lastImportErrorDiagnostics }),
   setBoardLoading: (loading, text = '', fraction = 0) =>
     set({ loading, progressText: text, progressFraction: fraction, errorText: null }),
   setBoardError: (errorText) => set({ errorText, loading: false, progressText: '', progressFraction: 0 }),

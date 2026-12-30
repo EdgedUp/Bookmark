@@ -29,17 +29,52 @@ function tierIndex(value: number, pick: (t: (typeof TIERS)[number]) => number): 
   return i === -1 ? TIERS.length - 1 : i;
 }
 
+export interface ConversionToleranceDetails {
+  tierIndex: number;
+  tierLabel: string;
+  toleranceM: number;
+  toleranceUm: number;
+  maxBytes: number;
+  maxFeatures: number;
+  xmlBytes: number;
+  estimatedFeatures: number;
+}
+
+/**
+ * Chord-deviation tolerance details (metres, µm, and tier index/label) for a
+ * board of `xmlBytes` bytes and roughly `featureCount` tessellated features.
+ */
+export function resolveConversionToleranceDetails(
+  xmlBytes: number,
+  featureCount = 0,
+): ConversionToleranceDetails {
+  const safeBytes = Math.max(0, xmlBytes || 0);
+  const safeFeatures = Math.max(0, featureCount || 0);
+  const i = Math.max(
+    tierIndex(safeBytes, (t) => t.maxBytes),
+    tierIndex(safeFeatures, (t) => t.maxFeatures),
+  );
+  const tier = TIERS[i];
+  const toleranceUm = Math.round(tier.toleranceM * 1e6);
+  return {
+    tierIndex: i,
+    tierLabel: `Tier ${i} (${toleranceUm} µm)`,
+    toleranceM: tier.toleranceM,
+    toleranceUm,
+    maxBytes: tier.maxBytes,
+    maxFeatures: tier.maxFeatures,
+    xmlBytes: safeBytes,
+    estimatedFeatures: safeFeatures,
+  };
+}
+
 /**
  * Chord-deviation tolerance (metres) for a board of `xmlBytes` bytes and
  * roughly `featureCount` tessellated features (pads/holes/arcs/polygons).
  * Either signal may be omitted/zero; the other still applies.
  */
 export function resolveConversionTolerance(xmlBytes: number, featureCount = 0): number {
-  const i = Math.max(
-    tierIndex(Math.max(0, xmlBytes || 0), (t) => t.maxBytes),
-    tierIndex(Math.max(0, featureCount || 0), (t) => t.maxFeatures),
-  );
-  return TIERS[i].toleranceM;
+  return resolveConversionToleranceDetails(xmlBytes, featureCount).toleranceM;
 }
 
 /**

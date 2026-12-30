@@ -391,8 +391,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4747 lines)
-- L327:App
+### pcb-3d-studio/src/App.tsx (4843 lines)
+- L328:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (78 lines)
 - L10:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -403,8 +403,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L24:selectTopFootprints, L129:BoardMiniMapHud
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
 - L39:BoardStatsPanel
-### pcb-3d-studio/src/components/ConformancePanel.tsx (328 lines)
-- L29:ConformancePanel
+### pcb-3d-studio/src/components/ConformancePanel.tsx (453 lines)
+- L150:ConformancePanel
 ### pcb-3d-studio/src/components/ElementDetailsCard.tsx (252 lines)
 - L35:ElementDetailsCard
 ### pcb-3d-studio/src/components/FeaturesPanel.tsx (141 lines)
@@ -422,8 +422,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L146:SharedOverlayHost
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
-### pcb-3d-studio/src/components/TopToolbar.tsx (734 lines)
-- L87:TopToolbar
+### pcb-3d-studio/src/components/TopToolbar.tsx (757 lines)
+- L89:TopToolbar
 ### pcb-3d-studio/src/components/ui/Menu.tsx (111 lines)
 - L25:Menu
 ### pcb-3d-studio/src/components/ui/navKeys.ts (184 lines)
@@ -472,6 +472,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L143:pointToPolygonBoundaryDistance, L159:computeAnnularRingMm
 ### pcb-3d-studio/src/core/geometryIndex.ts (601 lines)
 - L104:gltfToBoardMm, L108:mmToMils, L356:buildGeometryIndexFromGlb, L572:createGeometryIndexFromData, L591:exportGeometryIndexData
+### pcb-3d-studio/src/core/importReport.ts (389 lines)
+- L108:formatImportSummaryChip, L138:buildImportReport, L307:redactImportReport, L352:serializeRedactedImportReportJson
 ### pcb-3d-studio/src/core/ipc2581Compatibility.ts (703 lines)
 - L143:transformDrillPadsToHoles, L516:normalizeIpc2581Compatibility
 ### pcb-3d-studio/src/core/ipcGeometryHelpers.ts (412 lines)
@@ -513,8 +515,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (873 lines)
-- L90:warmBoardAnalyses, L146:useBoardLoader
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (1085 lines)
+- L102:warmBoardAnalyses, L158:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCinematicTour.ts (69 lines)
 - L13:useCinematicTour
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (181 lines)
@@ -944,8 +946,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:buildStackupModel
 ### pcb-3d-studio/src/state/hoverCoalesce.ts (142 lines)
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
-### pcb-3d-studio/src/state/viewerStore.ts (707 lines)
-- L36:asBoardKey, L43:computeSha256Hex, L293:DEFAULT_APPEARANCE, L304:drawerOpenOnLoad, L362:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (816 lines)
+- L38:asBoardKey, L45:computeSha256Hex, L313:DEFAULT_APPEARANCE, L324:drawerOpenOnLoad, L386:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (106 lines)
 - L3:ACTIVE_BOM_STORAGE_KEY, L32:escapeCsvCell, L50:serializePcbBomToCsv, L69:saveActiveProjectBom, L88:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/asyncTask.ts (86 lines)
@@ -954,8 +956,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L12:BOARD_STORAGE_SCHEMA_VERSION, L26:isValidBoardKey, L31:buildBoardStorageKey, L64:readBoardStorageJson, L85:onBoardStorageError, L90:writeBoardStorageJson, L117:removeBoardStorageKey
 ### pcb-3d-studio/src/utils/contrast.ts (28 lines)
 - L12:relativeLuminance, L22:contrastRatio
-### pcb-3d-studio/src/utils/conversionTolerance.ts (71 lines)
-- L18:DEFAULT_TOLERANCE_M, L37:resolveConversionTolerance, L62:estimateFeatureCount
+### pcb-3d-studio/src/utils/conversionTolerance.ts (106 lines)
+- L18:DEFAULT_TOLERANCE_M, L47:resolveConversionToleranceDetails, L76:resolveConversionTolerance, L97:estimateFeatureCount
 ### pcb-3d-studio/src/utils/crossProbeHandoff.ts (753 lines)
 - L39:CROSS_PROBE_STORAGE_KEY, L40:CROSS_PROBE_TTL_MS, L41:CROSS_PROBE_MAX_HASH_PAYLOAD, L42:CROSS_PROBE_MAX_ROUTE_NETS, L88:normalizeBoardStem, L137:boardHashForName, L143:preferredCrossProbeBoardName
 - L154:crossProbeIdentityKey, L170:createCrossProbeAttemptGate, L183:boardHashesForNames, L204:capRouteNetNames, L291:encodeCrossProbeHash, L312:decodeCrossProbeHash, L362:stripCrossProbeFromHash
@@ -975,8 +977,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L79:createGpuRecoveryStateMachine, L304:attachWebglContextListeners, L328:getWebglLoseContextExt, L365:restoreWebglContextAndWait, L418:waitForRemountedViewer, L446:waitForRendererReady, L548:installWebGpuDeviceTracker
 - L573:subscribeWebGpuDeviceLoss, L580:getActiveWebGpuDevices, L588:markIntentionalWebGpuTeardown, L598:simulateWebGpuDeviceLoss, L615:resetWebGpuDeviceTrackerForTests, L680:captureViewerSnapshot, L737:restoreViewerSnapshot
 - L841:GPU_DEBUG_ENABLED, L843:isGpuDebugEnabled
-### pcb-3d-studio/src/utils/importTransaction.ts (102 lines)
-- L37:prepareImportTransaction
+### pcb-3d-studio/src/utils/importErrors.ts (319 lines)
+- L10:LARGE_XML_WARN_BYTES, L12:HARD_MAX_XML_BYTES, L14:PREFLIGHT_HEAD_BYTES, L15:PREFLIGHT_TAIL_BYTES, L17:SUPPORTED_IPC2581_REVISIONS, L38:BoardImportError, L81:preflightValidateIpc2581
+- L197:readPreflightSlices, L211:isWorkerCrashError, L216:isOutOfMemoryError, L224:classifyImportError
+### pcb-3d-studio/src/utils/importTransaction.ts (128 lines)
+- L37:prepareImportTransaction, L115:resolveBoardImportFailure
 ### pcb-3d-studio/src/utils/lightingConfig.ts (100 lines)
 - L12:LIGHTING_STORAGE_KEY, L16:LIGHTING_PRESETS, L47:DEFAULT_LIGHTING, L59:normalizeLighting, L74:presetLighting, L81:loadPersistedLighting, L94:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (98 lines)
@@ -1789,6 +1794,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L198: clears immediately, cancelling a pending hover
 - L211: flushes pending hover synchronously on selection
 - L223: cancels pending hover on board session change
+### pcb-3d-studio/src/__tests__/importReportAndErrors.test.ts (445 lines, 15 cases)
+- L93: ImportReport builder and chip formatting
+- L94: produces High confidence and "Clean import" when diagnostics are clean
+- L111: produces Medium confidence with repairs chip when auto-repairs and unsupporte…
+- L153: produces Low confidence when features are dropped, dielectrics synthesized, o…
+- L188: formats singular/plural chip labels accurately
+- L207: redacts proprietary identifiers and exports valid JSON via ExportGateway
+- L253: preflightValidateIpc2581 and classifyImportError
+- L254: accepts valid 21 MB IPC-2581 files and rejects files above hard limit
+- L281: rejects non-IPC-2581 files with a clear specific message
+- L302: rejects truncated XML (missing closing tag or unclosed comment/tag)
+- L315: rejects unsupported IPC-2581 revisions
+- L328: classifies worker crash (retryable), out-of-memory, converter busy, and Board…
+- L354: transactional board import preservation
+- L370: preserves previous board when replacement import fails
+- L410: leaves app in clean no-board state when initial import fails
 ### pcb-3d-studio/src/__tests__/ipc2581Benchmark.test.ts (62 lines, 2 cases)
 - L45: IPC-2581 20k-trace / 10-layer benchmark regression
 - L46: parses, normalizes, sanitizes, and analyzes 20,000 traces across 10 layers wi…
@@ -1820,7 +1841,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L372: mismatched dictionary close does not splice the inner dictionary
 - L395: mismatched entry close does not splice the inner entry
 - L418: quoted > in shape/ref attributes does not truncate tags; comment shapes ignor…
-### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (269 lines, 14 cases)
+### pcb-3d-studio/src/__tests__/ipc2581FuzzCorpus.test.ts (380 lines, 16 cases)
 - L25: ipcUnits
 - L26: parses canonical names and vendor aliases
 - L37: round-trips unit conversions and validates numbers
@@ -1835,6 +1856,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L187: handles ${sample.name} without throwing and preserves valid conformance previ…
 - L200: never throws on malformed, truncated, or adversarial fuzz strings
 - L223: matches reference semantics for transformDrillPadsToHoles across tricky XML l…
+- L270: seeded deterministic mutation-based IPC-2581 fuzzing
+- L302: survives 80 seeded mutations (truncate, swap units, duplicate IDs, drop requi…
 ### pcb-3d-studio/src/__tests__/ipcGeometryParser.test.ts (841 lines, 50 cases)
 - L9: ipcGeometryParser
 - L10: parses minimal-2layer.xml traces, pads, via hole, profile, and component

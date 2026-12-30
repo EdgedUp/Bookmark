@@ -266,3 +266,114 @@ describe('IPC-2581 vendor-quirk corpus and fuzz resilience', () => {
     }
   });
 });
+
+describe('seeded deterministic mutation-based IPC-2581 fuzzing', () => {
+  function mulberry32(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const BASE_BOARD =
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<IPC-2581 revision="B">' +
+    '<CadHeader units="MILLIMETER"/>' +
+    '<Ecad><CadData>' +
+    '<Layer name="TOP" layerFunction="CONDUCTOR" side="TOP"/>' +
+    '<Layer name="CORE" layerFunction="DIELCORE" side="INTERNAL"/>' +
+    '<Layer name="BOT" layerFunction="CONDUCTOR" side="BOTTOM"/>' +
+    '<Stackup overallThickness="1.6"><StackupGroup name="G">' +
+    '<StackupLayer layerOrGroupRef="TOP" thickness="0.035" sequence="1"/>' +
+    '<StackupLayer layerOrGroupRef="CORE" thickness="1.53" sequence="2"/>' +
+    '<StackupLayer layerOrGroupRef="BOT" thickness="0.035" sequence="3"/>' +
+    '</StackupGroup></Stackup>' +
+    '<DictionaryStandard units="MILLIMETER"><EntryStandard id="p1"><Circle diameter="0.5"/></EntryStandard></DictionaryStandard>' +
+    '<Step name="board">' +
+    '<Package name="P1" type="OTHER"><Pin number="1" type="THROUGH"><Location x="0" y="0"/></Pin></Package>' +
+    '<Component refDes="U1" packageRef="P1" layerRef="TOP"><Location x="1" y="2"/></Component>' +
+    '<LogicalNet name="VCC"><PinRef pin="1" componentRef="U1"/></LogicalNet>' +
+    '<LayerFeature layerRef="TOP"><Set net="VCC"><Pad><Location x="1" y="2"/><StandardPrimitiveRef id="p1"/></Pad></Set></LayerFeature>' +
+    '</Step></CadData></Ecad></IPC-2581>';
+
+  it('survives 80 seeded mutations (truncate, swap units, duplicate IDs, drop required refs) and always emits a diagnostic', async () => {
+    const { preflightValidateIpc2581 } = await import('../utils/importErrors');
+    const { buildImportReport } = await import('../core/importReport');
+    const rng = mulberry32(0x2581c0de);
+    const units = ['MILLIMETER', 'INCH', 'MICRON', 'MIL', 'FURLONG'];
+    const refAttrs = ['layerRef="TOP"', 'packageRef="P1"', 'componentRef="U1"', 'layerOrGroupRef="CORE"'];
+    const mutations = ['truncate', 'swap-units', 'duplicate-ids', 'drop-ref'] as const;
+
+    for (let i = 0; i < 80; i += 1) {
+      const kind = mutations[i % mutations.length];
+      let mutated = BASE_BOARD;
+      if (kind === 'truncate') {
+        const cut = Math.max(1, Math.floor(rng() * (BASE_BOARD.length - 2)));
+        mutated = BASE_BOARD.slice(0, cut);
+      } else if (kind === 'swap-units') {
+        const unit = units[Math.floor(rng() * units.length)];
+        mutated = BASE_BOARD.replace(/units="[^"]+"/g, `units="${unit}"`);
+        if (unit === 'MILLIMETER') {
+          // Ensure a unit-mismatch diagnostic triggers against millimeter thickness.
+          mutated = mutated.replace('overallThickness="1.6"', 'overallThickness="1600"');
+        }
+      } else if (kind === 'duplicate-ids') {
+        mutated = BASE_BOARD
+          .replace('id="p1"', 'id="p1" />' + '<EntryStandard id="p1"><Circle diameter="0.5"/></EntryStandard><X x="')
+          .replace('<Component refDes="U1" packageRef="P1" layerRef="TOP"><Location x="1" y="2"/></Component>', '<Component refDes="U1" packageRef="P1" layerRef="TOP"><Location x="1" y="2"/></Component><Component refDes="U1" packageRef="P1" layerRef="TOP"><Location x="3" y="4"/></Component>');
+        // Clean accidental stray tag quote for strict XML balance variants on even indices
+        if (i % 8 === 2) {
+          mutated = BASE_BOARD.replace(
+            '<EntryStandard id="p1"><Circle diameter="0.5"/></EntryStandard>',
+            '<EntryStandard id="p1"><Circle diameter="0.5"/></EntryStandard><EntryStandard id="p1"><Circle diameter="0.8"/></EntryStandard>',
+          ).replace(
+            '<StackupLayer layerOrGroupRef="TOP" thickness="0.035" sequence="1"/>',
+            '<StackupLayer layerOrGroupRef="TOP" thickness="0.035" sequence="1"/><StackupLayer layerOrGroupRef="TOP" thickness="0.035" sequence="1"/>',
+          );
+        }
+      } else {
+        const attr = refAttrs[Math.floor(rng() * refAttrs.length)];
+        mutated = BASE_BOARD.replace(attr, '');
+      }
+
+      const preflight = preflightValidateIpc2581(
+        { name: `fuzz-${i}.xml`, size: mutated.length },
+        mutated,
+        mutated,
+      );
+      const compat = normalizeIpc2581Compatibility(mutated);
+      const stackup = sanitizeIpc2581Stackup(compat.xml);
+      expect(() => parseIpc2581Stackup(stackup.xml), `stackup seed=${i} kind=${kind}`).not.toThrow();
+      expect(() => parseIpc2581Geometry(stackup.xml), `geometry seed=${i} kind=${kind}`).not.toThrow();
+      const conf = analyzeIpc2581Conformance(mutated);
+      const report = buildImportReport({
+        boardName: `fuzz-${i}`,
+        fileName: `fuzz-${i}.xml`,
+        conversionDiagnostics: null,
+        stackupSanitization: stackup,
+        conformanceReport: conf,
+        compatibility: {
+          pinRefCaseNormalizations: compat.pinRefCaseNormalizations,
+          ordinalPinPackages: compat.ordinalPinPackages,
+          ordinalPinsNormalized: compat.ordinalPinsNormalized,
+          drillPrimitiveRefsUnresolved: compat.drillPrimitiveRefsUnresolved,
+        },
+      });
+
+      const emittedDiagnostic =
+        !preflight.ok ||
+        conf.findings.length > 0 ||
+        stackup.issues.length > 0 ||
+        compat.drillPadsRewritten > 0 ||
+        compat.drillPrimitiveRefsUnresolved > 0 ||
+        compat.pinRefCaseNormalizations > 0 ||
+        compat.ordinalPinsNormalized > 0 ||
+        report.confidence !== 'High';
+      expect(emittedDiagnostic, `expected diagnostic for mutation seed=${i} kind=${kind}`).toBe(true);
+    }
+  });
+});
+

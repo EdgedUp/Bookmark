@@ -99,3 +99,29 @@ export function prepareImportTransaction<T>(params: {
     },
   };
 }
+
+export interface BoardImportTransactionOutcome<TSnapshot> {
+  mode: 'preserved-previous' | 'cleared-empty';
+  snapshot: TSnapshot | null;
+}
+
+/**
+ * Coordinates failure handling for transactional board imports:
+ *   - When a prior board snapshot exists (replacement import), restores it so
+ *     a failed import never destroys the user's loaded board.
+ *   - When no prior board exists (initial import), leaves the app in a clean
+ *     "no board" state.
+ */
+export function resolveBoardImportFailure<TSnapshot>(params: {
+  previousSnapshot: TSnapshot | null;
+  onPreservePrevious: (snapshot: TSnapshot) => void;
+  onClearToNoBoard: () => void;
+}): BoardImportTransactionOutcome<TSnapshot> {
+  if (params.previousSnapshot !== null) {
+    params.onPreservePrevious(params.previousSnapshot);
+    return { mode: 'preserved-previous', snapshot: params.previousSnapshot };
+  }
+  params.onClearToNoBoard();
+  return { mode: 'cleared-empty', snapshot: null };
+}
+

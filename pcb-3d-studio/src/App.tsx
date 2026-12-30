@@ -159,6 +159,7 @@ import {
   buildConversionDiagnosticBundle,
   createConversionExceptionRecord,
 } from './core/conversionDiagnostics';
+import { buildImportReport } from './core/importReport';
 import type { GeometryBox } from './core/geometryIndex';
 import { CAMERA_NAV_HELP, poseForBoardBboxMm, VIEWER_CAMERA_FOV_DEG } from './core/cameraNavigation';
 import { onBoardStorageError } from './utils/boardStorage';
@@ -1676,6 +1677,8 @@ export default function App() {
     drillNonPlated,
     loadIpcFile,
     loadSampleBoard,
+    retryLastImport,
+    dismissImportError,
     reloadWithStackupMode,
     handleBoardLoad,
   } = useBoardLoader({
@@ -1688,6 +1691,28 @@ export default function App() {
     applyShareStateIfPending,
     showToast,
   });
+
+  const importReport = useMemo(() => {
+    if (!hasBoard) return null;
+    return buildImportReport({
+      boardName: state.boardName || null,
+      fileName: state.rawXmlName,
+      conversionDiagnostics: state.conversionDiagnostics,
+      stackupSanitization: state.stackupSanitization,
+      tolerance: state.importTolerance,
+      drillPadsRewritten,
+      drillNonPlated,
+    });
+  }, [
+    hasBoard,
+    state.boardName,
+    state.rawXmlName,
+    state.conversionDiagnostics,
+    state.stackupSanitization,
+    state.importTolerance,
+    drillPadsRewritten,
+    drillNonPlated,
+  ]);
 
   const handleOpenOrDropFile = useCallback(async (file: File) => {
     if (file.name.toLowerCase().endsWith('.zip')) {
@@ -2375,6 +2400,8 @@ export default function App() {
         }
         exceptionCount={state.conversionDiagnostics?.exceptionCount ?? (state.lastException ? 1 : 0)}
         onOpenWarnings={() => state.setWarningsPanelOpen(true)}
+        importQualityChip={importReport ? { label: importReport.summaryChipText, confidence: importReport.confidence } : null}
+        onOpenImportReport={() => useViewerStore.getState().setActiveTab('conformance')}
         redactionEnabled={state.redactionEnabled}
         redactionClassification={state.redactionClassification}
         onSetRedactionPolicy={state.setRedactionPolicy}
@@ -2902,6 +2929,74 @@ export default function App() {
                 }}
               />
             </Suspense>
+          )}
+
+          {/* Specific import failure banner (never blocks a preserved board) */}
+          {!isFileProtocol && !state.loading && state.lastImportError && (
+            <div
+              id="importErrorBanner"
+              data-testid="import-error-banner"
+              data-error-kind={state.lastImportError.kind}
+              role="alert"
+              className="pointer-events-auto absolute left-1/2 top-3 z-30 w-[min(560px,calc(100%-1.5rem))] -translate-x-1/2 rounded-lg border border-rose-500/70 bg-rose-950/95 p-3 text-xs text-rose-100 shadow-2xl backdrop-blur"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="font-semibold text-rose-100">
+                    {state.lastImportError.title}
+                    {state.lastImportFileName ? ` — ${state.lastImportFileName}` : ''}
+                  </div>
+                  <div className="text-[11px] leading-relaxed text-rose-200">
+                    {state.lastImportError.message}
+                  </div>
+                  <div className="text-[11px] leading-relaxed text-rose-200/80">
+                    {state.lastImportError.detail}
+                  </div>
+                  {hasBoard && (
+                    <div className="font-mono text-[10px] text-emerald-300">
+                      Previous board preserved: {state.boardName}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Dismiss import error"
+                  className="shrink-0 rounded px-1.5 py-0.5 text-rose-200 hover:bg-rose-900/70"
+                  onClick={dismissImportError}
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {state.lastImportError.retryable && (
+                  <button
+                    id="retryImportBtn"
+                    data-testid="retry-import-btn"
+                    type="button"
+                    className="rounded border border-rose-300/60 bg-rose-800/80 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+                    onClick={() => void retryLastImport()}
+                  >
+                    Retry
+                  </button>
+                )}
+                {(state.lastImportErrorDiagnostics || state.conversionDiagnostics) && (
+                  <button
+                    type="button"
+                    className="rounded border border-rose-400/40 bg-rose-950/70 px-2.5 py-1 text-[11px] text-rose-100 hover:bg-rose-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+                    onClick={() => state.setWarningsPanelOpen(true)}
+                  >
+                    Open diagnostics
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="rounded border border-rose-400/30 px-2.5 py-1 text-[11px] text-rose-200 hover:bg-rose-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+                  onClick={dismissImportError}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
           )}
 
           {/* Landing overlay before a board is loaded */}
@@ -4323,6 +4418,7 @@ export default function App() {
                     boardName={state.boardName}
                     rawXmlName={state.rawXmlName}
                     rawOriginalXmlText={state.rawOriginalXmlText}
+                    importReport={importReport}
                     onToast={showToast}
                   />
                 )}

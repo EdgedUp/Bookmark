@@ -12,12 +12,17 @@ import {
   type RepairPreset,
   type RepairTransformId,
 } from '../core/conformance';
-import { downloadTextFile } from '../utils/exportPipeline';
+import {
+  serializeRedactedImportReportJson,
+  type ImportReport,
+} from '../core/importReport';
+import { copyToClipboard, downloadTextFile } from '../utils/exportPipeline';
 
 export interface ConformancePanelProps {
   boardName: string;
   rawXmlName: string | null;
   rawOriginalXmlText: string | null;
+  importReport?: ImportReport | null;
   onToast: (msg: string) => void;
 }
 
@@ -25,8 +30,124 @@ const SEVERITIES: ConformanceSeverity[] = ['error', 'warning', 'info'];
 const btn = 'rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 disabled:cursor-not-allowed disabled:opacity-40';
 const severityClass = (s: ConformanceSeverity) =>
   s === 'error' ? 'text-rose-300' : s === 'warning' ? 'text-amber-300' : 'text-cyan-300';
+const confidenceBadgeClass = (c: ImportReport['confidence']) =>
+  c === 'High'
+    ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-200'
+    : c === 'Medium'
+      ? 'border-amber-500/50 bg-amber-950/60 text-amber-200'
+      : 'border-rose-500/60 bg-rose-950/60 text-rose-200';
 
-export function ConformancePanel({ boardName, rawXmlName, rawOriginalXmlText, onToast }: ConformancePanelProps) {
+function ImportReportCard({ report, onToast }: { report: ImportReport; onToast: (msg: string) => void }) {
+  const droppedEntries = Object.entries(report.categories.droppedFeatures).sort((a, b) => b[1] - a[1]);
+  const repairedEntries = Object.entries(report.categories.repairedFeatures).sort((a, b) => b[1] - a[1]);
+  const handleCopyReport = () => {
+    const exported = serializeRedactedImportReportJson(report);
+    if (!exported.ok) {
+      onToast(exported.reason);
+      return;
+    }
+    void copyToClipboard(exported.json, { policy: { redacted: false, classification: 'Internal' } }).then((res) => {
+      onToast(res.ok ? 'Copied redacted import report JSON.' : (res.message || 'Copy failed.'));
+    });
+  };
+  return (
+    <section
+      id="importReportSection"
+      data-testid="import-report-section"
+      aria-label="Import quality report"
+      className="space-y-2 rounded border border-slate-800 bg-slate-900/90 p-2.5 text-xs"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-slate-100">Import Quality Report</span>
+          <span
+            data-testid="import-report-confidence"
+            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${confidenceBadgeClass(report.confidence)}`}
+          >
+            {report.confidence} confidence
+          </span>
+        </div>
+        <button
+          id="copyImportReportBtn"
+          data-testid="copy-import-report-btn"
+          type="button"
+          className={btn}
+          onClick={handleCopyReport}
+          title="Copy redacted JSON import report via ExportGateway"
+        >
+          Copy report
+        </button>
+      </div>
+      <div className="text-[11px] text-slate-300">{report.summaryChipText}</div>
+      <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-slate-400">
+        {report.confidenceReasons.map((r) => <li key={r}>{r}</li>)}
+      </ul>
+      <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+        <div className="rounded border border-slate-800 bg-slate-950/60 p-2">
+          <div className="mb-1 text-[10px] uppercase tracking-wide text-slate-400">
+            Repaired ({report.categories.totalRepaired})
+          </div>
+          {repairedEntries.length === 0 ? (
+            <div className="text-slate-500">None</div>
+          ) : repairedEntries.map(([cat, count]) => (
+            <div key={cat} className="flex justify-between text-cyan-200">
+              <span>{cat}</span><span>{count}</span>
+            </div>
+          ))}
+        </div>
+        <div className="rounded border border-slate-800 bg-slate-950/60 p-2">
+          <div className="mb-1 text-[10px] uppercase tracking-wide text-slate-400">
+            Dropped ({report.categories.totalDropped})
+          </div>
+          {droppedEntries.length === 0 ? (
+            <div className="text-slate-500">None</div>
+          ) : droppedEntries.map(([cat, count]) => (
+            <div key={cat} className="flex justify-between text-amber-200">
+              <span>{cat}</span><span>{count}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px] text-slate-300">
+        <span>Tolerance: {report.tolerance ? report.tolerance.tierLabel : 'default (5 µm)'}</span>
+        <span>Warnings: {report.warningUniqueCount} / {report.warningTotalOccurrences}</span>
+        <span>Stackup repaired: {report.stackupRepaired ? 'yes' : 'no'}</span>
+        <span>Exceptions: {report.exceptionCount}</span>
+      </div>
+      {report.stackupActions.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Stackup sanitization ({report.stackupActions.length})
+          </div>
+          <ul className="max-h-24 space-y-0.5 overflow-y-auto rounded border border-slate-800 bg-slate-950/60 p-2 text-[11px] text-slate-300">
+            {report.stackupActions.map((a, i) => (
+              <li key={`${a.code}-${a.layerName ?? i}`}>
+                <span className="font-mono text-[10px] text-cyan-300">{a.code}</span>
+                {a.layerName ? ` (${a.layerName})` : ''}: {a.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {report.unsupportedElements.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Unsupported / unrecognized ({report.unsupportedElements.length})
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {report.unsupportedElements.map((tok) => (
+              <span key={tok} className="rounded border border-amber-700/60 bg-amber-950/40 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                {tok}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function ConformancePanel({ boardName, rawXmlName, rawOriginalXmlText, importReport, onToast }: ConformancePanelProps) {
   const report = useMemo(
     () => getCachedConformanceReport(boardName || '', rawOriginalXmlText),
     [boardName, rawOriginalXmlText],
@@ -76,9 +197,12 @@ export function ConformancePanel({ boardName, rawXmlName, rawOriginalXmlText, on
 
   if (!report || !rawOriginalXmlText) {
     return (
-      <div id="conformancePanel" className="p-3 text-xs text-slate-400">
-        <div className="font-semibold text-slate-200">IPC-2581 Conformance &amp; Repair Center</div>
-        <p className="mt-2">Load an IPC-2581 XML/CVG board to analyze exporter profile, structure, units, references, BOM vs placement, packages, and stackup — then preview and export selective repairs. GLB-only loads have no source XML to repair.</p>
+      <div id="conformancePanel" className="flex h-full flex-col gap-3 overflow-y-auto p-3 text-xs text-slate-400">
+        {importReport && <ImportReportCard report={importReport} onToast={onToast} />}
+        <div>
+          <div className="font-semibold text-slate-200">IPC-2581 Conformance &amp; Repair Center</div>
+          <p className="mt-2">Load an IPC-2581 XML/CVG board to analyze exporter profile, structure, units, references, BOM vs placement, packages, and stackup — then preview and export selective repairs. GLB-only loads have no source XML to repair.</p>
+        </div>
       </div>
     );
   }
@@ -141,6 +265,7 @@ export function ConformancePanel({ boardName, rawXmlName, rawOriginalXmlText, on
 
   return (
     <div id="conformancePanel" className="flex h-full flex-col gap-3 overflow-y-auto p-3 text-xs">
+      {importReport && <ImportReportCard report={importReport} onToast={onToast} />}
       <section aria-label="Conformance summary" className="space-y-2 rounded border border-slate-800 bg-slate-900/80 p-2.5">
         <div className="font-semibold text-slate-100">IPC-2581 Conformance &amp; Repair Center</div>
         <div id="conformanceSummary" className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px] text-slate-300">
