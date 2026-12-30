@@ -22,6 +22,20 @@ export function PanelFallback({ label = 'Loading panel…' }: { label?: string }
   );
 }
 
+/** Non-blocking chip shown while a lazy 3D overlay chunk loads. */
+export function OverlayLoadingFallback({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="overlay-loading-fallback"
+      className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full border border-slate-600/70 bg-slate-900/90 px-3 py-1 text-[11px] text-slate-200 shadow-lg"
+    >
+      {label}
+    </div>
+  );
+}
+
 /**
  * Hover isolation (step 5): the only App-tree consumers of `hovered` live in
  * these small components, each subscribing to `hovered` (and only the other

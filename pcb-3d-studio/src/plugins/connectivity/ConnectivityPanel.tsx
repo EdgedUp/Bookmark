@@ -62,7 +62,10 @@ import { useWhatIfDiffState } from './useWhatIfDiffState';
 import type { WhatIfDiffExportModel } from './whatIfDiffExport';
 import { WhatIfDiffTab } from './WhatIfDiffTab';
 import { Tabs } from '../../components/ui/Tabs';
-import { sanitizeSubTab } from '../../components/ui/navKeys';
+import {
+  consumeSubTabEcho, createSubTabEchoGuard, recordSubTabEmission,
+  resetSubTabEchoGuard, sanitizeSubTab,
+} from '../../components/ui/navKeys';
 import {
   planRailSnapshotExport, railRouteSelectionKey, waitForRailRouteReady,
 } from './powerTreeRailActions';
@@ -425,13 +428,15 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
   );
   const activeSubKey = tab === 'path' && pathMode === 'power' ? 'power' : tab;
   const onSubTabChange = props.onSubTabChange;
-  // Track our own emitted sub-tab keys so a delayed parent echo (e.g. mount
-  // emitted 'nets' right before focusRequestToken switched to 'changes') is
-  // never mistaken for an external reset and allowed to clobber the tab.
-  const emittedSubTabsRef = useRef<Set<string>>(new Set());
+  // One-shot echo guard: a delayed parent echo (e.g. mount emitted
+  // 'nets' right before focusRequestToken switched to 'changes') is
+  // consumed once and never clobbers the tab, while a later genuine
+  // external revisit of 'nets' is adopted.
+  const subTabEchoRef = useRef(createSubTabEchoGuard());
   useEffect(() => {
-    emittedSubTabsRef.current.add(activeSubKey);
-    onSubTabChange?.(activeSubKey);
+    if (recordSubTabEmission(subTabEchoRef.current, activeSubKey)) {
+      onSubTabChange?.(activeSubKey);
+    }
   }, [activeSubKey, onSubTabChange]);
   // Adopt external sub-tab resets (board swap clears App state to
   // null) while mounted, ignoring stale echoes of our own reports.
@@ -441,10 +446,13 @@ export function ConnectivityPanel(props: ConnectivityPanelProps) {
     prevInitialSubTabRef.current = props.initialSubTab;
     const next = sanitizeSubTab('connectivity', props.initialSubTab);
     if (next === null) {
-      emittedSubTabsRef.current.clear();
+      resetSubTabEchoGuard(subTabEchoRef.current);
       setTab('nets');
       setPathMode('logical');
-    } else if (next !== activeSubKey && !emittedSubTabsRef.current.has(next)) {
+      if (recordSubTabEmission(subTabEchoRef.current, 'nets')) {
+        onSubTabChange?.('nets');
+      }
+    } else if (next !== activeSubKey && !consumeSubTabEcho(subTabEchoRef.current, next)) {
       if (next === 'power') {
         setTab('path');
         setPathMode('power');

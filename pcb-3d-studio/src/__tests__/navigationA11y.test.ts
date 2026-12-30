@@ -1,9 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  consumeSubTabEcho,
+  createSubTabEchoGuard,
   formatSubTabLabel,
   menuKeyAction,
   nextRovingIndex,
+  recordSubTabEmission,
+  resetSubTabEchoGuard,
   rovingTabIndex,
   sanitizeSubTab,
 } from '../components/ui/navKeys';
@@ -205,5 +209,80 @@ describe('Menu keyboard scope (P2: no global capture)', () => {
     expect(dock).toContain('role="menuitemcheckbox" aria-checked={measureMode}');
     const mobile = dock.slice(dock.indexOf('{mobileMenu && ('));
     expect(mobile).not.toContain('aria-pressed');
+  });
+});
+describe('sub-tab echo guard (one-shot, external revisit adopts)', () => {
+  it('consumes each emission echo exactly once', () => {
+    const guard = createSubTabEchoGuard();
+    expect(recordSubTabEmission(guard, 'nets')).toBe(true);
+    expect(consumeSubTabEcho(guard, 'nets')).toBe(true);
+    // Same value again is no longer an echo.
+    expect(consumeSubTabEcho(guard, 'nets')).toBe(false);
+  });
+
+  it('external revisit of a previously visited sub-tab is adopted', () => {
+    const guard = createSubTabEchoGuard();
+    recordSubTabEmission(guard, 'nets');
+    expect(consumeSubTabEcho(guard, 'nets')).toBe(true);
+    recordSubTabEmission(guard, 'changes');
+    expect(consumeSubTabEcho(guard, 'changes')).toBe(true);
+    // Genuine external navigation back to 'nets' while mounted.
+    expect(consumeSubTabEcho(guard, 'nets')).toBe(false);
+  });
+
+  it('stale delayed echo does not clobber a newer local tab', () => {
+    const guard = createSubTabEchoGuard();
+    recordSubTabEmission(guard, 'nets');
+    recordSubTabEmission(guard, 'changes');
+    // Delayed 'nets' echo arrives after local switch to 'changes'.
+    expect(consumeSubTabEcho(guard, 'nets')).toBe(true);
+    expect(consumeSubTabEcho(guard, 'changes')).toBe(true);
+    expect(consumeSubTabEcho(guard, 'nets')).toBe(false);
+  });
+
+  it('duplicate consecutive emissions queue only one echo', () => {
+    const guard = createSubTabEchoGuard();
+    expect(recordSubTabEmission(guard, 'editor')).toBe(true);
+    expect(recordSubTabEmission(guard, 'editor')).toBe(false);
+    expect(consumeSubTabEcho(guard, 'editor')).toBe(true);
+    expect(consumeSubTabEcho(guard, 'editor')).toBe(false);
+  });
+
+  it('reset clears pending echoes for board-swap defaults', () => {
+    const guard = createSubTabEchoGuard();
+    recordSubTabEmission(guard, 'export');
+    resetSubTabEchoGuard(guard);
+    expect(consumeSubTabEcho(guard, 'export')).toBe(false);
+    expect(recordSubTabEmission(guard, 'editor')).toBe(true);
+  });
+
+  it('both panels use the one-shot guard instead of an ever-emitted set', () => {
+    for (const rel of [
+      '../plugins/connectivity/ConnectivityPanel.tsx',
+      '../plugins/rework/ReworkPanel.tsx',
+    ]) {
+      const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
+      expect(src).toContain('createSubTabEchoGuard');
+      expect(src).toContain('consumeSubTabEcho');
+      expect(src).not.toContain('emittedSubTabsRef');
+    }
+  });
+});
+
+describe('lazy overlay preload + loading affordance', () => {
+  it('preloads ghost/rework chunks on idle and shows a fallback chip', () => {
+    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+    expect(app).toContain('loadVirtualDepopGhostOverlay');
+    expect(app).toContain('loadRework3DOverlay');
+    expect(app).toContain('preloadLazyOverlays');
+    expect(app).toContain('requestIdleCallback(preloadLazyOverlays');
+    expect(app).toContain('OverlayLoadingFallback label="Loading removed-part outlines…"');
+    expect(app).toContain('OverlayLoadingFallback label="Loading rework overlay…"');
+    const views = readFileSync(
+      new URL('../components/HoverIsolatedViews.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(views).toContain('data-testid="overlay-loading-fallback"');
+    expect(views).toContain('pointer-events-none');
   });
 });

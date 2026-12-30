@@ -106,6 +106,61 @@ export function formatSubTabLabel(tab: PluginTabId | undefined | null, sub: stri
 }
 
 /**
+ * One-shot guard distinguishing a panel's own sub-tab reports echoing
+ * back through the parent from genuine external navigation.
+ *
+ * Each distinct emission is queued once. When the parent prop later
+ * arrives with a queued value, that entry (and any older coalesced
+ * emissions before it) is consumed and treated as an echo. Once the
+ * echo has been consumed, the same value arriving again is external
+ * navigation — e.g. revisiting a previously visited sub-tab while the
+ * panel stays mounted — and must be adopted. This replaces a permanent
+ * "ever emitted" set, which silently swallowed such revisits.
+ */
+export interface SubTabEchoGuard {
+  pending: string[];
+  lastEmitted: string | null;
+}
+
+const SUBTAB_ECHO_PENDING_CAP = 16;
+
+export function createSubTabEchoGuard(): SubTabEchoGuard {
+  return { pending: [], lastEmitted: null };
+}
+
+/**
+ * Record a panel emission. Returns false for a consecutive duplicate
+ * (the parent state already holds that value, so no echo will follow
+ * and queueing it would swallow a later external revisit).
+ */
+export function recordSubTabEmission(guard: SubTabEchoGuard, value: string): boolean {
+  if (guard.lastEmitted === value) return false;
+  guard.lastEmitted = value;
+  guard.pending.push(value);
+  if (guard.pending.length > SUBTAB_ECHO_PENDING_CAP) {
+    guard.pending.splice(0, guard.pending.length - SUBTAB_ECHO_PENDING_CAP);
+  }
+  return true;
+}
+
+/**
+ * True when `next` is a queued echo of our own report; consumes it
+ * (and any older coalesced emissions) so it can only match once.
+ * False means the value is external navigation and should be adopted.
+ */
+export function consumeSubTabEcho(guard: SubTabEchoGuard, next: string): boolean {
+  const idx = guard.pending.indexOf(next);
+  if (idx < 0) return false;
+  guard.pending.splice(0, idx + 1);
+  return true;
+}
+
+export function resetSubTabEchoGuard(guard: SubTabEchoGuard): void {
+  guard.pending.length = 0;
+  guard.lastEmitted = null;
+}
+
+/**
  * Menu keyboard scope: keys are handled only while focus is inside the
  * menu (or on its anchor for Escape). Tab closes the menu and lets the
  * browser move focus onward from the anchor; focus outside the menu

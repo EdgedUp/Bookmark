@@ -61,6 +61,7 @@ import {
   HoverSelectionCard,
   MeasurePanelWithHover,
   MeasurePinBanner,
+  OverlayLoadingFallback,
   PanelFallback,
 } from './components/HoverIsolatedViews';
 import { FileProtocolNotice } from './components/FileProtocolNotice';
@@ -89,12 +90,26 @@ import {
 import { useUserAccessories } from './hooks/useUserAccessories';
 import { isUserAccessoryBomId, userAccessoryIdFromBomId } from './plugins/models/userAccessories';
 
-const VirtualDepopGhostOverlay = lazy(() =>
-  import('./plugins/bom/VirtualDepopGhostOverlay').then((m) => ({ default: m.VirtualDepopGhostOverlay })),
-);
-const Rework3DOverlay = lazy(() =>
-  import('./plugins/rework/Rework3DOverlay').then((m) => ({ default: m.Rework3DOverlay })),
-);
+const loadVirtualDepopGhostOverlay = () =>
+  import('./plugins/bom/VirtualDepopGhostOverlay').then((m) => ({ default: m.VirtualDepopGhostOverlay }));
+const VirtualDepopGhostOverlay = lazy(loadVirtualDepopGhostOverlay);
+const loadRework3DOverlay = () =>
+  import('./plugins/rework/Rework3DOverlay').then((m) => ({ default: m.Rework3DOverlay }));
+const Rework3DOverlay = lazy(loadRework3DOverlay);
+
+let lazyOverlayPreloadStarted = false;
+/**
+ * Warm the small ghost/rework overlay chunks during idle time after a
+ * board loads, so first use (first depop removal / first Rework visit)
+ * does not pay a visible chunk-fetch delay. Entry bundle stays lean;
+ * failures are ignored here — the Suspense fallback covers a retry.
+ */
+function preloadLazyOverlays(): void {
+  if (lazyOverlayPreloadStarted) return;
+  lazyOverlayPreloadStarted = true;
+  void loadVirtualDepopGhostOverlay().catch(() => { /* fallback covers */ });
+  void loadRework3DOverlay().catch(() => { /* fallback covers */ });
+}
 const UserAccessoriesOverlay = lazy(() =>
   import('./plugins/models/UserAccessoriesOverlay').then((m) => ({ default: m.UserAccessoriesOverlay })),
 );
@@ -447,6 +462,19 @@ export default function App() {
     }),
   );
   const hasBoard = Boolean(state.boardName);
+  useEffect(() => {
+    if (!hasBoard) return;
+    const idle = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (idle.requestIdleCallback) {
+      const id = idle.requestIdleCallback(preloadLazyOverlays, { timeout: 4000 });
+      return () => idle.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(preloadLazyOverlays, 1500);
+    return () => window.clearTimeout(timer);
+  }, [hasBoard]);
   const [reworkMods, setReworkMods] = useState<ReworkMod[]>([]);
   const reworkRenderNowRef = useRef<(() => void) | null>(null);
   const [activeReworkModId, setActiveReworkModId] = useState<string | null>(null);
@@ -3376,7 +3404,7 @@ export default function App() {
           )}
 
           {hasBoard && visibleDepopGhosts.length > 0 && (
-            <Suspense fallback={null}>
+            <Suspense fallback={<OverlayLoadingFallback label="Loading removed-part outlines…" />}>
               <VirtualDepopGhostOverlay
                 key={`depop-${state.session.id}`}
                 visible={hasBoard}
@@ -3437,7 +3465,7 @@ export default function App() {
           )}
 
           {hasBoard && (state.activeTab === 'rework' || keepReworkOverlayVisible) && (
-            <Suspense fallback={null}>
+            <Suspense fallback={<OverlayLoadingFallback label="Loading rework overlay…" />}>
               <Rework3DOverlay
                 key={state.session.id}
                 visible={hasBoard && (state.activeTab === 'rework' || keepReworkOverlayVisible)}

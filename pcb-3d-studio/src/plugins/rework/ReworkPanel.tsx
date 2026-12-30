@@ -67,7 +67,10 @@ import {
 } from './reworkHistory';
 import { undoRedoActionForKey } from './reworkRouterClarity';
 import type { JumperDiagnostic } from './reworkJumperSync';
-import { sanitizeSubTab } from '../../components/ui/navKeys';
+import {
+  consumeSubTabEcho, createSubTabEchoGuard, recordSubTabEmission,
+  resetSubTabEchoGuard, sanitizeSubTab,
+} from '../../components/ui/navKeys';
 import { ReworkComplianceCard } from './ReworkComplianceCard';
 import { ReworkExportTab } from './ReworkExportTab';
 import { ReworkModList } from './ReworkModList';
@@ -171,19 +174,25 @@ export function ReworkPanel({
   // swap clears App state to null) without fighting local clicks: the
   // prop only changes externally or echoes our own report back.
   const prevInitialSubTabRef = useRef(initialSubTab);
-  const emittedSubTabsRef = useRef<Set<string>>(new Set());
+  // One-shot echo guard (see navKeys): stale echoes are consumed once;
+  // a later external revisit of a previously visited sub-tab adopts.
+  const subTabEchoRef = useRef(createSubTabEchoGuard());
   useEffect(() => {
-    emittedSubTabsRef.current.add(subTab);
-    onSubTabChange?.(subTab);
+    if (recordSubTabEmission(subTabEchoRef.current, subTab)) {
+      onSubTabChange?.(subTab);
+    }
   }, [subTab, onSubTabChange]);
   useEffect(() => {
     if (prevInitialSubTabRef.current === initialSubTab) return;
     prevInitialSubTabRef.current = initialSubTab;
     const next = sanitizeSubTab('rework', initialSubTab);
     if (next === null) {
-      emittedSubTabsRef.current.clear();
+      resetSubTabEchoGuard(subTabEchoRef.current);
       setSubTab('editor');
-    } else if (next !== subTab && !emittedSubTabsRef.current.has(next)) {
+      if (recordSubTabEmission(subTabEchoRef.current, 'editor')) {
+        onSubTabChange?.('editor');
+      }
+    } else if (next !== subTab && !consumeSubTabEcho(subTabEchoRef.current, next)) {
       setSubTab(next as SubTab);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
