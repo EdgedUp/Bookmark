@@ -106,6 +106,12 @@ export function HoverSelectionCard({
   onTracePower,
   hasRouteSnapshot = false,
   onRouteSnapshot,
+  accessory = null,
+  onClearAccessory,
+  onFocusAccessory,
+  onAddItineraryStop,
+  onAddAccessoryAnchored,
+  onSelectRelated,
 }: {
   hasBoard: boolean;
   onClose: () => void;
@@ -124,12 +130,22 @@ export function HoverSelectionCard({
   onTracePower?: () => void;
   hasRouteSnapshot?: boolean;
   onRouteSnapshot?: () => void;
+  accessory?: { id: string; label: string; side: string; anchorLabel: string; locked?: boolean; visible: boolean } | null;
+  onClearAccessory?: () => void;
+  onFocusAccessory?: (id: string) => void;
+  onAddItineraryStop?: (info: import('@boardui/viewer').ElementInfo) => void;
+  onAddAccessoryAnchored?: (refDes: string) => void;
+  onSelectRelated?: (id: string, kind: string) => void;
 }) {
   const selection = useViewerStore((s) => s.selection);
   const hovered = useViewerStore((s) => s.hovered);
   const geometryIndex = useViewerStore((s) => s.geometryIndex);
   const nets = useViewerStore((s) => s.nets);
   const highlightedNets = useViewerStore((s) => s.highlightedNets);
+  const bomRows = useViewerStore((s) => s.bomRows);
+  const pins = useViewerStore((s) => s.pins);
+  const layers = useViewerStore((s) => s.layers);
+  const redacted = useViewerStore((s) => s.redactionEnabled);
 
   const cardInfo = selection ?? hovered;
   const cardCoords = useMemo<FormattedElementCoords | null>(() => {
@@ -140,9 +156,105 @@ export function HoverSelectionCard({
     return box ? formatElementCoordsMm(box) : null;
   }, [cardInfo, geometryIndex]);
 
-  if (!cardInfo || !hasBoard) return null;
+  const related = useMemo(() => {
+    if (!selection) return [];
+    const out: Array<{ id: string; label: string; kind: string; detail?: string }> = [];
+    const compId = typeof selection.properties?.component === 'string'
+      ? selection.properties.component : null;
+    if (selection.kind === 'component' || compId) {
+      const row = bomRows.find((r) => r.id === (compId ?? selection.id));
+      if (row) {
+        for (const pin of pins.filter((pn) => pn.componentId === row.id || pn.refDes === row.refDes).slice(0, 8)) {
+          out.push({ id: pin.id, label: `${row.refDes}.${pin.number}`, kind: 'pin', detail: pin.netName ?? undefined });
+        }
+        for (const netName of row.nets.slice(0, 6)) {
+          const net = nets.find((n) => n.name === netName);
+          if (net) out.push({ id: net.id, label: netName, kind: 'net' });
+        }
+      }
+    } else if (selection.kind === 'net') {
+      const net = nets.find((n) => n.id === selection.id);
+      const seen = new Set<string>();
+      for (const pin of pins.filter((pn) => pn.netId === selection.id || (net && pn.netName === net.name))) {
+        if (seen.has(pin.componentId)) continue;
+        seen.add(pin.componentId);
+        out.push({ id: pin.componentId, label: pin.refDes, kind: 'component', detail: `${pin.refDes}.${pin.number}` });
+        if (out.length >= 12) break;
+      }
+    } else if (selection.kind === 'layer') {
+      for (const layer of layers.slice(0, 12)) {
+        out.push({ id: layer.id, label: layer.name ?? layer.id, kind: 'layer' });
+      }
+    }
+    return out;
+  }, [selection, bomRows, pins, nets, layers]);
+  const summaryLines = useMemo(() => {
+    if (!selection) return [];
+    const lines: string[] = [selection.kind];
+    const compId = typeof selection.properties?.component === 'string'
+      ? selection.properties.component : null;
+    const row = bomRows.find((r) => r.id === (compId ?? selection.id));
+    if (row) lines.push(row.side, row.packageName, row.populate, `${row.pinCount} pins`);
+    const pin = pins.find((pn) => pn.id === selection.id);
+    if (pin) lines.push(`${pin.refDes}.${pin.number}`, pin.netName ?? 'no net');
+    const net = nets.find((n) => n.id === selection.id);
+    if (net) lines.push(`${net.pinCount} pins`);
+    const layerName = typeof selection.properties?.layer === 'string'
+      ? selection.properties.layer : null;
+    if (layerName) lines.push(layerName);
+    if (selectedManuallyRemoved) lines.push('virtually removed');
+    if (selectedInRework) lines.push('Rework DNP');
+    return lines.filter(Boolean);
+  }, [selection, bomRows, pins, nets, selectedManuallyRemoved, selectedInRework]);
+
+  if (!hasBoard) return null;
+  if (!cardInfo && accessory) {
+    return (
+      <div className="pointer-events-none absolute bottom-16 left-3 right-3 z-10 sm:right-auto">
+        <div
+          data-testid="accessory-inspector"
+          aria-label="Accessory inspector"
+          className="pointer-events-auto w-full rounded-lg border border-slate-700 bg-slate-900/95 p-2.5 text-[12px] shadow-xl backdrop-blur sm:w-80"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span className="rounded bg-emerald-950/60 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-emerald-300">
+                Accessory
+              </span>
+              <div className="mt-1 truncate font-mono text-xs font-semibold text-slate-100">
+                {redacted ? 'Redacted accessory' : accessory.label}
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-400">
+                {redacted ? 'details redacted' : `${accessory.side} · ${accessory.anchorLabel}${accessory.locked ? ' · locked' : ''}${accessory.visible ? '' : ' · hidden'}`}
+              </div>
+            </div>
+            {onClearAccessory && (
+              <button type="button" onClick={onClearAccessory} aria-label="Clear accessory selection"
+                className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-slate-400 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
+                ×
+              </button>
+            )}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1">
+            {onFocusAccessory && (
+              <button type="button" data-testid="accessory-action-focus" onClick={() => onFocusAccessory(accessory.id)}
+                className="min-h-[28px] rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
+                Focus
+              </button>
+            )}
+            <button type="button" data-testid="accessory-action-models"
+              onClick={() => useViewerStore.getState().setActiveTab('models')}
+              className="min-h-[28px] rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
+              Fit / Models
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (!cardInfo) return null;
   return (
-    <div className="pointer-events-none absolute bottom-16 left-3 z-10">
+    <div className="pointer-events-none absolute bottom-16 left-3 right-3 z-10 sm:right-auto">
       <ElementDetailsCard
         info={cardInfo}
         isHovered={!selection && Boolean(hovered)}
@@ -173,6 +285,36 @@ export function HoverSelectionCard({
         tracePowerLabel={selection ? tracePowerLabel : null}
         onTracePower={selection ? onTracePower : undefined}
         onRouteSnapshot={selection && hasRouteSnapshot ? onRouteSnapshot : undefined}
+        redacted={redacted}
+        summaryLines={selection ? summaryLines : []}
+        related={selection ? related : []}
+        onSelectRelated={onSelectRelated}
+        extraActions={selection ? [
+          ...(onAddItineraryStop ? [{
+            id: 'itinerary-stop',
+            label: 'Add itinerary stop',
+            title: 'Append this selection to the Rework Verification Itinerary',
+            onClick: () => onAddItineraryStop(selection),
+          }] : []),
+          ...(selectedRefDes && onAddAccessoryAnchored ? [{
+            id: 'add-accessory',
+            label: 'Add accessory',
+            title: 'Anchor the next imported accessory to this component',
+            onClick: () => onAddAccessoryAnchored(selectedRefDes),
+          }] : []),
+          {
+            id: 'open-bom',
+            label: 'Parts',
+            title: 'Open Parts (BOM)',
+            onClick: () => useViewerStore.getState().setActiveTab('bom'),
+          },
+          {
+            id: 'open-layers',
+            label: 'Layers',
+            title: 'Open Layers',
+            onClick: () => useViewerStore.getState().setActiveTab('layers'),
+          },
+        ] : []}
       />
     </div>
   );

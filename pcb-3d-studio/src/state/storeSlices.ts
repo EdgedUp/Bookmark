@@ -91,6 +91,7 @@ export function pickAppRootState(s: PcbViewerState) {
     assemblyDimNonActive,
     assemblyActiveGroupKey,
     assemblyPlaced,
+    workflowHomeOpen,
     ...rest
   } = s;
   void hovered;
@@ -127,5 +128,6 @@ export function pickAppRootState(s: PcbViewerState) {
   void assemblyDimNonActive;
   void assemblyActiveGroupKey;
   void assemblyPlaced;
+  void workflowHomeOpen;
   return rest;
 }

@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import type { ElementInfo } from '@boardui/viewer';
 import {
-  Camera, Copy, Crosshair, ExternalLink, EyeOff, Highlighter, MapPin,
+  Camera, ChevronDown, ChevronUp, Copy, Crosshair, ExternalLink, EyeOff, Highlighter, MapPin,
   Network, RotateCcw, Ruler, Wrench, X,
 } from 'lucide-react';
 import type { FormattedElementCoords } from '../utils/exportPipeline';
@@ -30,6 +31,13 @@ export interface ElementDetailsCardProps {
   tracePowerLabel?: string | null;
   onTracePower?: () => void;
   onRouteSnapshot?: () => void;
+  /** Selection Inspector: identity summary, related elements, extra
+   *  next actions, collapse, and redaction masking. */
+  redacted?: boolean;
+  summaryLines?: string[];
+  related?: Array<{ id: string; label: string; kind: string; detail?: string }>;
+  onSelectRelated?: (id: string, kind: string) => void;
+  extraActions?: Array<{ id: string; label: string; title: string; onClick: () => void }>;
 }
 
 export function ElementDetailsCard({
@@ -52,7 +60,13 @@ export function ElementDetailsCard({
   tracePowerLabel = null,
   onTracePower,
   onRouteSnapshot,
+  redacted = false,
+  summaryLines = [],
+  related = [],
+  onSelectRelated,
+  extraActions = [],
 }: ElementDetailsCardProps) {
+  const [collapsed, setCollapsed] = useState(false);
   const { attributes, ...props } = info.properties as Record<string, unknown> & {
     attributes?: Record<string, string>;
   };
@@ -68,7 +82,7 @@ export function ElementDetailsCard({
     (typeof props.part === 'string' && props.part ? props.part : '');
 
   const rows: Array<[string, string]> = [];
-  if (coords) {
+  if (coords && !redacted) {
     rows.push(['Center X, Y, Z', `${coords.xyzText} mm`]);
   }
   for (const [k, v] of Object.entries(props)) {
@@ -86,7 +100,9 @@ export function ElementDetailsCard({
     <div
       id="elementDetailsCard"
       data-camera-nav-ignore
-      className="pointer-events-auto w-72 max-w-[calc(100vw-1.5rem)] max-h-[45vh] overflow-y-auto rounded-lg border border-slate-700 bg-slate-900/95 p-2.5 text-[12px] shadow-xl backdrop-blur"
+      data-testid="selection-inspector"
+      aria-label={isHovered ? 'Hovered element' : 'Selection inspector'}
+      className="pointer-events-auto w-full max-h-[52vh] overflow-y-auto rounded-lg border border-slate-700 bg-slate-900/95 p-2.5 text-[12px] shadow-xl backdrop-blur sm:w-80"
     >
       <div className="mb-1.5 flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -95,11 +111,28 @@ export function ElementDetailsCard({
               {isHovered ? `Hover · ${info.kind}` : info.kind}
             </span>
           </div>
-          <div className="mt-1 truncate font-mono text-xs font-semibold text-slate-100" title={info.id}>
-            {info.id}
+          <div className="mt-1 truncate font-mono text-xs font-semibold text-slate-100" title={redacted ? undefined : info.id}>
+            {redacted ? 'Redacted selection' : info.id}
           </div>
+          {summaryLines.length > 0 && (
+            <div className="mt-0.5 text-[11px] leading-snug text-slate-400" data-testid="selection-inspector-summary">
+              {redacted ? `${info.kind} selected (details redacted)` : summaryLines.join(' · ')}
+            </div>
+          )}
         </div>
         {!isHovered && (
+          <span className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            data-testid="selection-inspector-collapse"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand selection inspector' : 'Collapse selection inspector'}
+            title={collapsed ? 'Expand' : 'Collapse'}
+            onClick={() => setCollapsed((v) => !v)}
+            className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          >
+            {collapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -108,10 +141,11 @@ export function ElementDetailsCard({
           >
             <X className="h-3.5 w-3.5" />
           </button>
+          </span>
         )}
       </div>
 
-      {!isHovered && (
+      {!isHovered && !collapsed && (
         <div className="mb-2 flex flex-wrap gap-1">
           <button
             type="button"
@@ -189,7 +223,19 @@ export function ElementDetailsCard({
               <Camera className="h-3 w-3" /> Route Snapshot
             </button>
           )}
-          {coords && (
+          {extraActions.map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              data-testid={`selection-action-${action.id}`}
+              title={action.title}
+              onClick={action.onClick}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[11px] hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              {action.label}
+            </button>
+          ))}
+          {coords && !redacted && (
             <button
               id="copyElementCoordsBtn"
               type="button"
@@ -223,7 +269,7 @@ export function ElementDetailsCard({
           >
             <Ruler className="h-3 w-3" /> Measure
           </button>
-          {partCandidate && (
+          {partCandidate && !redacted && (
             <a
               id="pcbDecodePinLink"
               href={`../DLA%20MilSpec%20Finder.html#tab=tools&decode=${encodeURIComponent(partCandidate)}`}
@@ -236,6 +282,28 @@ export function ElementDetailsCard({
         </div>
       )}
 
+      {!collapsed && related.length > 0 && (
+        <div className="mb-2" data-testid="selection-inspector-related">
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+            Related
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {related.slice(0, 12).map((item, i) => (
+              <button
+                key={`${item.kind}-${item.id}-${i}`}
+                type="button"
+                disabled={!onSelectRelated || redacted}
+                onClick={() => onSelectRelated?.(item.id, item.kind)}
+                title={redacted ? undefined : (item.detail ?? item.label)}
+                className="min-h-[28px] max-w-full truncate rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-60"
+              >
+                {redacted ? item.kind : item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!collapsed && !redacted && (
       <div className="divide-y divide-slate-800/80">
         {rows.slice(0, 15).map(([k, v]) => (
           <div key={k} className="flex justify-between gap-2 py-1 text-[11px]">
@@ -246,6 +314,7 @@ export function ElementDetailsCard({
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 }

@@ -144,6 +144,28 @@ test('Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Chang
       45000,
     );
 
+    // Workflow Home auto-opens on board load: search + task deep link.
+    await waitFor(`Boolean(document.querySelector('[data-testid="workflow-home"]'))`, 8000);
+    await evalJs(`(() => {
+      const input = document.querySelector('[data-testid="workflow-home-search"]');
+      input.focus();
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, 'verify itinerary');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="workflow-task-verify-rework"]')) && !document.querySelector('[data-testid="workflow-task-drc-review"]')`, 3000);
+    await pressKey(session, 'Escape', 'Escape', 27);
+    await waitFor(`document.querySelector('[data-testid="workflow-home-search"]')?.value === ''`, 3000);
+    await realClickSelector(session, '[data-testid="workflow-task-explore-parts"]');
+    await waitFor(`!document.querySelector('[data-testid="workflow-home"]')`, 3000);
+
+    // Selection Inspector: related chips + collapse from a BOM pick.
+    await evalJs(`document.querySelector('#bomCrossProbeTable tbody tr')?.click()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="selection-inspector"]'))`, 5000);
+    await realClickSelector(session, '[data-testid="selection-inspector-collapse"]');
+    await waitFor(`document.querySelector('[data-testid="selection-inspector-collapse"]')?.getAttribute('aria-expanded') === 'false'`, 3000);
+    await realClickSelector(session, '[data-testid="selection-inspector-collapse"]');
+
     // Tutorials hub: toolbar discoverability, multi-term search, docked coach.
     await realClickSelector(session, '[data-testid="toolbar-tutorials-btn"]');
     await waitFor(`Boolean(document.querySelector('[data-testid="tutorials-modal"]'))`, 5000);

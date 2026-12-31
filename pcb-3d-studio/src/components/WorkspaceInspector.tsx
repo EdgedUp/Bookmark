@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Activity,
   BarChart3,
@@ -11,6 +11,7 @@ import {
   Gauge,
   GitCompare,
   HelpCircle,
+  Home,
   Highlighter,
   Layers,
   LayoutGrid,
@@ -55,6 +56,11 @@ import {
   type ToolPrefs,
 } from '../utils/toolPrefs';
 import { TabPanel, Tabs } from './ui/Tabs';
+import type { WorkflowStatus } from '../utils/workflowHome';
+
+const WorkflowHome = lazy(() =>
+  import('./WorkflowHome').then((m) => ({ default: m.WorkflowHome })),
+);
 import {
   DRAWER_COMPACT_WIDTH,
   DRAWER_MAX_WIDTH,
@@ -90,6 +96,8 @@ export interface WorkspaceInspectorProps {
   badges?: WorkspaceBadges;
   /** Optional active inner sub-tab label shown in drawer breadcrumb. */
   subTabLabel?: string | null;
+  workflowStatus?: WorkflowStatus;
+  onWorkflowNavigate?: (tab: PluginTabId, subTab?: string) => void;
   children: ReactNode;
 }
 
@@ -134,6 +142,8 @@ export function WorkspaceInspector({
   onToggleSidebar,
   badges,
   subTabLabel,
+  workflowStatus,
+  onWorkflowNavigate,
   children,
 }: WorkspaceInspectorProps) {
   const [allToolsOpen, setAllToolsOpen] = useState(false);
@@ -224,6 +234,8 @@ export function WorkspaceInspector({
   const drcErrors = useViewerStore((st) => st.drcReport?.errorCount ?? 0);
   const drcWarnings = useViewerStore((st) => st.drcReport?.warningCount ?? 0);
   const highlightedNetCount = useViewerStore((st) => st.highlightedNets.length);
+  const workflowHomeOpen = useViewerStore((st) => st.workflowHomeOpen);
+  const drcRun = useViewerStore((st) => st.drcReport !== null);
   const openPinCount = useViewerStore(
     (st) => st.annotations.filter((a) => a.status === 'open').length,
   );
@@ -550,7 +562,7 @@ export function WorkspaceInspector({
             <div className="min-w-0 flex-1">
               <nav aria-label="Breadcrumb" className="relative flex min-w-0 items-center gap-1" data-testid="inspector-breadcrumb">
                 <span className="shrink-0 text-xs font-semibold tracking-tight text-slate-100">
-                  {activeWorkspace.label}
+                  {workflowHomeOpen ? 'Home' : activeWorkspace.label}
                 </span>
                 <span aria-hidden="true" className="shrink-0 text-[11px] font-medium text-slate-500">›</span>
                 {activeWorkspace.tools.length > 1 ? (
@@ -822,7 +834,8 @@ export function WorkspaceInspector({
             />
           )}
 
-          {/* Active Tool Body */}
+          {/* Active Tool Body (stays mounted beneath Workflow Home) */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
           <TabPanel
             id="pcbInspectorTabPanel"
             labelledBy={activeWorkspace.tools.length > 1 ? `pcbTab-${activeTab}` : undefined}
@@ -830,6 +843,26 @@ export function WorkspaceInspector({
           >
             {children}
           </TabPanel>
+          {workflowHomeOpen && workflowStatus && (
+            <Suspense fallback={(
+              <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950 text-xs text-slate-400" role="status">
+                Loading workflow home…
+              </div>
+            )}>
+              <WorkflowHome
+                status={{ ...workflowStatus, drcErrors, drcWarnings, drcRun, highlightedNets: highlightedNetCount, openPins: openPinCount }}
+                toolPrefs={toolPrefs}
+                activeTab={activeTab}
+                onNavigate={(tab, subTab) => {
+                  if (onWorkflowNavigate) onWorkflowNavigate(tab, subTab);
+                  else onSelectTab(tab);
+                }}
+                onTogglePin={togglePin}
+                onClose={() => useViewerStore.getState().setWorkflowHomeOpen(false)}
+              />
+            </Suspense>
+          )}
+          </div>
         </aside>
       )}
 
@@ -838,6 +871,29 @@ export function WorkspaceInspector({
         aria-label="PCB viewer workspaces"
         className="flex w-[60px] shrink-0 flex-col items-center gap-1 border-l border-slate-800 bg-slate-900/95 py-2"
       >
+        <button
+          type="button"
+          id="pcbWorkspace-home"
+          data-testid="rail-workflow-home-btn"
+          aria-pressed={sidebarOpen && workflowHomeOpen}
+          onClick={() => {
+            const store = useViewerStore.getState();
+            if (sidebarOpen && workflowHomeOpen) store.setWorkflowHomeOpen(false);
+            else store.setWorkflowHomeOpen(true);
+          }}
+          title="Workflow Home: task launcher, recent & favorites"
+          className={`relative flex min-h-[28px] w-full flex-col items-center gap-1 px-1 py-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 ${
+            sidebarOpen && workflowHomeOpen
+              ? 'bg-slate-800/80 text-cyan-300'
+              : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-100'
+          }`}
+        >
+          {sidebarOpen && workflowHomeOpen && (
+            <span aria-hidden="true" className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-cyan-400" />
+          )}
+          <Home className="h-4 w-4 shrink-0" />
+          <span className="leading-none">Home</span>
+        </button>
         {topWorkspaces.map((ws) => {
           const Icon = WORKSPACE_ICONS[ws.id];
           const isCurrent = sidebarOpen && activeWorkspace.id === ws.id;

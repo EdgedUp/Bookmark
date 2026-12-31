@@ -57,8 +57,13 @@ import type {
 import type { WhatIfDiffExportModel } from './plugins/connectivity/whatIfDiffExport';
 import type { VerificationItineraryExportModel } from './plugins/connectivity/verificationItineraryExport';
 import {
-  emptyVerificationItinerary, type VerificationItinerary,
+  appendItineraryStops,
+  createItineraryStop,
+  emptyVerificationItinerary,
+  nextItineraryStopId,
+  type VerificationItinerary,
 } from './plugins/rework/verificationItinerary';
+import { workflowBoardLabel } from './utils/workflowHome';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { BoardMiniMapHud } from './components/BoardMiniMapHud';
 import { BoardEmptyStateOverlay, ImportErrorBanner } from './components/BoardLandingOverlays';
@@ -2282,7 +2287,19 @@ export default function App() {
   }), [state, userAccessories]);
 
   const combinedPaletteEntries = useMemo(
-    () => [...whatIfEntries, ...accessoryCommandEntries],
+    () => [
+      {
+        id: 'action-workflow-home',
+        kind: 'action' as const,
+        title: 'Workflow Home',
+        subtitle: 'Task launcher: verify, trace, checks, fit, export',
+        badge: 'Home',
+        searchText: 'workflow home tasks launcher recent favorites continue',
+        execute: () => useViewerStore.getState().setWorkflowHomeOpen(true),
+      },
+      ...whatIfEntries,
+      ...accessoryCommandEntries,
+    ],
     [whatIfEntries, accessoryCommandEntries],
   );
 
@@ -3176,6 +3193,59 @@ export default function App() {
               });
               state.setActiveTab('connectivity');
             } : undefined}
+            accessory={(() => {
+              const acc = userAccessories.accessories.find(
+                (a) => a.id === userAccessories.selectedAccessoryId,
+              );
+              return acc ? {
+                id: acc.id,
+                label: acc.label,
+                side: acc.side,
+                anchorLabel: acc.anchor.kind === 'component'
+                  ? `@${acc.anchor.refDes}` : 'board anchored',
+                locked: acc.locked,
+                visible: acc.visible,
+              } : null;
+            })()}
+            onClearAccessory={() => userAccessories.setSelectedAccessoryId(null)}
+            onFocusAccessory={(id) => userAccessories.focusAccessory(id)}
+            onAddItineraryStop={(info) => {
+              const kind = info.kind === 'net' ? 'net'
+                : info.kind === 'pin' ? 'pin' : 'component';
+              const row = state.bomRows.find((r) => r.id === info.id);
+              const spec = kind === 'component' ? (row?.refDes ?? info.id)
+                : kind === 'net' ? info.id.replace(/^net\//, '') : info.id;
+              setVerificationItinerary((prev) => appendItineraryStops(prev, [
+                createItineraryStop({
+                  id: nextItineraryStopId(prev),
+                  kind,
+                  spec,
+                  label: spec,
+                }),
+              ]).itinerary);
+              setConnectivitySubTab('verify');
+              state.setActiveTab('connectivity');
+              showToast(`Added itinerary stop ${spec}.`);
+            }}
+            onAddAccessoryAnchored={(refDes) => {
+              const row = state.bomRows.find((r) => r.refDes === refDes);
+              const side = row?.side?.toUpperCase().includes('BOT') ? 'BOTTOM' : 'TOP';
+              userAccessories.setPendingAccessoryAnchor(refDes, side);
+              state.setActiveTab('models');
+              showToast(`Next accessory will anchor to ${refDes} (${side}).`);
+            }}
+            onSelectRelated={(id, kind) => {
+              if (kind === 'net') {
+                const net = state.nets.find((n) => n.id === id);
+                highlightNet(id, net?.name ?? id.replace(/^net\//, ''));
+                return;
+              }
+              if (kind === 'layer') {
+                state.setActiveTab('layers');
+                return;
+              }
+              selectAndFocus(id, true);
+            }}
             hasRouteSnapshot={hasRouteSnapshotExporter}
             onRouteSnapshot={() => {
               if (routeSnapshotExporterRef.current) {
@@ -3815,6 +3885,29 @@ export default function App() {
           subTabLabel={formatSubTabLabel(state.activeTab, activeSubTab)}
           sidebarOpen={state.sidebarOpen}
           onSelectTab={(tab) => state.setActiveTab(tab)}
+          workflowStatus={{
+            hasBoard,
+            boardLabel: workflowBoardLabel(state.boardName, state.redactionEnabled),
+            partCount: state.bomRows.length,
+            netCount: state.nets.length,
+            layerCount: useViewerStore.getState().layers.length,
+            reworkMods: reworkMods.length,
+            removals: effectiveRemovedIds.size,
+            accessories: userAccessories.accessories.length,
+            itineraryStops: verificationItinerary.stops.length,
+            drcErrors: 0,
+            drcWarnings: 0,
+            drcRun: false,
+            highlightedNets: 0,
+            openPins: 0,
+            snapshot: Boolean(state.snapshotSource),
+            redacted: state.redactionEnabled,
+          }}
+          onWorkflowNavigate={(tab, subTab) => {
+            if (tab === 'connectivity' && subTab) setConnectivitySubTab(subTab);
+            if (tab === 'rework' && subTab) setReworkSubTab(subTab);
+            state.setActiveTab(tab);
+          }}
           onToggleSidebar={(open) => state.setSidebarOpen(open ?? !state.sidebarOpen)}
           badges={{
             exploreRemovals: effectiveRemovedIds.size,

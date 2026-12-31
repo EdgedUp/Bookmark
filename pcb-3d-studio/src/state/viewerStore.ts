@@ -134,6 +134,7 @@ export interface PcbViewerState {
   hovered: ElementInfo | null;
   selectedComponentId: string | null;
   commandPaletteOpen: boolean;
+  workflowHomeOpen: boolean;
   aboutOpen: boolean;
   tutorialsOpen: boolean;
   tutorialsDocked: boolean;
@@ -284,6 +285,7 @@ export interface PcbViewerState {
   setSelection: (info: ElementInfo | null, resolvedCompId?: string | null) => void;
   setHovered: (info: ElementInfo | null) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setWorkflowHomeOpen: (open: boolean) => void;
   setAboutOpen: (open: boolean) => void;
   setTutorialsOpen: (open: boolean) => void;
   setTutorialsDocked: (docked: boolean) => void;
@@ -406,6 +408,14 @@ const EMPTY_BOARD_SCOPED_STATE = {
   annotationUndoSnapshot: null as { sessionId: number; annotations: ReviewAnnotation[] } | null,
 };
 
+
+let firstBoardLoadPending = true;
+function initialHashHasTab(): boolean {
+  try {
+    return typeof window !== 'undefined' && /[#&]tab=/.test(window.location.hash);
+  } catch { return false; }
+}
+
 export const useViewerStore = create<PcbViewerState>((set, get) => ({
   session: { id: 0, contentHash: null, status: 'idle', sourceKind: 'unknown' },
   boardName: '',
@@ -459,6 +469,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   hovered: null,
   selectedComponentId: null,
   commandPaletteOpen: false,
+  workflowHomeOpen: false,
   aboutOpen: false,
   tutorialsOpen: false,
   tutorialsDocked: false,
@@ -532,8 +543,11 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     if (token !== cur.id) return false;
     hoverCoalescer.cancel();
     const contentHash = asBoardKey(payload.boardSha256);
+    const openHome = !(firstBoardLoadPending && initialHashHasTab());
+    firstBoardLoadPending = false;
     set({
       ...payload,
+      workflowHomeOpen: openHome,
       sidebarOpen: drawerOpenOnLoad(),
       session: {
         id: cur.id,
@@ -704,14 +718,18 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
           warningsPanelOpen,
           aboutOpen: false,
           commandPaletteOpen: false,
+  workflowHomeOpen: false,
           tutorialsOpen: state.tutorialsDocked ? state.tutorialsOpen : false,
         }
       : { warningsPanelOpen }
   )),
   setBoardLoadedData: (payload) => {
     hoverCoalescer.cancel();
+    const openHome = !(firstBoardLoadPending && initialHashHasTab());
+    firstBoardLoadPending = false;
     set({
       ...payload,
+      workflowHomeOpen: openHome,
       sidebarOpen: drawerOpenOnLoad(),
       loading: false,
       progressText: '',
@@ -745,6 +763,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   setActiveTab: (activeTab) =>
     set((s) => ({
       activeTab,
+      workflowHomeOpen: false,
       sidebarOpen: true,
       lastTabByWorkspace: rememberLastTab(s.lastTabByWorkspace, activeTab),
       toolHistory:
@@ -760,6 +779,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
       }
       return {
         activeTab: target,
+        workflowHomeOpen: false,
         sidebarOpen: true,
         toolHistory: stack,
         lastTabByWorkspace: rememberLastTab(s.lastTabByWorkspace, target),
@@ -782,16 +802,21 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     commandPaletteOpen
       ? {
           commandPaletteOpen,
+          workflowHomeOpen: false,
           aboutOpen: false,
           warningsPanelOpen: false,
           tutorialsOpen: state.tutorialsDocked ? state.tutorialsOpen : false,
         }
       : { commandPaletteOpen }
   )),
+  setWorkflowHomeOpen: (workflowHomeOpen) => set(workflowHomeOpen
+    ? { workflowHomeOpen, sidebarOpen: true }
+    : { workflowHomeOpen }),
   setAboutOpen: (aboutOpen) => set((state) => (
     aboutOpen
       ? {
           aboutOpen,
+          workflowHomeOpen: false,
           commandPaletteOpen: false,
           warningsPanelOpen: false,
           tutorialsOpen: state.tutorialsDocked ? state.tutorialsOpen : false,
@@ -800,7 +825,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   )),
   setTutorialsOpen: (tutorialsOpen) => set(
     tutorialsOpen
-      ? { tutorialsOpen, aboutOpen: false, warningsPanelOpen: false, commandPaletteOpen: false }
+      ? { tutorialsOpen, aboutOpen: false, warningsPanelOpen: false, commandPaletteOpen: false, workflowHomeOpen: false }
       : { tutorialsOpen, tutorialsDocked: false },
   ),
   setTutorialsDocked: (tutorialsDocked) => set({ tutorialsDocked }),
@@ -810,6 +835,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     aboutOpen: false,
     warningsPanelOpen: false,
     commandPaletteOpen: false,
+    workflowHomeOpen: false,
     tutorialTarget: {
       trackId,
       stepIndex,
