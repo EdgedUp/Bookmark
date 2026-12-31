@@ -97,6 +97,34 @@ describe('assembly fidelity', () => {
     expect(assembly.solids.some((s) => s.role === 'marking')).toBe(false);
     expect(assembly.solids.find((s) => s.role === 'body')!.material.name).toBe('ceramic-body');
   });
+
+  it('fidelity solids stay inside declared height and template override drives geometry', () => {
+    for (const fixture of buildModelCorpusFixtures()) {
+      const assembly = buildPackageAssembly(fixture.spec);
+      expect(assembly.bboxMm.maxZ, fixture.id).toBeLessThanOrEqual(fixture.spec.bodyZmm + 0.12 + 1e-9);
+    }
+    const bga = buildModelCorpusFixtures().find((f) => f.id === 'kicad-bga256')!;
+    const asFlatpack = buildPackageAssembly(bga.spec, { templateId: 'ceramic-flatpack' });
+    expect(asFlatpack.solids.some((s) => s.role === 'seal-ring')).toBe(true);
+    expect(asFlatpack.solids.some((s) => s.role === 'lid-step')).toBe(true);
+    expect(asFlatpack.normalized.fidelity.lidProfile).toBe('stepped');
+    expect(asFlatpack.bboxMm.maxZ).toBeLessThanOrEqual(bga.spec.bodyZmm + 0.12 + 1e-9);
+    const cga = buildModelCorpusFixtures()[0];
+    const asBga = buildPackageAssembly(cga.spec, { templateId: 'bga-balls' });
+    // No 2.2 mm column lift under a ball template.
+    expect(asBga.solids.find((s) => s.role === 'body')!.zBottomMm).toBeLessThan(0.5);
+    expect(asBga.bboxMm.maxZ).toBeLessThanOrEqual(cga.spec.bodyZmm + 1e-9);
+  });
+
+  it('chamferPolygon preserves concave notches', () => {
+    const ell = [
+      { x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 2 },
+      { x: 2, y: 2 }, { x: 2, y: 4 }, { x: 0, y: 4 },
+    ];
+    const chamfered = chamferPolygon(ell, 0.4);
+    expect(chamfered).toContainEqual({ x: 2, y: 2 });
+    expect(chamfered.length).toBe(11);
+  });
 });
 
 describe('resolver confidence and overrides', () => {
@@ -162,10 +190,15 @@ describe('exact mesh-to-mesh BVH', () => {
 
     const cache = new TriangleBvhCache(2, 1024 * 1024);
     const first = cache.getOrBuild('a', [tri(0)]);
-    expect(cache.getOrBuild('a', [tri(5)])).toBe(first);
+    // Same key + same content (new array) hits; same key + different
+    // geometry must rebuild, never resurrect another board's BVH.
+    expect(cache.getOrBuild('a', [tri(0)])).toBe(first);
+    const rebuilt = cache.getOrBuild('a', [tri(5)]);
+    expect(rebuilt).not.toBe(first);
+    expect(rebuilt.bounds?.min[2]).toBe(5);
     cache.getOrBuild('b', [tri(1)]);
     cache.getOrBuild('c', [tri(2)]);
-    expect(cache.stats()).toMatchObject({ entries: 2, hits: 1, misses: 3 });
+    expect(cache.stats()).toMatchObject({ entries: 2, hits: 1, misses: 4 });
   });
 
   it('accessory fit uses exact component mesh when supplied', () => {
@@ -232,5 +265,12 @@ describe('instancing / LOD / visual regression', () => {
     expect(result.pass).toBe(false);
     expect(result.changedPixelRatio).toBe(1);
     expect(compareRgbaFrames(base, new Uint8ClampedArray(8)).pass).toBe(false);
+    const transparent = new Uint8ClampedArray(base);
+    for (let i = 3; i < transparent.length; i += 4) transparent[i] = 0;
+    expect(compareRgbaFrames(base, transparent).pass).toBe(false);
+    expect(planModelInstancing([
+      { key: 'zero', spec: buildModelCorpusFixtures()[0].spec, count: 0 },
+      { key: 'nan', spec: buildModelCorpusFixtures()[0].spec, count: Number.NaN },
+    ]).totalInstances).toBe(0);
   });
 });

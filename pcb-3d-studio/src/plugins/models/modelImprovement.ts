@@ -230,7 +230,7 @@ export function explainResolverConfidence(
   }
   if (normalized.evidence.height === 'parsed') reasons.push('Height from parsed/standard dimensions');
   else { warnings.push('Height inferred from family defaults'); score -= 0.06; }
-  if (normalized.evidence.material === 'parsed') reasons.push(`Material ${spec.material} parsed`);
+  if (normalized.evidence.material === 'parsed') reasons.push(override?.material ? `Material ${normalized.material} from user override` : `Material ${normalized.material} parsed`);
   else warnings.push('Material inferred; lid/terminal finish may be wrong');
   if (normalized.pinOneMm) reasons.push(`Pin-1 at ${normalized.pinOneMm.x.toFixed(2)}, ${normalized.pinOneMm.y.toFixed(2)} mm`);
   else warnings.push('No pin-1 marker location; alignment unverified');
@@ -294,8 +294,11 @@ export function sanitizePackageOverrides(raw: unknown): PackageOverridesMap {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: PackageOverridesMap = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(out).length >= 500) break;
     const clean = sanitizePackageOverride(value);
-    if (clean && key.length <= 300) out[key] = clean;
+    if (clean && key.length <= 300 && key !== '__proto__' && key !== 'constructor' && key !== 'prototype') {
+      out[key] = clean;
+    }
   }
   return out;
 }
@@ -384,17 +387,20 @@ export function buildAlignmentPreview(
   const bodyPolygonMm = body.map((p) => transform(p.x, p.y));
   const pinsMm = normalized.pins.map((p) => ({ number: p.number, ...transform(p.xMm, p.yMm) }));
   const pinOneMm = normalized.pinOneMm ? transform(normalized.pinOneMm.x, normalized.pinOneMm.y) : null;
-  const all = [...bodyPolygonMm, ...pinsMm];
+  const bboxMm = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const pt of bodyPolygonMm) {
+    bboxMm.minX = Math.min(bboxMm.minX, pt.x); bboxMm.maxX = Math.max(bboxMm.maxX, pt.x);
+    bboxMm.minY = Math.min(bboxMm.minY, pt.y); bboxMm.maxY = Math.max(bboxMm.maxY, pt.y);
+  }
+  for (const pt of pinsMm) {
+    bboxMm.minX = Math.min(bboxMm.minX, pt.x); bboxMm.maxX = Math.max(bboxMm.maxX, pt.x);
+    bboxMm.minY = Math.min(bboxMm.minY, pt.y); bboxMm.maxY = Math.max(bboxMm.maxY, pt.y);
+  }
   return {
     bodyPolygonMm,
     pinsMm,
     pinOneMm,
-    bboxMm: {
-      minX: Math.min(...all.map((p) => p.x)),
-      minY: Math.min(...all.map((p) => p.y)),
-      maxX: Math.max(...all.map((p) => p.x)),
-      maxY: Math.max(...all.map((p) => p.y)),
-    },
+    bboxMm,
     rotationDeg,
     mirrored,
   };
@@ -448,21 +454,22 @@ export function planModelInstancing(
   const cameraDistanceMm = opts.cameraDistanceMm ?? boardDiagonalMm * 1.2;
   const cacheBudgetBytes = opts.cacheBudgetBytes ?? 96 * 1024 * 1024;
   const entries: ModelLodPlanEntry[] = groups.map((group) => {
+    const count = Number.isFinite(group.count) ? Math.max(0, Math.floor(group.count)) : 0;
     const screenFraction = Math.max(group.spec.bodyXmm, group.spec.bodyYmm) / Math.max(cameraDistanceMm, 1);
     const quality: ModelLodPlanEntry['quality'] =
       screenFraction < 0.004 ? 'far'
-        : screenFraction < 0.012 || group.count >= 200 ? 'performance'
-          : screenFraction < 0.04 || group.count >= 50 ? 'balanced'
+        : screenFraction < 0.012 || count >= 200 ? 'performance'
+          : screenFraction < 0.04 || count >= 50 ? 'balanced'
             : 'high';
     const templateTriangles = estimateTriangles(group.spec, quality);
     return {
       key: group.key,
-      count: group.count,
+      count,
       quality,
-      instanced: group.count > 1,
+      instanced: count > 1,
       // Instanced groups pay the template once, not per placement.
-      estimatedTriangles: group.count > 1 ? templateTriangles : templateTriangles * group.count,
-      estimatedBytes: templateTriangles * 36,
+      estimatedTriangles: count === 0 ? 0 : count > 1 ? templateTriangles : templateTriangles * count,
+      estimatedBytes: count === 0 ? 0 : templateTriangles * 36,
     };
   });
   const totalEstimatedBytes = entries.reduce((sum, e) => sum + e.estimatedBytes, 0);
@@ -523,7 +530,7 @@ export function compareRgbaFrames(
   let maxDelta = 0;
   for (let i = 0; i < pixels * 4; i += 4) {
     let pixelChanged = false;
-    for (let channel = 0; channel < 3; channel++) {
+    for (let channel = 0; channel < 4; channel++) {
       const delta = Math.abs(baseline[i + channel] - actual[i + channel]);
       deltaSum += delta;
       if (delta > maxDelta) maxDelta = delta;
@@ -535,7 +542,7 @@ export function compareRgbaFrames(
   return {
     pass: changedPixelRatio <= maxChangedRatio,
     changedPixelRatio,
-    meanChannelDelta: deltaSum / (pixels * 3),
+    meanChannelDelta: deltaSum / (pixels * 4),
     maxChannelDelta: maxDelta,
     comparedPixels: pixels,
   };

@@ -132,6 +132,7 @@ export function RuntimeModelsPanel({
   const [previewRotation, setPreviewRotation] = useState(0);
   const [previewMirrored, setPreviewMirrored] = useState(false);
   const [overrideDrafts, setOverrideDrafts] = useState<Record<string, PackageAssemblyOverride>>({});
+  const [openDiagnosticGroups, setOpenDiagnosticGroups] = useState<ReadonlySet<string>>(new Set());
   const lodPlan = useMemo(() => planModelInstancing(
     diagnostics.groups.map((g) => ({ key: g.key, spec: g.spec, count: g.componentCount })),
   ), [diagnostics.groups]);
@@ -647,6 +648,15 @@ export function RuntimeModelsPanel({
               key={group.key}
               data-model-diagnostic-package={group.packageName}
               className="rounded border border-slate-800 bg-slate-950/50 px-2 py-1.5"
+              onToggle={(e) => {
+                const open = (e.currentTarget as HTMLDetailsElement).open;
+                setOpenDiagnosticGroups((prev) => {
+                  if (prev.has(group.key) === open) return prev;
+                  const next = new Set(prev);
+                  if (open) next.add(group.key); else next.delete(group.key);
+                  return next;
+                });
+              }}
             >
               <summary className="cursor-pointer text-[11px] text-slate-200">
                 <span className="font-mono">{group.packageName}</span> ×{group.componentCount}
@@ -691,7 +701,7 @@ export function RuntimeModelsPanel({
                     {group.spec.thermalPads?.length ? ` · ${group.spec.thermalPads.length} thermal` : ''}
                   </span>
                 </div>
-                {(() => {
+                {openDiagnosticGroups.has(group.key) && (() => {
                   const override = overrideForSpec(packageOverrides, group.spec);
                   const draft = overrideDrafts[group.key] ?? override ?? {};
                   const explanation = explainResolverConfidence(group.spec, override);
@@ -708,7 +718,7 @@ export function RuntimeModelsPanel({
                     <div className="space-y-1 rounded border border-slate-800 bg-slate-900/60 p-1.5" data-model-improvement={group.packageName}>
                       <div>
                         Resolver {explanation.label} {(explanation.score * 100).toFixed(0)}% · template {explanation.templateId}
-                        {override ? ' · user override active' : ''}
+                        {override ? ' · export override active (viewer model unchanged)' : ''}
                       </div>
                       <div>{explanation.reasons.join('; ')}</div>
                       {explanation.warnings.length > 0 && <div className="text-amber-300">{explanation.warnings.join('; ')}</div>}

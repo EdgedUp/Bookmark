@@ -775,17 +775,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L62:closeKicadCacheConnection, L70:idbGetKicadModel, L127:idbPutKicadModel, L157:idbGetKicadCacheStats, L187:idbClearKicadModelCache
 ### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
 - L44:createLocalFileModelSource, L120:localEntriesFromFileList, L146:createLocalSourceFromUrls
-### pcb-3d-studio/src/plugins/models/meshBvh.ts (485 lines)
+### pcb-3d-studio/src/plugins/models/meshBvh.ts (513 lines)
 - L49:TriangleBvh, L172:boxDistanceMm, L209:pointTriangleDistanceMm, L265:segmentSegmentDistanceMm, L323:triangleIntersectsBox, L370:triangleBoxDistanceMm, L391:segmentIntersectsTriangle
-- L418:triangleTriangleDistanceMm, L437:TriangleBvhCache
+- L418:triangleTriangleDistanceMm, L454:TriangleBvhCache
 ### pcb-3d-studio/src/plugins/models/milOutlines.ts (45 lines)
 - L16:DISCRETE_OUTLINES, L29:CDR_CASES, L38:CDR_KNOWN_EIA, L43:CWR_MIL_CASE_LETTERS, L44:CWR11_CASE_LETTERS
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
 - L104:buildPackageDiagnostics, L225:formatModelDiagnosticsText, L260:filterDiagnosticsConflictsOnly, L280:exportModelDiagnosticsCsv, L286:exportModelDiagnosticsJson, L296:exportModelDiagnosticsMarkdown, L324:wrapModelSource
 - L347:wrapModelRef
-### pcb-3d-studio/src/plugins/models/modelImprovement.ts (545 lines)
-- L95:buildModelCorpusFixtures, L208:explainResolverConfidence, L261:PACKAGE_OVERRIDES_STORAGE_KEY, L273:sanitizePackageOverride, L293:sanitizePackageOverrides, L307:loadPackageOverrides, L318:savePackageOverrides
-- L325:overrideForSpec, L332:withPackageOverride, L363:buildAlignmentPreview, L443:planModelInstancing, L490:VISUAL_REGRESSION_VIEWS, L510:compareRgbaFrames
+### pcb-3d-studio/src/plugins/models/modelImprovement.ts (552 lines)
+- L95:buildModelCorpusFixtures, L208:explainResolverConfidence, L261:PACKAGE_OVERRIDES_STORAGE_KEY, L273:sanitizePackageOverride, L293:sanitizePackageOverrides, L310:loadPackageOverrides, L321:savePackageOverrides
+- L328:overrideForSpec, L335:withPackageOverride, L366:buildAlignmentPreview, L449:planModelInstancing, L497:VISUAL_REGRESSION_VIEWS, L517:compareRgbaFrames
 ### pcb-3d-studio/src/plugins/models/modelVault.ts (1791 lines)
 - L225:validateVaultImport, L323:validateVaultModelBytes, L329:hashModelBytes, L339:resolveVaultMapping, L378:vaultTeachingConfirmedIndexes, L444:filterVaultModels, L467:searchVaultModels
 - L472:sortVaultModels, L488:collectVaultTags, L500:filterVaultMappings, L514:searchVaultMappings, L517:sortVaultMappings, L538:createVaultMappingId, L548:cloneVaultMapping
@@ -804,9 +804,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L161:withVaultMappingEnabled, L164:toggleVaultMappingEnabled, L167:setVaultMappingsEnabled, L174:removeVaultMappings, L191:selectVaultSnapshot
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-### pcb-3d-studio/src/plugins/models/packageAssembly.ts (747 lines)
-- L28:PACKAGE_ASSEMBLY_SCHEMA_VERSION, L143:resolvePackageTemplate, L168:terminalKindForTemplate, L218:chamferPolygon, L282:normalizePackageSpec, L374:buildPackageAssembly, L625:validatePackageAssembly
-- L665:cadqueryScriptForAssembly, L710:PACKAGE_ASSEMBLY_CACHE_MAX, L715:getOrBuildPackageAssembly, L738:getPackageAssemblyCacheStats, L742:clearPackageAssemblyCache
+### pcb-3d-studio/src/plugins/models/packageAssembly.ts (785 lines)
+- L28:PACKAGE_ASSEMBLY_SCHEMA_VERSION, L143:resolvePackageTemplate, L168:terminalKindForTemplate, L218:chamferPolygon, L295:normalizePackageSpec, L389:buildPackageAssembly, L663:validatePackageAssembly
+- L703:cadqueryScriptForAssembly, L748:PACKAGE_ASSEMBLY_CACHE_MAX, L753:getOrBuildPackageAssembly, L776:getPackageAssemblyCacheStats, L780:clearPackageAssemblyCache
 ### pcb-3d-studio/src/plugins/models/packageSpec.ts (1960 lines)
 - L317:parseMilPartNumber, L1197:parsePackageName, L1521:resolvePackageSpec, L1867:usableOutlinePolygon, L1919:packageSpecKey, L1956:summarizePackageSpec
 ### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (128 lines)
@@ -826,7 +826,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1407:buildFarSimplifiedPackageGeometry, L1438:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1439:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1440:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1492:getProceduralCacheStats, L1497:setProceduralGeometryCacheLimits, L1505:clearProceduralCaches
 - L1515:getOrBuildProceduralGeometry, L1531:PROCEDURAL_WORKER_IDLE_MS, L1574:setProceduralWorkerBoardId, L1584:cancelProceduralWorkerForBoard, L1589:disposeProceduralWorker, L1596:setProceduralWorkerFactory, L1602:hasActiveProceduralWorker
 - L1638:buildProceduralInWorker, L1678:registerProceduralModelLoader, L1697:createProceduralModelSource
-### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (867 lines)
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (877 lines)
 - L88:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/sha256Hex.ts (58 lines)
 - L17:sha256HexSync, L55:isSha256Hex
@@ -2203,7 +2203,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: computes 3D Euclidean distance, deltas, and AABB clearance
 - L20: reports zero clearance for overlapping bounding boxes
 - L28: computes minimum pin-to-pin clearance between two nets
-### pcb-3d-studio/src/__tests__/modelImprovement.test.ts (237 lines, 20 cases)
+### pcb-3d-studio/src/__tests__/modelImprovement.test.ts (277 lines, 22 cases)
 - L33: model corpus fixtures
 - L34: covers vendor variants with expected templates and valid assemblies
 - L47: STEP exports validate structurally for every corpus fixture
@@ -2212,18 +2212,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L69: chamfers body corners, steps the lid, and marks pin-1
 - L80: chamferPolygon bounds cuts by edge length
 - L89: override changes template, material, height, and marking
-- L102: resolver confidence and overrides
-- L103: explains reasons, warnings, and fallback
-- L113: sanitizes and persists per-package overrides
-- L135: alignment preview
-- L136: rotates and mirrors pin-1 exactly
-- L149: exact mesh-to-mesh BVH
-- L150: measures triangle distance and intersection
-- L157: BVH-to-BVH prunes and cache is bounded LRU
-- L171: accessory fit uses exact component mesh when supplied
-- L207: instancing / LOD / visual regression
-- L208: instances repeated packages and drops distant quality
-- L221: deterministic views and tolerance frame compare
+- L101: fidelity solids stay inside declared height and template override drives geom…
+- L119: chamferPolygon preserves concave notches
+- L130: resolver confidence and overrides
+- L131: explains reasons, warnings, and fallback
+- L141: sanitizes and persists per-package overrides
+- L163: alignment preview
+- L164: rotates and mirrors pin-1 exactly
+- L177: exact mesh-to-mesh BVH
+- L178: measures triangle distance and intersection
+- L185: BVH-to-BVH prunes and cache is bounded LRU
+- L204: accessory fit uses exact component mesh when supplied
+- L240: instancing / LOD / visual regression
+- L241: instances repeated packages and drops distant quality
+- L254: deterministic views and tolerance frame compare
 ### pcb-3d-studio/src/__tests__/modelPlan.test.ts (187 lines, 15 cases)
 - L18: P0/P1 STEP validation corpus (in-repo Part 21 parser)
 - L46: columns are analytic cylinders, balls analytic spheres (not faceted)

@@ -221,6 +221,13 @@ export function chamferPolygon(
 ): Array<{ x: number; y: number }> {
   const ring = dedupeRing(pts);
   if (ring.length < 3 || !(chamferMm > 0)) return ring;
+  let signedArea = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    signedArea += a.x * b.y - b.x * a.y;
+  }
+  const orientation = Math.sign(signedArea) || 1;
   const out: Array<{ x: number; y: number }> = [];
   for (let i = 0; i < ring.length; i++) {
     const prev = ring[(i + ring.length - 1) % ring.length];
@@ -230,7 +237,13 @@ export function chamferPolygon(
     const dNext = Math.hypot(next.x - cur.x, next.y - cur.y);
     const cutPrev = Math.min(chamferMm, dPrev * 0.3);
     const cutNext = Math.min(chamferMm, dNext * 0.3);
-    if (cutPrev <= 1e-6 || cutNext <= 1e-6) { out.push(cur); continue; }
+    // Reflex (concave) corners keep their notch; cutting them would add
+    // material across the concavity and distort an L/T outline.
+    const cross = (cur.x - prev.x) * (next.y - cur.y) - (cur.y - prev.y) * (next.x - cur.x);
+    if (cutPrev <= 1e-6 || cutNext <= 1e-6 || cross * orientation <= 1e-9) {
+      out.push(cur);
+      continue;
+    }
     out.push({
       x: cur.x + ((prev.x - cur.x) / dPrev) * cutPrev,
       y: cur.y + ((prev.y - cur.y) / dPrev) * cutPrev,
@@ -338,21 +351,22 @@ export function normalizePackageSpec(
     outlineProvenance,
     pinOneMm,
     evidence: {
-      height: spec.dimensionSource && /ipc|package|datasheet|jedec|mil/i.test(spec.dimensionSource) ? 'parsed' : 'inferred',
-      material: spec.material === 'ceramic' || spec.material === 'plastic' ? 'parsed' : 'inferred',
+      height: !override?.bodyZmm && spec.dimensionSource && /ipc|package|datasheet|jedec|mil/i.test(spec.dimensionSource) ? 'parsed' : 'inferred',
+      material: !override?.material && (spec.material === 'ceramic' || spec.material === 'plastic') ? 'parsed' : 'inferred',
       pins: spec.pinPositions?.length ? 'ipc' : 'generated',
     },
     dimensionSource: spec.dimensionSource,
     confidence: spec.confidence,
     fidelity: {
       chamferMm: override?.chamferMm ?? Math.min(0.35, Math.min(spec.bodyXmm, spec.bodyYmm) * 0.04),
-      lidProfile: (spec.family === 'ceramic-flatpack' || spec.family === 'ceramic-qfp' ||
-        spec.family === 'ceramic-dip' || spec.family === 'ceramic-discrete' ||
-        spec.family === 'lcc' || spec.family === 'lga' || spec.family === 'cga')
+      lidProfile: (templateId === 'ceramic-flatpack' || templateId === 'ceramic-qfp' ||
+        templateId === 'ceramic-dip' || templateId === 'ceramic-discrete' ||
+        templateId === 'lga-lands' || templateId === 'cga-columns' ||
+        (!override?.templateId && spec.family === 'lcc'))
         ? 'stepped' : 'none',
       pinOneMarking: override?.pinOneMarking ?? true,
       bodyMaterial: bodyMaterial(spec).name,
-      terminalMaterial: terminalMaterial(spec).name,
+      terminalMaterial: terminalMaterial(spec, templateId).name,
     },
     overrideApplied: override,
   };
@@ -365,8 +379,9 @@ function bodyMaterial(spec: PackageSpec): AssemblyMaterial {
   return spec.material === 'ceramic' ? CERAMIC_BODY : PLASTIC_BODY;
 }
 
-function terminalMaterial(spec: PackageSpec): AssemblyMaterial {
-  return spec.material === 'ceramic' && spec.family !== 'lga' && spec.family !== 'cga'
+function terminalMaterial(spec: PackageSpec, templateId?: PackageTemplateId): AssemblyMaterial {
+  return spec.material === 'ceramic' && templateId !== 'lga-lands' && templateId !== 'cga-columns' &&
+    spec.family !== 'lga' && spec.family !== 'cga'
     ? GOLD_TERMINAL
     : SILVER_TERMINAL;
 }
@@ -388,24 +403,42 @@ export function buildPackageAssembly(
     normalized.outlinePolygonMm ?? rectPolygon(0, 0, spec.bodyXmm, spec.bodyYmm),
     normalized.fidelity.chamferMm,
   );
-  const ceramicHermetic = spec.family === 'ceramic-flatpack' || spec.family === 'ceramic-qfp' ||
-    spec.family === 'ceramic-dip' || spec.family === 'ceramic-discrete' || spec.family === 'lcc';
-  const arrayFamily = spec.family === 'bga' || spec.family === 'lga' || spec.family === 'cga';
+  const templateId = normalized.templateId;
+  const ceramicHermetic = templateId === 'ceramic-flatpack' || templateId === 'ceramic-qfp' ||
+    templateId === 'ceramic-dip' || templateId === 'ceramic-discrete' ||
+    (!override?.templateId && spec.family === 'lcc');
+  const arrayFamily = templateId === 'bga-balls' || templateId === 'lga-lands' ||
+    templateId === 'cga-columns';
 
   const columnHeightMm = spec.columnHeightMm ?? 2.2;
   const ballRadiusMm = clamp(spec.pitchMm * 0.34, 0.09, 0.32);
-  const liftMm = spec.family === 'cga' ? columnHeightMm
-    : spec.family === 'bga' ? ballRadiusMm * 1.55 * 0.55
-    : spec.family === 'lga' ? 0.04
-    : ceramicHermetic ? (spec.family === 'lcc' ? 0 : 0.12)
-    : spec.family === 'qfn' ? 0
+  const liftMm = templateId === 'cga-columns' ? columnHeightMm
+    : templateId === 'bga-balls' ? ballRadiusMm * 1.55 * 0.55
+    : templateId === 'lga-lands' ? 0.04
+    : ceramicHermetic ? (spec.family === 'lcc' && !override?.templateId ? 0 : 0.12)
+    : spec.family === 'qfn' && !override?.templateId ? 0
     : normalized.terminalKind === 'perimeter-lead' ? 0.1
     : 0;
-  const lidHeightMm = ceramicHermetic ? clamp(spec.bodyZmm * 0.2, 0.25, 0.45)
-    : spec.family === 'lga' || spec.family === 'cga' ? 0.18 : 0;
-  const sealHeightMm = ceramicHermetic ? clamp(spec.bodyZmm * 0.14, 0.16, 0.35) : 0;
-  const bodyHeightMm = Math.max(0.1, spec.bodyZmm - lidHeightMm - sealHeightMm -
-    (arrayFamily ? liftMm : 0));
+  // Allocate the declared/overridden total height across body + seal + lid
+  // + lid step + pin-1 marking. Fidelity solids must not inflate bbox Z
+  // beyond bodyZmm (array lift is inside that total, as before).
+  const hasLid = ceramicHermetic || templateId === 'lga-lands' || templateId === 'cga-columns';
+  const desiredLidMm = ceramicHermetic ? clamp(spec.bodyZmm * 0.2, 0.25, 0.45)
+    : hasLid ? 0.18 : 0;
+  const desiredSealMm = ceramicHermetic ? clamp(spec.bodyZmm * 0.14, 0.16, 0.35) : 0;
+  const desiredStepMm = hasLid ? Math.min(0.12, desiredLidMm * 0.45) : 0;
+  const desiredMarkingMm = normalized.fidelity.pinOneMarking && normalized.pinOneMm ? 0.025 : 0;
+  const stackAvailableMm = Math.max(0.1, spec.bodyZmm - (arrayFamily ? liftMm : 0));
+  const extrasDesiredMm = desiredLidMm + desiredSealMm + desiredStepMm + desiredMarkingMm;
+  const extrasScale = extrasDesiredMm > 0
+    ? Math.min(1, Math.max(0, stackAvailableMm - 0.05) / extrasDesiredMm)
+    : 1;
+  const lidHeightMm = desiredLidMm * extrasScale;
+  const sealHeightMm = desiredSealMm * extrasScale;
+  const lidStepHeightMm = desiredStepMm * extrasScale;
+  const markingHeightMm = desiredMarkingMm * extrasScale;
+  const bodyHeightMm = Math.max(0.05, stackAvailableMm - lidHeightMm - sealHeightMm -
+    lidStepHeightMm - markingHeightMm);
 
   solids.push({
     name: 'body',
@@ -431,27 +464,28 @@ export function buildPackageAssembly(
     solids.push({
       name: 'lid',
       role: 'lid',
-      material: spec.family === 'lga' || spec.family === 'cga' ? SILVER_LID : GOLD_LID,
-      footprintMm: scalePolygon(bodyFootprint, spec.family === 'lga' || spec.family === 'cga' ? 0.72 : 0.8),
+      material: templateId === 'lga-lands' || templateId === 'cga-columns' ? SILVER_LID : GOLD_LID,
+      footprintMm: scalePolygon(bodyFootprint, templateId === 'lga-lands' || templateId === 'cga-columns' ? 0.72 : 0.8),
       zBottomMm: topMm,
       zTopMm: topMm + lidHeightMm,
     });
     topMm += lidHeightMm;
     // Stepped lid profile: a smaller raised plateau reads as a real
     // hermetic lid / heat-spreader step instead of a flat slab.
-    const stepHeightMm = Math.min(0.12, lidHeightMm * 0.45);
-    solids.push({
-      name: 'lid-step',
-      role: 'lid-step',
-      material: spec.family === 'lga' || spec.family === 'cga' ? SILVER_LID : GOLD_LID,
-      footprintMm: scalePolygon(bodyFootprint, spec.family === 'lga' || spec.family === 'cga' ? 0.52 : 0.58),
-      zBottomMm: topMm,
-      zTopMm: topMm + stepHeightMm,
-    });
-    topMm += stepHeightMm;
+    if (lidStepHeightMm > 1e-6) {
+      solids.push({
+        name: 'lid-step',
+        role: 'lid-step',
+        material: templateId === 'lga-lands' || templateId === 'cga-columns' ? SILVER_LID : GOLD_LID,
+        footprintMm: scalePolygon(bodyFootprint, templateId === 'lga-lands' || templateId === 'cga-columns' ? 0.52 : 0.58),
+        zBottomMm: topMm,
+        zTopMm: topMm + lidStepHeightMm,
+      });
+      topMm += lidStepHeightMm;
+    }
   }
 
-  const termMat = terminalMaterial(spec);
+  const termMat = terminalMaterial(spec, templateId);
   for (const pin of normalized.pins) {
     const name = `terminal-${pin.number || 'unnamed'}`;
     if (normalized.terminalKind === 'column') {
@@ -502,7 +536,8 @@ export function buildPackageAssembly(
       // Formed gull-wing profile as three solids: solder foot on the pad,
       // riser at the heel, shoulder into the body at standoff height.
       // Flat/unformed families (ceramic flatpack, LCC) keep a single foot.
-      const unformed = spec.family === 'ceramic-flatpack' || spec.family === 'lcc' ||
+      const unformed = templateId === 'ceramic-flatpack' ||
+        (!override?.templateId && spec.family === 'lcc') ||
         /unformed|flat/i.test(spec.leadForm ?? '');
       if (unformed || length < 0.45) {
         solids.push({
@@ -556,8 +591,11 @@ export function buildPackageAssembly(
     });
   }
 
-  if (normalized.fidelity.pinOneMarking && normalized.pinOneMm) {
-    const radius = clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.055, 0.12, 0.55);
+  if (normalized.fidelity.pinOneMarking && normalized.pinOneMm && markingHeightMm > 1e-6) {
+    const radius = Math.min(
+      clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.055, 0.12, 0.55),
+      Math.max(0.01, Math.min(spec.bodyXmm, spec.bodyYmm) / 2 - 0.01),
+    );
     const mx = clamp(normalized.pinOneMm.x, -spec.bodyXmm / 2 + radius, spec.bodyXmm / 2 - radius);
     const my = clamp(normalized.pinOneMm.y, -spec.bodyYmm / 2 + radius, spec.bodyYmm / 2 - radius);
     solids.push({
@@ -571,7 +609,7 @@ export function buildPackageAssembly(
         : { name: 'marking-ink', colorHex: '#e8e8e8', roughness: 0.7, metalness: 0 },
       footprintMm: circlePolygon(mx, my, radius, 20),
       zBottomMm: topMm,
-      zTopMm: topMm + 0.025,
+      zTopMm: topMm + markingHeightMm,
     });
   }
 

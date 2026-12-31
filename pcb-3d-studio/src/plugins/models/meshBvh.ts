@@ -434,8 +434,30 @@ export function triangleTriangleDistanceMm(a: TriangleMm, b: TriangleMm): number
  * signature). Keeps repeated fit checks from rebuilding component/accessory
  * BVHs while capping retained triangle memory.
  */
+function triangleFingerprint(triangles: readonly TriangleMm[]): string {
+  // Full-content fingerprint: a reused key must never resurrect a BVH built
+  // for different geometry (e.g. same component id on another board).
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (const tri of triangles) {
+    for (const pt of [tri.a, tri.b, tri.c]) {
+      for (const value of pt) {
+        const q = Math.round(value * 1e6);
+        h1 = Math.imul(h1 ^ (q | 0), 0x01000193);
+        h2 = Math.imul(h2 ^ Math.floor(q / 4294967296), 0x85ebca6b);
+      }
+    }
+  }
+  return `${triangles.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+}
+
 export class TriangleBvhCache {
-  private readonly entries = new Map<string, { bvh: TriangleBvh; bytes: number }>();
+  private readonly entries = new Map<string, {
+    bvh: TriangleBvh;
+    bytes: number;
+    source: readonly TriangleMm[];
+    fingerprint: string;
+  }>();
   private bytes = 0;
   hits = 0;
   misses = 0;
@@ -447,18 +469,24 @@ export class TriangleBvhCache {
 
   getOrBuild(key: string, triangles: readonly TriangleMm[]): TriangleBvh {
     const cached = this.entries.get(key);
-    if (cached) {
+    if (cached && (cached.source === triangles ||
+        cached.fingerprint === triangleFingerprint(triangles))) {
       this.hits++;
+      cached.source = triangles;
       this.entries.delete(key);
       this.entries.set(key, cached);
       return cached.bvh;
+    }
+    if (cached) {
+      this.entries.delete(key);
+      this.bytes -= cached.bytes;
     }
     this.misses++;
     const bvh = new TriangleBvh(triangles);
     // 9 float64 coordinates + node overhead estimate per triangle.
     const bytes = bvh.triangleCount * 128;
     if (bytes <= this.maxBytes) {
-      this.entries.set(key, { bvh, bytes });
+      this.entries.set(key, { bvh, bytes, source: triangles, fingerprint: triangleFingerprint(triangles) });
       this.bytes += bytes;
       while (this.entries.size > this.maxEntries || this.bytes > this.maxBytes) {
         const oldest = this.entries.keys().next().value;
