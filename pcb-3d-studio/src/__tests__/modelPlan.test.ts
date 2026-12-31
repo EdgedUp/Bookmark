@@ -46,7 +46,8 @@ describe('P0/P1 STEP validation corpus (in-repo Part 21 parser)', () => {
   it('columns are analytic cylinders, balls analytic spheres (not faceted)', () => {
     const cga = buildPackageAssembly(specFor('CCGA729', 729));
     const cgaReport = validateStepText(assemblyToStep(cga));
-    expect(cgaReport.cylindricalSurfaces).toBe(cga.normalized.pins.length);
+    // One cylinder per column plus the pin-1 marking cylinder.
+    expect(cgaReport.cylindricalSurfaces).toBe(cga.normalized.pins.length + 1);
     expect(cgaReport.sphericalSurfaces).toBe(0);
     const bga = buildPackageAssembly(specFor('BGA256', 256));
     const bgaReport = validateStepText(assemblyToStep(bga));
@@ -100,11 +101,15 @@ describe('outline provenance, confidence, pin-1', () => {
   });
 
   it('pin-1 is carried into normalized spec and STEP metadata', () => {
-    const spec = { ...specFor('QFP64', 64), pinOne: { x: -5, y: 5 } };
+    // spec.pinOne is normalized (-1..1); pinOneMm must be the exact
+    // generated pin-1 coordinate, not the normalized pair read as mm.
+    const spec = { ...specFor('QFP64', 64), pinOne: { x: -1, y: 1 } };
     const assembly = buildPackageAssembly(spec);
-    expect(assembly.normalized.pinOneMm).toMatchObject({ x: -5, y: 5 });
+    const pin1 = assembly.normalized.pins.find((p) => p.number === '1')!;
+    expect(assembly.normalized.pinOneMm).toMatchObject({ x: pin1.xMm, y: pin1.yMm, number: '1' });
+    expect(Math.abs(assembly.normalized.pinOneMm!.x)).toBeGreaterThan(1);
     const report = validateStepText(assemblyToStep(assembly));
-    expect(report.metadata.pinOneMm).toContain('-5.0000,5.0000');
+    expect(report.metadata.pinOneMm).toContain(`${pin1.xMm.toFixed(4)},${pin1.yMm.toFixed(4)}`);
   });
 });
 

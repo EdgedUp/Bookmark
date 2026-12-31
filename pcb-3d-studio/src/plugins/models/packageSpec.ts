@@ -157,7 +157,9 @@ function explicitPitch(text: string, allowLargeMilPitch = false): number | undef
 }
 
 function pinCountFromName(text: string, familyPattern: string): number | undefined {
-  const match = new RegExp(`${familyPattern}[-_ ]?(\\d{1,4})(?=$|[^0-9])`).exec(text);
+  // A number immediately followed by X is a dimension/grid axis
+  // (BGA_25X25_1MM = 25×25 mm body, 1 mm pitch), not a pin count.
+  const match = new RegExp(`${familyPattern}[-_ ]?(\\d{1,4})(?=$|[^0-9X])`).exec(text);
   if (!match) return undefined;
   const count = Number(match[1]);
   return count >= 2 && count <= 2500 ? count : undefined;
@@ -297,6 +299,7 @@ function parseChipName(text: string, refDes: string, context = ''): PartialSpec 
       leadLengthMm: bodyX * 0.22,
       leadWidthMm: bodyY,
       polarized,
+      dimensionSource: 'standard-table (EIA chip outline)',
       confidence: metric ? 0.9 : 0.82,
       source: 'standard-table',
       evidence: [`Matched ${metric ? 'metric' : 'EIA'} ${passiveKind} size ${metric?.[1] ?? eia}; Reference & Guides height prior ${bodyZ.toFixed(2)} mm`],
@@ -995,7 +998,12 @@ function parseNoLeadOrArrayName(
     const pinCount = pinCountFromName(text, token) ?? (actualPinCount > 0 ? actualPinCount : 100);
     const rest = text.slice((array.index ?? 0) + token.length);
     const pitchCode = /(\d{2,3})P(?=\d|X|[_-]|$)/.exec(rest) ?? /(?:CP|P)(\d{2,3})(?=$|[^0-9])/.exec(rest);
-    const resolvedPitch = pitch ?? (pitchCode ? pitchFromCode(pitchCode[1]) : 0.8);
+    // KiCad-style suffix pitch: BGA_25X25_1MM / BGA-576_25x25mm_1mm.
+    const pitchSuffix = /(?:^|[_-])(\d+(?:\.\d+)?)MM$/.exec(rest);
+    const suffixPitch = pitchSuffix ? Number(pitchSuffix[1]) : undefined;
+    const resolvedPitch = pitch ??
+      (suffixPitch && suffixPitch >= 0.2 && suffixPitch <= 5.08 ? suffixPitch : undefined) ??
+      (pitchCode ? pitchFromCode(pitchCode[1]) : 0.8);
     const sequences = [...rest.matchAll(/(?:^|[^0-9])(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)(?=$|[_-])/g)]
       .map((match) => [Number(match[1]), Number(match[2])] as [number, number]);
     let rows: number | undefined;
@@ -1005,7 +1013,13 @@ function parseNoLeadOrArrayName(
     for (const [x, y] of sequences) {
       const product = x * y;
       const arrayExtent = Math.max(x, y) * resolvedPitch;
-      const looksLikeGrid =
+      // With an explicit pitch suffix, a large square NxN sequence is the
+      // body outline in KiCad-style names (25X25_1MM), even when its
+      // product is close to a depopulated pin count (576). Rows/cols then
+      // derive from the actual pin count / IPC geometry.
+      const looksLikeBodyWithPitch = Boolean(suffixPitch) && x >= 8 && y >= 8 &&
+        (product !== pinCount || x === y);
+      const looksLikeGrid = !looksLikeBodyWithPitch &&
         Number.isInteger(x) && Number.isInteger(y) &&
         product >= pinCount && product <= pinCount * 1.6 &&
         arrayExtent <= Math.max(8, Math.sqrt(pinCount) * resolvedPitch * 1.8);
@@ -1170,7 +1184,8 @@ function parseHeaderName(text: string, refDes: string, actualPinCount: number): 
   const grid = /(?:^|[_-])(\d{1,2})X(\d{1,3})(?=$|[_-])/.exec(text);
   const rows = grid ? clamp(Number(grid[1]), 1, 8) : 1;
   const cols = grid ? clamp(Number(grid[2]), 1, 128) : pinCount;
-  const pitch = explicitPitch(text, true) ??
+  const explicitHeaderPitch = explicitPitch(text, true);
+  const pitch = explicitHeaderPitch ??
     (/GHS|SM\d{2}B-GH|PICOBLADE/.test(text) ? 1.25 :
       /JST.*SH|SM\d{2}B-SH/.test(text) ? 1.0 :
       /JST.*ZH|SM\d{2}B-ZH/.test(text) ? 1.5 :
@@ -1190,7 +1205,7 @@ function parseHeaderName(text: string, refDes: string, actualPinCount: number): 
     cols,
     confidence: dims ? 0.78 : 0.62,
     source: 'standard-table',
-    evidence: [dims ? 'Matched connector/header family with explicit body dimensions' : 'Estimated connector/header body from pin count and pitch'],
+    evidence: [dims ? 'Matched connector/header family with explicit body dimensions' : 'Estimated connector/header body from pin count and pitch', ...(explicitHeaderPitch ? [`Explicit header pitch ${explicitHeaderPitch.toFixed(3)} mm`] : [])],
   };
 }
 
@@ -1270,7 +1285,29 @@ function inferPitch(points: PackagePinPosition[]): number | undefined {
     }
     if (best >= 0.2 && best <= 5.08) nearest.push(best);
   }
-  const pitch = median(nearest);
+  const nearestPitch = median(nearest);
+  // Staggered connectors (PCIe: two rows at 2 mm, offset by 1 mm) have a
+  // nearest-neighbour distance twice the contact pitch. Axis-cluster
+  // spacing recovers the true pitch; use it only when materially smaller.
+  const axisPitch = (values: number[]): number | undefined => {
+    const sorted = [...values].sort((a, b) => a - b);
+    const centers: number[] = [];
+    for (const value of sorted) {
+      if (!centers.length || Math.abs(value - centers[centers.length - 1]) > 0.05) centers.push(value);
+    }
+    if (centers.length < 3) return undefined;
+    const diffs = centers.slice(1).map((value, i) => value - centers[i])
+      .filter((diff) => diff >= 0.2 && diff <= 5.08);
+    return median(diffs);
+  };
+  const axisCandidates = [
+    axisPitch(points.map((p) => p.xMm)),
+    axisPitch(points.map((p) => p.yMm)),
+  ].filter((value): value is number => value !== undefined);
+  const staggeredPitch = axisCandidates.length ? Math.min(...axisCandidates) : undefined;
+  const pitch = staggeredPitch && (!nearestPitch || staggeredPitch < nearestPitch * 0.75)
+    ? staggeredPitch
+    : nearestPitch;
   if (!pitch) return undefined;
   const common = [0.3, 0.35, 0.4, 0.45, 0.5, 0.635, 0.65, 0.8, 1, 1.27, 2, 2.54];
   const snapped = common.find((candidate) => Math.abs(candidate - pitch) <= Math.max(0.015, pitch * 0.025));
@@ -1599,8 +1636,13 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   const evidence = [...(parsed?.evidence ?? []), ...verificationEvidence, ...geometry.evidence];
   const family = parsed?.family ?? 'generic';
   const pinCount = Math.max(1, actualPins || parsed?.pinCount || 2);
+  const pinCountRatio = parsed?.pinCount && actualPins
+    ? Math.max(parsed.pinCount, actualPins) / Math.min(parsed.pinCount, actualPins)
+    : 1;
+  const severePinCountMismatch = Boolean(parsed?.pinCount && actualPins &&
+    Math.abs(parsed.pinCount - actualPins) > 4 && pinCountRatio > 1.5);
   if (parsed?.pinCount && actualPins && parsed.pinCount !== actualPins) {
-    evidence.push(`Name pin count ${parsed.pinCount} differs from IPC pin count ${actualPins}; using IPC`);
+    evidence.push(`${severePinCountMismatch ? 'Conflict: ' : ''}Name pin count ${parsed.pinCount} differs from IPC pin count ${actualPins}; using IPC`);
   }
 
   const assemblySize = boundsSize(input.packageDefinition?.assemblyBoundsMm ?? null);
@@ -1619,8 +1661,24 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   let dimensionSource = parsed?.dimensionSource;
   const estimatedBody = parsed?.evidence.some((entry) => entry.startsWith('Estimated ')) ||
     dimensionSource?.startsWith('extrapolated');
-  const explicitBody = dimensionSource === 'parsed-name' || dimensionSource?.startsWith('JEDEC/MIL reference');
-  if (assemblySize && !explicitBody && family !== 'testpoint') {
+  const explicitBody = dimensionSource?.startsWith('parsed-name') ||
+    dimensionSource?.startsWith('JEDEC/MIL reference') ||
+    dimensionSource?.startsWith('standard-table');
+  // AssemblyDrawing bounds are often courtyard/footprint extents, not the
+  // physical body (testcase10 SMC0805: 4.32×2.29 mm assembly vs 2.0×1.25 mm
+  // EIA body). Only let them replace a non-explicit parsed body when the
+  // sorted-axis ratios are plausible; estimated bodies may still use them.
+  const assemblyPlausible = (() => {
+    if (!assemblySize || estimatedBody || !bodyX || !bodyY) return true;
+    const parsedAxes = [bodyX, bodyY].sort((a, b) => a - b);
+    const assemblyAxes = [assemblySize.x, assemblySize.y].sort((a, b) => a - b);
+    const ratios = assemblyAxes.map((value, i) => value / parsedAxes[i]);
+    return Math.max(...ratios) <= 1.45 && Math.min(...ratios) >= 0.55;
+  })();
+  if (assemblySize && !explicitBody && !assemblyPlausible && bodyX && bodyY) {
+    evidence.push(`Conflict: assembly outline ${assemblySize.x.toFixed(2)}×${assemblySize.y.toFixed(2)} mm is implausible vs resolved body ${bodyX.toFixed(2)}×${bodyY.toFixed(2)} mm (likely courtyard); keeping resolved body`);
+  }
+  if (assemblySize && !explicitBody && assemblyPlausible && family !== 'testpoint') {
     bodyX = assemblySize.x;
     bodyY = assemblySize.y;
     dimensionSource = 'IPC geometry (assembly outline)';
@@ -1720,8 +1778,13 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   }
 
   let pitch = parsed?.pitchMm;
-  const geometryPitchUsable = geometry.pitchMm &&
-    (family !== 'header' || !pitch || Math.abs(geometry.pitchMm - pitch) / pitch <= 0.25);
+  const explicitHeaderPitch = parsed?.evidence.some((entry) => entry.startsWith('Explicit header pitch'));
+  // Two-terminal pad-centre spacing is not a package pitch; keep the
+  // standard-table pitch for lead width / KiCad matching.
+  const twoTerminal = family === 'chip' || family === 'polarized-chip' || pinCount <= 2;
+  const geometryPitchUsable = geometry.pitchMm && !twoTerminal &&
+    (family !== 'header' || !explicitHeaderPitch || !pitch ||
+      Math.abs(geometry.pitchMm - pitch) / pitch <= 0.25);
   if (geometryPitchUsable && geometry.pitchMm && (!pitch || Math.abs(geometry.pitchMm - pitch) / pitch > 0.08)) {
     if (pitch) evidence.push(`Geometry pitch ${geometry.pitchMm.toFixed(3)} mm overrides name pitch ${pitch.toFixed(3)} mm`);
     pitch = geometry.pitchMm;
@@ -1740,7 +1803,8 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   const leadSpanX = geometry.leadSpanXmm ?? parsed?.leadSpanXmm ?? bodyX + leadLength * 2;
   const leadSpanY = geometry.leadSpanYmm ?? parsed?.leadSpanYmm ?? bodyY + leadLength * 2;
   const confidence = clamp(
-    (parsed?.confidence ?? 0.35) + (geometry.points.length ? 0.05 : 0),
+    (parsed?.confidence ?? 0.35) + (geometry.points.length ? 0.05 : 0) -
+      (severePinCountMismatch ? 0.25 : 0),
     0.05,
     0.99,
   );

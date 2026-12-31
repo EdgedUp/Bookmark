@@ -409,7 +409,7 @@ describe('vault bundle embedded binaries and malformed bundles', () => {
 describe('unresolved queue', () => {
   const spec = {
     family: 'ceramic-flatpack', code: 'CDFP14', bodyXmm: 10, bodyYmm: 10, bodyZmm: 2,
-    pinCount: 14, pinOne: { x: 4, y: 4 },
+    pinCount: 14, pinOne: { x: 0.8, y: 0.8 },
   };
   it('groups by package, counts only unresolved outcomes, searches and filters', () => {
     const groups = groupUnresolvedQueue([

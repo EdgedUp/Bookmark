@@ -98,6 +98,8 @@ export interface PackageSpec {
   originOffsetMm?: { x: number; y: number };
   /** Left, right, bottom, top counts in package-local coordinates. */
   pinSides?: [number, number, number, number];
+  /** Pin-1 direction normalized to -1..1 across the lead span (NOT mm).
+   * Exact mm comes from the pin-1/A1 entry in pinPositions. */
   pinOne?: { x: number; y: number };
   /** User-assigned override inverting cathode band / pin-1 marker orientation. */
   polarityFlipped?: boolean;

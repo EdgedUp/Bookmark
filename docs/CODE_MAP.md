@@ -783,9 +783,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
 - L104:buildPackageDiagnostics, L225:formatModelDiagnosticsText, L260:filterDiagnosticsConflictsOnly, L280:exportModelDiagnosticsCsv, L286:exportModelDiagnosticsJson, L296:exportModelDiagnosticsMarkdown, L324:wrapModelSource
 - L347:wrapModelRef
-### pcb-3d-studio/src/plugins/models/modelImprovement.ts (552 lines)
-- L95:buildModelCorpusFixtures, L208:explainResolverConfidence, L261:PACKAGE_OVERRIDES_STORAGE_KEY, L273:sanitizePackageOverride, L293:sanitizePackageOverrides, L310:loadPackageOverrides, L321:savePackageOverrides
-- L328:overrideForSpec, L335:withPackageOverride, L366:buildAlignmentPreview, L449:planModelInstancing, L497:VISUAL_REGRESSION_VIEWS, L517:compareRgbaFrames
+### pcb-3d-studio/src/plugins/models/modelImprovement.ts (554 lines)
+- L95:buildModelCorpusFixtures, L210:explainResolverConfidence, L263:PACKAGE_OVERRIDES_STORAGE_KEY, L275:sanitizePackageOverride, L295:sanitizePackageOverrides, L312:loadPackageOverrides, L323:savePackageOverrides
+- L330:overrideForSpec, L337:withPackageOverride, L368:buildAlignmentPreview, L451:planModelInstancing, L499:VISUAL_REGRESSION_VIEWS, L519:compareRgbaFrames
 ### pcb-3d-studio/src/plugins/models/modelVault.ts (1791 lines)
 - L225:validateVaultImport, L323:validateVaultModelBytes, L329:hashModelBytes, L339:resolveVaultMapping, L378:vaultTeachingConfirmedIndexes, L444:filterVaultModels, L467:searchVaultModels
 - L472:sortVaultModels, L488:collectVaultTags, L500:filterVaultMappings, L514:searchVaultMappings, L517:sortVaultMappings, L538:createVaultMappingId, L548:cloneVaultMapping
@@ -804,12 +804,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L161:withVaultMappingEnabled, L164:toggleVaultMappingEnabled, L167:setVaultMappingsEnabled, L174:removeVaultMappings, L191:selectVaultSnapshot
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-### pcb-3d-studio/src/plugins/models/packageAssembly.ts (785 lines)
-- L28:PACKAGE_ASSEMBLY_SCHEMA_VERSION, L143:resolvePackageTemplate, L168:terminalKindForTemplate, L218:chamferPolygon, L295:normalizePackageSpec, L389:buildPackageAssembly, L663:validatePackageAssembly
-- L703:cadqueryScriptForAssembly, L748:PACKAGE_ASSEMBLY_CACHE_MAX, L753:getOrBuildPackageAssembly, L776:getPackageAssemblyCacheStats, L780:clearPackageAssemblyCache
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1960 lines)
-- L317:parseMilPartNumber, L1197:parsePackageName, L1521:resolvePackageSpec, L1867:usableOutlinePolygon, L1919:packageSpecKey, L1956:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (128 lines)
+### pcb-3d-studio/src/plugins/models/packageAssembly.ts (821 lines)
+- L28:PACKAGE_ASSEMBLY_SCHEMA_VERSION, L143:resolvePackageTemplate, L168:terminalKindForTemplate, L218:chamferPolygon, L295:normalizePackageSpec, L414:buildPackageAssembly, L699:validatePackageAssembly
+- L739:cadqueryScriptForAssembly, L784:PACKAGE_ASSEMBLY_CACHE_MAX, L789:getOrBuildPackageAssembly, L812:getPackageAssemblyCacheStats, L816:clearPackageAssemblyCache
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (2024 lines)
+- L320:parseMilPartNumber, L1212:parsePackageName, L1558:resolvePackageSpec, L1931:usableOutlinePolygon, L1983:packageSpecKey, L2020:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (130 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/packageStep.ts (349 lines)
 - L96:assemblyToStep
@@ -2226,22 +2226,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L240: instancing / LOD / visual regression
 - L241: instances repeated packages and drops distant quality
 - L254: deterministic views and tolerance frame compare
-### pcb-3d-studio/src/__tests__/modelPlan.test.ts (187 lines, 15 cases)
+### pcb-3d-studio/src/__tests__/modelPlan.test.ts (192 lines, 15 cases)
 - L18: P0/P1 STEP validation corpus (in-repo Part 21 parser)
 - L46: columns are analytic cylinders, balls analytic spheres (not faceted)
-- L57: perimeter leads are formed foot/riser/shoulder solids
-- L68: validator catches dangling refs and uncolored solids
-- L77: outline provenance, confidence, pin-1
-- L78: absent outline is reported honestly with rectangular body
-- L85: courtyard-sized outline is rejected with provenance detail
-- L102: pin-1 is carried into normalized spec and STEP metadata
-- L111: BVH exact mesh clearance
-- L114: triangle-box distance is exact for separated and intersecting cases
-- L120: BVH prunes and agrees with brute force
-- L132: exact mesh fit clears an AABB false-positive collision
-- L169: depth occluders + diagnostics compare wiring
-- L173: overlay renders instanced depth-only occluders, off in xray
-- L181: diagnostics show model compare, outline verdict, and pin-1
+- L58: perimeter leads are formed foot/riser/shoulder solids
+- L69: validator catches dangling refs and uncolored solids
+- L78: outline provenance, confidence, pin-1
+- L79: absent outline is reported honestly with rectangular body
+- L86: courtyard-sized outline is rejected with provenance detail
+- L103: pin-1 is carried into normalized spec and STEP metadata
+- L116: BVH exact mesh clearance
+- L119: triangle-box distance is exact for separated and intersecting cases
+- L125: BVH prunes and agrees with brute force
+- L137: exact mesh fit clears an AABB false-positive collision
+- L174: depth occluders + diagnostics compare wiring
+- L178: overlay renders instanced depth-only occluders, off in xray
+- L186: diagnostics show model compare, outline verdict, and pin-1
 ### pcb-3d-studio/src/__tests__/modelVault.test.ts (481 lines, 27 cases)
 - L69: model vault
 - L70: hashes and dedupes by content id with aliases
@@ -2551,6 +2551,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L349: Keystone 5015 is a raised loop with an open eye, oriented to pads
 - L377: SMD-0.5 renders ceramic body with lid above pads
 - L387: keeps shared BufferAttribute data intact when one cached clone is disposed
+### pcb-3d-studio/src/__tests__/realBoardModelValidation.test.ts (281 lines, 9 cases)
+- L121: testcase10 real-board model validation
+- L122: parses the INCH sample into 56 placements / 5 package definitions
+- L139: every group: exact IPC pins, sane body, valid assembly + STEP, procedural agr…
+- L184: BGA_25X25_1MM decodes as 25×25 mm body / 1 mm pitch / 576 balls, not BGA25
+- L199: BGA_484 uses the 23 mm assembly outline and 1 mm geometry pitch
+- L208: chip bodies keep EIA dims (assembly courtyard rejected), silver terminations,…
+- L230: PCIe connector: staggered 1 mm pitch, exact A1, height inside declared total
+- L241: alignment preview rotates/mirrors exact pin-1; screenshot views are determini…
+- L257: KiCad alias matching is honest per group (match or explicit rejection)
 ### pcb-3d-studio/src/__tests__/residualsAndCorpus.test.ts (659 lines, 16 cases)
 - L25: remaining residuals verification
 - L26: enforces strict 64-hex SHA-256 board keys

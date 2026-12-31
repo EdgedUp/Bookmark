@@ -101,14 +101,14 @@ describe('assembly fidelity', () => {
   it('fidelity solids stay inside declared height and template override drives geometry', () => {
     for (const fixture of buildModelCorpusFixtures()) {
       const assembly = buildPackageAssembly(fixture.spec);
-      expect(assembly.bboxMm.maxZ, fixture.id).toBeLessThanOrEqual(fixture.spec.bodyZmm + 0.12 + 1e-9);
+      expect(assembly.bboxMm.maxZ, fixture.id).toBeLessThanOrEqual(fixture.spec.bodyZmm + 1e-9);
     }
     const bga = buildModelCorpusFixtures().find((f) => f.id === 'kicad-bga256')!;
     const asFlatpack = buildPackageAssembly(bga.spec, { templateId: 'ceramic-flatpack' });
     expect(asFlatpack.solids.some((s) => s.role === 'seal-ring')).toBe(true);
     expect(asFlatpack.solids.some((s) => s.role === 'lid-step')).toBe(true);
     expect(asFlatpack.normalized.fidelity.lidProfile).toBe('stepped');
-    expect(asFlatpack.bboxMm.maxZ).toBeLessThanOrEqual(bga.spec.bodyZmm + 0.12 + 1e-9);
+    expect(asFlatpack.bboxMm.maxZ).toBeLessThanOrEqual(bga.spec.bodyZmm + 1e-9);
     const cga = buildModelCorpusFixtures()[0];
     const asBga = buildPackageAssembly(cga.spec, { templateId: 'bga-balls' });
     // No 2.2 mm column lift under a ball template.

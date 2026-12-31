@@ -326,13 +326,22 @@ export function normalizePackageSpec(
           detail: 'Outline bbox/area disagrees with body dims (likely courtyard); rectangular body used.',
         }
       : { source: 'none', verdict: 'absent', confidence: 0, detail: 'No IPC outline; rectangular body from spec dims.' };
-  const pinOnePin = spec.pinPositions?.find((pin) => pin.number === '1' || pin.number === 'A1');
-  const pinOneMm = spec.pinOne
-    ? { x: spec.pinOne.x, y: spec.pinOne.y, number: pinOnePin?.number }
-    : pinOnePin ? { x: pinOnePin.xMm, y: pinOnePin.yMm, number: pinOnePin.number } : undefined;
   const pins = spec.pinPositions?.length
     ? spec.pinPositions.map((p) => ({ number: p.number, xMm: p.xMm, yMm: p.yMm, widthMm: p.widthMm, heightMm: p.heightMm }))
     : terminalKind === 'none' ? [] : generatedPins(spec, terminalKind);
+  // PackageSpec.pinOne is NORMALIZED (-1..1 across the lead span), not mm.
+  // Prefer the exact pin-1/A1 coordinate (IPC or generated); only fall back
+  // to scaling the normalized quadrant by the body half-extents.
+  const pinOnePin = pins.find((pin) => pin.number === '1' || pin.number === 'A1');
+  const pinOneMm = pinOnePin
+    ? { x: pinOnePin.xMm, y: pinOnePin.yMm, number: pinOnePin.number }
+    : spec.pinOne
+      ? {
+          x: clamp(spec.pinOne.x, -1, 1) * spec.bodyXmm / 2,
+          y: clamp(spec.pinOne.y, -1, 1) * spec.bodyYmm / 2,
+          number: undefined,
+        }
+      : undefined;
   const base: Omit<NormalizedPackageSpec, 'specHash'> = {
     schemaVersion: PACKAGE_ASSEMBLY_SCHEMA_VERSION,
     templateId,
@@ -351,7 +360,7 @@ export function normalizePackageSpec(
     outlineProvenance,
     pinOneMm,
     evidence: {
-      height: !override?.bodyZmm && spec.dimensionSource && /ipc|package|datasheet|jedec|mil/i.test(spec.dimensionSource) ? 'parsed' : 'inferred',
+      height: !override?.bodyZmm && spec.dimensionSource && /ipc|package|datasheet|jedec|mil|standard-table|eia|reference/i.test(spec.dimensionSource) ? 'parsed' : 'inferred',
       material: !override?.material && (spec.material === 'ceramic' || spec.material === 'plastic') ? 'parsed' : 'inferred',
       pins: spec.pinPositions?.length ? 'ipc' : 'generated',
     },
@@ -375,15 +384,31 @@ export function normalizePackageSpec(
   return { ...base, specHash: sha256HexSync(new TextEncoder().encode(canonical)) };
 }
 
+const MLCC_BODY: AssemblyMaterial = { name: 'mlcc-ceramic-body', colorHex: '#b7895c', roughness: 0.5, metalness: 0.02 };
+const RESISTOR_BODY: AssemblyMaterial = { name: 'chip-resistor-body', colorHex: '#2b3440', roughness: 0.46, metalness: 0.04 };
+const TANTALUM_BODY: AssemblyMaterial = { name: 'tantalum-body', colorHex: '#242933', roughness: 0.52, metalness: 0.03 };
+const INDUCTOR_BODY: AssemblyMaterial = { name: 'inductor-body', colorHex: '#3a3f47', roughness: 0.62, metalness: 0.05 };
+const MELF_BODY: AssemblyMaterial = { name: 'melf-body', colorHex: '#b9483b', roughness: 0.38, metalness: 0.04 };
+
 function bodyMaterial(spec: PackageSpec): AssemblyMaterial {
+  // Match proceduralPackages body colors so STEP/CadQuery exports agree
+  // with the viewer (MLCC tan, resistor dark, hermetic ceramic cream).
+  if (spec.passiveKind === 'mlcc') return MLCC_BODY;
+  if (spec.passiveKind === 'chip-resistor') return RESISTOR_BODY;
+  if (spec.passiveKind === 'tantalum' || spec.material === 'tantalum') return TANTALUM_BODY;
+  if (spec.passiveKind === 'inductor') return INDUCTOR_BODY;
+  if (spec.passiveKind === 'melf') return MELF_BODY;
   return spec.material === 'ceramic' ? CERAMIC_BODY : PLASTIC_BODY;
 }
 
 function terminalMaterial(spec: PackageSpec, templateId?: PackageTemplateId): AssemblyMaterial {
-  return spec.material === 'ceramic' && templateId !== 'lga-lands' && templateId !== 'cga-columns' &&
-    spec.family !== 'lga' && spec.family !== 'cga'
-    ? GOLD_TERMINAL
-    : SILVER_TERMINAL;
+  // Gold only for hermetic ceramic leaded packages. Chip terminations,
+  // LGA lands, and CGA columns are solder/silver in the viewer and here.
+  const hermeticCeramic = spec.material === 'ceramic' &&
+    (templateId === 'ceramic-flatpack' || templateId === 'ceramic-qfp' ||
+      templateId === 'ceramic-dip' || templateId === 'ceramic-discrete' ||
+      spec.family === 'lcc');
+  return hermeticCeramic ? GOLD_TERMINAL : SILVER_TERMINAL;
 }
 
 export function buildPackageAssembly(
@@ -428,7 +453,9 @@ export function buildPackageAssembly(
   const desiredSealMm = ceramicHermetic ? clamp(spec.bodyZmm * 0.14, 0.16, 0.35) : 0;
   const desiredStepMm = hasLid ? Math.min(0.12, desiredLidMm * 0.45) : 0;
   const desiredMarkingMm = normalized.fidelity.pinOneMarking && normalized.pinOneMm ? 0.025 : 0;
-  const stackAvailableMm = Math.max(0.1, spec.bodyZmm - (arrayFamily ? liftMm : 0));
+  // bodyZmm is total seated height, so standoff/lift is inside it for
+  // every family (perimeter leads and hermetic ceramic included).
+  const stackAvailableMm = Math.max(0.1, spec.bodyZmm - liftMm);
   const extrasDesiredMm = desiredLidMm + desiredSealMm + desiredStepMm + desiredMarkingMm;
   const extrasScale = extrasDesiredMm > 0
     ? Math.min(1, Math.max(0, stackAvailableMm - 0.05) / extrasDesiredMm)
@@ -512,11 +539,20 @@ export function buildPackageAssembly(
         zBottomMm: 0, zTopMm: 0.035,
       });
     } else if (normalized.terminalKind === 'termination') {
-      const w = pin.widthMm ?? clamp(spec.bodyXmm * 0.22, 0.1, spec.bodyXmm);
-      const h = pin.heightMm ?? spec.bodyYmm;
+      // Component termination wraps the body end; the IPC pin primitive
+      // is the PCB pad (often wider/longer than the body) and must not
+      // become the exported terminal footprint.
+      const alongX = spec.bodyXmm >= spec.bodyYmm;
+      const lengthMm = alongX ? spec.bodyXmm : spec.bodyYmm;
+      const widthMm = alongX ? spec.bodyYmm : spec.bodyXmm;
+      const termLen = clamp(spec.leadLengthMm ?? lengthMm * 0.22, 0.08, lengthMm * 0.45);
+      const sign = Math.sign(alongX ? pin.xMm : pin.yMm) || 1;
+      const centerAlong = sign * (lengthMm / 2 - termLen / 2);
       solids.push({
         name, role: 'terminal', material: termMat, pinNumber: pin.number,
-        footprintMm: rectPolygon(pin.xMm, pin.yMm, w, h),
+        footprintMm: alongX
+          ? rectPolygon(centerAlong, 0, termLen, widthMm)
+          : rectPolygon(0, centerAlong, widthMm, termLen),
         zBottomMm: 0, zTopMm: spec.bodyZmm,
       });
     } else if (normalized.terminalKind === 'perimeter-lead') {

@@ -31,9 +31,15 @@ DESCRIPTIVE_REPRESENTATION_ITEM metadata in the STEP file.
 
 Validation: `stepValidation.ts` is an in-repo Part 21 structural parser
 (refs, solids, colors, analytic surfaces, metadata, point bbox) used by
-the corpus tests (CGA/BGA/CQFP/QFP). No OCC/CadQuery/FreeCAD is available
-in the browser or CI VM, so kernel acceptance still needs one exported
-file opened downstream — do not claim otherwise.
+the corpus tests (CGA/BGA/CQFP/QFP). `realBoardModelValidation.test.ts`
+runs the production parser/resolver over the bundled
+`testcase10-RevC-Full.xml` sample (INCH, 56 placements, 5 packages:
+BGA576, BGA484, SMC0805, SMC0402, PCIe connector) and checks exact IPC
+pins, pin-1, body dims, outline verdicts, procedural-vs-assembly extents,
+colors, KiCad alias honesty, and AP214/AP242 structure per group. No
+OCC/CadQuery/FreeCAD is available in the browser or CI VM, so kernel
+acceptance still needs one exported file opened downstream — do not
+claim otherwise. Timothy's own board remains the final visual check.
 
 Accessories: the overlay renders depth-only occluder boxes (board slab +
 component AABBs, one InstancedMesh, off in X-ray) so accessories behind
@@ -64,6 +70,13 @@ override editor, and the LOD plan per package group.
 - The outline polygon becomes the body only when its bbox plausibly
   matches the resolved body dimensions (`usableOutlinePolygon`);
   a materially larger ring is treated as a courtyard and rejected.
+  AssemblyDrawing bounds likewise cannot replace an explicit/standard
+  body (EIA chip, parsed-name, JEDEC/MIL) or an implausible-ratio body;
+  they are often courtyard extents.
+- `PackageSpec.pinOne` is normalized (-1..1 across the lead span), never
+  mm. Exact pin-1 mm comes from the pin-1/A1 coordinate in
+  `pinPositions` (or generated pins); assembly/preview/STEP metadata use
+  that exact coordinate.
 - Templates: `cga-columns`, `lga-lands`, `bga-balls`,
   `ceramic-flatpack`, `ceramic-qfp`, `qfp`, `flatpack`, `ceramic-dip`,
   `ceramic-discrete`, `perimeter-leads`, `chip-terminations`, `generic`.

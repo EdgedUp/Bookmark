@@ -686,7 +686,7 @@ export function RuntimeModelsPanel({
                       : `${group.spec.outlineSource ?? 'package-outline'} rejected (courtyard/mismatch)`
                     : 'absent (rectangular body)'}
                   {' · '}pin-1 {group.spec.pinOne
-                    ? `@ ${group.spec.pinOne.x.toFixed(2)},${group.spec.pinOne.y.toFixed(2)} mm`
+                    ? `normalized ${group.spec.pinOne.x.toFixed(2)},${group.spec.pinOne.y.toFixed(2)}`
                     : 'not marked'}
                   {' · '}dims {group.spec.dimensionSource ?? 'inferred'}
                 </div>

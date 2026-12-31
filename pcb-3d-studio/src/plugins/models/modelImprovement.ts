@@ -113,7 +113,7 @@ export function buildModelCorpusFixtures(): ModelCorpusFixture[] {
           { x: -6.35, y: -6.35 }, { x: 6.35, y: -6.35 }, { x: 6.35, y: 6.35 }, { x: -6.35, y: 6.35 },
         ],
         outlineSource: 'package-outline',
-        pinOne: { x: -5.08, y: 5.08 },
+        pinOne: { x: -0.8, y: 0.8 },
       }),
     },
     {
@@ -126,7 +126,7 @@ export function buildModelCorpusFixtures(): ModelCorpusFixture[] {
         family: 'bga', code: 'BGA256', leadForm: 'ball',
         bodyXmm: 15, bodyYmm: 15, bodyZmm: 1.4, pinCount: 256, pitchMm: 0.8,
         rows: 16, cols: 16, pinPositions: bgaPins,
-        pinOne: { x: -6, y: 6 },
+        pinOne: { x: -0.8, y: 0.8 },
       }),
     },
     {
@@ -143,7 +143,7 @@ export function buildModelCorpusFixtures(): ModelCorpusFixture[] {
           { x: -8, y: -8 }, { x: 8, y: -8 }, { x: 8, y: 8 }, { x: -8, y: 8 },
         ],
         outlineSource: 'assembly-outline',
-        pinOne: { x: -6, y: 3.75 },
+        pinOne: { x: -1, y: 0.625 },
       }),
     },
     {
@@ -156,7 +156,7 @@ export function buildModelCorpusFixtures(): ModelCorpusFixture[] {
         family: 'ceramic-flatpack', code: 'CDFP24', material: 'ceramic', leadForm: 'flat',
         bodyXmm: 8.5, bodyYmm: 8.5, bodyZmm: 2.2, pinCount: 24, pitchMm: 1.27,
         pinPositions: cfpPins,
-        pinOne: { x: -4.75, y: 3.175 },
+        pinOne: { x: -1, y: 0.67 },
       }),
     },
     {
@@ -168,8 +168,10 @@ export function buildModelCorpusFixtures(): ModelCorpusFixture[] {
       spec: baseSpec({
         family: 'lga', code: 'LGA16', material: 'ceramic', leadForm: 'land',
         bodyXmm: 5, bodyYmm: 5, bodyZmm: 1.1, pinCount: 16, pitchMm: 1.0,
-        rows: 4, cols: 4, pinPositions: gridPins(4, 4, 1.0),
-        pinOne: { x: 1.5, y: 1.5 },
+        rows: 4, cols: 4,
+        // Bottom-side mirror: pin coordinates flip in X, so A1 sits at +x.
+        pinPositions: gridPins(4, 4, 1.0).map((p) => ({ ...p, xMm: -p.xMm })),
+        pinOne: { x: 0.857, y: 0.857 },
       }),
     },
     {
