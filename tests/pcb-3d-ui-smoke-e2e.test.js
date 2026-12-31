@@ -343,3 +343,87 @@ test('Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped do
     server.close();
   }
 });
+
+test('Headless Chrome UI Smoke: confirm dialog is modal (danger focus, shortcuts/drop blocked)', {
+  skip: !chromeBin && 'No Chrome/Chromium binary available',
+}, async () => {
+  const { server, port } = await startStaticServer(rootDir, { defaultFile: 'pcb-3d-viewer/index.html' });
+  let session = null;
+  try {
+    session = await launchCdpSession({
+      chromeBin,
+      url: `http://127.0.0.1:${port}/pcb-3d-viewer/index.html?backend=webgl`,
+      viewport: { width: 1440, height: 900 },
+      readySelector: '#pcbEmptyState',
+      readyTimeoutMs: 25000,
+      disableGpu: false,
+      extraArgs: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+    });
+    const { evalJs, waitFor, runtimeErrors } = session;
+    await evalJs(`document.querySelector('[data-sample-btn="minimal-2layer"]').click()`);
+    await waitFor(`document.querySelector('board-viewer')?.loaded === true`, 35000);
+
+    // Review workspace -> 3D Pins (annotations)
+    await evalJs(`document.getElementById('pcbWorkspace-review').click()`);
+    await waitFor(`Boolean(document.getElementById('pcbTab-annotations'))`, 5000);
+    await evalJs(`document.getElementById('pcbTab-annotations').click()`);
+    await waitFor(`Boolean(document.getElementById('annotationsImportInput'))`, 15000);
+
+    // Import a bundle for a DIFFERENT board SHA -> danger confirm dialog.
+    await evalJs(`(() => {
+      const bundle = JSON.stringify({
+        version: 1,
+        boardSha256: '0'.repeat(64),
+        annotations: [{ id: 'e2e-ann-1', targetId: 'U1', title: 'Mismatch pin', note: 'x' }],
+      });
+      const input = document.getElementById('annotationsImportInput');
+      const dt = new DataTransfer();
+      dt.items.add(new File([bundle], 'annotations.json', { type: 'application/json' }));
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="confirm-dialog"]'))`, 5000);
+    const dialogText = await evalJs(`document.querySelector('[data-testid="confirm-dialog"]').textContent`);
+    assert.match(dialogText, /Board mismatch/);
+
+    // Danger dialog autofocuses Cancel, not the destructive confirm.
+    await waitFor(
+      `document.activeElement?.dataset?.testid === 'confirm-dialog-cancel'`,
+      3000,
+    );
+
+    // Ctrl+K must not open the command palette behind the modal.
+    await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }))`);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await evalJs(`Boolean(document.getElementById('pcbCommandPalette'))`), false,
+      'Ctrl+K opened palette behind modal dialog');
+
+    // X (x-ray shortcut) must not toggle behind the modal.
+    await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }))`);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await evalJs(`Boolean(document.querySelector('[data-mode-chip="xray"]'))`), false,
+      'X shortcut toggled x-ray behind modal dialog');
+
+    // File drop must not load a board behind the modal (board stays loaded, dialog stays).
+    await evalJs(`(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(['<IPC-2581/>'], 'evil.xml', { type: 'text/xml' }));
+      window.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    })()`);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await evalJs(`Boolean(document.querySelector('[data-testid="confirm-dialog"]'))`), true,
+      'Dialog vanished after drop behind modal');
+    assert.equal(await evalJs(`document.querySelector('board-viewer')?.loaded === true`), true);
+
+    // Escape cancels; annotation was not imported.
+    await pressKey(session, 'Escape', 'Escape', 27);
+    await waitFor(`!document.querySelector('[data-testid="confirm-dialog"]')`, 3000);
+    assert.equal(await evalJs(`document.querySelectorAll('[data-annotation-widget]').length`), 0,
+      'Mismatch annotation imported despite cancel');
+
+    assert.deepEqual(runtimeErrors, [], `Unexpected dialog E2E runtime errors: ${runtimeErrors.join('; ')}`);
+  } finally {
+    await session?.close();
+    server.close();
+  }
+});

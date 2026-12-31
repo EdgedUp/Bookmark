@@ -1,6 +1,7 @@
 import { recordRender } from '../../utils/renderPerf';
 import { getDefaultLocalStorage } from '../../utils/safeStorage';
 import { requestPrompt } from '../../utils/dialogService';
+import { useViewerStore } from '../../state/viewerStore';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileText, GitBranch,
@@ -282,6 +283,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
     session.findings.find((f) => f.id === selectedFindingId) ?? null;
 
   const bulkTransition = async (to: FindingStatus) => {
+    const boardShaAtStart = useViewerStore.getState().boardSha256;
     let reason = (bulkWaiverReason || transitionNote).trim();
     if (to === 'waived' && !reason) {
       const entered = await requestPrompt({
@@ -291,6 +293,10 @@ export function ReviewPanel(props: ReviewPanelProps) {
         confirmLabel: 'Apply waiver',
       });
       if (entered === null) return;
+      if (useViewerStore.getState().boardSha256 !== boardShaAtStart) {
+        toast('Board changed while confirming — bulk transition cancelled.');
+        return;
+      }
       reason = entered.trim();
     }
     let next = session;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { scrubErrorMessage } from './ErrorBoundary';
 import {
   getCurrentDialog,
   registerDialogHost,
@@ -19,6 +20,7 @@ export function ConfirmDialogHost() {
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const unregister = registerDialogHost();
@@ -34,6 +36,10 @@ export function ConfirmDialogHost() {
     if (dialog.kind === 'prompt') {
       setPromptValue(dialog.initialValue);
       window.setTimeout(() => inputRef.current?.focus(), 0);
+    } else if (dialog.tone === 'danger') {
+      // Destructive confirms autofocus Cancel so Enter/Space cannot
+      // accept by reflex (matches the vault-export modal).
+      window.setTimeout(() => cancelBtnRef.current?.focus(), 0);
     } else {
       window.setTimeout(() => confirmBtnRef.current?.focus(), 0);
     }
@@ -41,6 +47,10 @@ export function ConfirmDialogHost() {
 
   useFocusTrap(dialogRef, dialog !== null);
 
+  // True modality: while open, global shortcuts (Ctrl+K, T/B/X/M, 1-6,
+  // Ctrl+Z depop undo) and file drops must not act behind the dialog —
+  // native confirm() blocked all of this. Capture-phase stopPropagation
+  // at window runs before every bubble-phase app listener.
   useEffect(() => {
     if (!dialog) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -48,10 +58,40 @@ export function ConfirmDialogHost() {
         e.preventDefault();
         e.stopPropagation();
         resolveCurrentDialog(dialog.kind === 'confirm' ? false : null);
+        return;
+      }
+      const inside = e.target instanceof Node && (dialogRef.current?.contains(e.target) ?? false);
+      if (!inside) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      // Inside: allow dialog keys (Tab trap, Enter/Space activation,
+      // prompt typing) but swallow modifier shortcuts, except text
+      // editing chords in the prompt input.
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        const editing =
+          dialog.kind === 'prompt' &&
+          (e.target as HTMLElement | null)?.tagName === 'INPUT' &&
+          ['a', 'c', 'v', 'x', 'z', 'y'].includes(e.key.toLowerCase());
+        if (!editing) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
       }
     };
+    const onDrag = (e: DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('dragover', onDrag, true);
+    window.addEventListener('drop', onDrag, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('dragover', onDrag, true);
+      window.removeEventListener('drop', onDrag, true);
+    };
   }, [dialog]);
 
   if (!dialog) return null;
@@ -67,6 +107,7 @@ export function ConfirmDialogHost() {
   return (
     <div
       ref={dialogRef}
+      data-testid="confirm-dialog"
       role={isConfirm ? 'alertdialog' : 'dialog'}
       aria-modal="true"
       aria-labelledby={titleId}
@@ -79,7 +120,7 @@ export function ConfirmDialogHost() {
       <div className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 p-5 text-xs text-slate-200 shadow-2xl">
         <div className="mb-2.5 flex items-start justify-between gap-3">
           <h2 id={titleId} className="text-sm font-semibold text-slate-100">
-            {dialog.title}
+            {scrubErrorMessage(dialog.title)}
           </h2>
           <button
             type="button"
@@ -92,7 +133,7 @@ export function ConfirmDialogHost() {
         </div>
 
         <p id={descId} className="whitespace-pre-line leading-relaxed text-slate-300">
-          {dialog.message}
+          {scrubErrorMessage(dialog.message)}
         </p>
 
         {dialog.kind === 'prompt' ? (
@@ -108,13 +149,15 @@ export function ConfirmDialogHost() {
               type="text"
               value={promptValue}
               onChange={(e) => setPromptValue(e.target.value)}
-              placeholder={dialog.placeholder}
-              aria-label={dialog.title}
+              placeholder={scrubErrorMessage(dialog.placeholder)}
+              aria-label={scrubErrorMessage(dialog.title)}
               className="w-full rounded border border-slate-600 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
             />
             <div className="flex justify-end gap-2">
               <button
+                ref={cancelBtnRef}
                 type="button"
+                data-testid="confirm-dialog-cancel"
                 onClick={handleCancel}
                 className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
               >
@@ -131,7 +174,9 @@ export function ConfirmDialogHost() {
         ) : (
           <div className="mt-4 flex justify-end gap-2">
             <button
+              ref={cancelBtnRef}
               type="button"
+              data-testid="confirm-dialog-cancel"
               onClick={handleCancel}
               className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
             >
@@ -140,6 +185,7 @@ export function ConfirmDialogHost() {
             <button
               ref={confirmBtnRef}
               type="button"
+              data-testid="confirm-dialog-confirm"
               onClick={handleConfirm}
               className={
                 isDanger

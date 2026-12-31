@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   getCurrentDialog,
   hasDialogHost,
+  isDialogOpen,
   registerDialogHost,
   requestConfirm,
   requestPrompt,
@@ -17,10 +18,34 @@ afterEach(() => {
 });
 
 describe('dialogService', () => {
-  it('resolves safely to false/null when no ConfirmDialogHost is mounted', async () => {
+  it('queues requests made before the host mounts and shows them on register', async () => {
     expect(hasDialogHost()).toBe(false);
-    expect(await requestConfirm('Proceed?')).toBe(false);
-    expect(await requestPrompt('Reason?')).toBeNull();
+    const pending = requestConfirm('Proceed?');
+    expect(isDialogOpen()).toBe(true);
+    const unregister = registerDialogHost();
+    try {
+      expect(getCurrentDialog()?.message).toBe('Proceed?');
+      resolveCurrentDialog(true);
+      expect(await pending).toBe(true);
+    } finally {
+      unregister();
+    }
+  });
+
+  it('cancels queued dialogs when the last host unregisters (no hanging promises)', async () => {
+    const unregister = registerDialogHost();
+    const c = requestConfirm({ title: 'Danger', message: 'Delete?', tone: 'danger' });
+    const p = requestPrompt('Reason?');
+    unregister();
+    expect(await c).toBe(false);
+    expect(await p).toBeNull();
+    expect(getCurrentDialog()).toBeNull();
+    expect(isDialogOpen()).toBe(false);
+    // Double-unregister is a no-op and does not eat a later host.
+    const unregister2 = registerDialogHost();
+    unregister();
+    expect(hasDialogHost()).toBe(true);
+    unregister2();
   });
 
   it('queues confirm and prompt dialogs in FIFO order without clobbering', async () => {
@@ -69,7 +94,7 @@ describe('dialogService', () => {
     }
   });
 
-  it('has zero remaining native window.confirm/window.prompt/window.alert calls in source', () => {
+  it('has zero remaining native confirm/prompt/alert calls (window.* or bare) in source', () => {
     const srcRoot = path.resolve(__dirname, '..');
     const hits: string[] = [];
     const walk = (dir: string) => {
@@ -83,7 +108,7 @@ describe('dialogService', () => {
           text.split(/\r?\n/).forEach((line, idx) => {
             const trimmed = line.trim();
             if (trimmed.startsWith('//') || trimmed.startsWith('*')) return;
-            if (/\bwindow\.(confirm|prompt|alert)\s*\(/.test(line)) {
+            if (/\bwindow\.(confirm|prompt|alert)\s*\(/.test(line) || /(?<![\w$.])(confirm|prompt|alert)\s*\(/.test(line)) {
               hits.push(`${path.relative(srcRoot, full).replace(/\\/g, '/')}:${idx + 1}`);
             }
           });
@@ -102,6 +127,51 @@ describe('dialogService', () => {
       .filter((line) => /^\s*import\s+/.test(line) && !/^\s*import\s+type\s+/.test(line));
     for (const line of runtimeImportLines) {
       expect(line).not.toMatch(/connectivity\/connectivity|core\/conformance'|ipcStackupSanitizer'|ipc2581Compatibility'/);
+    }
+  });
+});
+
+describe('ConfirmDialogHost wiring', () => {
+  const host = fs.readFileSync(
+    path.resolve(__dirname, '../components/ConfirmDialogHost.tsx'),
+    'utf8',
+  );
+
+  it('autofocuses Cancel for danger confirms, Confirm otherwise', () => {
+    expect(host).toMatch(/dialog\.tone === 'danger'[\s\S]{0,200}cancelBtnRef\.current\?\.focus/);
+    expect(host).toContain('confirmBtnRef.current?.focus');
+    expect(host).toContain('data-testid="confirm-dialog-cancel"');
+  });
+
+  it('scrubs title/message through the redaction scrubber', () => {
+    expect(host).toContain('scrubErrorMessage(dialog.title)');
+    expect(host).toContain('scrubErrorMessage(dialog.message)');
+  });
+
+  it('capture-stops keydown and drop while open (true modality)', () => {
+    expect(host).toContain("window.addEventListener('keydown', onKeyDown, true)");
+    expect(host).toContain("window.addEventListener('drop', onDrag, true)");
+    expect(host).toContain("window.addEventListener('dragover', onDrag, true)");
+  });
+
+  it('shortcut, undo, and drop handlers also guard on isDialogOpen', () => {
+    const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
+    expect(read('../hooks/useBoardKeyboardShortcuts.ts')).toContain('isDialogOpen()');
+    const app = read('../App.tsx');
+    expect(app.match(/isDialogOpen\(\)/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('async dialog callers recheck board SHA after awaiting', () => {
+    const read = (rel: string) => fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
+    for (const rel of [
+      '../hooks/useUserAccessories.ts',
+      '../plugins/annotations/AnnotationsPanel.tsx',
+      '../plugins/bom/BomCrossProbePanel.tsx',
+      '../plugins/rework/ReworkExportTab.tsx',
+      '../plugins/rework/ReworkPanel.tsx',
+      '../plugins/review/ReviewPanel.tsx',
+    ]) {
+      expect(read(rel), rel).toMatch(/boardChanged\(\)|boardShaAtStart/);
     }
   });
 });

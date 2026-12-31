@@ -250,7 +250,7 @@ import {
   writeAppStorage,
 } from './utils/appStorage';
 import { applyPcbTheme, subscribeToThemeSync, togglePcbTheme, type PcbThemeMode } from './utils/themeSync';
-import { requestConfirm } from './utils/dialogService';
+import { isDialogOpen, requestConfirm } from './utils/dialogService';
 import { decodeViewStateHash, replaceNavHash, type ShareableViewState } from './utils/urlState';
 import { formatSubTabLabel } from './components/ui/navKeys';
 import {
@@ -1659,6 +1659,7 @@ export default function App() {
   );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isDialogOpen()) return;
       if (!shouldHandleVirtualDepopUndo(e, e.target as HTMLElement | null)) return;
       if (!virtualDepop.controls.canUndo) return;
       e.preventDefault();
@@ -2398,7 +2399,7 @@ export default function App() {
       className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100"
       onDragOver={(e) => {
         e.preventDefault();
-        setDragActive(true);
+        if (!isDialogOpen()) setDragActive(true);
       }}
       onDragLeave={(e) => {
         if (e.currentTarget.contains(e.relatedTarget as Node)) return;
@@ -2407,6 +2408,7 @@ export default function App() {
       onDrop={(e) => {
         e.preventDefault();
         setDragActive(false);
+        if (isDialogOpen()) return; // modal dialog: drop must not load a board behind it
         const file = e.dataTransfer?.files?.[0];
         if (file) void handleOpenOrDropFile(file);
       }}

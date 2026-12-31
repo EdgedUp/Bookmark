@@ -3,6 +3,7 @@ import type { BoardViewerElement } from '@boardui/viewer';
 import { useViewerStore } from '../state/viewerStore';
 import { WORKSPACES } from '../config/workspaces';
 import { isEditableTarget } from '../utils/toolNavigation';
+import { isDialogOpen } from '../utils/dialogService';
 
 export interface UseBoardKeyboardShortcutsOptions {
   viewerRef: RefObject<BoardViewerElement | null>;
@@ -34,6 +35,7 @@ export function useBoardKeyboardShortcuts({
 }: UseBoardKeyboardShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isDialogOpen()) return; // modal dialog owns the keyboard
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         if (useViewerStore.getState().boardName) {

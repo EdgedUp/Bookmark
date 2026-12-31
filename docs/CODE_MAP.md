@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5017 lines)
+### pcb-3d-studio/src/App.tsx (5019 lines)
 - L340:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (318 lines)
 - L31:AboutModal
@@ -413,8 +413,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L24:selectTopFootprints, L129:BoardMiniMapHud
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
 - L39:BoardStatsPanel
-### pcb-3d-studio/src/components/ConfirmDialogHost.tsx (158 lines)
-- L16:ConfirmDialogHost
+### pcb-3d-studio/src/components/ConfirmDialogHost.tsx (204 lines)
+- L17:ConfirmDialogHost
 ### pcb-3d-studio/src/components/ConformancePanel.tsx (455 lines)
 - L152:ConformancePanel
 ### pcb-3d-studio/src/components/ElementDetailsCard.tsx (252 lines)
@@ -529,8 +529,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:DRC_WORKER_IDLE_RELEASE_MS, L32:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (87 lines)
 - L8:useBareBoardView
-### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (91 lines)
-- L25:useBoardKeyboardShortcuts
+### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (93 lines)
+- L26:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
 ### pcb-3d-studio/src/hooks/useBoardLoader.ts (1119 lines)
@@ -561,7 +561,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:useShareStateRestore
 ### pcb-3d-studio/src/hooks/useSuperCommandDispatcher.ts (261 lines)
 - L35:useSuperCommandDispatcher
-### pcb-3d-studio/src/hooks/useUserAccessories.ts (747 lines)
+### pcb-3d-studio/src/hooks/useUserAccessories.ts (751 lines)
 - L55:DEFAULT_WORKSPACE_EXPORT_OPTS, L75:useUserAccessories
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
@@ -573,7 +573,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/annotations/annotationSchema.ts (164 lines)
 - L41:annotationStorageKey, L45:loadAnnotationsFromStorage, L55:saveAnnotationsToStorage, L60:validateAnnotationsList, L112:serializeAnnotationBundle, L127:parseAnnotationBundleJson
-### pcb-3d-studio/src/plugins/annotations/AnnotationsPanel.tsx (395 lines)
+### pcb-3d-studio/src/plugins/annotations/AnnotationsPanel.tsx (399 lines)
 - L31:AnnotationsPanel
 ### pcb-3d-studio/src/plugins/annotations/AnnotationWidgets.tsx (105 lines)
 - L20:AnnotationWidgets
@@ -581,7 +581,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:AssemblyGuidePanel
 ### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (136 lines)
 - L30:buildAssemblyGroups, L95:loadAssemblyState, L108:saveAssemblyState, L117:serializeAssemblyChecklistCsv
-### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (715 lines)
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (724 lines)
 - L44:BomCrossProbePanel
 ### pcb-3d-studio/src/plugins/bom/bomExport.ts (171 lines)
 - L29:withAccessoryBomColumns, L38:countBomRowsBreakdown, L50:formatBomExportSummary, L56:serializeBomCsv, L80:exportBomCsv, L87:buildExcelSpreadsheetXml, L131:exportBomExcel
@@ -877,8 +877,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:buildAutoFindings, L144:buildEcoChanges
 ### pcb-3d-studio/src/plugins/review/reviewMergeRedact.ts (240 lines)
 - L70:mergeReviewSessions, L186:redactSession
-### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1480 lines)
-- L124:ReviewPanel
+### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1486 lines)
+- L125:ReviewPanel
 ### pcb-3d-studio/src/plugins/review/ReviewPanelHelpers.tsx (81 lines)
 - L10:severityCls, L19:statusCls, L32:Badge, L40:Bar, L50:downloadText, L54:loadOrCreateReviewSession
 ### pcb-3d-studio/src/plugins/review/reviewReports.ts (385 lines)
@@ -903,8 +903,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/rework/reworkDnpSync.ts (212 lines)
 - L31:isActiveRemoveComponentMod, L36:removeComponentModRefDes, L57:resolveRemoveComponentModId, L75:reworkDnpComponentIds, L87:findActiveRemoveComponentMod, L131:promoteToReworkDnp, L163:effectiveRemovedIds
 - L180:isReworkSyncOnlyRemoved, L194:emptyReworkDnpSync, L199:reworkDnpSyncForBoard, L206:isReworkDnpSyncOn
-### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (428 lines)
-- L41:ReworkExportTab
+### pcb-3d-studio/src/plugins/rework/ReworkExportTab.tsx (433 lines)
+- L42:ReworkExportTab
 ### pcb-3d-studio/src/plugins/rework/reworkHistory.ts (88 lines)
 - L21:REWORK_HISTORY_CAP, L22:REWORK_COALESCE_WINDOW_MS, L24:createReworkHistory, L28:resetReworkHistory, L41:historyCommit, L64:historyUndo, L73:historyRedo
 - L81:historyCanUndo, L85:historyCanRedo
@@ -912,8 +912,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L113:isEligibleJumperMod, L216:resolveVirtualJumpers, L407:emptyReworkJumperSync, L412:reworkJumperSyncForBoard, L419:isReworkJumperSyncOn
 ### pcb-3d-studio/src/plugins/rework/ReworkModList.tsx (141 lines)
 - L29:ReworkModList
-### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1880 lines)
-- L136:ReworkPanel
+### pcb-3d-studio/src/plugins/rework/ReworkPanel.tsx (1886 lines)
+- L137:ReworkPanel
 ### pcb-3d-studio/src/plugins/rework/ReworkPartsCard.tsx (109 lines)
 - L31:ReworkPartsCard
 ### pcb-3d-studio/src/plugins/rework/ReworkReferenceTab.tsx (63 lines)
@@ -1021,9 +1021,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L14:resolveCrossProbeTarget
 ### pcb-3d-studio/src/utils/devicePixelRatio.ts (15 lines)
 - L12:getDevicePixelRatio
-### pcb-3d-studio/src/utils/dialogService.ts (151 lines)
-- L67:registerDialogHost, L74:hasDialogHost, L78:getCurrentDialog, L82:subscribeDialog, L89:requestConfirm, L109:requestPrompt, L130:resolveCurrentDialog
-- L142:resetDialogQueue
+### pcb-3d-studio/src/utils/dialogService.ts (158 lines)
+- L67:registerDialogHost, L83:hasDialogHost, L87:getCurrentDialog, L91:subscribeDialog, L98:requestConfirm, L115:requestPrompt, L133:resolveCurrentDialog
+- L144:isDialogOpen, L149:resetDialogQueue
 ### pcb-3d-studio/src/utils/drawerWidth.ts (69 lines)
 - L13:DRAWER_WIDTH_KEY, L14:DRAWER_COMPACT_WIDTH, L15:DRAWER_EXPANDED_WIDTH, L16:DRAWER_MIN_WIDTH, L17:DRAWER_MAX_WIDTH, L19:clampDrawerWidth, L25:toggledDrawerWidth
 - L30:isDrawerExpanded, L38:effectiveDrawerWidth, L50:loadDrawerWidth, L61:saveDrawerWidth
@@ -1211,9 +1211,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1522: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
 - L1533: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
 - L1568: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
-### tests/pcb-3d-ui-smoke-e2e.test.js (346 lines, 2 cases)
+### tests/pcb-3d-ui-smoke-e2e.test.js (430 lines, 3 cases)
 - L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
 - L280: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
+- L347: Headless Chrome UI Smoke: confirm dialog is modal (danger focus, shortcuts/dr…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
 ### tests/rework-e2e.test.js (282 lines, 1 cases)
@@ -1766,13 +1767,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L4: getDevicePixelRatio
 - L9: reads the live window DPR
 - L17: falls back to 1 for a missing or zero DPR
-### pcb-3d-studio/src/__tests__/dialogService.test.ts (108 lines, 6 cases)
-- L19: dialogService
-- L20: resolves safely to false/null when no ConfirmDialogHost is mounted
-- L26: queues confirm and prompt dialogs in FIFO order without clobbering
-- L58: cancels all queued dialogs on resetDialogQueue
-- L72: has zero remaining native window.confirm/window.prompt/window.alert calls in …
-- L97: keeps analysisCacheStore free of runtime imports from heavy analysis engines
+### pcb-3d-studio/src/__tests__/dialogService.test.ts (178 lines, 13 cases)
+- L20: dialogService
+- L21: queues requests made before the host mounts and shows them on register
+- L35: cancels queued dialogs when the last host unregisters (no hanging promises)
+- L51: queues confirm and prompt dialogs in FIFO order without clobbering
+- L83: cancels all queued dialogs on resetDialogQueue
+- L97: has zero remaining native confirm/prompt/alert calls (window.* or bare) in so…
+- L122: keeps analysisCacheStore free of runtime imports from heavy analysis engines
+- L134: ConfirmDialogHost wiring
+- L140: autofocuses Cancel for danger confirms, Confirm otherwise
+- L146: scrubs title/message through the redaction scrubber
+- L151: capture-stops keydown and drop while open (true modality)
+- L157: shortcut, undo, and drop handlers also guard on isDialogOpen
+- L164: async dialog callers recheck board SHA after awaiting
 ### pcb-3d-studio/src/__tests__/drcAndDiff.test.ts (717 lines, 23 cases)
 - L12: DRC engine & Dual-Board Diff engine
 - L13: flags annular ring, trace clearance, edge clearance, trace width, overlap, fl…

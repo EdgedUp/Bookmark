@@ -158,6 +158,8 @@ export function BomCrossProbePanel({
   };
 
   const handleExternalFile = async (file: File) => {
+    const boardShaAtStart = useViewerStore.getState().boardSha256;
+    const boardChanged = () => useViewerStore.getState().boardSha256 !== boardShaAtStart;
     try {
       const { mergeExternalBomTable, parseExternalBomFile } = await import('./bomExtractor');
       const table = await parseExternalBomFile(file);
@@ -176,6 +178,7 @@ export function BomCrossProbePanel({
         onToast('BOM import cancelled.');
         return;
       }
+      if (boardChanged()) { onToast('Board changed while confirming — BOM import cancelled.'); return; }
       const deepRows = JSON.parse(JSON.stringify(boardOnlyRows)) as BomRow[];
       setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
       onMergeResult(result.rows, result.extraColumns, file.name);
@@ -188,6 +191,8 @@ export function BomCrossProbePanel({
   };
 
   const handleTeamcenterFile = async (file: File) => {
+    const boardShaAtStart = useViewerStore.getState().boardSha256;
+    const boardChanged = () => useViewerStore.getState().boardSha256 !== boardShaAtStart;
     try {
       const { parseExternalBomFile } = await import('./bomExtractor');
       const table = await parseExternalBomFile(file);
@@ -209,6 +214,7 @@ export function BomCrossProbePanel({
         onToast('Teamcenter import cancelled.');
         return;
       }
+      if (boardChanged()) { onToast('Board changed while confirming — Teamcenter import cancelled.'); return; }
       const tcColumns = new Set<string>(['Schematic PN', 'Official PN (Teamcenter)']);
       for (const row of result.rows) {
         for (const key of Object.keys(row.extras)) {
@@ -227,6 +233,8 @@ export function BomCrossProbePanel({
   };
 
   const handlePullActiveBom = async () => {
+    const boardShaAtStart = useViewerStore.getState().boardSha256;
+    const boardChanged = () => useViewerStore.getState().boardSha256 !== boardShaAtStart;
     const active = loadActiveProjectBom();
     if (!active) {
       onToast('No Active Project BOM found in browser storage (send one from DLA Finder or ECAD Studio first).');
@@ -249,6 +257,7 @@ export function BomCrossProbePanel({
       onToast('Active BOM pull cancelled.');
       return;
     }
+    if (boardChanged()) { onToast('Board changed while confirming — Active BOM pull cancelled.'); return; }
     const deepRows = JSON.parse(JSON.stringify(boardOnlyRows)) as BomRow[];
     setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
     onMergeResult(result.rows, result.extraColumns, `${active.fileName} (${active.source})`);

@@ -1,5 +1,6 @@
 import { recordRender } from '../../utils/renderPerf';
 import { requestConfirm } from '../../utils/dialogService';
+import { useViewerStore } from '../../state/viewerStore';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight, BookOpen, Cable, ClipboardCheck,
@@ -1439,6 +1440,7 @@ export function ReworkPanel({
                             .filter((row) => !q || row.text.toLowerCase().includes(q) || `${row.h.x.toFixed(1)},${row.h.y.toFixed(1)}`.includes(q))
                             .sort((a, b) => rankOrder[a.ev.safetyStatus] - rankOrder[b.ev.safetyStatus] || a.ev.distanceMm - b.ev.distanceMm);
                           const applyHoleSafely = async (best: ReturnType<typeof evaluateHole>) => {
+                            const boardShaAtStart = boardSha256 ?? '';
                             const summary = `${best.name} | ${best.net || 'no-net'} | ${best.plating} | ${best.spanLabel} | drill Ø${best.diameterMm.toFixed(2)}mm (${best.distanceMm.toFixed(1)}mm away)`;
                             if (best.safetyStatus === 'unsafe') {
                               onToast?.(`⚠ BLOCKED unsafe hole: ${summary} — ${best.warning ?? 'unsafe'}. Select a verified NPTH/through hole manually.`);
@@ -1453,6 +1455,10 @@ export function ReworkPanel({
                               });
                               if (!ok) {
                                 onToast?.(`Cancelled — did not apply unverified hole ${best.name}.`);
+                                return false;
+                              }
+                              if ((useViewerStore.getState().boardSha256 ?? '') !== boardShaAtStart) {
+                                onToast?.('Board changed while confirming — hole not applied.');
                                 return false;
                               }
                             }

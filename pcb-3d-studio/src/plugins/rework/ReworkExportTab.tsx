@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { requestConfirm } from '../../utils/dialogService';
+import { useViewerStore } from '../../state/viewerStore';
 import {
   ArrowDown, ArrowUp, Camera, Copy, Download, FileCode, RefreshCw,
   Sparkles, Trash2, Upload,
@@ -64,6 +65,8 @@ export function ReworkExportTab({
   );
 
   const importJsonText = async (txt: string) => {
+    const boardShaAtStart = boardSha256 ?? '';
+    const boardChanged = () => (useViewerStore.getState().boardSha256 ?? '') !== boardShaAtStart;
     try {
       const parsed = JSON.parse(txt);
       const payloadBoardSha =
@@ -98,6 +101,7 @@ export function ReworkExportTab({
           onToast?.('Import cancelled (board SHA mismatch).');
           return;
         }
+        if (boardChanged()) { onToast?.('Board changed while confirming — import cancelled.'); return; }
       }
       const msg =
         `Import preview:\n` +
@@ -110,6 +114,7 @@ export function ReworkExportTab({
         onToast?.('Import cancelled.');
         return;
       }
+      if (boardChanged()) { onToast?.('Board changed while confirming — import cancelled.'); return; }
       const next = tx.apply(boardShaMismatch ? { allowMismatch: true } : undefined);
       onChangeMods(next);
       onSelectActiveMod(added[0]?.id ?? updated[0]?.id ?? next[0]?.id ?? null);

@@ -103,6 +103,8 @@ export function AnnotationsPanel({
   };
 
   const handleImportJson = async (file: File) => {
+    const boardShaAtStart = boardSha256;
+    const boardChanged = () => useViewerStore.getState().boardSha256 !== boardShaAtStart;
     let text = '';
     try {
       text = await file.text();
@@ -144,6 +146,7 @@ export function AnnotationsPanel({
         onToast('Annotation import cancelled (board SHA mismatch).');
         return;
       }
+      if (boardChanged()) { onToast('Board changed while confirming — annotation import cancelled.'); return; }
     }
     const previewMsg =
       `Annotation import preview:\n` +
@@ -156,6 +159,7 @@ export function AnnotationsPanel({
       onToast('Annotation import cancelled.');
       return;
     }
+    if (boardChanged()) { onToast('Board changed while confirming — annotation import cancelled.'); return; }
     const next = tx.apply(boardShaMismatch ? { allowMismatch: true } : undefined);
     setLastImportUndo(tx.undoSnapshot);
     onUpdateAnnotations(next);

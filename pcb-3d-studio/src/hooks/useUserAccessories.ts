@@ -441,6 +441,8 @@ export function useUserAccessories({
   }, [accessories, boardName, boardSha256, collectReferencedModels, showToast]);
 
   const handleImportAccessoriesPack = useCallback(async (file: File) => {
+    const boardShaAtStart = boardSha256;
+    const boardChanged = () => useViewerStore.getState().boardSha256 !== boardShaAtStart;
     try {
       const [{ parseAccessoriesPackZipAsync }, rawBuf] = await Promise.all([
         import('../plugins/models/boardSnapshotBundle'),
@@ -456,6 +458,7 @@ export function useUserAccessories({
           tone: 'danger',
         });
         if (!proceed) return;
+        if (boardChanged()) { showToast('Board changed while confirming — accessories import cancelled.'); return; }
       }
       // Restore missing model binaries into local modelVault
       const filesToImport: File[] = [];
@@ -467,6 +470,7 @@ export function useUserAccessories({
         onVaultSnapshotChange(imported.snapshot);
       }
       for (const w of parsed.compatibilityWarnings) showToast(`Accessories pack: ${w}`);
+      if (boardChanged()) { showToast('Board changed during accessories import — cancelled.'); return; }
       const normalized = parsed.accessories.map((a) => ({
         ...a,
         boardSha256: boardSha256 || a.boardSha256,
