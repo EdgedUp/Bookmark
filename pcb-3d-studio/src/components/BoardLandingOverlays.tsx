@@ -104,8 +104,10 @@ const LANDING_FEATURES = [
 
 export function BoardEmptyStateOverlay({
   onLoadSample,
+  onOpenTutorials,
 }: {
   onLoadSample: (sample: BundledSample) => void;
+  onOpenTutorials?: () => void;
 }) {
   return (
     <div
@@ -146,6 +148,20 @@ export function BoardEmptyStateOverlay({
             </button>
           ))}
         </div>
+        {onOpenTutorials && (
+          <div className="mt-3">
+            <button
+              type="button"
+              id="landingTutorialsBtn"
+              data-testid="landing-tutorials-btn"
+              onClick={onOpenTutorials}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:border-cyan-400 hover:bg-cyan-950/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <span>Interactive Tutorials &amp; Real-World Examples</span>
+              <kbd className="rounded border border-cyan-500/40 bg-slate-900/70 px-1 font-mono text-[10px] text-cyan-300">?</kbd>
+            </button>
+          </div>
+        )}
         <div className="mt-5 grid grid-cols-2 gap-2 border-t border-slate-800 pt-4 text-left sm:grid-cols-4">
           {LANDING_FEATURES.map(([title, desc]) => (
             <div key={title} className="rounded-lg bg-slate-950/60 p-2">

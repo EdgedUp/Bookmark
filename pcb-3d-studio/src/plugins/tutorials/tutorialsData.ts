@@ -1,0 +1,847 @@
+import type { PluginTabId } from '../../core/pluginTypes';
+import { BUNDLED_SAMPLES, type BundledSample } from '../../core/samples';
+import { WORKSPACES } from '../../config/workspaces';
+import { SUPER_QUERY_TEMPLATES, type SuperQuerySuggestion } from '../search/commandParser';
+
+export type TutorialAction =
+  | { type: 'load-sample'; sampleId: string; label: string }
+  | { type: 'open-tab'; tab: PluginTabId; label: string }
+  | { type: 'set-view'; preset: 'top' | 'bottom' | 'iso'; label: string }
+  | { type: 'toggle-xray'; on?: boolean; label: string }
+  | { type: 'toggle-bare-board'; label: string }
+  | { type: 'open-appearance'; label: string }
+  | { type: 'open-section'; label: string }
+  | { type: 'open-command-palette'; label: string }
+  | { type: 'open-warnings'; label: string }
+  | { type: 'open-about'; label: string }
+  | { type: 'start-tour'; label: string }
+  | { type: 'run-command'; command: string; label: string };
+
+export interface TutorialStep {
+  id: string;
+  title: string;
+  summary: string;
+  instructions: readonly string[];
+  realWorldTip: string;
+  shortcut?: string;
+  requiresBoard?: boolean;
+  sampleId?: string;
+  actions: readonly TutorialAction[];
+}
+
+export interface TutorialQuizQuestion {
+  id: string;
+  prompt: string;
+  options: readonly string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface TutorialTrack {
+  id: string;
+  badge: string;
+  title: string;
+  level: 'Beginner' | 'Intermediate' | 'Advanced';
+  estimatedMinutes: number;
+  recommendedSampleId: string;
+  description: string;
+  steps: readonly TutorialStep[];
+  quiz: TutorialQuizQuestion;
+}
+
+export interface RealWorldExampleStep {
+  tool: string;
+  actionLabel: string;
+  detail: string;
+  command?: string;
+  action?: TutorialAction;
+}
+
+export interface RealWorldExample {
+  id: string;
+  category: 'Power & SI' | 'Stackup & DFM' | 'Review & ECO' | 'Rework & Lab' | '3D Models' | 'Import Triage';
+  title: string;
+  scenario: string;
+  recommendedSampleId: string;
+  outcome: string;
+  steps: readonly RealWorldExampleStep[];
+  sampleCommands: readonly string[];
+  relatedTrackId: string;
+}
+
+export interface KeyboardShortcutEntry {
+  keys: string;
+  action: string;
+  scope: string;
+}
+
+export const KEYBOARD_SHORTCUTS: readonly KeyboardShortcutEntry[] = [
+  { keys: '?', action: 'Open / close Interactive Tutorials & Field Guide', scope: 'Global' },
+  { keys: 'Ctrl/Cmd + K', action: 'Open unified Search & > super-command palette', scope: 'Board loaded' },
+  { keys: '1 – 6', action: 'Switch workspace rail (Explore, Signals, Verify, Review, Rework, Info)', scope: 'Board loaded' },
+  { keys: 'T / B / I', action: 'Snap camera to Top, Bottom, or Isometric view', scope: 'Board loaded' },
+  { keys: 'F', action: 'Focus & zoom camera onto the currently selected part, pin, or net', scope: 'Selection active' },
+  { keys: 'X', action: 'Toggle X-Ray translucent copper/stackup mode', scope: 'Board loaded' },
+  { keys: 'Shift + B', action: 'Toggle Bare Board mode (hide components to inspect copper & pads)', scope: 'Board loaded' },
+  { keys: 'M', action: 'Toggle Measure mode and open the Verify → Measure tool', scope: 'Board loaded' },
+  { keys: 'Esc', action: 'Dismiss active modal, popover, mode (Measure/Pin), or clear selection', scope: 'Global' },
+  { keys: 'Left Drag / Scroll', action: 'Orbit 3D board and zoom (Right Drag or two-finger drag pans)', scope: '3D Canvas' },
+];
+
+export const TUTORIAL_TRACKS: readonly TutorialTrack[] = [
+  {
+    id: 'getting-started',
+    badge: '01',
+    title: 'Getting Started & 3D Navigation',
+    level: 'Beginner',
+    estimatedMinutes: 5,
+    recommendedSampleId: 'altium-ldo-pcb',
+    description: 'Load your first IPC-2581 board, master camera presets, X-Ray and Bare Board modes, Finish/Section popovers, and Ctrl+K super-commands.',
+    steps: [
+      {
+        id: 'gs-load',
+        title: 'Load a bundled sample or local board',
+        summary: 'Everything parses 100% locally in WebAssembly — your design files never leave your browser.',
+        instructions: [
+          'Click Open Local File (or drag-and-drop an .xml, .cvg, .glb, or reusable snapshot .zip anywhere on the canvas).',
+          'For this walkthrough, launch the real Altium Designer LDO-PCB (.cvg) sample with one click below.',
+          'While 3D component models stream in, the board is already interactive for orbiting and BOM cross-probing.',
+        ],
+        realWorldTip: 'When running from file://, browsers block Web Workers and WASM fetches — serve locally with `npm run serve` for full speed.',
+        sampleId: 'altium-ldo-pcb',
+        actions: [
+          { type: 'load-sample', sampleId: 'altium-ldo-pcb', label: 'Load Altium LDO-PCB' },
+          { type: 'load-sample', sampleId: 'minimal-2layer', label: 'Load minimal-2layer' },
+        ],
+      },
+      {
+        id: 'gs-views',
+        title: 'Snap camera presets & focus selections',
+        summary: 'Use single-key camera presets instead of fighting manual orbiting on tight layouts.',
+        instructions: [
+          'Press T (Top), B (Bottom), or I (Isometric) to snap cleanly to standard inspection angles.',
+          'Click any component, pin, or trace on the 3D canvas (or pick a row in Parts/BOM), then press F to zoom tightly onto it.',
+          'Right-click a component on the canvas to open its Context Menu for quick inspect, focus, isolate, or coordinate copy.',
+        ],
+        realWorldTip: 'Double-checking bottom-side decoupling caps? Hit B, select the IC on the BOM, then press F to line up bypass caps directly underneath.',
+        shortcut: 'T / B / I / F',
+        requiresBoard: true,
+        actions: [
+          { type: 'set-view', preset: 'top', label: 'Top view (T)' },
+          { type: 'set-view', preset: 'bottom', label: 'Bottom view (B)' },
+          { type: 'set-view', preset: 'iso', label: 'Iso view (I)' },
+        ],
+      },
+      {
+        id: 'gs-modes',
+        title: 'Switch X-Ray & Bare Board modes',
+        summary: 'Peel back packages and soldermask to inspect buried routing and inner copper planes.',
+        instructions: [
+          'Toggle X-Ray (X) to make the dielectric translucent so internal traces, planes, and via barrels stand out.',
+          'Toggle Bare Board (Shift+B) to temporarily hide 3D component bodies so every pad, silkscreen mark, and micro-via is unobstructed.',
+          'Try the Cinematic Board Tour from the More menu (⋯) when presenting a board live on a call.',
+        ],
+        realWorldTip: 'Combine Bare Board + Top view to verify fiducials, test points, and silkscreen polarity marks before releasing fab drawings.',
+        shortcut: 'X / Shift+B',
+        requiresBoard: true,
+        actions: [
+          { type: 'toggle-xray', label: 'Toggle X-Ray (X)' },
+          { type: 'toggle-bare-board', label: 'Toggle Bare Board (Shift+B)' },
+          { type: 'start-tour', label: 'Cinematic Board Tour' },
+        ],
+      },
+      {
+        id: 'gs-popovers',
+        title: 'Tune Finish, Realism, Section & Explode',
+        summary: 'Inspect Z-axis layer spacing or cross-section directly through a BGA or connector.',
+        instructions: [
+          'Open Appearance (Finish & Realism) from the bottom dock to test ENIG/HASL/OSP pad finishes, solder mask colors, and silkscreen contrast.',
+          'Open Section & Explode to pull copper layers apart vertically (0–100%) or slide an X/Y/Z clipping plane through the board.',
+          'Use the Share button in the top toolbar to copy a link preserving camera angle, highlighted nets, layers, and finish (never embedding your board file).',
+        ],
+        realWorldTip: 'Slicing at >slice x 50% in X-Ray mode reveals blind/buried via transitions and antipad clearances inside power planes.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-appearance', label: 'Open Appearance' },
+          { type: 'open-section', label: 'Open Section & Explode' },
+          { type: 'run-command', command: '>explode 45%', label: 'Run >explode 45%' },
+        ],
+      },
+      {
+        id: 'gs-palette',
+        title: 'Master the Ctrl+K Search & Super-Command bar',
+        summary: 'Jump to any part, net, pin, layer, tool, or run scripted > commands in two keystrokes.',
+        instructions: [
+          'Press Ctrl+K (or Cmd+K on macOS) and type a RefDes, net name, layer, or tool name to jump directly.',
+          'Prefix with > to execute power commands like >net GND #ffd400, >mask matte-black matte, >isolate TOP, or >export png-transparent.',
+          'Type >clear nets or >layers reset anytime to return to a clean inspection state.',
+        ],
+        realWorldTip: 'The Feature Reference & Commands tab in this guide lists every verified > command with one-click copy and live run buttons.',
+        shortcut: 'Ctrl+K',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-command-palette', label: 'Open Ctrl+K Palette' },
+          { type: 'run-command', command: '>mask matte-black matte', label: 'Try Matte Black Mask' },
+          { type: 'run-command', command: '>layers reset', label: 'Reset Layers' },
+        ],
+      },
+    ],
+    quiz: {
+      id: 'q-gs',
+      prompt: 'Which action copies a shareable view URL (camera, nets, layers) without uploading or embedding your IPC-2581 board file?',
+      options: [
+        'Save Snapshot (.zip)',
+        'Share button / >copy link',
+        'Export GLB',
+      ],
+      correctIndex: 1,
+      explanation: 'Share (>copy link) encodes only camera, highlighted net names, layer IDs, selection, and finish in the URL hash (identifiers are omitted when redaction is active). Your board file never leaves your browser.',
+    },
+  },
+  {
+    id: 'explore-workspace',
+    badge: '02',
+    title: 'Explore Workspace: BOM, Layers, Stackup & 3D Models',
+    level: 'Beginner',
+    estimatedMinutes: 7,
+    recommendedSampleId: 'miao',
+    description: 'Cross-probe BOM tables, merge external CSV/XLSX & Teamcenter BOMs, run Virtual Depop what-if scenarios, inspect the 2D stackup, and manage 3D STEP/glTF models.',
+    steps: [
+      {
+        id: 'ex-bom',
+        title: 'Cross-probe Parts (BOM) & external BOM merges',
+        summary: 'Click any row in the BOM table to immediately highlight and zoom to the part in 3D.',
+        instructions: [
+          'Open Explore → Parts (BOM) (digit 1) and filter by RefDes, MPN, side (TOP/BOTTOM), or search text.',
+          'Use the Import menu to merge external CSV/XLSX BOM columns, compare an official Teamcenter BOM (deltas: PN changed, missing, extra, qty mismatch), or Pull Active BOM shared from DLA Finder / ECAD Studio.',
+          'Use Send BOM to publish this board back to the shared Active Project BOM (dla-milspec-active-bom-v1).',
+        ],
+        realWorldTip: 'Always preview the match count before confirming a Teamcenter merge — the in-app dialog guards against board changes while you review.',
+        shortcut: '1',
+        requiresBoard: true,
+        sampleId: 'miao',
+        actions: [
+          { type: 'load-sample', sampleId: 'miao', label: 'Load KiCad Miao PCB' },
+          { type: 'open-tab', tab: 'bom', label: 'Open Parts (BOM)' },
+        ],
+      },
+      {
+        id: 'ex-depop',
+        title: 'Run Virtual Depop & What-If Scenarios',
+        summary: 'Temporarily remove parts (DNP) or save reproducible scenarios to inspect connectivity and BOM impact.',
+        instructions: [
+          'In Parts (BOM), virtually remove components to see ghost footprints in 3D and track removal badges on the rail.',
+          'Use the More menu (⋯) → Load What-If Scenario… to reload saved JSON scenarios (including zero-removal jumper or itinerary scenarios).',
+          'Rework DNP/Jumper sync integrates directly with Connectivity → Changes so you can verify affected nets before touching hardware.',
+        ],
+        realWorldTip: 'Save named What-If scenarios for lab debug (e.g., "Isolate U2 rail") so coworkers see the exact same DNP parts and verification stops.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'bom', label: 'Open Parts (BOM)' },
+          { type: 'open-tab', tab: 'connectivity', label: 'Check Connectivity' },
+        ],
+      },
+      {
+        id: 'ex-layers-stackup',
+        title: 'Control Layers & click the 2D Stackup cross-section',
+        summary: 'Isolate copper planes, mask, silkscreen, and drill layers — or click directly inside the 2D stackup drawing.',
+        instructions: [
+          'Open Explore → Layers to toggle individual layers, isolate a single layer, or apply quick presets.',
+          'Open Explore → Stackup to inspect dielectric thickness, copper weights, and auto-repair sanitization status.',
+          'Click any layer band directly inside the 2D Stackup SVG to toggle its 3D visibility instantaneously.',
+        ],
+        realWorldTip: 'If a board looks flat or missing internal planes, toggle auto-repair stackup in the Stackup tab to compare raw vs. sanitized layer order.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'layers', label: 'Open Layers' },
+          { type: 'open-tab', tab: 'stackup', label: 'Open Stackup' },
+        ],
+      },
+      {
+        id: 'ex-models',
+        title: 'Manage 3D Models, Package Verifier & Board Snapshots',
+        summary: 'Pair offline STEP/glTF models, inspect procedural packages, place mechanical accessories, and save reusable .zip snapshots.',
+        instructions: [
+          'Open Explore → 3D Models to load local STEP/glTF/GLB assets into the browser model vault and export mapping bundles.',
+          'Use Package Verifier exports (CSV/JSON/Markdown) to audit footprint-to-3D body fit and record waivers.',
+          'Add User Accessories (enclosures, heatsinks, brackets) and save a Reusable Board Snapshot (.zip) — raw source XML stays omitted unless you explicitly check it.',
+        ],
+        realWorldTip: 'The 7.6 MB OpenCascade STEP WASM kernel loads lazily only when you import your first STEP file — keeping initial startup fast.',
+        requiresBoard: true,
+        sampleId: 'user-models',
+        actions: [
+          { type: 'load-sample', sampleId: 'user-models', label: 'Load user-models (glTF)' },
+          { type: 'open-tab', tab: 'models', label: 'Open 3D Models' },
+        ],
+      },
+    ],
+    quiz: {
+      id: 'q-explore',
+      prompt: 'When exporting a Reusable Board Snapshot (.zip) from Explore → 3D Models, what happens to the raw source IPC-2581 XML by default?',
+      options: [
+        'It is always embedded unencrypted',
+        'It is omitted unless you explicitly check "Include raw source IPC-2581 XML"',
+        'It is uploaded to an external server',
+      ],
+      correctIndex: 1,
+      explanation: 'Snapshot bundles keep raw source XML off by default and also block optional workspace state when redaction is enabled, minimizing sensitive IP exposure.',
+    },
+  },
+  {
+    id: 'signals-workspace',
+    badge: '03',
+    title: 'Signals Workspace: Power Trees, Paths & Impedance',
+    level: 'Intermediate',
+    estimatedMinutes: 7,
+    recommendedSampleId: 'altium-ldo-pcb',
+    description: 'Trace power rails, inspect copper islands and plane-split crossings, color-code multiple nets at once, and estimate trace length, delay, and diff-pair skew.',
+    steps: [
+      {
+        id: 'sig-graph',
+        title: 'Explore Power & Graph sub-tabs',
+        summary: 'A dedicated Web Worker builds the full connectivity graph without freezing the 3D view.',
+        instructions: [
+          'Open Signals → Power & Graph (digit 2) and inspect the 8 sub-tabs: Nets, Graph, Path, Changes, Verify, Checks, Saved, and Power.',
+          'Use Power to trace voltage rails through series passives/beads/regulators down to loads.',
+          'Use Checks to catch single-pin nets, floating copper islands, and disconnected pours — then click any finding to zoom to it in 3D.',
+        ],
+        realWorldTip: 'Run Connectivity → Changes right after applying a Rework jumper or DNP removal to prove a net actually opened or bridged as intended.',
+        shortcut: '2',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'connectivity', label: 'Open Power & Graph' },
+        ],
+      },
+      {
+        id: 'sig-multinet',
+        title: 'Color-code multiple nets simultaneously',
+        summary: 'Overlay critical clocks, power rails, and return grounds in distinct colors directly on the 3D board.',
+        instructions: [
+          'Open Signals → Highlight Nets to add multiple nets with custom colors and toggle/remove them independently.',
+          'Or use Ctrl+K → >net GND #ffd400 to pin a net color immediately from the keyboard.',
+          'Click Clear All (or run >clear nets) when switching focus to a new signal group.',
+        ],
+        realWorldTip: 'Highlight a differential pair in cyan/magenta and its reference ground plane in amber to visually verify continuous return paths.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'nets', label: 'Open Highlight Nets' },
+          { type: 'run-command', command: '>xray on', label: 'Enable X-Ray' },
+        ],
+      },
+      {
+        id: 'sig-impedance',
+        title: 'Check Trace Length, Resistance, Delay & Skew',
+        summary: 'Inspect estimated electrical path length, propagation delay, resistance, and plane-split crossings.',
+        instructions: [
+          'Open Signals → Impedance & Length to inspect per-net trace segments and compare paired signals for skew.',
+          'Watch for split-plane crossing pins surfaced in the 3D viewport when signals traverse a gap in their reference plane.',
+          'Use Plane Peek from Connectivity to spotlight the exact reference copper pour underneath a trace.',
+        ],
+        realWorldTip: 'For high-speed signals crossing a ground moat, combine Signals → Impedance with X-Ray mode to capture an instant screenshot for the layout review.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'signals', label: 'Open Impedance & Length' },
+        ],
+      },
+    ],
+    quiz: {
+      id: 'q-signals',
+      prompt: 'Which Connectivity sub-tab lets you compare net-level deltas caused by Virtual Depop removals and Rework jumper mods?',
+      options: [
+        'Saved',
+        'Changes',
+        'Path',
+      ],
+      correctIndex: 1,
+      explanation: 'Connectivity → Changes computes the before/after delta of What-If removals and synced rework jumpers, helping verify electrical intent.',
+    },
+  },
+  {
+    id: 'verify-workspace',
+    badge: '04',
+    title: 'Verify Workspace: Design Checks, Measure, Diff & Repair',
+    level: 'Intermediate',
+    estimatedMinutes: 8,
+    recommendedSampleId: 'blind-buried-vias',
+    description: 'Run modular DRC/ERC checks with per-rule timings, measure 3D distances & Z-heights, compare copper/BOM revisions, and triage IPC-2581 import quality.',
+    steps: [
+      {
+        id: 'ver-drc',
+        title: 'Run Design Checks (DRC) & inspect rule timings',
+        summary: 'The modular DRC worker evaluates clearance, annular ring, trace width, edge clearance, thermal relief, overlap, and unrouted nets.',
+        instructions: [
+          'Open Verify → Design Checks (digit 3) or press Ctrl+K and run >drc.',
+          'Enable/disable individual rule modules, inspect per-rule runtime timings (ruleTimingsMs), and cancel long checks cleanly anytime.',
+          'Click any violation to snap the 3D view directly to it, add waivers where approved, and export CSV or JSON reports.',
+        ],
+        realWorldTip: 'The shared spatial R-tree index lets even 20+ MB boards (38,000+ pads, 27,000+ traces) complete full DRC in ~0.35 seconds.',
+        shortcut: '3',
+        requiresBoard: true,
+        sampleId: 'blind-buried-vias',
+        actions: [
+          { type: 'load-sample', sampleId: 'blind-buried-vias', label: 'Load Blind & Buried Vias' },
+          { type: 'open-tab', tab: 'drc', label: 'Open Design Checks' },
+        ],
+      },
+      {
+        id: 'ver-measure',
+        title: 'Measure distances, Z-heights & clearances',
+        summary: 'Snap accurately to pads, vias, pins, or board edges in mm or mils.',
+        instructions: [
+          'Press M (or open Verify → Measure) to enter Measure mode with a crisp snap filter.',
+          'Click two points on the 3D board to read ΔX, ΔY, ΔZ, and Euclidean distance — save key measurements for snapshot bundles.',
+          'Press Esc to exit Measure mode without losing your saved measurements list.',
+        ],
+        realWorldTip: 'Verify tall electrolytic cap or heatsink clearances against enclosure Max Z using ΔZ measurements right inside Measure mode.',
+        shortcut: 'M',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'measure', label: 'Open Measure' },
+        ],
+      },
+      {
+        id: 'ver-diff',
+        title: 'Compare revisions with Rev Diff',
+        summary: 'Catch every copper pour change, moved trace, and BOM delta before approving an ECO spin.',
+        instructions: [
+          'Open Verify → Rev Diff and supply a baseline/comparison board revision (Rev B vs. Rev A).',
+          'Review both copper raster deltas and component/BOM changes side-by-side.',
+          'Export ECO diff summaries as CSV or JSON for change-control records.',
+        ],
+        realWorldTip: 'Before releasing a fab spin, run Rev Diff even on "documentation-only" changes to confirm zero unintended copper edits slipped in.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'diff', label: 'Open Rev Diff' },
+        ],
+      },
+      {
+        id: 'ver-conformance',
+        title: 'Triage File Repair, Import Quality & Warning Debugger',
+        summary: 'Verify how vendor-specific IPC-2581 dialects were interpreted and safely export redacted diagnostics.',
+        instructions: [
+          'Click the Import Quality chip in the top toolbar (e.g., High / Medium / Low confidence) to open Verify → File Repair with full repair counts.',
+          'Click the Amber Warning counter in the toolbar to open the Warning Debugger with exact XML source lines and line-number snippets.',
+          'Always toggle Redact before exporting a debug bundle (JSON / Markdown / CSV) when sharing vendor issues externally.',
+        ],
+        realWorldTip: 'Failed replacement imports never wipe your currently loaded board — the error banner shows the exact classification (truncated XML, unsupported revision, worker crash, size cap) with a Retry button.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'conformance', label: 'Open File Repair' },
+          { type: 'open-warnings', label: 'Open Warning Debugger' },
+        ],
+      },
+    ],
+    quiz: {
+      id: 'q-verify',
+      prompt: 'What happens if you try to load a corrupted/truncated IPC-2581 file while a valid board is already open?',
+      options: [
+        'The current board is cleared immediately before parsing starts',
+        'Your previous board is preserved and a specific classified error banner appears',
+        'The browser reloads the page automatically',
+      ],
+      correctIndex: 1,
+      explanation: 'Import errors are isolated in an error banner with Retry and Diagnostics options while keeping your previously loaded board intact.',
+    },
+  },
+  {
+    id: 'review-workspace',
+    badge: '05',
+    title: 'Review Workspace: ECO Sign-Off, 3D Pins, Assembly & Decks',
+    level: 'Intermediate',
+    estimatedMinutes: 6,
+    recommendedSampleId: 'miao',
+    description: 'Run structured design reviews with checklists and waivers, drop persistent 3D callout pins, walk through assembly, and generate redacted PPTX/PDF/HTML decks.',
+    steps: [
+      {
+        id: 'rev-eco',
+        title: 'Manage Design Review checklists & findings',
+        summary: 'Track approvals, severity levels, evidence links, and ECO waivers directly tied to the board SHA-256.',
+        instructions: [
+          'Open Review → Design Review (digit 4) to work through checklist items and record findings.',
+          'Use bulk transitions with an in-app waiver-reason prompt when signing off repeated items cleanly.',
+          'Rework mods can be pushed straight into Review with IPC compliance status and pin evidence attached.',
+        ],
+        realWorldTip: 'Because findings key off the board SHA-256, importing JSON annotations onto a different revision safely warns you about the SHA mismatch first.',
+        shortcut: '4',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'review', label: 'Open Design Review' },
+        ],
+      },
+      {
+        id: 'rev-pins',
+        title: 'Drop persistent 3D callout Pins (Annotations)',
+        summary: 'Attach review comments directly to X/Y/Z board coordinates so reviewers see the exact spot.',
+        instructions: [
+          'Open Review → 3D Pins and enable pin placement mode to click directly onto the PCB.',
+          'Filter, focus, or import/export annotation sets as JSON (SHA-checked against the active board).',
+          'Press Esc anytime to leave pin placement mode.',
+        ],
+        realWorldTip: 'Pin placement and Measure mode are mutually exclusive so you never accidentally drop a note while trying to pull a clearance measurement.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'annotations', label: 'Open 3D Pins' },
+        ],
+      },
+      {
+        id: 'rev-assembly-deck',
+        title: 'Walk Assembly steps & export Slide Decks',
+        summary: 'Guide bench soldering with placement progress, then export full executive or customer review packages.',
+        instructions: [
+          'Open Review → Assembly (or run >assembly) for a step-by-step placement & soldering checklist synced to the 3D view.',
+          'Open Review → Slide Deck to generate PPTX, PDF, HTML, or Markdown review decks including board metadata, DRC summary, stackup, and rework travelers.',
+          'Turn on Global Redaction in the top Export menu before generating external decks — the amber marking pill reminds you whenever redaction is active.',
+        ],
+        realWorldTip: 'Exporting with global redaction strips identifiers consistently through the ExportGateway and blocks raw workspace leaks.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'assembly', label: 'Open Assembly' },
+          { type: 'open-tab', tab: 'present', label: 'Open Slide Deck' },
+        ],
+      },
+    ],
+    quiz: {
+      id: 'q-review',
+      prompt: 'How does the viewer prevent accidental leaks when preparing an external Slide Deck or diagnostic export?',
+      options: [
+        'It only exports black-and-white images',
+        'Global Redaction shows a top-bar pill and routes serialized exports through ExportGateway',
+        'It disables all exports offline',
+      ],
+      correctIndex: 1,
+      explanation: 'Enabling redaction displays the amber pill in the top bar and scrubs identifiers consistently via ExportGateway across decks, reports, and snapshots.',
+    },
+  },
+  {
+    id: 'rework-info-privacy',
+    badge: '06',
+    title: 'Rework (IPC-7711/7721), Info, Performance & Privacy',
+    level: 'Advanced',
+    estimatedMinutes: 7,
+    recommendedSampleId: 'miao',
+    description: 'Plan white-wire and deadbug mods with A* routing, inspect GPU/FPS telemetry, understand browser storage caps, and clear app-owned data safely.',
+    steps: [
+      {
+        id: 'rw-editor',
+        title: 'Route White Wires, Jumpers & Deadbug Mods',
+        summary: 'Design bench rework visually in 3D with IPC-7711/7721 compliance checks before picking up a soldering iron.',
+        instructions: [
+          'Open Rework → Board Mod / Rework (digit 5) with 3 sub-tabs: Editor, Reference, and Export.',
+          'Create a wire/jumper/component-removal mod, pick exact start/end pads in 3D, add staking/tie-down bond points, and inspect A* obstacle-avoidance routing, cut length with slack, and min bend radius.',
+          'Enable DNP Sync or Jumper Sync so Connectivity → Changes immediately reflects your rework plan.',
+        ],
+        realWorldTip: 'TOP↔BOT flywires automatically plan both side views when generating traveler snapshots so technicians never miss a feedthrough.',
+        shortcut: '5',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'rework', label: 'Open Board Mods' },
+        ],
+      },
+      {
+        id: 'rw-traveler',
+        title: 'Auto-capture Traveler PNGs & push to ECO Review',
+        summary: 'Generate bench-ready documentation directly from the 3D viewport.',
+        instructions: [
+          'In Rework → Export, use Auto-Capture to frame every visible placed mod from its optimal camera angle with the rework overlay composited cleanly.',
+          'Click Push to Review on any mod to create a pre-filled Design Review / ECO finding with wire spec, cut length, bend radius, and pin evidence.',
+          'Export/import rework JSON with SHA-256 verification and safe preview dialogs.',
+        ],
+        realWorldTip: 'Use the Rework Reference sub-tab right next to the editor to double-check AWG wire ratings and staking rules offline.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'rework', label: 'Open Rework' },
+          { type: 'open-tab', tab: 'stats', label: 'Open Summary' },
+        ],
+      },
+      {
+        id: 'info-perf',
+        title: 'Audit Board Summary & Performance Telemetry',
+        summary: 'Inspect exact element counts, drill rewrites, FPS, GPU memory, and quality presets.',
+        instructions: [
+          'Open Info → Summary (digit 6) to inspect board dimensions, layer/trace/pad/hole/arc counts, exported-by metadata, and board SHA-256.',
+          'Open Info → Performance to monitor live FPS, GPU memory, and tune LOD quality presets on huge (20+ MB) boards.',
+          'Tip: append ?backend=webgl to the URL if you ever want to compare WebGL2 against WebGPU on a specific driver.',
+        ],
+        realWorldTip: 'If a GPU driver ever resets the context, the built-in recovery manager rebuilds GPU resources and restores camera, layers, selection, and section state automatically.',
+        shortcut: '6',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'stats', label: 'Open Summary' },
+          { type: 'open-tab', tab: 'performance', label: 'Open Performance' },
+        ],
+      },
+      {
+        id: 'info-privacy',
+        title: 'Review Data & Privacy controls',
+        summary: 'Inspect exactly what stays in your browser (local storage, IndexedDB analysis cache, model vault) and clear it selectively.',
+        instructions: [
+          'Open About & Open-Source Licenses from the More menu (⋯) or click below.',
+          'Review the Data & Privacy section showing exact byte counts for local storage and the LRU-capped IndexedDB analysis cache (32 MiB cap).',
+          'Use Clear all saved data to wipe only this viewer’s owned keys/databases while keeping shared cross-app keys (Theme, Active BOM, Cross-Probe) untouched unless you opt in.',
+        ],
+        realWorldTip: 'All versioned viewer preferences live under dla-pcb3d-* keys validated through appStorage.ts, including your progress in this tutorial module.',
+        actions: [
+          { type: 'open-about', label: 'Open About & Privacy' },
+        ],
+      },
+    ],
+    quiz: {
+      id: 'q-rework',
+      prompt: 'Which keys are preserved by default when you click "Clear all saved data" in About → Data & Privacy?',
+      options: [
+        'Every key in the entire browser origin',
+        'Shared cross-app keys (Theme, Active BOM, Cross-Probe) unless you explicitly opt in',
+        'Only IndexedDB caches are preserved',
+      ],
+      correctIndex: 1,
+      explanation: 'Scoped clearing removes only keys/databases/caches owned exclusively by the 3D PCB Viewer, preserving shared suite keys unless you check the opt-in box.',
+    },
+  },
+];
+
+export const REAL_WORLD_EXAMPLES: readonly RealWorldExample[] = [
+  {
+    id: 'ex-power-rail',
+    category: 'Power & SI',
+    title: 'Debug a Noisy 3.3 V Power Rail & Return Path',
+    scenario: 'A lab prototype shows excess ripple on the regulated output rail under load. You need to verify regulator-to-load copper routing, decoupling placement, and reference-plane continuity.',
+    recommendedSampleId: 'altium-ldo-pcb',
+    outcome: 'Confirmed continuous return ground beneath the LDO output, pinpointed decoupling loop distance, and copied a share link for the layout engineer.',
+    relatedTrackId: 'signals-workspace',
+    sampleCommands: ['>xray on', '>net GND #ffd400', '>view bottom'],
+    steps: [
+      {
+        tool: 'Sample Board',
+        actionLabel: 'Load LDO-PCB',
+        detail: 'Open the real Altium Designer LDO regulator board (.cvg).',
+        action: { type: 'load-sample', sampleId: 'altium-ldo-pcb', label: 'Load Altium LDO-PCB' },
+      },
+      {
+        tool: 'Power & Graph',
+        actionLabel: 'Open Power & Graph',
+        detail: 'Switch to Power sub-tab to map the regulator output tree down to every load pin.',
+        action: { type: 'open-tab', tab: 'connectivity', label: 'Open Power & Graph' },
+      },
+      {
+        tool: 'Highlight Nets',
+        actionLabel: 'Highlight GND',
+        detail: 'Color-code GND in amber and enable X-Ray to inspect the return plane through inner layers.',
+        command: '>net GND #ffd400',
+        action: { type: 'run-command', command: '>net GND #ffd400', label: 'Highlight GND' },
+      },
+      {
+        tool: 'Impedance & Length',
+        actionLabel: 'Open Impedance',
+        detail: 'Inspect trace lengths, resistance drop, and any split-plane crossing pins.',
+        action: { type: 'open-tab', tab: 'signals', label: 'Open Impedance' },
+      },
+      {
+        tool: 'Measure',
+        actionLabel: 'Measure Decoupling Loop',
+        detail: 'Press M and measure distance from regulator output pin to the nearest bypass capacitor.',
+        action: { type: 'open-tab', tab: 'measure', label: 'Open Measure' },
+      },
+    ],
+  },
+  {
+    id: 'ex-blind-vias',
+    category: 'Stackup & DFM',
+    title: 'Inspect Blind & Buried Via Transitions Before Fab',
+    scenario: 'A high-density multi-layer design uses staggered blind and buried vias. You want to confirm layer-to-layer connectivity, dielectric build-up, and drill clearances before releasing Gerbers/IPC-2581.',
+    recommendedSampleId: 'blind-buried-vias',
+    outcome: 'Visually verified via span alignment in 3D exploded + X-Ray view and exported a clean DRC clearance report.',
+    relatedTrackId: 'verify-workspace',
+    sampleCommands: ['>explode 60%', '>xray on', '>drc'],
+    steps: [
+      {
+        tool: 'Sample Board',
+        actionLabel: 'Load Blind & Buried Vias',
+        detail: 'Load the multi-layer KiCad blind/buried via sample.',
+        action: { type: 'load-sample', sampleId: 'blind-buried-vias', label: 'Load Blind & Buried Vias' },
+      },
+      {
+        tool: 'Stackup',
+        actionLabel: 'Inspect 2D Stackup',
+        detail: 'Verify dielectric thickness, copper weights, and click inner layers in the SVG to toggle visibility.',
+        action: { type: 'open-tab', tab: 'stackup', label: 'Open Stackup' },
+      },
+      {
+        tool: 'Section & Explode',
+        actionLabel: 'Explode 60%',
+        detail: 'Separate copper planes vertically so every blind, buried, and through-via barrel is unmistakable.',
+        command: '>explode 60%',
+        action: { type: 'run-command', command: '>explode 60%', label: 'Explode 60%' },
+      },
+      {
+        tool: 'Design Checks',
+        actionLabel: 'Run DRC',
+        detail: 'Run annular-ring, drill-clearance, and hole-clearance rules and export CSV/JSON.',
+        command: '>drc',
+        action: { type: 'open-tab', tab: 'drc', label: 'Open Design Checks' },
+      },
+    ],
+  },
+  {
+    id: 'ex-eco-review',
+    category: 'Review & ECO',
+    title: 'Run a Customer-Safe Redacted ECO Review & Deck',
+    scenario: 'An external CM needs a pre-spin design review package showing open findings, pin locations, and assembly notes — without leaking proprietary part numbers or internal filenames.',
+    recommendedSampleId: 'miao',
+    outcome: 'Completed checklist sign-off, dropped 3D review pins on critical parts, turned on Global Redaction, and exported a redacted HTML/PPTX/PDF deck.',
+    relatedTrackId: 'review-workspace',
+    sampleCommands: ['>labels on', '>view iso', '>export png-transparent'],
+    steps: [
+      {
+        tool: 'Sample Board',
+        actionLabel: 'Load KiCad Miao PCB',
+        detail: 'Load the multi-component assembly sample.',
+        action: { type: 'load-sample', sampleId: 'miao', label: 'Load KiCad Miao PCB' },
+      },
+      {
+        tool: 'Parts (BOM)',
+        actionLabel: 'Cross-Probe BOM',
+        detail: 'Merge your external/Teamcenter BOM to surface PN changes and qty mismatches.',
+        action: { type: 'open-tab', tab: 'bom', label: 'Open Parts (BOM)' },
+      },
+      {
+        tool: '3D Pins',
+        actionLabel: 'Place Review Pins',
+        detail: 'Drop persistent callouts directly onto flagged components and nets.',
+        action: { type: 'open-tab', tab: 'annotations', label: 'Open 3D Pins' },
+      },
+      {
+        tool: 'Design Review',
+        actionLabel: 'Log Findings',
+        detail: 'Record severity, waivers, and approvals in the ECO checklist.',
+        action: { type: 'open-tab', tab: 'review', label: 'Open Design Review' },
+      },
+      {
+        tool: 'Slide Deck',
+        actionLabel: 'Export Redacted Deck',
+        detail: 'Enable Global Redaction in the Export menu, confirm the amber pill appears, then export PPTX/PDF/HTML/Markdown.',
+        action: { type: 'open-tab', tab: 'present', label: 'Open Slide Deck' },
+      },
+    ],
+  },
+  {
+    id: 'ex-blue-wire',
+    category: 'Rework & Lab',
+    title: 'Plan an IPC-7711/7721 Blue-Wire Mod & Bench Traveler',
+    scenario: 'Bring-up found two swapped signals on a populated rev-A board. You need an approved jumper route, cut length with slack, bend-radius compliance, connectivity verification, and printable bench photos.',
+    recommendedSampleId: 'miao',
+    outcome: 'Planned collision-free A* wire routing with bond points, verified net delta in Connectivity → Changes, and auto-captured labeled traveler PNGs.',
+    relatedTrackId: 'rework-info-privacy',
+    sampleCommands: ['>view top', '>xray off', '>layers reset'],
+    steps: [
+      {
+        tool: 'Board Mods',
+        actionLabel: 'Open Rework Editor',
+        detail: 'Create a white-wire mod, pick exact start/end pads in 3D, and add staking/tie-down bond points.',
+        action: { type: 'open-tab', tab: 'rework', label: 'Open Board Mods' },
+      },
+      {
+        tool: 'Connectivity',
+        actionLabel: 'Verify Changes',
+        detail: 'Enable DNP/Jumper Sync and inspect Connectivity → Changes to confirm the intended net connectivity.',
+        action: { type: 'open-tab', tab: 'connectivity', label: 'Open Power & Graph' },
+      },
+      {
+        tool: 'Rework Export',
+        actionLabel: 'Auto-Capture Traveler',
+        detail: 'Generate labeled top/bottom PNGs with the rework overlay composited cleanly, and push compliance notes to Review.',
+        action: { type: 'open-tab', tab: 'rework', label: 'Open Rework' },
+      },
+    ],
+  },
+  {
+    id: 'ex-gltf-vault',
+    category: '3D Models',
+    title: 'Pair Offline 3D Models & Save a Portable Snapshot (.zip)',
+    scenario: 'You need accurate mechanical clearance checks using custom glTF/STEP bodies and want to hand a single fast-loading file to a teammate who should not receive the raw IPC-2581 XML.',
+    recommendedSampleId: 'user-models',
+    outcome: 'Verified custom 3D body placement, exported Package Verifier CSV, and saved a reusable Snapshot (.zip) without raw source XML.',
+    relatedTrackId: 'explore-workspace',
+    sampleCommands: ['>procedural on', '>labels on', '>finish enig'],
+    steps: [
+      {
+        tool: 'Sample Board',
+        actionLabel: 'Load user-models (glTF)',
+        detail: 'Load the sample paired with an offline glTF R0603 component body.',
+        action: { type: 'load-sample', sampleId: 'user-models', label: 'Load user-models (glTF)' },
+      },
+      {
+        tool: '3D Models',
+        actionLabel: 'Open 3D Models Vault',
+        detail: 'Inspect model provenance, attach local STEP/glTF files, add User Accessories, and run Package Verifier exports.',
+        action: { type: 'open-tab', tab: 'models', label: 'Open 3D Models' },
+      },
+      {
+        tool: 'Appearance',
+        actionLabel: 'Check ENIG Finish',
+        detail: 'Set pad finish to ENIG for clean mechanical/review renders.',
+        command: '>finish enig',
+        action: { type: 'run-command', command: '>finish enig', label: 'Set ENIG Finish' },
+      },
+      {
+        tool: 'Snapshot (.zip)',
+        actionLabel: 'Save Snapshot Bundle',
+        detail: 'Use Reusable Board Snapshot (.zip) inside 3D Models with "Include raw source XML" left unchecked.',
+        action: { type: 'open-tab', tab: 'models', label: 'Go to Snapshot Section' },
+      },
+    ],
+  },
+  {
+    id: 'ex-import-triage',
+    category: 'Import Triage',
+    title: 'Triage Vendor IPC-2581 Warnings & Share a Safe Report',
+    scenario: 'A vendor CAD export loads with stackup sanitization notices or amber warning counts. You need to confirm whether geometry was repaired cleanly and send a redacted diagnostic bundle back to CAD support.',
+    recommendedSampleId: 'minimal-2layer',
+    outcome: 'Verified repair confidence in File Repair, located exact XML warning line snippets, and exported a redacted JSON/Markdown diagnostic report.',
+    relatedTrackId: 'verify-workspace',
+    sampleCommands: ['>layers reset', '>view top'],
+    steps: [
+      {
+        tool: 'Sample Board',
+        actionLabel: 'Load minimal-2layer',
+        detail: 'Start from a clean baseline board (or drop your vendor IPC-2581 .xml/.cvg).',
+        action: { type: 'load-sample', sampleId: 'minimal-2layer', label: 'Load minimal-2layer' },
+      },
+      {
+        tool: 'File Repair',
+        actionLabel: 'Open Import Report',
+        detail: 'Review repair counts by category, stackup sanitization actions, tolerance tier, and confidence rating.',
+        action: { type: 'open-tab', tab: 'conformance', label: 'Open File Repair' },
+      },
+      {
+        tool: 'Warning Debugger',
+        actionLabel: 'Open Warnings',
+        detail: 'Inspect deduplicated warnings with exact XML source lines, toggle Redact, and export JSON / Markdown / CSV.',
+        action: { type: 'open-warnings', label: 'Open Warning Debugger' },
+      },
+      {
+        tool: 'Summary',
+        actionLabel: 'Verify Counts',
+        detail: 'Confirm layer, pad, trace, hole, arc, and step counts match the CAD tool report.',
+        action: { type: 'open-tab', tab: 'stats', label: 'Open Summary' },
+      },
+    ],
+  },
+];
+
+export interface FeatureReferenceCatalog {
+  workspaces: typeof WORKSPACES;
+  samples: readonly BundledSample[];
+  superCommands: readonly SuperQuerySuggestion[];
+  shortcuts: readonly KeyboardShortcutEntry[];
+}
+
+export const FEATURE_REFERENCE: FeatureReferenceCatalog = {
+  workspaces: WORKSPACES,
+  samples: BUNDLED_SAMPLES,
+  superCommands: SUPER_QUERY_TEMPLATES,
+  shortcuts: KEYBOARD_SHORTCUTS,
+};
+
+export function findSampleById(id: string): BundledSample | undefined {
+  return BUNDLED_SAMPLES.find((s) => s.id === id);
+}

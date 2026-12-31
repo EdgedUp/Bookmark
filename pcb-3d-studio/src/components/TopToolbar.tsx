@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  BookOpen,
   Box,
   Copy,
   ChevronDown,
@@ -22,6 +23,7 @@ import { formatCompactCount } from '../core/conversionDiagnostics';
 import type { PcbThemeMode } from '../utils/themeSync';
 import { redactionPillLabel } from '../utils/toolNavigation';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useViewerStore } from '../state/viewerStore';
 import {
   filterToastHistory,
   unreadToastHistoryCount,
@@ -629,6 +631,18 @@ export function TopToolbar({
         </div>
 
         <button
+          id="pcbTutorialsBtn"
+          data-testid="toolbar-tutorials-btn"
+          type="button"
+          onClick={() => useViewerStore.getState().setTutorialsOpen(true)}
+          className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-md border border-slate-700 bg-slate-800 p-1.5 hover:border-cyan-500/60 hover:bg-slate-700 hover:text-cyan-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          title="Interactive Tutorials, Real-World Examples & Command Cookbook (?)"
+          aria-label="Open Interactive Tutorials and Field Guide"
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+        </button>
+
+        <button
           id="pcbThemeToggleBtn"
           type="button"
           onClick={onToggleTheme}
@@ -734,6 +748,18 @@ export function TopToolbar({
                 </button>
               )}
               <div className="my-1 border-t border-slate-800" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOverflowOpen(false);
+                  useViewerStore.getState().setTutorialsOpen(true);
+                }}
+                className="flex min-h-[28px] w-full items-center gap-2 px-3 py-1.5 text-left text-cyan-200 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-cyan-400" />
+                <span>Interactive Tutorials (?)</span>
+              </button>
               <button
                 id="pcbAboutBtn"
                 type="button"

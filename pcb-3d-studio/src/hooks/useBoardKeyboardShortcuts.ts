@@ -55,6 +55,7 @@ export function useBoardKeyboardShortcuts({
         else if (s.commandPaletteOpen) s.setCommandPaletteOpen(false);
         else if (s.sectionOpen) s.setSectionOpen(false);
         else if (s.appearanceOpen) s.setAppearanceOpen(false);
+        else if (s.tutorialsOpen) s.setTutorialsOpen(false);
         else if (s.aboutOpen) s.setAboutOpen(false);
         else if (s.measureMode) s.setMeasureMode(false);
         else if (s.pinMode) s.setPinMode(false);
@@ -62,6 +63,11 @@ export function useBoardKeyboardShortcuts({
         return;
       }
       if (inField) return;
+      if (e.key === '?') {
+        e.preventDefault();
+        s.setTutorialsOpen(!s.tutorialsOpen);
+        return;
+      }
       if (!viewerRef.current?.loaded) return;
       const k = e.key.toLowerCase();
       if (k === 't') viewerRef.current.setView('top');

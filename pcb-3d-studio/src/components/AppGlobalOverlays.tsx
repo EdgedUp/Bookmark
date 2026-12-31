@@ -6,6 +6,8 @@ import { exportVaultBundle, type VaultSnapshot } from '../plugins/models/modelVa
 import { downloadTextFile } from '../utils/exportPipeline';
 import type { CommandPaletteProps } from '../plugins/search/CommandPalette';
 import { resolveToastDisplay, type ToastItem } from '../utils/toastQueue';
+import { useViewerStore } from '../state/viewerStore';
+import type { TutorialActionHandlers } from '../plugins/tutorials/TutorialsModal';
 
 const WarningsDebugPanel = lazy(() =>
   import('./WarningsDebugPanel').then((m) => ({ default: m.WarningsDebugPanel })),
@@ -15,6 +17,9 @@ const CommandPalette = lazy(() =>
 );
 const AboutModal = lazy(() =>
   import('./AboutModal').then((m) => ({ default: m.AboutModal })),
+);
+const TutorialsModal = lazy(() =>
+  import('../plugins/tutorials/TutorialsModal').then((m) => ({ default: m.TutorialsModal })),
 );
 
 function OverlayFallback({ label }: { label: string }) {
@@ -41,6 +46,7 @@ export interface AppGlobalOverlaysProps {
   onCloseCommandPalette: () => void;
   aboutOpen: boolean;
   onCloseAbout: () => void;
+  tutorialActions?: TutorialActionHandlers;
   vaultExportConfirm: VaultExportConfirmState | null;
   onClearVaultExportConfirm: () => void;
   toastMessage: string | null;
@@ -61,6 +67,7 @@ export function AppGlobalOverlays({
   onCloseCommandPalette,
   aboutOpen,
   onCloseAbout,
+  tutorialActions,
   vaultExportConfirm,
   onClearVaultExportConfirm,
   toastMessage,
@@ -68,6 +75,7 @@ export function AppGlobalOverlays({
   onDismissToast,
   onToast,
 }: AppGlobalOverlaysProps) {
+  const tutorialsOpen = useViewerStore((s) => s.tutorialsOpen);
   return (
     <>
       {warningsPanelOpen && (
@@ -126,6 +134,23 @@ export function AppGlobalOverlays({
         >
           <Suspense fallback={null}>
             <AboutModal open={aboutOpen} onClose={onCloseAbout} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
+      {tutorialsOpen && tutorialActions && (
+        <ErrorBoundary
+          label="Tutorials & Field Guide"
+          variant="silent"
+          resetKey={String(tutorialsOpen)}
+          onError={(err) => onToast(`Tutorials failed: ${scrubErrorMessage(err.message)}`)}
+        >
+          <Suspense fallback={null}>
+            <TutorialsModal
+              open={tutorialsOpen}
+              onClose={() => useViewerStore.getState().setTutorialsOpen(false)}
+              actions={tutorialActions}
+            />
           </Suspense>
         </ErrorBoundary>
       )}

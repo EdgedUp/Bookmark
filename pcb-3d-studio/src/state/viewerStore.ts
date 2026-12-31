@@ -135,6 +135,7 @@ export interface PcbViewerState {
   selectedComponentId: string | null;
   commandPaletteOpen: boolean;
   aboutOpen: boolean;
+  tutorialsOpen: boolean;
   toastMessage: string | null;
 
   // Multi-net highlighting
@@ -282,6 +283,7 @@ export interface PcbViewerState {
   setHovered: (info: ElementInfo | null) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setAboutOpen: (open: boolean) => void;
+  setTutorialsOpen: (open: boolean) => void;
   setToast: (msg: string | null) => void;
   setBomMergeResult: (rows: BomRow[], extraColumns: string[], fileName: string | null) => void;
   setHighlightedNets: (items: ActiveNetHighlight[]) => void;
@@ -454,6 +456,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   selectedComponentId: null,
   commandPaletteOpen: false,
   aboutOpen: false,
+  tutorialsOpen: false,
   toastMessage: null,
 
   highlightedNets: [],
@@ -762,6 +765,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   },
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
   setAboutOpen: (aboutOpen) => set({ aboutOpen }),
+  setTutorialsOpen: (tutorialsOpen) => set({ tutorialsOpen }),
   setToast: (toastMessage) => set({ toastMessage }),
   setBomMergeResult: (bomRows, externalBomColumns, externalBomFileName) =>
     set({ bomRows, externalBomColumns, externalBomFileName }),

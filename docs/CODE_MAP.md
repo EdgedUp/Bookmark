@@ -399,17 +399,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4709 lines)
-- L340:App
+### pcb-3d-studio/src/App.tsx (4761 lines)
+- L342:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (318 lines)
 - L31:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
 - L62:AppearancePanel
-### pcb-3d-studio/src/components/AppGlobalOverlays.tsx (255 lines)
-- L53:AppGlobalOverlays
+### pcb-3d-studio/src/components/AppGlobalOverlays.tsx (280 lines)
+- L59:AppGlobalOverlays
 ### pcb-3d-studio/src/components/AppStoreSlices.tsx (184 lines)
 - L24:StoreSlice, L35:StoreShallowSlice, L50:LoadingProgressOverlay, L77:ModelProgressOverlay, L126:ConnectedTopToolbar, L163:ConnectedGlobalOverlays
-### pcb-3d-studio/src/components/BoardLandingOverlays.tsx (161 lines)
+### pcb-3d-studio/src/components/BoardLandingOverlays.tsx (177 lines)
 - L18:ImportErrorBanner, L105:BoardEmptyStateOverlay
 ### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (432 lines)
 - L24:selectTopFootprints, L129:BoardMiniMapHud
@@ -440,8 +440,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L146:SharedOverlayHost
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
-### pcb-3d-studio/src/components/TopToolbar.tsx (757 lines)
-- L89:TopToolbar
+### pcb-3d-studio/src/components/TopToolbar.tsx (783 lines)
+- L91:TopToolbar
 ### pcb-3d-studio/src/components/ui/Menu.tsx (111 lines)
 - L25:Menu
 ### pcb-3d-studio/src/components/ui/navKeys.ts (184 lines)
@@ -533,7 +533,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:DRC_WORKER_IDLE_RELEASE_MS, L32:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (87 lines)
 - L8:useBareBoardView
-### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (93 lines)
+### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (99 lines)
 - L26:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
@@ -997,20 +997,27 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (176 lines)
 - L58:buildStackupModel
+### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (848 lines)
+- L78:KEYBOARD_SHORTCUTS, L91:TUTORIAL_TRACKS, L602:REAL_WORLD_EXAMPLES, L838:FEATURE_REFERENCE, L845:findSampleById
+### pcb-3d-studio/src/plugins/tutorials/tutorialsEngine.ts (167 lines)
+- L20:EMPTY_TUTORIAL_PROGRESS, L30:TUTORIAL_PROGRESS_SPEC, L44:loadTutorialProgress, L53:saveTutorialProgress, L57:toggleStepComplete, L69:markQuizPassed, L87:computeTrackProgress
+- L103:computeOverallStats, L130:filterTracks, L147:filterExamples
+### pcb-3d-studio/src/plugins/tutorials/TutorialsModal.tsx (928 lines)
+- L83:TutorialsModal
 ### pcb-3d-studio/src/state/hoverCoalesce.ts (142 lines)
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
 ### pcb-3d-studio/src/state/storeSlices.ts (132 lines)
 - L14:useAppStoreSelector, L18:useAppStoreShallow, L23:useSelectionState, L37:useLayerState, L42:useLoadProgressState, L58:pickAppRootState
-### pcb-3d-studio/src/state/viewerStore.ts (845 lines)
-- L39:asBoardKey, L46:computeSha256Hex, L325:DEFAULT_APPEARANCE, L336:drawerOpenOnLoad, L403:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (849 lines)
+- L39:asBoardKey, L46:computeSha256Hex, L327:DEFAULT_APPEARANCE, L338:drawerOpenOnLoad, L405:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (107 lines)
 - L4:ACTIVE_BOM_STORAGE_KEY, L33:escapeCsvCell, L51:serializePcbBomToCsv, L70:saveActiveProjectBom, L89:loadActiveProjectBom
-### pcb-3d-studio/src/utils/appStorage.ts (508 lines)
-- L18:THEME_SHARED_KEY, L19:ACTIVE_BOM_SHARED_KEY, L20:CROSS_PROBE_SHARED_KEY, L22:APP_STORAGE_KEYS, L29:SHARED_CROSS_APP_STORAGE_KEYS, L36:APP_STORAGE_PREFIXES, L46:APP_STORAGE_LEGACY_KEYS
-- L55:APP_IDB_DATABASES, L63:APP_CACHE_STORAGE_PREFIXES, L70:APP_CACHE_STORAGE_NAMES, L94:isSharedCrossAppKey, L98:isAppOwnedStorageKey, L104:isAppOwnedCacheName, L121:readRawAppStorage
-- L134:readAppStorage, L168:writeAppStorage, L189:writeRawAppStorage, L197:removeAppStorage, L210:isStringRecord, L230:loadModelSourcePrefs, L252:saveModelSourcePref
-- L264:removeModelSourcePref, L292:getLocalStorageUsageSummary, L327:clearAppLocalStorage, L366:clearAppCacheStorageDetailed, L393:clearAppCacheStorage, L414:deleteAppIndexedDbDetailed, L449:deleteAppIndexedDb
-- L471:clearAllAppSavedData
+### pcb-3d-studio/src/utils/appStorage.ts (509 lines)
+- L18:THEME_SHARED_KEY, L19:ACTIVE_BOM_SHARED_KEY, L20:CROSS_PROBE_SHARED_KEY, L22:APP_STORAGE_KEYS, L30:SHARED_CROSS_APP_STORAGE_KEYS, L37:APP_STORAGE_PREFIXES, L47:APP_STORAGE_LEGACY_KEYS
+- L56:APP_IDB_DATABASES, L64:APP_CACHE_STORAGE_PREFIXES, L71:APP_CACHE_STORAGE_NAMES, L95:isSharedCrossAppKey, L99:isAppOwnedStorageKey, L105:isAppOwnedCacheName, L122:readRawAppStorage
+- L135:readAppStorage, L169:writeAppStorage, L190:writeRawAppStorage, L198:removeAppStorage, L211:isStringRecord, L231:loadModelSourcePrefs, L253:saveModelSourcePref
+- L265:removeModelSourcePref, L293:getLocalStorageUsageSummary, L328:clearAppLocalStorage, L367:clearAppCacheStorageDetailed, L394:clearAppCacheStorage, L415:deleteAppIndexedDbDetailed, L450:deleteAppIndexedDb
+- L472:clearAllAppSavedData
 ### pcb-3d-studio/src/utils/asyncTask.ts (103 lines)
 - L22:isAbortError, L33:createAsyncTaskRunner, L91:yieldToMain
 ### pcb-3d-studio/src/utils/boardStorage.ts (125 lines)
@@ -2854,6 +2861,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L29: column precedence (P1-16)
 - L30: Part Number beats Item No; Find No is not RefDes
 - L38: description/manufacturer headers do not hijack official PN or RefDes
+### pcb-3d-studio/src/__tests__/tutorialsModule.test.ts (155 lines, 8 cases)
+- L38: PCB viewer interactive tutorials module
+- L39: covers every workspace tool across the 6 workspaces
+- L54: references only real bundled sample IDs
+- L76: uses only valid parseable Ctrl+K super-commands
+- L94: tracks step completion, quiz mastery, and overall stats accurately
+- L118: persists progress via versioned appStorage and falls back safely on corrupt d…
+- L138: filters tracks and real-world examples cleanly
+- L145: enforces offline and DOM-safety guardrails in tutorials source
 ### pcb-3d-studio/src/__tests__/uiBatch1.test.ts (371 lines, 25 cases)
 - L29: shortcut guards
 - L30: flags form fields and contenteditable, incl. nested

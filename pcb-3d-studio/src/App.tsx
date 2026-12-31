@@ -63,6 +63,8 @@ import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { BoardMiniMapHud } from './components/BoardMiniMapHud';
 import { BoardEmptyStateOverlay, ImportErrorBanner } from './components/BoardLandingOverlays';
 import { BoardSnapshotSection } from './components/BoardSnapshotSection';
+import { BUNDLED_SAMPLES } from './core/samples';
+import type { TutorialActionHandlers } from './plugins/tutorials/TutorialsModal';
 import {
   SharedOverlayHost,
   type SharedOverlayHostApi,
@@ -2394,6 +2396,52 @@ export default function App() {
     return pickTracePowerTarget(row.refDes, pins);
   }, [state.bomRows, state.pins]);
 
+  const tutorialActions = useMemo<TutorialActionHandlers>(() => ({
+    hasBoard,
+    onLoadSample: (sampleId) => {
+      const sample = BUNDLED_SAMPLES.find((s) => s.id === sampleId);
+      if (sample) void loadSampleBoard(sample);
+    },
+    onOpenTab: (tab) => {
+      const store = useViewerStore.getState();
+      store.setActiveTab(tab);
+      store.setSidebarOpen(true);
+    },
+    onSetView: (preset) => {
+      if (viewerRef.current?.loaded) viewerRef.current.setView(preset);
+    },
+    onToggleXray: (on) => {
+      const store = useViewerStore.getState();
+      store.setXray(on ?? !store.xray);
+    },
+    onToggleBareBoard: handleToggleBareBoard,
+    onOpenAppearance: () => {
+      const store = useViewerStore.getState();
+      store.setSectionOpen(false);
+      store.setAppearanceOpen(true);
+    },
+    onOpenSection: () => {
+      const store = useViewerStore.getState();
+      store.setAppearanceOpen(false);
+      store.setSectionOpen(true);
+    },
+    onOpenCommandPalette: () => useViewerStore.getState().setCommandPaletteOpen(true),
+    onOpenWarnings: () => useViewerStore.getState().setWarningsPanelOpen(true),
+    onOpenAbout: () => useViewerStore.getState().setAboutOpen(true),
+    onStartTour: handleStartCinematicTour,
+    onRunCommand: (command) => {
+      void import('./plugins/search/commandParser').then(({ parseSuperCommand }) => {
+        const parsed = parseSuperCommand(command);
+        if (!parsed) {
+          showToast(`Command not recognized: ${command}`);
+          return;
+        }
+        dispatchSuperCommand(parsed);
+      });
+    },
+    onToast: showToast,
+  }), [dispatchSuperCommand, handleStartCinematicTour, handleToggleBareBoard, hasBoard, loadSampleBoard, showToast]);
+
   return (
     <div
       className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100"
@@ -3006,7 +3054,10 @@ export default function App() {
 
           {/* Landing overlay before a board is loaded */}
           {!isFileProtocol && !hasBoard && !state.loading && (
-            <BoardEmptyStateOverlay onLoadSample={(sample) => void loadSampleBoard(sample)} />
+            <BoardEmptyStateOverlay
+              onLoadSample={(sample) => void loadSampleBoard(sample)}
+              onOpenTutorials={() => useViewerStore.getState().setTutorialsOpen(true)}
+            />
           )}
 
           {/* Progress overlays isolated so ticks never re-render App */}
@@ -4697,6 +4748,7 @@ export default function App() {
         onCloseCommandPalette={() => state.setCommandPaletteOpen(false)}
         aboutOpen={state.aboutOpen}
         onCloseAbout={() => state.setAboutOpen(false)}
+        tutorialActions={tutorialActions}
         vaultExportConfirm={vaultExportConfirm}
         onClearVaultExportConfirm={() => setVaultExportConfirm(null)}
         toasts={toasts}
