@@ -44,6 +44,14 @@ export interface EmcPanelProps {
 }
 
 const CATEGORIES: Array<EmcCategory | 'all'> = ['all', ...EMC_CATEGORIES];
+let geoSeq = 0;
+const geoIds = new WeakMap<object, number>();
+function stableGeoId(obj: object | null): number {
+  if (!obj) return 0;
+  let id = geoIds.get(obj);
+  if (!id) { geoSeq += 1; id = geoSeq; geoIds.set(obj, id); }
+  return id;
+}
 const SEV_CLS: Record<EmcSeverity, string> = {
   severe: 'border-rose-400/80 bg-rose-950/60 text-rose-100',
   warning: 'border-amber-400/80 bg-amber-950/60 text-amber-100',
@@ -110,7 +118,10 @@ export function drawEmcHeatmap(
     cut.forEach((p, i) => (i ? ctx.lineTo(px(p.x), py(p.y)) : ctx.moveTo(px(p.x), py(p.y))));
     ctx.closePath(); ctx.stroke();
   }
-  for (const f of result?.findings ?? []) {
+  const drawOrder = [...(result?.findings ?? [])].sort((a, b) =>
+    ({ info: 0, warning: 1, severe: 2 }[a.severity])
+    - ({ info: 0, warning: 1, severe: 2 }[b.severity]));
+  for (const f of drawOrder) {
     const color = f.severity === 'severe' ? '#f43f5e'
       : f.severity === 'warning' ? '#f59e0b' : '#38bdf8';
     const r = 8 + f.risk / 6;
@@ -128,10 +139,14 @@ export function drawEmcHeatmap(
       ctx.moveTo(sxp + 7, syp - 7); ctx.lineTo(sxp - 7, syp + 7);
       ctx.stroke();
     }
-    if (f.id === opts.activeFindingId) {
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(px(f.xMm), py(f.yMm), 16, 0, Math.PI * 2); ctx.stroke();
-    }
+  }
+  const activeFinding = (result?.findings ?? [])
+    .find((f) => f.id === opts.activeFindingId);
+  if (activeFinding) {
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(px(activeFinding.xMm), py(activeFinding.yMm), 16, 0, Math.PI * 2);
+    ctx.stroke();
   }
   // Legend
   ctx.font = '20px sans-serif';
@@ -162,6 +177,29 @@ export function drawEmcHeatmap(
   };
 }
 
+/** Local string state so clearing / typing 0.5 does not snap back
+ *  to the default on every keystroke; commits on blur/Enter. */
+function ThresholdInput({ label, value, onCommit }: {
+  label: string; value: number; onCommit: (v: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const commit = () => {
+    const v = Number(text);
+    if (Number.isFinite(v) && v > 0) onCommit(v);
+    else setText(String(value));
+  };
+  return (
+    <input
+      type="number" step="0.01" min="0" value={text}
+      aria-label={label}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+      className="w-20 rounded border border-slate-600 bg-slate-900 px-1.5 py-0.5 text-right font-mono text-[11px] text-slate-100"
+    />
+  );
+}
+
 export function EmcPanel(props: EmcPanelProps) {
   const settings = normalizeEmcSettings(props.settings);
   const { thresholds, highSpeedTags: hsTags, groundTags, powerTags, signalTags } = settings;
@@ -176,16 +214,24 @@ export function EmcPanel(props: EmcPanelProps) {
   const workerRef = useRef<EmcWorkerClient | null>(null);
   const runSeqRef = useRef(0);
   const sigRef = useRef('');
+  const geoRef = useRef(props.geometry);
+  geoRef.current = props.geometry;
+  const exportingRef = useRef(false);
+  // Geometry-object identity: boardSha256 can be null or a weak
+  // fallback hash, so signature must distinguish board loads.
+  const geoId = stableGeoId(props.geometry);
+  const stackupId = stableGeoId(props.stackup);
   const runSignature = props.runSignature;
 
   const signature = useMemo(
     () => JSON.stringify({
-      board: props.boardSha256, thresholds, hsTags, groundTags, powerTags, signalTags,
+      board: props.boardSha256, geoId, stackupId,
+      thresholds, hsTags, groundTags, powerTags, signalTags,
       removed: [...props.removedRefDes].sort(),
       jumpers: (props.jumpers ?? []).map((j) => `${j.netName}@${j.xMm},${j.yMm}`).sort(),
     }),
-    [props.boardSha256, thresholds, hsTags, groundTags, powerTags, signalTags,
-      props.removedRefDes, props.jumpers],
+    [props.boardSha256, geoId, stackupId, thresholds, hsTags, groundTags,
+      powerTags, signalTags, props.removedRefDes, props.jumpers],
   );
   const stale = Boolean(result) && runSignature !== signature;
   sigRef.current = signature;
@@ -207,6 +253,7 @@ export function EmcPanel(props: EmcPanelProps) {
   const splitTags = (v: string) => v.split(/[,\s]+/).filter(Boolean);
   const run = async () => {
     const seq = ++runSeqRef.current;
+    const runGeometry = props.geometry;
     if (!workerRef.current) workerRef.current = createEmcWorkerClient();
     setRunning('running');
     try {
@@ -220,6 +267,10 @@ export function EmcPanel(props: EmcPanelProps) {
         jumpers: props.jumpers,
       }, (stage) => { if (runSeqRef.current === seq) setRunning(stage); });
       if (runSeqRef.current !== seq) return; // superseded/canceled
+      if (geoRef.current !== runGeometry) {
+        props.onToast('EMC audit discarded — board changed during run.');
+        return;
+      }
       props.onSelectFinding(null);
       props.onResultChange(r, signature);
       props.onToast(
@@ -245,7 +296,7 @@ export function EmcPanel(props: EmcPanelProps) {
   // Group per-via duplicates by category+net with counts.
   const groups = useMemo(() => {
     const map = new Map<string, EmcFinding[]>();
-    for (const f of shown.slice(0, 300)) {
+    for (const f of shown) {
       const key = `${f.category}|${props.redactionEnabled ? 'NET' : f.netName}`;
       const arr = map.get(key) ?? [];
       arr.push(f);
@@ -269,17 +320,32 @@ export function EmcPanel(props: EmcPanelProps) {
       const d = Math.hypot(f.xMm - pt.x, f.yMm - pt.y);
       if (d < bestD) { bestD = d; best = f; }
     }
-    if (best) { props.onSelectFinding(best); props.onFocusFinding(best); }
+    const b = props.geometry?.boardBoundsMm;
+    const maxDist = b
+      ? Math.max(2, Math.hypot(b.maxX - b.minX, b.maxY - b.minY) * 0.03) : 2;
+    if (best && bestD <= maxDist) {
+      props.onSelectFinding(best);
+      if (!stale) props.onFocusFinding(best);
+    }
   };
 
   const doExport = async () => {
+    if (exportingRef.current) return;
     if (!result || !canvasRef.current) { props.onToast('Run the EMC audit first.'); return; }
+    exportingRef.current = true;
+    try {
     const canvas = canvasRef.current;
+    // Export capture without the active-selection ring.
+    drawEmcHeatmap(canvas, props.geometry, result,
+      { redacted: props.redactionEnabled, activeFindingId: null });
+    const jpeg = canvas.toDataURL('image/jpeg', 0.9);
     const pngBytes = await new Promise<Uint8Array>((resolve) => {
       canvas.toBlob(async (blob) => {
         resolve(blob ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array(0));
       }, 'image/png');
     });
+    transformRef.current = drawEmcHeatmap(canvas, props.geometry, result,
+      { redacted: props.redactionEnabled, activeFindingId: props.activeFindingId });
     await exportEmcAudit({
       model: {
         boardName: props.boardName || 'board',
@@ -290,23 +356,25 @@ export function EmcPanel(props: EmcPanelProps) {
       boardName: props.boardName || 'board',
       sourceSha256: props.boardSha256,
       heatmapPngBytes: pngBytes,
-      heatmapJpegDataUrl: canvas.toDataURL('image/jpeg', 0.9),
+      heatmapJpegDataUrl: jpeg,
       downloadText: (content, filename, opts) =>
         downloadTextFile(content, filename, 'text/markdown;charset=utf-8', opts),
       downloadBundle: (bytes, filename, opts) =>
         downloadBlobFile(new Blob([bytes as BlobPart], { type: 'application/zip' }), filename, opts),
       toast: props.onToast,
     });
+    } finally {
+      exportingRef.current = false;
+    }
   };
 
   const num = (label: string, key: keyof EmcThresholds) => (
     <label className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
       {label}
-      <input
-        type="number" step="0.01" min="0" value={thresholds[key]}
-        aria-label={label}
-        onChange={(e) => setThresholds((t) => ({ ...t, [key]: Number(e.target.value) || 0 }))}
-        className="w-20 rounded border border-slate-600 bg-slate-900 px-1.5 py-0.5 text-right font-mono text-[11px] text-slate-100"
+      <ThresholdInput
+        key={`${key}:${thresholds[key]}`}
+        label={label} value={thresholds[key]}
+        onCommit={(v) => setThresholds((t) => ({ ...t, [key]: v }))}
       />
     </label>
   );
@@ -315,14 +383,20 @@ export function EmcPanel(props: EmcPanelProps) {
   ) => (
     <label className="block text-[11px] text-slate-300">
       {label}
-      <input value={value} aria-label={label} placeholder={placeholder}
+      <input value={props.redactionEnabled ? '' : value} aria-label={label}
+        type={props.redactionEnabled ? 'password' : 'text'}
+        readOnly={props.redactionEnabled}
+        placeholder={props.redactionEnabled ? 'withheld (redaction on)' : placeholder}
         onChange={(e) => props.onSettingsChange({ ...settings, [key]: e.target.value })}
         className="mt-0.5 w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-100" />
     </label>
   );
   const findingButton = (f: EmcFinding) => (
     <button type="button" data-emc-finding={f.id}
-      onClick={() => { props.onSelectFinding(f); props.onFocusFinding(f); }}
+      onClick={() => {
+        props.onSelectFinding(f);
+        if (!stale) props.onFocusFinding(f);
+      }}
       className={`w-full rounded-lg border px-2 py-1.5 text-left text-[11px] ${SEV_CLS[f.severity]} ${f.id === props.activeFindingId ? 'ring-2 ring-cyan-400' : ''}`}>
       <span className="font-semibold">{f.severity.toUpperCase()} {f.category}</span>
       {' '}{props.redactionEnabled ? 'NET' : f.netName}
@@ -369,7 +443,7 @@ export function EmcPanel(props: EmcPanelProps) {
         {props.removedRefDes.size > 0 && ' WHAT-IF removals applied.'}
         {stale && ' Inputs changed since run — re-run before exporting.'}
       </p>
-      <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
+      <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
         {num('Stitch warn mm', 'stitchWarnMm')}
         {num('Stitch severe mm', 'stitchSevereMm')}
         {num('High-speed warn mm', 'highSpeedWarnMm')}
@@ -379,13 +453,14 @@ export function EmcPanel(props: EmcPanelProps) {
         {num('Connector warn mm', 'connectorWarnMm')}
         {num('Connector severe mm', 'connectorSevereMm')}
       </div>
-      <div className="mt-2 grid grid-cols-2 gap-2">
+      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {tagInput('High-speed net tags', hsTags, 'highSpeedTags', 'e.g. CLK_100M, USB_*')}
         {tagInput('Ground net overrides', groundTags, 'groundTags', 'e.g. MYREF, SHIELD_*')}
         {tagInput('Power net overrides', powerTags, 'powerTags', 'e.g. VSYS, CORE_RAIL')}
         {tagInput('Force-signal overrides', signalTags, 'signalTags', 'e.g. GND_SENSE')}
       </div>
       <canvas ref={canvasRef} width={1280} height={840} data-testid="emc-heatmap"
+        role="img" aria-label="EMC finding heatmap (use findings list for keyboard access)"
         onClick={onHeatmapClick}
         title={props.redactionEnabled ? undefined : 'Click a hotspot to focus the nearest finding'}
         className="mt-2 w-full cursor-pointer rounded-lg border border-slate-700" />
@@ -443,19 +518,19 @@ export function EmcPanel(props: EmcPanelProps) {
                 </>
               )}
               <div className="mt-1.5 flex flex-wrap gap-1.5">
-                <button type="button" onClick={() => props.onFocusFinding(active)}
+                <button type="button" disabled={stale} onClick={() => props.onFocusFinding(active)}
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <MapPin className="h-3 w-3" /> Focus
                 </button>
-                <button type="button" onClick={() => props.onPeekFinding(active)}
+                <button type="button" disabled={stale} onClick={() => props.onPeekFinding(active)}
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <Eye className="h-3 w-3" /> Peek plane
                 </button>
-                <button type="button" onClick={() => props.onCreateFinding(active)}
+                <button type="button" disabled={stale} onClick={() => props.onCreateFinding(active)}
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <ClipboardPlus className="h-3 w-3" /> Review finding
                 </button>
-                <button type="button" onClick={() => props.onAddItinerary(active)}
+                <button type="button" disabled={stale} onClick={() => props.onAddItinerary(active)}
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <ListPlus className="h-3 w-3" /> Itinerary stop
                 </button>

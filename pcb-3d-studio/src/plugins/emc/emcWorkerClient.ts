@@ -41,15 +41,16 @@ export function createEmcWorkerClient(
 ): EmcWorkerClient {
   const createWorker = workerFactory
     ?? (() => new Worker(new URL('./emc.worker.ts', import.meta.url), { type: 'module' }));
-  let workerFailed = workerFactory === undefined && isFileProtocol();
+  const fileProtocol = workerFactory === undefined && isFileProtocol();
   let disposed = false;
+  let cancelRequested = false;
   const client: ManagedWorkerClient<EmcWorkerRequest, EmcWorkerResponse> =
     createManagedWorker<EmcWorkerRequest, EmcWorkerResponse>({
       createWorker,
       idleTimeoutMs: 60_000,
       isProgress: (msg) => msg.stage === 'running',
       isError: (msg) => (msg.stage === 'error' ? msg.message : null),
-      onCrash: () => { workerFailed = true; },
+      onCrash: () => { /* next run retries a fresh worker */ },
     });
   const runLocal = (
     geometry: IpcBoardGeometry | null,
@@ -59,31 +60,41 @@ export function createEmcWorkerClient(
   return {
     async run(geometry, stackup, options, onStage) {
       if (disposed) throw new Error('EMC worker disposed');
-      if (workerFailed) {
-        onStage?.('running (main thread)');
+      cancelRequested = false;
+      const runLocalCancellable = async (stage: string) => {
+        onStage?.(stage);
         // Yield so the running state paints before the synchronous run.
         await new Promise((r) => setTimeout(r, 0));
+        if (cancelRequested || disposed) throw new Error('EMC audit canceled');
         return runLocal(geometry, stackup, options);
-      }
+      };
+      if (fileProtocol) return runLocalCancellable('running (main thread)');
       onStage?.('running');
+      let workerStarted = false;
       try {
         const { removedRefDes, ...rest } = options;
         const response = await client.send({
           id: 0, geometry, stackup,
           options: { ...rest, removedRefDes: removedRefDes ? [...removedRefDes] : undefined },
-        } as EmcWorkerRequest);
+        } as EmcWorkerRequest, [], (msg) => {
+          if (msg.stage === 'running') workerStarted = true;
+          onStage?.(msg.stage);
+        });
         if (response.stage !== 'done') throw new Error('EMC worker protocol error');
         return response.result;
       } catch (err) {
-        if (disposed || (err instanceof Error && /cancel/i.test(err.message))) throw err;
-        // Worker unavailable/crashed: honest main-thread fallback.
-        workerFailed = true;
-        onStage?.('running (main thread fallback)');
-        await new Promise((r) => setTimeout(r, 0));
-        return runLocal(geometry, stackup, options);
+        if (disposed || cancelRequested
+          || (err instanceof Error && /cancel/i.test(err.message))) throw err;
+        // Only construction/clone failure (before the worker's
+        // 'running' stage) falls back to the main thread. An engine
+        // error or crash mid-run is surfaced — re-running the same
+        // audit synchronously would freeze the UI and likely throw
+        // again. The next run retries a fresh worker.
+        if (workerStarted) throw err;
+        return runLocalCancellable('running (main thread fallback)');
       }
     },
-    cancel() { client.cancelAll('EMC audit canceled'); },
+    cancel() { cancelRequested = true; client.cancelAll('EMC audit canceled'); },
     dispose() { disposed = true; client.dispose(); },
   };
 }

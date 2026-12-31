@@ -29,8 +29,8 @@ function fakeWorkerFactory() {
       for (const fn of listeners) fn({ data: { id: msg.id, stage: 'done', result } });
     },
     terminate() { /* noop */ },
-    addEventListener(_type: string, fn: (ev: { data: unknown }) => void) {
-      listeners.push(fn);
+    addEventListener(type: string, fn: (ev: { data: unknown }) => void) {
+      if (type === 'message') listeners.push(fn);
     },
   }) as unknown as Worker;
 }
@@ -62,6 +62,34 @@ describe('EMC worker client', () => {
     const pending = client.run(geometry, null, {});
     client.cancel();
     await expect(pending).rejects.toThrow(/cancel/i);
+    client.dispose();
+  });
+});
+
+describe('EMC worker failure policy', () => {
+  it('engine error after running stage surfaces, no main-thread rerun', async () => {
+    let runs = 0;
+    const factory = () => {
+      const listeners: Array<(ev: { data: unknown }) => void> = [];
+      return {
+        postMessage(msg: { id: number }) {
+          runs++;
+          for (const fn of listeners) fn({ data: { id: msg.id, stage: 'running' } });
+          for (const fn of listeners) {
+            fn({ data: { id: msg.id, stage: 'error', message: 'engine boom' } });
+          }
+        },
+        terminate() { /* noop */ },
+        addEventListener(type: string, fn: (ev: { data: unknown }) => void) {
+          if (type === 'message') listeners.push(fn);
+        },
+      } as unknown as Worker;
+    };
+    const client = createEmcWorkerClient(factory);
+    await expect(client.run(geometry, null, {})).rejects.toThrow('engine boom');
+    // Retry uses a fresh worker (not sticky main-thread fallback).
+    await expect(client.run(geometry, null, {})).rejects.toThrow('engine boom');
+    expect(runs).toBe(2);
     client.dispose();
   });
 });

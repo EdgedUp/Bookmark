@@ -329,11 +329,24 @@ export function detectPlaneSplitCrossings(
   geometry: IpcBoardGeometry | null,
   stackup: IpcStackupData | null,
   diffPairNetIds: ReadonlySet<string>,
+  classifyNet?: (net: string) => 'ground' | 'power' | null,
 ): PlaneSplitCrossing[] {
-  if (!geometry?.polygons?.length || !geometry.traces.length) return [];
+  return detectPlaneSplitCrossingsDetailed(
+    geometry, stackup, diffPairNetIds, classifyNet).crossings;
+}
 
-  const index = buildReferencePourIndex(geometry, stackup);
-  if (index.orderedCopperLayers.length < 2) return [];
+export function detectPlaneSplitCrossingsDetailed(
+  geometry: IpcBoardGeometry | null,
+  stackup: IpcStackupData | null,
+  diffPairNetIds: ReadonlySet<string>,
+  classifyNet?: (net: string) => 'ground' | 'power' | null,
+): { crossings: PlaneSplitCrossing[]; truncated: boolean } {
+  if (!geometry?.polygons?.length || !geometry.traces.length) {
+    return { crossings: [], truncated: false };
+  }
+
+  const index = buildReferencePourIndex(geometry, stackup, classifyNet);
+  if (index.orderedCopperLayers.length < 2) return { crossings: [], truncated: false };
 
   const tracesByLayer = new Map<string, typeof geometry.traces>();
   for (const t of geometry.traces) {
@@ -347,6 +360,7 @@ export function detectPlaneSplitCrossings(
   const seenBuckets = new Map<string, Array<[number, number]>>();
   const MAX_CROSSINGS = 80;
 
+  let truncated = false;
   for (const [sigLayer, rawTraces] of tracesByLayer.entries()) {
     // Prioritize diff-pair nets before general traces
     const traces = [...rawTraces].sort((a, b) => {
@@ -356,7 +370,7 @@ export function detectPlaneSplitCrossings(
     });
 
     for (const seg of traces) {
-      if (crossings.length >= MAX_CROSSINGS * 2) break;
+      if (crossings.length >= MAX_CROSSINGS * 2) { truncated = true; break; }
       const netId = `net/${seg.net}`;
       const isDiffPair = diffPairNetIds.has(netId);
       const resolution = resolveReferenceOptions(index, sigLayer, seg.net);
@@ -408,7 +422,8 @@ export function detectPlaneSplitCrossings(
   }
 
   crossings.sort((a, b) => Number(b.isDiffPair) - Number(a.isDiffPair));
-  return crossings.slice(0, MAX_CROSSINGS);
+  if (crossings.length > MAX_CROSSINGS) truncated = true;
+  return { crossings: crossings.slice(0, MAX_CROSSINGS), truncated };
 }
 
 export function analyzeSignals(

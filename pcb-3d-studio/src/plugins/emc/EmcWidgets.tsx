@@ -54,6 +54,7 @@ export function EmcWidgets({
           <Widget key={f.id} target={`net/${f.netName}`} anchor="top"
             offset={offset} occlusion="fade" className="pcb-widget-pin">
             <button type="button" data-emc-widget={f.id}
+              aria-label={`EMC ${f.severity} ${f.category} on ${f.netName}`}
               onClick={(e) => { e.stopPropagation(); onSelectFinding(f); }}
               className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold shadow-lg backdrop-blur ${cls} ${isActive ? 'ring-2 ring-cyan-400 scale-110' : 'hover:scale-105'}`}
               title={`${f.category}: ${f.evidence}`}>

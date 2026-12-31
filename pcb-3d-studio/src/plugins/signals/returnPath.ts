@@ -386,6 +386,7 @@ function boardAreaMm2(geometry: IpcBoardGeometry): number {
 export function buildReferencePourIndex(
   geometry: IpcBoardGeometry | null,
   stackup: IpcStackupData | null,
+  classifyNet: (net: string) => ReferenceClass | null = classifyReferenceNet,
 ): ReferencePourIndex {
   const diagnostics: string[] = [];
   if (!geometry) {
@@ -429,11 +430,11 @@ export function buildReferencePourIndex(
     }
     const netsByArea = [...areaByNet.values()].sort((a, b) => b.area - a.area);
     const dominant = netsByArea[0] ?? null;
-    const dominantClass = dominant ? classifyReferenceNet(dominant.net) : null;
+    const dominantClass = dominant ? classifyNet(dominant.net) : null;
     const dominantShare = dominant && totalPourArea > 0
       ? dominant.area / totalPourArea : 0;
     const hasLargeClassifiedPour = netsByArea.some(
-      (n) => classifyReferenceNet(n.net) !== null && n.area >= boardArea * 0.15,
+      (n) => classifyNet(n.net) !== null && n.area >= boardArea * 0.15,
     );
 
     let planeFunction: ReferenceLayerInfo['planeFunction'];
@@ -467,7 +468,7 @@ export function buildReferencePourIndex(
           && (hasLargeClassifiedPour
             || (dominantShare >= 0.5 && totalPourArea >= boardArea * 0.15)))
         || (nameSuggestsPlane && netsByArea.some(
-          (n) => classifyReferenceNet(n.net) !== null,
+          (n) => classifyNet(n.net) !== null,
         ));
       if (inferred) {
         planeFunction = 'plane';
@@ -494,7 +495,7 @@ export function buildReferencePourIndex(
         (c) => normalizeReturnPathNet(c.net) === '',
       );
       for (const group of netsByArea) {
-        const cls = classifyReferenceNet(group.net) ?? declaredClass;
+        const cls = classifyNet(group.net) ?? declaredClass;
         const isDominant = dominant !== null
           && normalizeReturnPathNet(group.net) === normalizeReturnPathNet(dominant.net);
         // Unclassifiable nets only serve when they dominate a plane layer

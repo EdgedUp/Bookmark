@@ -29,7 +29,7 @@ import { useOverlaySlot } from './hooks/useOverlaySlot';
 import { usePlanePeek } from './hooks/usePlanePeek';
 import type { EmcAuditResult, EmcFinding } from './plugins/emc/emcStitching';
 import {
-  EMC_DEFAULT_SETTINGS, normalizeEmcSettingsRecord,
+  classifyEmcNet, EMC_DEFAULT_SETTINGS, normalizeEmcSettingsRecord,
   type EmcPanelSettings,
 } from './plugins/emc/emcSettings';
 import { useVirtualDepop } from './hooks/useVirtualDepop';
@@ -1371,15 +1371,46 @@ export default function App() {
   const emcRemovedRefDes = useMemo(
     () => new Set(depopRemovedRefDes), [depopRemovedRefDes],
   );
-  const emcBoardSettingsKey = state.boardSha256 || state.boardName || 'unsaved';
-  const emcSettings = emcSettingsByBoard[emcBoardSettingsKey] ?? emcDefaultSettings;
+  // Prefixed key: integer-like board names would reorder in JS
+  // objects and break LRU pruning order.
+  const emcBoardSettingsKey = `b:${state.boardSha256 || state.boardName || 'unsaved'}`;
+  const emcBoardLoaded = Boolean(state.boardSha256 || state.boardName);
+  const emcSettings = emcSettingsByBoard[emcBoardSettingsKey]
+    ?? emcSettingsByBoard[state.boardSha256 || state.boardName || 'unsaved']
+    ?? (emcBoardLoaded ? undefined : emcSettingsByBoard['b:unsaved'])
+    ?? emcDefaultSettings;
+  // Migrate pre-load ('unsaved') settings to the first loaded board
+  // once, then delete the unsaved entry so it cannot leak to later
+  // boards.
+  useEffect(() => {
+    if (!emcBoardLoaded) return;
+    setEmcSettingsByBoard((prev) => {
+      const migrated = prev['b:unsaved'] ?? prev.unsaved;
+      if (!migrated) return prev;
+      // Consume pre-load settings on first board load regardless of
+      // whether that board already has settings — never leak them
+      // to a later board.
+      const { 'b:unsaved': _u, unsaved: _legacy, ...rest } = prev;
+      const merged = normalizeEmcSettingsRecord(prev[emcBoardSettingsKey]
+        ? rest
+        : { ...rest, [emcBoardSettingsKey]: migrated });
+      writeAppStorage(APP_STORAGE_KEYS.emcSettings, merged, 1);
+      return merged;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [emcBoardSettingsKey, emcBoardLoaded]);
   const setEmcSettings = (next: EmcPanelSettings) => {
     setEmcSettingsByBoard((prev) => {
       // Re-insert current board last so pruning keeps it (LRU).
-      const { [emcBoardSettingsKey]: _drop, ...rest } = prev;
+      const legacyKey = state.boardSha256 || state.boardName || 'unsaved';
+      const { [emcBoardSettingsKey]: _drop, [legacyKey]: _legacy, ...rest } = prev;
       const merged = normalizeEmcSettingsRecord(
         { ...rest, [emcBoardSettingsKey]: next });
-      writeAppStorage(APP_STORAGE_KEYS.emcSettings, merged, 1);
+      const written = writeAppStorage(APP_STORAGE_KEYS.emcSettings, merged, 1);
+      if (!written.ok) {
+        queueMicrotask(() => showToast(
+          'EMC settings could not be saved (storage full/unavailable).'));
+      }
       return merged;
     });
   };
@@ -1420,13 +1451,21 @@ export default function App() {
       });
       const [a, b] = ends;
       if (!a || !b) continue;
-      const aGnd = /gnd|vss|earth|chassis/i.test(a.netName);
-      const bGnd = /gnd|vss|earth|chassis/i.test(b.netName);
+      const splitTags = (v: string) => new Set(
+        v.split(/[,\s]+/).filter(Boolean).map((n) => n.toLowerCase()));
+      const emcTags = {
+        ground: splitTags(emcSettings.groundTags),
+        power: splitTags(emcSettings.powerTags),
+        signal: splitTags(emcSettings.signalTags),
+        highSpeed: splitTags(emcSettings.highSpeedTags),
+      };
+      const aGnd = classifyEmcNet(a.netName, emcTags) === 'ground';
+      const bGnd = classifyEmcNet(b.netName, emcTags) === 'ground';
       if (aGnd && !bGnd) out.push({ xMm: b.x, yMm: b.y, netName: a.netName });
       else if (bGnd && !aGnd) out.push({ xMm: a.x, yMm: a.y, netName: b.netName });
     }
     return out;
-  }, [virtualJumpers, state.pins, state.ipcGeometry]);
+  }, [virtualJumpers, state.pins, state.ipcGeometry, emcSettings]);
   // Ghost boxes captured BEFORE hiding (bounds of a hidden element
   // are unverified); refreshed whenever a part is newly removed.
   const [depopGhosts, setDepopGhosts] = useState<DepopGhost[]>([]);
@@ -4597,9 +4636,11 @@ export default function App() {
                       onSelectFinding={setEmcActiveFinding}
                       onResultChange={(r, sig) => { setEmcResult(r); setEmcRunSignature(sig); }}
                       onFocusFinding={(f) => {
-                        if (!state.redactionEnabled) {
-                          highlightNet(`net/${f.netName}`, f.netName, '#f59e0b');
+                        if (state.redactionEnabled) {
+                          showToast('Focus withheld while redaction is on (location is board geometry).');
+                          return;
                         }
+                        highlightNet(`net/${f.netName}`, f.netName, '#f59e0b');
                         const viewer = viewerRef.current;
                         if (viewer?.loaded) {
                           const bounds = viewer.getBoardBounds();
@@ -4618,6 +4659,10 @@ export default function App() {
                         }
                       }}
                       onPeekFinding={(f) => {
+                        if (state.redactionEnabled) {
+                          showToast('Peek withheld while redaction is on (plane/net identity).');
+                          return;
+                        }
                         const layerName = f.referenceLayerName ?? f.layerName;
                         const netName = f.referenceNetName ?? f.netName;
                         if (!layerName) { showToast('No plane layer for this EMC finding.'); return; }

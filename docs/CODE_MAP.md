@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5074 lines)
+### pcb-3d-studio/src/App.tsx (5119 lines)
 - L355:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
@@ -745,15 +745,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/emc/emcExport.ts (206 lines)
 - L24:redactEmcModel, L44:serializeEmcMarkdown, L89:buildEmcPdfDeck, L143:exportEmcAudit
-### pcb-3d-studio/src/plugins/emc/EmcPanel.tsx (473 lines)
-- L59:drawEmcHeatmap, L165:EmcPanel
-### pcb-3d-studio/src/plugins/emc/emcSettings.ts (71 lines)
-- L17:EMC_DEFAULT_THRESHOLDS, L31:EMC_DEFAULT_SETTINGS, L39:normalizeEmcSettings, L60:normalizeEmcSettingsRecord
-### pcb-3d-studio/src/plugins/emc/emcStitching.ts (1291 lines)
-- L40:EMC_CATEGORIES, L131:classifyEmcNet, L151:diffPairPairs, L171:diffPairNetNames, L377:runEmcStitchingAudit
-### pcb-3d-studio/src/plugins/emc/EmcWidgets.tsx (72 lines)
+### pcb-3d-studio/src/plugins/emc/EmcPanel.tsx (548 lines)
+- L67:drawEmcHeatmap, L203:EmcPanel
+### pcb-3d-studio/src/plugins/emc/emcSettings.ts (137 lines)
+- L17:EMC_DEFAULT_THRESHOLDS, L31:EMC_DEFAULT_SETTINGS, L39:normalizeEmcSettings, L64:normalizeEmcSettingsRecord, L113:classifyEmcNet
+### pcb-3d-studio/src/plugins/emc/emcStitching.ts (1658 lines)
+- L44:EMC_CATEGORIES, L113:diffPairPairs, L151:diffPairNetNames, L401:runEmcStitchingAudit
+### pcb-3d-studio/src/plugins/emc/EmcWidgets.tsx (73 lines)
 - L20:EmcWidgets
-### pcb-3d-studio/src/plugins/emc/emcWorkerClient.ts (90 lines)
+### pcb-3d-studio/src/plugins/emc/emcWorkerClient.ts (101 lines)
 - L39:createEmcWorkerClient
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)
 - L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances, L294:computeMinNetClearanceMm
@@ -1008,14 +1008,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11:PlanePeekChip
 ### pcb-3d-studio/src/plugins/signals/pourGridRouter.ts (828 lines)
 - L62:POUR_GRID_MAX_CELLS, L64:POUR_GRID_MAX_PASSES, L66:POUR_GRID_TIME_BUDGET_MS, L68:POUR_GRID_SNAP_MAX_MM, L70:POUR_GRID_MIN_CELL_MM, L136:segmentCrossesCutout, L689:routePourGrid
-### pcb-3d-studio/src/plugins/signals/returnPath.ts (1468 lines)
+### pcb-3d-studio/src/plugins/signals/returnPath.ts (1469 lines)
 - L77:RETURN_PATH_SAMPLE_STEP_MM, L79:RETURN_PATH_MAX_SAMPLES_PER_HOP, L81:RETURN_PATH_WARN_COVERAGE_PCT, L83:RETURN_PATH_SEVERE_COVERAGE_PCT, L85:RETURN_PATH_WARN_GAP_MM, L87:RETURN_PATH_MAX_REFERENCE_CANDIDATES, L91:RETURN_PATH_VIA_RING_SAMPLES
 - L94:RETURN_PATH_VIA_RING_DEFAULT_RADIUS_MM, L96:RETURN_PATH_VIA_RING_CLEARANCE_MARGIN_MM, L98:RETURN_PATH_VIA_RING_MAX_RADIUS_MM, L102:RETURN_PATH_VIA_ANTIPAD_CENTRE_TOLERANCE_MM, L107:RETURN_PATH_VIA_ANTIPAD_MAX_RADIUS_MM, L132:computeReferencePolyBox, L162:isCoveredByReferencePlane
-- L189:normalizeReturnPathNet, L199:classifyReferenceNet, L265:selectReferenceVariant, L386:buildReferencePourIndex, L610:resolveReferenceOptions, L716:formatReferenceSides, L808:returnPathSeverityFor
-- L1403:analyzeReturnPath
-### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (664 lines)
+- L189:normalizeReturnPathNet, L199:classifyReferenceNet, L265:selectReferenceVariant, L386:buildReferencePourIndex, L611:resolveReferenceOptions, L717:formatReferenceSides, L809:returnPathSeverityFor
+- L1404:analyzeReturnPath
+### pcb-3d-studio/src/plugins/signals/signalAnalyzer.ts (679 lines)
 - L92:copperResistanceOhm, L105:propagationDelayPs, L115:isInternalLayer, L125:resolveLayerCopperOz, L155:resolveLayerDielectricEr, L194:resolveLayerElectrical, L228:estimateImpedanceOhm
-- L276:compareNetPair, L294:detectDiffPairs, L328:detectPlaneSplitCrossings, L414:analyzeSignals, L598:formatResistance, L604:serializeSignalReportCsv, L644:serializePlaneCrossingsCsv
+- L276:compareNetPair, L294:detectDiffPairs, L328:detectPlaneSplitCrossings, L338:detectPlaneSplitCrossingsDetailed, L429:analyzeSignals, L613:formatResistance, L619:serializeSignalReportCsv
+- L659:serializePlaneCrossingsCsv
 ### pcb-3d-studio/src/plugins/signals/SignalCrossingWidgets.tsx (70 lines)
 - L12:crossingWidgetKey, L20:SignalCrossingWidgets
 ### pcb-3d-studio/src/plugins/signals/signalExport.ts (462 lines)
@@ -1893,7 +1894,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L40: redaction scrubs net, coords, refDes, board
 - L50: redacted export downloads MD only; stale signature downloads nothing
 - L71: unredacted export bundles MD+PDF+PNG zip
-### pcb-3d-studio/src/__tests__/emcImprovements.test.ts (407 lines, 26 cases)
+### pcb-3d-studio/src/__tests__/emcImprovements.test.ts (728 lines, 54 cases)
 - L37: EMC classification corpus v2
 - L38: new ground/power names, SCLK/SWCLK not HS, signal+wildcard overrides
 - L58: EMC span aliases + spatial reference (Stage A)
@@ -1910,16 +1911,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L211: internal cutout edge evaluated
 - L224: single-tie large island and small isolated island info
 - L239: antipad hole ring negates island tie
-- L253: connector: TH duplicates deduped, HS limits, USB shield info, nearby ground p…
-- L277: EMC P2 checks
-- L278: diff-pair asymmetry
-- L298: plane perforation under HS routing
-- L317: HS via field density + chassis bonding gap
-- L325: per-category cap reserve: edge findings survive via-stitch flood
-- L335: large-board perf fixture stays bounded
-- L372: EMC export/settings honesty
-- L373: redacted markdown withholds location, notes truncation
-- L389: settings normalization deep-validates and prunes
+- L253: connector: TH duplicates deduped, HS limits, USB shield info, unrelated groun…
+- L279: EMC P2 checks
+- L280: diff-pair asymmetry
+- L300: plane perforation under HS routing
+- L319: HS via field density + chassis bonding gap
+- L327: per-category cap reserve: edge findings survive via-stitch flood
+- L337: large-board perf fixture stays bounded
+- L374: EMC export/settings honesty
+- L375: redacted markdown withholds location, notes truncation
+- L391: settings normalization deep-validates and prunes
+- L410: EMC review cycle: what-if/density/classification
+- L415: removed TH pins neither stitch nor get checked
+- L429: large-IC density counts TH ground pin once
+- L446: classification: GNDPLANE/GNDPWR/EARTHGND ground, HCLK/PCLK high-speed
+- L455: maxFindings NaN falls back to default cap
+- L464: EMC adversarial review cycle 2
+- L465: stitch tying both reference planes counts (need not reach endpoints)
+- L476: in-span other domain does not cover endpoint domain
+- L490: small ground fill on signal layer is not a reference plane
+- (+19 more)
 ### pcb-3d-studio/src/__tests__/emcStitching.test.ts (349 lines, 29 cases)
 - L31: classifyEmcNet
 - L32: classifies ground/power/high-speed/signal
@@ -1950,11 +1961,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L292: diff pair with partner is HS; lone _P is not
 - L308: suggested stitch avoids profile cutout and pads
 - L321: connector finding reports flagged pin count; score density-normalized
-### pcb-3d-studio/src/__tests__/emcWorkerClient.test.ts (68 lines, 4 cases)
+### pcb-3d-studio/src/__tests__/emcWorkerClient.test.ts (96 lines, 6 cases)
 - L38: EMC worker client
 - L39: runs through the worker protocol with stage progress
 - L48: worker construction failure falls back to main thread
 - L55: cancel rejects the in-flight run
+- L69: EMC worker failure policy
+- L70: engine error after running stage surfaces, no main-thread rerun
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly
