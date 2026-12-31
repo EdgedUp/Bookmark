@@ -90,6 +90,8 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
   { term: 'Annular ring', definition: 'Copper remaining around a drilled hole. Too little ring risks breakout during fabrication and rework.', where: 'Verify · Design Checks' },
   { term: 'Board snapshot', definition: 'Portable ZIP with rendered board, parsed analysis, accessories, and optional workspace state; raw source XML is opt-in.', where: 'Explore · 3D Models' },
   { term: 'Accessory fit (AABB)', definition: 'Fast axis-aligned bounding-box collision and clearance estimate for imported hardware. Useful triage, not a substitute for exact CAD DRC.', where: 'Explore · 3D Models → User Accessories' },
+  { term: 'Exact mesh fit (BVH)', definition: 'Triangle-BVH clearance: accessory mesh to component box, or exact mesh-to-mesh when component triangles are supplied. Still verify interference in 3D before sign-off.', where: 'Explore · 3D Models → User Accessories' },
+  { term: 'Resolver confidence', definition: 'Why a package model was chosen: IPC pins, outline trust, height/material evidence, pin-1, warnings, and the fallback if the choice is wrong.', where: 'Explore · 3D Models → Package diagnostics' },
   { term: 'ExportGateway / redaction', definition: 'Fail-closed export boundary that scrubs identifiers and blocks opaque/binary payloads when redaction is enabled.', where: 'Top bar · Export' },
   { term: 'Import confidence', definition: 'High/Medium/Low/Unknown rating derived from repairs, dropped features, stackup sanitation, tolerance tier, and diagnostics.', where: 'Verify · File Repair' },
   { term: 'GPU recovery', definition: 'Backend-aware rebuild after WebGPU device loss or WebGL context loss, restoring camera, layers, selection, and hide state.', where: 'Viewport toast · Restore view' },
@@ -761,6 +763,80 @@ export const TUTORIAL_TRACKS: readonly TutorialTrack[] = [
     },
   },
 
+  {
+    id: 'model-fidelity',
+    badge: '09',
+    title: '3D Model Fidelity, Overrides & STEP Export',
+    level: 'Advanced',
+    estimatedMinutes: 7,
+    recommendedSampleId: 'testcase10-revc-full',
+    description: 'Judge whether a generated package model can be trusted, fix it with a saved per-package override, and export a validated multi-material STEP assembly.',
+    steps: [
+      {
+        id: 'mf-confidence',
+        title: 'Read resolver confidence before trusting a model',
+        summary: 'IPC pins and a trusted outline are evidence; generated pins and inferred height are warnings.',
+        instructions: [
+          'Open Explore → 3D Models → Package diagnostics and expand a package group.',
+          'Read Resolver score, reasons, warnings, and fallback: depopulated/thermal terminals should come from parsed IPC pin coordinates, not a hardcoded grid.',
+          'Check outline verdict — a courtyard outline is rejected and a chamfered rectangular body is used instead.',
+        ],
+        realWorldTip: 'A high score with generated pins is still an estimate; assign a vault or KiCad model when exact body/lead geometry matters.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'models', label: 'Open Package Diagnostics' }],
+      },
+      {
+        id: 'mf-alignment-override',
+        title: 'Preview alignment and save a package override',
+        summary: 'Pin-1, rotation, and bottom-side mirror are visible before you commit to a model.',
+        instructions: [
+          'Use the alignment preview rotation and Bottom-side mirror controls; confirm the pink pin-1 ring lands on the correct corner and terminals match pads.',
+          'If family, material, or height is wrong, set template/material/height/chamfer/marking in the override editor and Save override — it persists per package spec.',
+          'Clear override to return to automatic resolution; exports use the active override.',
+        ],
+        realWorldTip: 'Overrides are keyed by package spec, so fixing one CCGA does not silently change every ceramic package on the board.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'models', label: 'Open Overrides' }],
+      },
+      {
+        id: 'mf-step-export',
+        title: 'Export and validate the STEP assembly',
+        summary: 'Body, seal ring, stepped lid, pin-1 marking, and terminals export as distinct colored solids.',
+        instructions: [
+          'Export STEP AP242 (or AP214), CadQuery .py, and Manifest from the package group.',
+          'Manifest records template, spec hash, outline provenance, fidelity, evidence, confidence, and any override applied.',
+          'Open one exported CGA/CFP/QFP file in OCC, CadQuery, or FreeCAD downstream — in-repo validation is structural, not a CAD kernel acceptance test.',
+        ],
+        realWorldTip: 'Columns and balls are analytic cylindrical/spherical surfaces; perimeter leads are formed foot/riser/shoulder solids, unformed flatpacks a single foot.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'models', label: 'Open STEP Export' }],
+      },
+      {
+        id: 'mf-exact-fit-lod',
+        title: 'Exact fit, LOD plan, and visual checks',
+        summary: 'Mesh BVH clearance and the instancing plan keep large boards honest and fast.',
+        instructions: [
+          'Accessory fit upgrades from AABB estimate to exact mesh BVH clearance when parsed triangles are available; mesh-to-mesh when component triangles are supplied.',
+          'Read the LOD plan in Package diagnostics: repeated packages instance one template, distant packages drop quality, template memory is budgeted.',
+          'Compare top/bottom/xray/accessory captures against deterministic baselines with tolerance, not eyeballs alone.',
+        ],
+        realWorldTip: 'Exact clearance is still not DRC sign-off — inspect collisions in 3D and confirm in CAD for enclosure decisions.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'models', label: 'Open Accessory Fit' }],
+      },
+    ],
+    quiz: {
+      id: 'q-model-fidelity',
+      prompt: 'A package shows generated pins and an inferred height. What is the right conclusion?',
+      options: [
+        'The model is exact because it renders in 3D',
+        'Treat it as an estimate: check warnings, preview pin-1, and assign a vault/KiCad model or saved override if exactness matters',
+        'Delete the component from the board',
+      ],
+      correctIndex: 1,
+      explanation: 'Resolver confidence separates parsed evidence from inference so generated geometry is never mistaken for measured CAD.',
+    },
+  },
 ];
 
 export const REAL_WORLD_EXAMPLES: readonly RealWorldExample[] = [

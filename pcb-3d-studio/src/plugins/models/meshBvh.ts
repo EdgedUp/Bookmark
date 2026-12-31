@@ -105,6 +105,47 @@ export class TriangleBvh {
     };
   }
 
+  /** World bounds, or null for an empty mesh. */
+  get bounds(): BoxMmLike | null {
+    return this.root ? { min: [...this.root.min] as Vec3Mm, max: [...this.root.max] as Vec3Mm } : null;
+  }
+
+  /**
+   * Exact minimum distance to another triangle mesh (0 = intersect/touch).
+   * BVH node pairs are pruned by their AABB gap, so cost tracks the closest
+   * region rather than the full triangle cross-product.
+   */
+  distanceToBvhMm(other: TriangleBvh): number {
+    if (!this.root || !other.root) return Infinity;
+    let best = Infinity;
+    const stack: Array<[BvhNode, BvhNode]> = [[this.root, other.root]];
+    while (stack.length) {
+      const [a, b] = stack.pop()!;
+      if (boxDistanceMm(a, b) >= best) continue;
+      if (a.tris && b.tris) {
+        for (const i of a.tris) {
+          for (const j of b.tris) {
+            const d = triangleTriangleDistanceMm(this.tris[i], other.tris[j]);
+            if (d < best) best = d;
+            if (best === 0) return 0;
+          }
+        }
+      } else if (a.tris) {
+        if (b.left) stack.push([a, b.left]);
+        if (b.right) stack.push([a, b.right]);
+      } else if (b.tris) {
+        if (a.left) stack.push([a.left, b]);
+        if (a.right) stack.push([a.right, b]);
+      } else {
+        if (a.left && b.left) stack.push([a.left, b.left]);
+        if (a.left && b.right) stack.push([a.left, b.right]);
+        if (a.right && b.left) stack.push([a.right, b.left]);
+        if (a.right && b.right) stack.push([a.right, b.right]);
+      }
+    }
+    return best;
+  }
+
   /** Exact minimum distance from any triangle to the box (0 = intersect). */
   distanceToBoxMm(box: BoxMmLike): number {
     if (!this.root) return Infinity;
@@ -344,4 +385,100 @@ export function triangleBoxDistanceMm(tri: TriangleMm, box: BoxMmLike): number {
     }
   }
   return best;
+}
+
+/** Segment/triangle intersection (Möller–Trumbore, inclusive bounds). */
+export function segmentIntersectsTriangle(p: Vec3Mm, q: Vec3Mm, tri: TriangleMm): boolean {
+  const dir = sub(q, p);
+  const e1 = sub(tri.b, tri.a);
+  const e2 = sub(tri.c, tri.a);
+  const h = cross(dir, e2);
+  const det = dot(e1, h);
+  if (Math.abs(det) < 1e-12) {
+    // Parallel/coplanar: an endpoint or edge crossing still counts.
+    if (pointTriangleDistanceMm(p, tri) <= 1e-9 || pointTriangleDistanceMm(q, tri) <= 1e-9) return true;
+    const edges: Array<[Vec3Mm, Vec3Mm]> = [[tri.a, tri.b], [tri.b, tri.c], [tri.c, tri.a]];
+    return edges.some(([a, b]) => segmentSegmentDistanceMm(p, q, a, b) <= 1e-9);
+  }
+  const inv = 1 / det;
+  const s = sub(p, tri.a);
+  const u = inv * dot(s, h);
+  if (u < -1e-9 || u > 1 + 1e-9) return false;
+  const r = cross(s, e1);
+  const v = inv * dot(dir, r);
+  if (v < -1e-9 || u + v > 1 + 1e-9) return false;
+  const t = inv * dot(e2, r);
+  return t >= -1e-9 && t <= 1 + 1e-9;
+}
+
+/**
+ * Exact triangle-to-triangle distance: 0 on intersection, else the minimum
+ * over vertex-to-triangle and edge-to-edge pairs.
+ */
+export function triangleTriangleDistanceMm(a: TriangleMm, b: TriangleMm): number {
+  const edgesA: Array<[Vec3Mm, Vec3Mm]> = [[a.a, a.b], [a.b, a.c], [a.c, a.a]];
+  const edgesB: Array<[Vec3Mm, Vec3Mm]> = [[b.a, b.b], [b.b, b.c], [b.c, b.a]];
+  for (const [p, q] of edgesA) if (segmentIntersectsTriangle(p, q, b)) return 0;
+  for (const [p, q] of edgesB) if (segmentIntersectsTriangle(p, q, a)) return 0;
+  let best = Infinity;
+  for (const p of [a.a, a.b, a.c]) best = Math.min(best, pointTriangleDistanceMm(p, b));
+  for (const p of [b.a, b.b, b.c]) best = Math.min(best, pointTriangleDistanceMm(p, a));
+  for (const [p, q] of edgesA) {
+    for (const [r, s] of edgesB) best = Math.min(best, segmentSegmentDistanceMm(p, q, r, s));
+  }
+  return best;
+}
+
+/**
+ * Bounded LRU cache of BVHs keyed by caller identity (model hash + transform
+ * signature). Keeps repeated fit checks from rebuilding component/accessory
+ * BVHs while capping retained triangle memory.
+ */
+export class TriangleBvhCache {
+  private readonly entries = new Map<string, { bvh: TriangleBvh; bytes: number }>();
+  private bytes = 0;
+  hits = 0;
+  misses = 0;
+
+  constructor(
+    readonly maxEntries = 32,
+    readonly maxBytes = 32 * 1024 * 1024,
+  ) {}
+
+  getOrBuild(key: string, triangles: readonly TriangleMm[]): TriangleBvh {
+    const cached = this.entries.get(key);
+    if (cached) {
+      this.hits++;
+      this.entries.delete(key);
+      this.entries.set(key, cached);
+      return cached.bvh;
+    }
+    this.misses++;
+    const bvh = new TriangleBvh(triangles);
+    // 9 float64 coordinates + node overhead estimate per triangle.
+    const bytes = bvh.triangleCount * 128;
+    if (bytes <= this.maxBytes) {
+      this.entries.set(key, { bvh, bytes });
+      this.bytes += bytes;
+      while (this.entries.size > this.maxEntries || this.bytes > this.maxBytes) {
+        const oldest = this.entries.keys().next().value;
+        if (oldest === undefined) break;
+        const evicted = this.entries.get(oldest)!;
+        this.entries.delete(oldest);
+        this.bytes -= evicted.bytes;
+      }
+    }
+    return bvh;
+  }
+
+  stats(): { entries: number; bytes: number; hits: number; misses: number } {
+    return { entries: this.entries.size, bytes: this.bytes, hits: this.hits, misses: this.misses };
+  }
+
+  clear(): void {
+    this.entries.clear();
+    this.bytes = 0;
+    this.hits = 0;
+    this.misses = 0;
+  }
 }

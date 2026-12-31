@@ -39,7 +39,21 @@ Accessories: the overlay renders depth-only occluder boxes (board slab +
 component AABBs, one InstancedMesh, off in X-ray) so accessories behind
 board/components are hidden AABB-accurately. Fit clearance is exact
 accessory-mesh-to-component-AABB via a triangle BVH (`meshBvh.ts`) when
-the parsed mesh is available, falling back to the AABB estimate.
+the parsed mesh is available, and exact BVH-to-BVH mesh-to-mesh when
+component triangles are supplied (`FitComponent.trianglesMm`, cached in a
+bounded `TriangleBvhCache`), falling back to the AABB estimate.
+
+Improvement core (`modelImprovement.ts`): deterministic vendor corpus
+fixtures (Xpedition/KiCad/Altium/generic depop, thermal, courtyard,
+mirrored, non-standard), resolver-confidence explanation (reasons,
+warnings, fallback), persisted per-package overrides (template, material,
+height, chamfer, pin-1 marking; sanitized, appStorage envelope),
+alignment preview geometry (rotation + bottom-side mirror, pin-1),
+instancing/LOD/memory planning, and deterministic visual-regression
+views with tolerance RGBA frame compare. Assembly fidelity: chamfered
+body corners, stepped lid profile, and a pin-1 marking solid ride the
+manifest `fidelity` block. Diagnostics UI surfaces confidence, preview,
+override editor, and the LOD plan per package group.
 
 ## Rules
 
@@ -54,7 +68,7 @@ the parsed mesh is available, falling back to the AABB estimate.
   `ceramic-flatpack`, `ceramic-qfp`, `qfp`, `flatpack`, `ceramic-dip`,
   `ceramic-discrete`, `perimeter-leads`, `chip-terminations`, `generic`.
   Procedural generation remains the fallback when IPC geometry is absent.
-- Assemblies are cached by `schemaVersion:packageSpecKey` (LRU, 128).
+- Assemblies are cached by `schemaVersion:packageSpecKey:override` (LRU, 128).
 - Exports go through the ExportGateway (`downloadTextFile`): redacted
   mode scrubs forbidden tokens and embeds the manifest as a Part 21
   comment (STEP) or `#` comment (Python) without corrupting syntax.

@@ -4,7 +4,17 @@ import { Copy, FolderUp, Globe, Trash2 } from 'lucide-react';
 import { filterDiagnosticsConflictsOnly, type ModelDiagnosticSummary, type PackageDiagnosticGroup } from './modelDiagnostics';
 import { idbClearKicadModelCache, idbGetKicadCacheStats, type KicadCacheStats } from './kicadIdbCache';
 import { summarizePackageSpec, usableOutlinePolygon } from './packageSpec';
-import type { StepSchema } from './packageAssembly';
+import type { PackageAssemblyOverride, PackageTemplateId, StepSchema } from './packageAssembly';
+import {
+  buildAlignmentPreview,
+  explainResolverConfidence,
+  loadPackageOverrides,
+  overrideForSpec,
+  planModelInstancing,
+  savePackageOverrides,
+  withPackageOverride,
+  type PackageOverridesMap,
+} from './modelImprovement';
 import { downloadTextFile } from '../../utils/exportPipeline';
 import { STEP_DETAIL_PRESETS, type StepDetailPreset } from './stepMesh';
 import {
@@ -118,12 +128,19 @@ export function RuntimeModelsPanel({
 }: RuntimeModelsPanelProps) {
   const vaultFilesRef = useRef<HTMLInputElement>(null);
   const [assemblyExportError, setAssemblyExportError] = useState<string | null>(null);
+  const [packageOverrides, setPackageOverrides] = useState<PackageOverridesMap>(() => loadPackageOverrides());
+  const [previewRotation, setPreviewRotation] = useState(0);
+  const [previewMirrored, setPreviewMirrored] = useState(false);
+  const [overrideDrafts, setOverrideDrafts] = useState<Record<string, PackageAssemblyOverride>>({});
+  const lodPlan = useMemo(() => planModelInstancing(
+    diagnostics.groups.map((g) => ({ key: g.key, spec: g.spec, count: g.componentCount })),
+  ), [diagnostics.groups]);
   const exportPackageAssembly = async (spec: import('./packageSpec').PackageSpec, kind: StepSchema | 'cadquery' | 'manifest') => {
     try {
       // Lazy: STEP writer stays out of the entry bundle until export.
       const { assemblyToStep, cadqueryScriptForAssembly, getOrBuildPackageAssembly, validatePackageAssembly } =
         await import('./packageAssembly');
-      const assembly = getOrBuildPackageAssembly(spec);
+      const assembly = getOrBuildPackageAssembly(spec, overrideForSpec(packageOverrides, spec));
       const problems = validatePackageAssembly(assembly);
       if (problems.length) throw new Error(`Assembly validation failed: ${problems.join('; ')}`);
       const stem = `${spec.code || 'package'}-${assembly.normalized.templateId}`.replace(/[^A-Za-z0-9_.-]+/g, '_');
@@ -617,6 +634,7 @@ export function RuntimeModelsPanel({
           <span>Active conflicts: {diagnostics.summary.activeVerificationConflicts ?? diagnostics.summary.verificationConflicts}</span>
           <span>Waived: {diagnostics.summary.waivedVerificationConflicts ?? 0}</span>
           <span>Groups w/ conflicts: {diagnostics.summary.groupsWithActiveConflicts ?? 0}</span>
+          <span>LOD plan: {lodPlan.entries.filter((e) => e.instanced).length} instanced groups · ~{(lodPlan.totalEstimatedTriangles / 1000).toFixed(0)}k tris · {(lodPlan.totalEstimatedBytes / 1048576).toFixed(1)} MiB templates{lodPlan.overBudget ? ' · OVER BUDGET' : ''}</span>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Export package verifier">
           <button type="button" id="verifierExportCsvBtn" onClick={() => onExportVerifier?.('csv')} className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px]">Verifier CSV</button>
@@ -673,6 +691,120 @@ export function RuntimeModelsPanel({
                     {group.spec.thermalPads?.length ? ` · ${group.spec.thermalPads.length} thermal` : ''}
                   </span>
                 </div>
+                {(() => {
+                  const override = overrideForSpec(packageOverrides, group.spec);
+                  const draft = overrideDrafts[group.key] ?? override ?? {};
+                  const explanation = explainResolverConfidence(group.spec, override);
+                  const preview = buildAlignmentPreview(group.spec, {
+                    rotationDeg: previewRotation, mirrored: previewMirrored, override,
+                  });
+                  const spanX = Math.max(preview.bboxMm.maxX - preview.bboxMm.minX, 0.1);
+                  const spanY = Math.max(preview.bboxMm.maxY - preview.bboxMm.minY, 0.1);
+                  const sx = (x: number) => 4 + ((x - preview.bboxMm.minX) / spanX) * 112;
+                  const sy = (y: number) => 76 - ((y - preview.bboxMm.minY) / spanY) * 72;
+                  const setDraft = (patch: PackageAssemblyOverride) =>
+                    setOverrideDrafts((prev) => ({ ...prev, [group.key]: { ...draft, ...patch } }));
+                  return (
+                    <div className="space-y-1 rounded border border-slate-800 bg-slate-900/60 p-1.5" data-model-improvement={group.packageName}>
+                      <div>
+                        Resolver {explanation.label} {(explanation.score * 100).toFixed(0)}% · template {explanation.templateId}
+                        {override ? ' · user override active' : ''}
+                      </div>
+                      <div>{explanation.reasons.join('; ')}</div>
+                      {explanation.warnings.length > 0 && <div className="text-amber-300">{explanation.warnings.join('; ')}</div>}
+                      <div>Fallback: {explanation.fallback}</div>
+                      <div className="flex flex-wrap items-start gap-2">
+                        <svg width="120" height="80" role="img" aria-label={`Alignment preview ${group.packageName}`} className="rounded bg-slate-950">
+                          <polygon
+                            points={preview.bodyPolygonMm.map((pt) => `${sx(pt.x)},${sy(pt.y)}`).join(' ')}
+                            fill="none" stroke="#38bdf8" strokeWidth="1"
+                          />
+                          {preview.pinsMm.slice(0, 400).map((pin, i) => (
+                            <circle key={`${pin.number}-${i}`} cx={sx(pin.x)} cy={sy(pin.y)} r="1.4" fill="#fbbf24" />
+                          ))}
+                          {preview.pinOneMm && (
+                            <circle cx={sx(preview.pinOneMm.x)} cy={sy(preview.pinOneMm.y)} r="3.2" fill="none" stroke="#f472b6" strokeWidth="1.6" />
+                          )}
+                        </svg>
+                        <div className="space-y-1">
+                          <label className="flex items-center gap-1">Rotation
+                            <select aria-label="Preview rotation" value={previewRotation} onChange={(e) => setPreviewRotation(Number(e.target.value))} className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
+                              {[0, 90, 180, 270].map((deg) => <option key={deg} value={deg}>{deg}°</option>)}
+                            </select>
+                          </label>
+                          <label className="flex items-center gap-1">
+                            <input type="checkbox" checked={previewMirrored} onChange={(e) => setPreviewMirrored(e.target.checked)} />
+                            Bottom-side mirror
+                          </label>
+                          <div>Pin-1 {preview.pinOneMm ? `@ ${preview.pinOneMm.x.toFixed(2)},${preview.pinOneMm.y.toFixed(2)} mm` : 'unmarked'} · {preview.pinsMm.length} terminals</div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Package override ${group.packageName}`}>
+                        <select
+                          aria-label="Override template"
+                          value={draft.templateId ?? ''}
+                          onChange={(e) => setDraft({ templateId: (e.target.value || undefined) as PackageTemplateId | undefined })}
+                          className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5"
+                        >
+                          <option value="">Template: auto</option>
+                          {['cga-columns','lga-lands','bga-balls','ceramic-flatpack','ceramic-qfp','qfp','flatpack','ceramic-dip','perimeter-leads','chip-terminations','generic'].map((id) => (
+                            <option key={id} value={id}>{id}</option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Override material"
+                          value={draft.material ?? ''}
+                          onChange={(e) => setDraft({ material: (e.target.value || undefined) as PackageAssemblyOverride['material'] })}
+                          className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5"
+                        >
+                          <option value="">Material: auto</option>
+                          {['ceramic','plastic','metal-lid','unknown'].map((id) => <option key={id} value={id}>{id}</option>)}
+                        </select>
+                        <label>Height mm
+                          <input
+                            aria-label="Override height mm" type="number" min="0.1" step="0.1"
+                            value={draft.bodyZmm ?? ''}
+                            onChange={(e) => setDraft({ bodyZmm: e.target.value ? Number(e.target.value) : undefined })}
+                            className="ml-1 w-16 rounded border border-slate-700 bg-slate-900 px-1 py-0.5"
+                          />
+                        </label>
+                        <label>Chamfer mm
+                          <input
+                            aria-label="Override chamfer mm" type="number" min="0" max="2" step="0.05"
+                            value={draft.chamferMm ?? ''}
+                            onChange={(e) => setDraft({ chamferMm: e.target.value ? Number(e.target.value) : undefined })}
+                            className="ml-1 w-16 rounded border border-slate-700 bg-slate-900 px-1 py-0.5"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1">
+                          <input
+                            type="checkbox" checked={draft.pinOneMarking ?? true}
+                            onChange={(e) => setDraft({ pinOneMarking: e.target.checked })}
+                          /> Pin-1 marking
+                        </label>
+                        <button
+                          type="button" className="rounded border border-cyan-700 px-1.5 py-0.5 text-cyan-200"
+                          onClick={() => {
+                            const next = withPackageOverride(packageOverrides, group.spec, draft);
+                            setPackageOverrides(next);
+                            savePackageOverrides(next);
+                          }}
+                        >Save override</button>
+                        {override && (
+                          <button
+                            type="button" className="rounded border border-slate-700 px-1.5 py-0.5"
+                            onClick={() => {
+                              const next = withPackageOverride(packageOverrides, group.spec, null);
+                              setPackageOverrides(next);
+                              savePackageOverrides(next);
+                              setOverrideDrafts((prev) => { const copy = { ...prev }; delete copy[group.key]; return copy; });
+                            }}
+                          >Clear override</button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div>Refs: {group.refDes.join(', ')}</div>
                 {group.details.map((detail) => <div key={detail}>{detail}</div>)}
                 {group.partNumbers.length > 0 && <div>Part numbers: {group.partNumbers.join(', ')}</div>}

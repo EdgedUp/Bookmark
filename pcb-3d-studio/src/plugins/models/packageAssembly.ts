@@ -52,7 +52,7 @@ export interface AssemblyMaterial {
 
 export interface AssemblySolid {
   name: string;
-  role: 'body' | 'seal-ring' | 'lid' | 'terminal' | 'thermal-pad';
+  role: 'body' | 'seal-ring' | 'lid' | 'lid-step' | 'marking' | 'terminal' | 'thermal-pad';
   /** Analytic surface kind for STEP export; footprint is the plan-view ring. */
   shape?: 'prism' | 'cylinder' | 'sphere';
   /** Cylinder/sphere centre + radius (mm) when shape is analytic. */
@@ -99,8 +99,26 @@ export interface NormalizedPackageSpec {
   evidence: { height: 'parsed' | 'inferred'; material: 'parsed' | 'inferred'; pins: 'ipc' | 'generated' };
   dimensionSource?: string;
   confidence: number;
+  /** Fidelity details actually generated (chamfer/lid profile/marking). */
+  fidelity: {
+    chamferMm: number;
+    lidProfile: 'stepped' | 'flat' | 'none';
+    pinOneMarking: boolean;
+    bodyMaterial: string;
+    terminalMaterial: string;
+  };
+  /** User override applied to this normalized spec, when any. */
+  overrideApplied?: PackageAssemblyOverride;
   /** SHA-256 of the canonical normalized spec (schema-versioned). */
   specHash: string;
+}
+
+export interface PackageAssemblyOverride {
+  templateId?: PackageTemplateId;
+  material?: PackageSpec['material'];
+  bodyZmm?: number;
+  chamferMm?: number;
+  pinOneMarking?: boolean;
 }
 
 export interface PackageAssembly {
@@ -147,6 +165,17 @@ export function resolvePackageTemplate(spec: PackageSpec): { templateId: Package
   }
 }
 
+export function terminalKindForTemplate(templateId: PackageTemplateId): TerminalKind {
+  switch (templateId) {
+    case 'cga-columns': return 'column';
+    case 'lga-lands': case 'ceramic-discrete': return 'land';
+    case 'bga-balls': return 'ball';
+    case 'chip-terminations': return 'termination';
+    case 'generic': return 'none';
+    default: return 'perimeter-lead';
+  }
+}
+
 function dedupeRing(pts: Array<{ x: number; y: number }>): Array<{ x: number; y: number }> {
   const out: Array<{ x: number; y: number }> = [];
   for (const pt of pts) {
@@ -185,6 +214,35 @@ function scalePolygon(pts: Array<{ x: number; y: number }>, factor: number): Arr
   return pts.map((p) => ({ x: cx + (p.x - cx) * factor, y: cy + (p.y - cy) * factor }));
 }
 
+/** Cut every polygon corner by chamferMm along its edges (bounded per edge). */
+export function chamferPolygon(
+  pts: Array<{ x: number; y: number }>,
+  chamferMm: number,
+): Array<{ x: number; y: number }> {
+  const ring = dedupeRing(pts);
+  if (ring.length < 3 || !(chamferMm > 0)) return ring;
+  const out: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < ring.length; i++) {
+    const prev = ring[(i + ring.length - 1) % ring.length];
+    const cur = ring[i];
+    const next = ring[(i + 1) % ring.length];
+    const dPrev = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    const dNext = Math.hypot(next.x - cur.x, next.y - cur.y);
+    const cutPrev = Math.min(chamferMm, dPrev * 0.3);
+    const cutNext = Math.min(chamferMm, dNext * 0.3);
+    if (cutPrev <= 1e-6 || cutNext <= 1e-6) { out.push(cur); continue; }
+    out.push({
+      x: cur.x + ((prev.x - cur.x) / dPrev) * cutPrev,
+      y: cur.y + ((prev.y - cur.y) / dPrev) * cutPrev,
+    });
+    out.push({
+      x: cur.x + ((next.x - cur.x) / dNext) * cutNext,
+      y: cur.y + ((next.y - cur.y) / dNext) * cutNext,
+    });
+  }
+  return dedupeRing(out);
+}
+
 function generatedPins(spec: PackageSpec, terminalKind: TerminalKind): NormalizedPackageSpec['pins'] {
   const pins: NormalizedPackageSpec['pins'] = [];
   if (terminalKind === 'column' || terminalKind === 'ball' || terminalKind === 'land') {
@@ -221,8 +279,22 @@ function generatedPins(spec: PackageSpec, terminalKind: TerminalKind): Normalize
   return pins.slice(0, spec.pinCount);
 }
 
-export function normalizePackageSpec(spec: PackageSpec): NormalizedPackageSpec {
-  const { templateId, terminalKind } = resolvePackageTemplate(spec);
+export function normalizePackageSpec(
+  specIn: PackageSpec,
+  override?: PackageAssemblyOverride,
+): NormalizedPackageSpec {
+  const spec: PackageSpec = override
+    ? {
+        ...specIn,
+        material: override.material ?? specIn.material,
+        bodyZmm: override.bodyZmm && override.bodyZmm > 0 ? override.bodyZmm : specIn.bodyZmm,
+      }
+    : specIn;
+  const resolved = resolvePackageTemplate(spec);
+  const templateId = override?.templateId ?? resolved.templateId;
+  const terminalKind = override?.templateId
+    ? (templateId === 'generic' && spec.pinPositions?.length ? 'perimeter-lead' : terminalKindForTemplate(templateId))
+    : resolved.terminalKind;
   const outline = usableOutlinePolygon(spec);
   const outlineProvenance: NormalizedPackageSpec['outlineProvenance'] = outline
     ? {
@@ -272,6 +344,17 @@ export function normalizePackageSpec(spec: PackageSpec): NormalizedPackageSpec {
     },
     dimensionSource: spec.dimensionSource,
     confidence: spec.confidence,
+    fidelity: {
+      chamferMm: override?.chamferMm ?? Math.min(0.35, Math.min(spec.bodyXmm, spec.bodyYmm) * 0.04),
+      lidProfile: (spec.family === 'ceramic-flatpack' || spec.family === 'ceramic-qfp' ||
+        spec.family === 'ceramic-dip' || spec.family === 'ceramic-discrete' ||
+        spec.family === 'lcc' || spec.family === 'lga' || spec.family === 'cga')
+        ? 'stepped' : 'none',
+      pinOneMarking: override?.pinOneMarking ?? true,
+      bodyMaterial: bodyMaterial(spec).name,
+      terminalMaterial: terminalMaterial(spec).name,
+    },
+    overrideApplied: override,
   };
   const canonical = JSON.stringify(base, (_key, value: unknown) =>
     typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value);
@@ -288,10 +371,23 @@ function terminalMaterial(spec: PackageSpec): AssemblyMaterial {
     : SILVER_TERMINAL;
 }
 
-export function buildPackageAssembly(spec: PackageSpec): PackageAssembly {
-  const normalized = normalizePackageSpec(spec);
+export function buildPackageAssembly(
+  specIn: PackageSpec,
+  override?: PackageAssemblyOverride,
+): PackageAssembly {
+  const spec: PackageSpec = override
+    ? {
+        ...specIn,
+        material: override.material ?? specIn.material,
+        bodyZmm: override.bodyZmm && override.bodyZmm > 0 ? override.bodyZmm : specIn.bodyZmm,
+      }
+    : specIn;
+  const normalized = normalizePackageSpec(specIn, override);
   const solids: AssemblySolid[] = [];
-  const bodyFootprint = normalized.outlinePolygonMm ?? rectPolygon(0, 0, spec.bodyXmm, spec.bodyYmm);
+  const bodyFootprint = chamferPolygon(
+    normalized.outlinePolygonMm ?? rectPolygon(0, 0, spec.bodyXmm, spec.bodyYmm),
+    normalized.fidelity.chamferMm,
+  );
   const ceramicHermetic = spec.family === 'ceramic-flatpack' || spec.family === 'ceramic-qfp' ||
     spec.family === 'ceramic-dip' || spec.family === 'ceramic-discrete' || spec.family === 'lcc';
   const arrayFamily = spec.family === 'bga' || spec.family === 'lga' || spec.family === 'cga';
@@ -341,6 +437,18 @@ export function buildPackageAssembly(spec: PackageSpec): PackageAssembly {
       zTopMm: topMm + lidHeightMm,
     });
     topMm += lidHeightMm;
+    // Stepped lid profile: a smaller raised plateau reads as a real
+    // hermetic lid / heat-spreader step instead of a flat slab.
+    const stepHeightMm = Math.min(0.12, lidHeightMm * 0.45);
+    solids.push({
+      name: 'lid-step',
+      role: 'lid-step',
+      material: spec.family === 'lga' || spec.family === 'cga' ? SILVER_LID : GOLD_LID,
+      footprintMm: scalePolygon(bodyFootprint, spec.family === 'lga' || spec.family === 'cga' ? 0.52 : 0.58),
+      zBottomMm: topMm,
+      zTopMm: topMm + stepHeightMm,
+    });
+    topMm += stepHeightMm;
   }
 
   const termMat = terminalMaterial(spec);
@@ -448,6 +556,25 @@ export function buildPackageAssembly(spec: PackageSpec): PackageAssembly {
     });
   }
 
+  if (normalized.fidelity.pinOneMarking && normalized.pinOneMm) {
+    const radius = clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.055, 0.12, 0.55);
+    const mx = clamp(normalized.pinOneMm.x, -spec.bodyXmm / 2 + radius, spec.bodyXmm / 2 - radius);
+    const my = clamp(normalized.pinOneMm.y, -spec.bodyYmm / 2 + radius, spec.bodyYmm / 2 - radius);
+    solids.push({
+      name: 'pin-one-marking',
+      role: 'marking',
+      shape: 'cylinder',
+      centerMm: { x: mx, y: my },
+      radiusMm: radius,
+      material: spec.material === 'ceramic'
+        ? { name: 'marking-ink', colorHex: '#2b2b2b', roughness: 0.7, metalness: 0 }
+        : { name: 'marking-ink', colorHex: '#e8e8e8', roughness: 0.7, metalness: 0 },
+      footprintMm: circlePolygon(mx, my, radius, 20),
+      zBottomMm: topMm,
+      zTopMm: topMm + 0.025,
+    });
+  }
+
   const bboxMm = { minX: Infinity, minY: Infinity, minZ: Infinity, maxX: -Infinity, maxY: -Infinity, maxZ: -Infinity };
   for (const solid of solids) {
     for (const pt of [...solid.footprintMm, ...(solid.topFootprintMm ?? [])]) {
@@ -480,6 +607,8 @@ export function buildPackageAssembly(spec: PackageSpec): PackageAssembly {
     pinOneMm: normalized.pinOneMm ?? null,
     evidence: normalized.evidence,
     confidence: normalized.confidence,
+    fidelity: normalized.fidelity,
+    overrideApplied: normalized.overrideApplied ?? null,
     thermalPadSolids: solids.filter((s) => s.role === 'thermal-pad').length,
     solidCount: solids.length,
     materials: [...new Map(solids.map((s) => [s.material.name, s.material])).values()],
@@ -583,8 +712,11 @@ const assemblyCache = new Map<string, PackageAssembly>();
 let assemblyCacheHits = 0;
 let assemblyCacheMisses = 0;
 
-export function getOrBuildPackageAssembly(spec: PackageSpec): PackageAssembly {
-  const key = `${PACKAGE_ASSEMBLY_SCHEMA_VERSION}:${packageSpecKey(spec)}`;
+export function getOrBuildPackageAssembly(
+  spec: PackageSpec,
+  override?: PackageAssemblyOverride,
+): PackageAssembly {
+  const key = `${PACKAGE_ASSEMBLY_SCHEMA_VERSION}:${packageSpecKey(spec)}:${override ? JSON.stringify(override) : ''}`;
   const cached = assemblyCache.get(key);
   if (cached) {
     assemblyCacheHits++;
@@ -593,7 +725,7 @@ export function getOrBuildPackageAssembly(spec: PackageSpec): PackageAssembly {
     return cached;
   }
   assemblyCacheMisses++;
-  const built = buildPackageAssembly(spec);
+  const built = buildPackageAssembly(spec, override);
   assemblyCache.set(key, built);
   while (assemblyCache.size > PACKAGE_ASSEMBLY_CACHE_MAX) {
     const oldest = assemblyCache.keys().next().value;

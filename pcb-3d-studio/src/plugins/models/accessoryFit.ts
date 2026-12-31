@@ -4,8 +4,8 @@
  * Two tiers: (1) AABB estimate from local bounds — rotated/concave models
  * over-report collision. (2) When the overlay supplies parsed mesh
  * triangles, clearance is exact triangle-to-component-AABB distance via
- * a BVH (meshBvh.ts); component geometry remains its GLB AABB, so it is
- * exact on the accessory side only. Never DRC sign-off.
+ * a BVH (meshBvh.ts). When component mesh triangles are also supplied,
+ * clearance is exact BVH-to-BVH triangle distance. Never DRC sign-off.
  *
  * Spatially bounded: component candidates come from the shared STR R-tree
  * (SpatialIndex) queried with the accessory box expanded by a search radius,
@@ -23,7 +23,7 @@ import {
   type AnchorLookup,
   type UserAccessory,
 } from './userAccessories';
-import { TriangleBvh, type TriangleMm } from './meshBvh';
+import { TriangleBvh, TriangleBvhCache, type TriangleMm } from './meshBvh';
 
 export type { TriangleMm };
 
@@ -174,6 +174,10 @@ export interface FitComponent {
   id: string;
   refDes: string;
   box: BoxMm;
+  /** World-frame component mesh triangles; enables exact mesh-to-mesh fit. */
+  trianglesMm?: readonly TriangleMm[];
+  /** Stable identity for BVH caching (model hash + transform signature). */
+  meshKey?: string;
 }
 
 export interface FitEntry {
@@ -187,6 +191,8 @@ export interface FitEntry {
   isAnchor: boolean;
   /** True when clearance3dMm is exact mesh-to-AABB (BVH), not AABB-AABB. */
   exactMesh?: boolean;
+  /** True when both accessory and component meshes were exact (BVH-BVH). */
+  exactMeshBoth?: boolean;
 }
 
 export interface AccessoryFitReport {
@@ -213,6 +219,11 @@ export const FIT_CAVEAT =
   'Estimated AABB fit only (accessory + component bounding boxes, not mesh-accurate). Verify interference in 3D.';
 export const FIT_CAVEAT_EXACT_MESH =
   'Exact accessory-mesh to component-AABB clearance (BVH). Component geometry is its bounding box; verify interference in 3D.';
+export const FIT_CAVEAT_EXACT_MESH_BOTH =
+  'Exact accessory-mesh to component-mesh clearance (BVH-BVH triangle distance). Verify interference in 3D before sign-off.';
+
+/** Shared bounded cache so repeat fit checks reuse component BVHs. */
+export const componentBvhCache = new TriangleBvhCache(64, 48 * 1024 * 1024);
 
 function pointInPolygon(x: number, y: number, pts: ReadonlyArray<{ x: number; y: number }>): boolean {
   let inside = false;
@@ -495,7 +506,12 @@ export function evaluateAccessoryFit(args: {
       axisOverlap(box.min[1], box.max[1], c.box.min[1], c.box.max[1]),
       axisOverlap(box.min[2], box.max[2], c.box.min[2], c.box.max[2]),
     );
-    const exactClearance = bvh ? bvh.distanceToBoxMm(c.box) : null;
+    const componentBvh = bvh && c.trianglesMm?.length
+      ? componentBvhCache.getOrBuild(c.meshKey ?? c.id, c.trianglesMm)
+      : null;
+    const exactClearance = bvh
+      ? (componentBvh ? bvh.distanceToBvhMm(componentBvh) : bvh.distanceToBoxMm(c.box))
+      : null;
     return {
       componentId: c.id,
       refDes: c.refDes,
@@ -507,6 +523,7 @@ export function evaluateAccessoryFit(args: {
       collision: exactClearance !== null ? exactClearance <= 1e-9 : overlap > 1e-6,
       isAnchor: anchorRef !== null && c.refDes.trim().toLowerCase() === anchorRef,
       exactMesh: exactClearance !== null,
+      exactMeshBoth: Boolean(componentBvh),
     };
   }).sort((a, b) => (a.collision === b.collision
     ? a.clearance3dMm - b.clearance3dMm
@@ -525,7 +542,7 @@ export function evaluateAccessoryFit(args: {
     truncated: entries.length > limit,
     boardEdgeClearanceMm: edge.clearanceMm,
     overhangsBoard: edge.overhangs,
-    caveat: bvh ? FIT_CAVEAT_EXACT_MESH : FIT_CAVEAT,
+    caveat: entries.some((e) => e.exactMeshBoth) ? FIT_CAVEAT_EXACT_MESH_BOTH : bvh ? FIT_CAVEAT_EXACT_MESH : FIT_CAVEAT,
     exactMesh: Boolean(bvh),
   };
 }
