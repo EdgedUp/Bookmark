@@ -267,7 +267,7 @@ export function TopToolbar({
           </option>
           {BUNDLED_SAMPLES.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name} ({s.format})
+              {s.name} ({s.format}{s.sizeLabel ? `, ${s.sizeLabel}` : ''})
             </option>
           ))}
         </select>

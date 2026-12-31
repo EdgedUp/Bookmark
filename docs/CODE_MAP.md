@@ -409,7 +409,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L59:AppGlobalOverlays
 ### pcb-3d-studio/src/components/AppStoreSlices.tsx (184 lines)
 - L24:StoreSlice, L35:StoreShallowSlice, L50:LoadingProgressOverlay, L77:ModelProgressOverlay, L126:ConnectedTopToolbar, L163:ConnectedGlobalOverlays
-### pcb-3d-studio/src/components/BoardLandingOverlays.tsx (177 lines)
+### pcb-3d-studio/src/components/BoardLandingOverlays.tsx (180 lines)
 - L18:ImportErrorBanner, L105:BoardEmptyStateOverlay
 ### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (432 lines)
 - L24:selectTopFootprints, L129:BoardMiniMapHud
@@ -527,8 +527,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L117:canonicalDielectricFunction, L139:canonicalCopperFunction
 ### pcb-3d-studio/src/core/pluginTypes.ts (97 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/core/samples.ts (64 lines)
-- L15:BUNDLED_SAMPLES
+### pcb-3d-studio/src/core/samples.ts (75 lines)
+- L17:BUNDLED_SAMPLES
 ### pcb-3d-studio/src/core/spatialIndex.ts (201 lines)
 - L17:boxToPointDistXy, L23:boxToBoxDistXy, L29:boxToBoxDist3d, L88:SpatialIndex
 ### pcb-3d-studio/src/hooks/accessoryCommandEntries.ts (79 lines)
@@ -541,7 +541,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (1119 lines)
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (1122 lines)
 - L100:warmBoardAnalyses, L158:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCinematicTour.ts (69 lines)
 - L13:useCinematicTour
@@ -2820,6 +2820,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L813: chooses readable footer text contrast for dark vs light backgrounds and resto…
 - L836: power-rail via info consistency
 - L837: info note excluded from warning counts; plane legend present
+### pcb-3d-studio/src/__tests__/samples.test.ts (45 lines, 3 cases)
+- L6: bundled sample catalog
+- L7: lists testcase10-RevC-Full.xml for on-demand home-page loading
+- L26: wires every catalog sample through the landing-page load action
 ### pcb-3d-studio/src/__tests__/shaderWarmupGuard.test.ts (63 lines, 4 cases)
 - L13: shaderWarmupGuard
 - L14: skips speculative compileAsync only on WebGL2 backends lacking KHR_parallel_s…

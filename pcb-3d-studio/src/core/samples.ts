@@ -1,10 +1,12 @@
 export interface BundledSample {
   id: string;
   name: string;
-  group: 'KiCad' | 'Altium' | 'Hand-written';
+  group: 'KiCad' | 'Altium' | 'Hand-written' | 'Reference';
   format: '.xml' | '.cvg';
   description: string;
   xmlUrl: string;
+  /** Optional download-size warning for large samples fetched only on demand. */
+  sizeLabel?: string;
   license?: string;
   models?: {
     mappingUrl: string;
@@ -47,6 +49,15 @@ export const BUNDLED_SAMPLES: readonly BundledSample[] = [
     description: 'Multi-component KiCad IPC-2581 assembly board',
     xmlUrl: './samples/kicad-miao/miao.xml',
     license: './samples/kicad-miao/LICENSE',
+  },
+  {
+    id: 'testcase10-revc-full',
+    name: 'testcase10-RevC-Full',
+    group: 'Reference',
+    format: '.xml',
+    description: 'Large IPC-2581 Rev C reference board (18 copper layers, 56 components, 514 nets); fetched on demand, not precached',
+    xmlUrl: './samples/testcase10-RevC-Full.xml',
+    sizeLabel: '20 MB',
   },
   {
     id: 'user-models',

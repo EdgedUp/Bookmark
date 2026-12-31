@@ -941,7 +941,10 @@ export function useBoardLoader({
       try {
         const resp = await fetch(sample.xmlUrl, { signal: controller.signal });
         if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${sample.xmlUrl}`);
-        const blob = await resp.blob();
+        // arrayBuffer(), not blob(): Chrome rejects blob() on the 20 MB
+        // testcase10 sample response ("Failed to fetch") while the same
+        // body reads fine as an ArrayBuffer.
+        const blob = new Blob([await resp.arrayBuffer()], { type: 'application/xml' });
         if (controller.signal.aborted) {
           return;
         }

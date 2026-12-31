@@ -145,6 +145,9 @@ export function BoardEmptyStateOverlay({
             >
               {sample.name}{' '}
               <span className="font-mono text-[11px] text-cyan-400">{sample.format}</span>
+              {sample.sizeLabel && (
+                <span className="ml-1 font-mono text-[11px] text-amber-300">{sample.sizeLabel}</span>
+              )}
             </button>
           ))}
         </div>
