@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { BookOpen, Trash2, X } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   clearAllAppSavedData,
@@ -15,6 +15,7 @@ import {
   type AnalysisCacheStats,
 } from '../core/analysisIdbCache';
 import { closeKicadCacheConnection } from '../plugins/models/kicadIdbCache';
+import { useViewerStore } from '../state/viewerStore';
 
 export interface AboutModalProps {
   open: boolean;
@@ -143,6 +144,18 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
             never uploaded; KiCad model lookup (on by default) requests package/model
             names from GitLab — disable it for air-gapped use.
           </p>
+          <button
+            type="button"
+            data-testid="about-open-tutorials"
+            onClick={() => {
+              onClose();
+              useViewerStore.getState().setTutorialsOpen(true);
+            }}
+            className="flex w-full items-center justify-between gap-2 rounded border border-cyan-500/40 bg-cyan-950/40 px-3 py-2 text-left text-[11px] font-medium text-cyan-100 hover:bg-cyan-950/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          >
+            <span className="inline-flex items-center gap-2"><BookOpen className="h-4 w-4" /> Interactive Tutorials, Examples &amp; Field Guide</span>
+            <kbd className="rounded border border-cyan-500/40 bg-slate-900/70 px-1.5 py-0.5 font-mono text-[10px]">?</kbd>
+          </button>
           <div className="rounded border border-slate-800 bg-slate-950/60 p-3 space-y-1.5 text-[11px]">
             <div>
               <strong className="text-cyan-300">boardui</strong> (<code>@boardui/converter</code>,{' '}

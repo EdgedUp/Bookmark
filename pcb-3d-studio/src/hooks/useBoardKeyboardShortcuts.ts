@@ -63,6 +63,9 @@ export function useBoardKeyboardShortcuts({
         return;
       }
       if (inField) return;
+      // Full tutorial hub is modal: board shortcuts must not act behind
+      // it. The docked Step Coach is intentionally non-blocking.
+      if (s.tutorialsOpen && !s.tutorialsDocked && e.key !== '?') return;
       if (e.key === '?') {
         e.preventDefault();
         s.setTutorialsOpen(!s.tutorialsOpen);

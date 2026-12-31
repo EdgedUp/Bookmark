@@ -88,6 +88,29 @@ export const KEYBOARD_SHORTCUTS: readonly KeyboardShortcutEntry[] = [
   { keys: 'Left Drag / Scroll', action: 'Orbit 3D board and zoom (Right Drag or two-finger drag pans)', scope: '3D Canvas' },
 ];
 
+export interface GlossaryEntry {
+  term: string;
+  definition: string;
+  where: string;
+}
+
+export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
+  { term: 'IPC-2581', definition: 'XML/CVG manufacturing exchange format carrying stackup, geometry, nets, BOM, drills, and fabrication data in one file.', where: 'Import · File Repair' },
+  { term: 'Copper island', definition: 'A connected copper region on one net/layer; multiple islands can mean a split plane, pour gap, or missing via transition.', where: 'Signals · Power & Graph' },
+  { term: 'Plane hop / Peek', definition: 'A path transition through a power/ground plane. Peek highlights the native plane and entry/exit vias instead of drawing a fake trace.', where: 'Signals · Path' },
+  { term: 'Virtual Depop', definition: 'Session-only what-if removal of a component. Copper and pads remain; component-through connectivity is broken for analysis.', where: 'Explore · Parts (BOM) / dock What-If' },
+  { term: 'Lifted lead', definition: 'A rework state where a pin is disconnected from its pad, optionally bonded to a jumper wire while the pad stays on its net.', where: 'Rework · Board Mods' },
+  { term: 'Verification itinerary', definition: 'An ordered list of pin/component/net stops whose legs are checked baseline vs what-if, including revisits to the same pin.', where: 'Signals · Power & Graph → Verify' },
+  { term: 'Changes diff', definition: 'Before/after connectivity ledger classifying paths and rails as severed, bridged, rerouted, gained, lost, or reparented.', where: 'Signals · Power & Graph → Changes' },
+  { term: 'Antipad', definition: 'Clearance cutout in a plane around a foreign-net via or pad; it prevents shorts but can interrupt return paths.', where: 'Explore · Layers / Stackup' },
+  { term: 'Annular ring', definition: 'Copper remaining around a drilled hole. Too little ring risks breakout during fabrication and rework.', where: 'Verify · Design Checks' },
+  { term: 'Board snapshot', definition: 'Portable ZIP with rendered board, parsed analysis, accessories, and optional workspace state; raw source XML is opt-in.', where: 'Explore · 3D Models' },
+  { term: 'Accessory fit (AABB)', definition: 'Fast axis-aligned bounding-box collision and clearance estimate for imported hardware. Useful triage, not a substitute for exact CAD DRC.', where: 'Explore · 3D Models → User Accessories' },
+  { term: 'ExportGateway / redaction', definition: 'Fail-closed export boundary that scrubs identifiers and blocks opaque/binary payloads when redaction is enabled.', where: 'Top bar · Export' },
+  { term: 'Import confidence', definition: 'High/Medium/Low/Unknown rating derived from repairs, dropped features, stackup sanitation, tolerance tier, and diagnostics.', where: 'Verify · File Repair' },
+  { term: 'GPU recovery', definition: 'Backend-aware rebuild after WebGPU device loss or WebGL context loss, restoring camera, layers, selection, and hide state.', where: 'Viewport toast · Restore view' },
+];
+
 export const TUTORIAL_TRACKS: readonly TutorialTrack[] = [
   {
     id: 'getting-started',
@@ -597,6 +620,162 @@ export const TUTORIAL_TRACKS: readonly TutorialTrack[] = [
       explanation: 'Scoped clearing removes only keys/databases/caches owned exclusively by the 3D PCB Viewer, preserving shared suite keys unless you check the opt-in box.',
     },
   },
+  {
+    id: 'advanced-verification',
+    badge: '07',
+    title: 'Advanced Verification: Itineraries, Changes & Lifted Leads',
+    level: 'Advanced',
+    estimatedMinutes: 9,
+    recommendedSampleId: 'miao',
+    description: 'Prove a rework or what-if change electrically: ordered verification legs, before/after change ledger, lifted-lead states, coverage, and sign-off export.',
+    steps: [
+      {
+        id: 'av-itinerary',
+        title: 'Build an ordered verification itinerary',
+        summary: 'Check a signal as a sequence of stops, not isolated pin-to-pin queries.',
+        instructions: [
+          'Open Signals → Power & Graph → Verify and add pin, component, or net stops in the exact order the signal should travel; revisiting the same pin is allowed.',
+          'Set each leg expectation to connected or severed, then compare Diff, As-Built, and What-If views with numbered 3D stop badges.',
+          'Use the step player and row focus to inspect one leg at a time before signing the checklist.',
+        ],
+        realWorldTip: 'Import stops from the active route, Changes rows, or rework mod endpoints so the itinerary proves the actual planned modification rather than a hand-typed approximation.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'connectivity', label: 'Open Power & Graph → Verify' }],
+      },
+      {
+        id: 'av-changes',
+        title: 'Read the Changes ledger like an ECO',
+        summary: 'Severed, bridged, rerouted, rail-lost, rail-gained, and reparented rows explain what changed and why.',
+        instructions: [
+          'Apply Virtual Depop, DNP Sync, jumpers, or lifted leads, then open Signals → Power & Graph → Changes.',
+          'Filter the ledger, inspect estimated causes, and check the mod ledger for anything explicitly not modeled, such as trace cuts.',
+          'Treat unknown or truncated rows as review items, not passes.',
+        ],
+        realWorldTip: 'A bridged row is only good news when the bridge was intentional; unexpected bridges are often the fastest way to find a wrong jumper endpoint.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'connectivity', label: 'Open Changes' }],
+      },
+      {
+        id: 'av-lifted',
+        title: 'Model lifted leads without lying to connectivity',
+        summary: 'Pad, lead, and wire are separate electrical nodes in the what-if model.',
+        instructions: [
+          'In Rework, choose pad-lead-lifted, lifted-lead, or lifted-and-pad bonded according to the physical bench operation.',
+          'Enable Jumper Sync and confirm the pad net, component pin, and wire endpoint each land where the technician will actually solder.',
+          'Re-run Verify and Changes; both-ends-lifted power feeds need a rail-fed anchor before downstream claims are trusted.',
+        ],
+        realWorldTip: 'If the itinerary passes only because a lifted pin still touches its pad in the model, the bench result will not match the screen.',
+        requiresBoard: true,
+        actions: [
+          { type: 'open-tab', tab: 'rework', label: 'Open Board Mods' },
+          { type: 'open-tab', tab: 'connectivity', label: 'Verify Connectivity' },
+        ],
+      },
+      {
+        id: 'av-signoff',
+        title: 'Export a defensible sign-off packet',
+        summary: 'Scenario, itinerary, checklist, and redacted exports travel together.',
+        instructions: [
+          'Save the What-If scenario JSON so removals, sync toggles, and itinerary stops reload as one unit.',
+          'Export the itinerary/checklist packet and confirm stale-signature warnings are absent after the final mod edit.',
+          'Enable Global Redaction before external sharing; binary/opaque payloads fail closed instead of leaking identifiers.',
+        ],
+        realWorldTip: 'Sign off the exported packet, not a screenshot: the packet preserves expected state, causes, coverage, and unverified mods.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'connectivity', label: 'Open Verify Export' }],
+      },
+    ],
+    quiz: {
+      id: 'q-advanced-verification',
+      prompt: 'Why use a verification itinerary instead of one pin-to-pin path query?',
+      options: [
+        'It only makes the 3D arrows larger',
+        'It checks ordered legs, expected connected/severed state, mod coverage, and sign-off in sequence',
+        'It edits the IPC-2581 file automatically',
+      ],
+      correctIndex: 1,
+      explanation: 'An itinerary proves the whole intended route leg by leg, including revisits, severed expectations, unverified mods, and exportable checklist evidence.',
+    },
+  },
+  {
+    id: 'accessories-enclosure',
+    badge: '08',
+    title: 'Accessories, Enclosure Fit & Portable Snapshots',
+    level: 'Intermediate',
+    estimatedMinutes: 8,
+    recommendedSampleId: 'user-models',
+    description: 'Import STEP hardware, seat and snap it accurately, check collisions and height envelope, then package a reviewable board snapshot.',
+    steps: [
+      {
+        id: 'acc-import-seat',
+        title: 'Import, anchor, and seat hardware',
+        summary: 'A .stp accessory should start on a real surface, not buried at an arbitrary CAD origin.',
+        instructions: [
+          'Open Explore → 3D Models → User Accessories and upload one or more .stp/.step files; multi-file uploads accumulate as separate accessories.',
+          'Anchor to a RefDes or snap to pin, pad, component, or board edge, then use Seat on Surface and Flip Z if the CAD origin is inverted.',
+          'Use nudge steps for final placement and Reset transform when an experiment goes sideways.',
+        ],
+        realWorldTip: 'Right-click a connector and choose Add Accessory anchored to it so the next uploaded spacer lands at the right component immediately.',
+        sampleId: 'user-models',
+        requiresBoard: true,
+        actions: [
+          { type: 'load-sample', sampleId: 'user-models', label: 'Load user-models' },
+          { type: 'open-tab', tab: 'models', label: 'Open 3D Models' },
+        ],
+      },
+      {
+        id: 'acc-fit',
+        title: 'Check fit, collisions, and height envelope',
+        summary: 'AABB clearance is fast triage for spacers, shields, brackets, and enclosure ceilings.',
+        instructions: [
+          'Read accessory-vs-component, accessory-vs-accessory, board-edge, and cutout clearance; inspect every collision highlight in 3D.',
+          'Set the max-Z enclosure envelope and confirm total assembled stack height, not just the tallest single part.',
+          'Remember rotated/concave hardware can over-report interference because the check uses bounding boxes, not exact CAD solids.',
+        ],
+        realWorldTip: 'A corner inside a board cutout is an overhang even when the accessory center is safely over copper; check signed edge clearance.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'models', label: 'Open Accessory Fit' }],
+      },
+      {
+        id: 'acc-groups-materials',
+        title: 'Group, mirror, lock, and finish assemblies',
+        summary: 'Repeated hardware should move and read as one assembly.',
+        instructions: [
+          'Duplicate, mirror, or array standoffs; group linked pairs so hide, lock, delete, model swap, and Z changes stay synchronized.',
+          'Apply brass, stainless, black-anodized, nylon, or custom tint presets for legibility without modifying source CAD.',
+          'Lock finished placements before measuring or capturing presentation views.',
+        ],
+        realWorldTip: 'Accessories composite into PNG, Review, and Presentation captures when visible; hide or isolate deliberately before export.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'models', label: 'Open Accessories' }],
+      },
+      {
+        id: 'acc-snapshot',
+        title: 'Save and reopen a portable snapshot',
+        summary: 'Snapshot ZIPs preserve board, accessories, transforms, hashes, and optional workspace state.',
+        instructions: [
+          'Use top-bar Export → Save Snapshot (.zip) or Explore → 3D Models; leave raw source XML off unless the recipient truly needs it.',
+          'Choose workspace opt-ins deliberately and heed board/model hash compatibility warnings on reopen.',
+          'A snapshot opened without source.xml is labelled in the dock/toolbar so nobody mistakes it for a full CAD import.',
+        ],
+        realWorldTip: 'Model hashes are verified on import, so a same-length swapped STEP file inside a repacked ZIP is detected.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'models', label: 'Open Snapshot Tools' }],
+      },
+    ],
+    quiz: {
+      id: 'q-accessories-enclosure',
+      prompt: 'What is the correct interpretation of an accessory AABB collision?',
+      options: [
+        'Exact CAD interference is proven',
+        'Fast bounding-box triage that needs visual/CAD confirmation for rotated or concave parts',
+        'The board must be respun immediately',
+      ],
+      correctIndex: 1,
+      explanation: 'AABB fit is intentionally conservative and fast; it flags candidates for inspection but is not exact solid-model DRC.',
+    },
+  },
+
 ];
 
 export const REAL_WORLD_EXAMPLES: readonly RealWorldExample[] = [
@@ -826,6 +1005,70 @@ export const REAL_WORLD_EXAMPLES: readonly RealWorldExample[] = [
       },
     ],
   },
+  {
+    id: 'ex-verification-itinerary',
+    category: 'Rework & Lab',
+    title: 'Prove a Blue-Wire Route Stop by Stop',
+    scenario: 'A signal must travel U20.2 → U21.3 → U20.2 → U21.4 after a jumper and lifted lead. One path query cannot prove the sequence or the severed original leg.',
+    recommendedSampleId: 'miao',
+    outcome: 'Every leg passed or failed explicitly, unverified mods were listed, and the checklist packet was exported for bench sign-off.',
+    relatedTrackId: 'advanced-verification',
+    sampleCommands: ['>view top', '>xray on', '>layers reset'],
+    steps: [
+      { tool: 'Rework', actionLabel: 'Plan Mods', detail: 'Create the jumper/lifted-lead mods and enable DNP/Jumper Sync.', action: { type: 'open-tab', tab: 'rework', label: 'Open Board Mods' } },
+      { tool: 'Changes', actionLabel: 'Inspect Delta', detail: 'Confirm severed and bridged rows match intent; investigate unexpected bridges first.', action: { type: 'open-tab', tab: 'connectivity', label: 'Open Changes' } },
+      { tool: 'Verify', actionLabel: 'Build Itinerary', detail: 'Add ordered stops, set connected/severed expectations, and step through numbered 3D badges.', action: { type: 'open-tab', tab: 'connectivity', label: 'Open Verify' } },
+      { tool: 'Export', actionLabel: 'Sign Off', detail: 'Save scenario JSON and export the checklist packet after the final edit.', action: { type: 'open-tab', tab: 'connectivity', label: 'Open Verify Export' } },
+    ],
+  },
+  {
+    id: 'ex-accessory-enclosure',
+    category: '3D Models',
+    title: 'Fit a Shield and Standoffs Under an Enclosure Lid',
+    scenario: 'Imported STEP hardware looks plausible in CAD, but the assembled stack may collide with tall parts, span a cutout, or exceed the enclosure ceiling.',
+    recommendedSampleId: 'user-models',
+    outcome: 'Hardware was seated, snapped, grouped, collision-checked, height-checked, and captured in a portable snapshot.',
+    relatedTrackId: 'accessories-enclosure',
+    sampleCommands: ['>view iso', '>labels on', '>finish enig'],
+    steps: [
+      { tool: '3D Models', actionLabel: 'Import Hardware', detail: 'Upload STEP accessories and anchor them to the mating connector or mounting holes.', action: { type: 'open-tab', tab: 'models', label: 'Open 3D Models' } },
+      { tool: 'Seat / Snap', actionLabel: 'Seat on Surface', detail: 'Seat bottoms on board/anchor tops, flip Z if needed, then snap exact XY.', action: { type: 'open-tab', tab: 'models', label: 'Open Accessories' } },
+      { tool: 'Fit', actionLabel: 'Check Envelope', detail: 'Review component/accessory/edge/cutout clearance and max-Z stack height.', action: { type: 'open-tab', tab: 'models', label: 'Open Accessory Fit' } },
+      { tool: 'Snapshot', actionLabel: 'Package Review', detail: 'Save a snapshot ZIP without raw source XML unless explicitly required.', action: { type: 'open-tab', tab: 'models', label: 'Open Snapshot Tools' } },
+    ],
+  },
+  {
+    id: 'ex-drc-waiver-triage',
+    category: 'Stackup & DFM',
+    title: 'Triage DRC Findings Without Waiving Real Defects',
+    scenario: 'A dense board produces thousands of warnings. The team needs stored findings, rule timings, repeat-run caching, and defensible waivers.',
+    recommendedSampleId: 'blind-buried-vias',
+    outcome: 'Real clearance/annular-ring defects stayed open, approved exceptions carried waiver reasons, and the report exported cleanly.',
+    relatedTrackId: 'verify-workspace',
+    sampleCommands: ['>drc', '>xray on', '>explode 40%'],
+    steps: [
+      { tool: 'Design Checks', actionLabel: 'Run DRC', detail: 'Run the worker checks and read per-rule/index/shared timings before blaming one rule.', command: '>drc', action: { type: 'open-tab', tab: 'drc', label: 'Open Design Checks' } },
+      { tool: '3D Focus', actionLabel: 'Inspect Findings', detail: 'Click findings to focus geometry; cancel long runs without leaving a stale report.', action: { type: 'open-tab', tab: 'drc', label: 'Inspect DRC' } },
+      { tool: 'Waivers', actionLabel: 'Waive Deliberately', detail: 'Waive only approved exceptions with a reason tied to the board revision.', action: { type: 'open-tab', tab: 'drc', label: 'Open DRC Waivers' } },
+      { tool: 'Export', actionLabel: 'Export Report', detail: 'Export CSV/JSON after redaction review for external fab discussion.', action: { type: 'open-tab', tab: 'drc', label: 'Open DRC Export' } },
+    ],
+  },
+  {
+    id: 'ex-recovery-privacy',
+    category: 'Import Triage',
+    title: 'Recover From GPU Loss and Audit Local Data',
+    scenario: 'A driver reset blanks the viewport during review, and IT asks exactly what board data remains in the browser afterward.',
+    recommendedSampleId: 'minimal-2layer',
+    outcome: 'The view restored with camera/layers/selection/hide state, and local storage was inventoried or cleared without touching shared suite keys.',
+    relatedTrackId: 'rework-info-privacy',
+    sampleCommands: ['>view iso', '>layers reset'],
+    steps: [
+      { tool: 'GPU Recovery', actionLabel: 'Restore View', detail: 'Use the Restore view toast; WebGPU device loss and WebGL context loss rebuild through backend-aware paths.', action: { type: 'open-tab', tab: 'performance', label: 'Open Performance' } },
+      { tool: 'Performance', actionLabel: 'Check Telemetry', detail: 'Confirm FPS/GPU state and compare ?backend=webgl only when diagnosing a driver-specific issue.', action: { type: 'open-tab', tab: 'performance', label: 'Open Performance' } },
+      { tool: 'About', actionLabel: 'Audit Privacy', detail: 'Review Data & Privacy counts, KiCad lookup disclosure, and scoped clear-all behavior.', action: { type: 'open-about', label: 'Open About & Privacy' } },
+    ],
+  },
+
 ];
 
 export interface FeatureReferenceCatalog {
@@ -833,6 +1076,7 @@ export interface FeatureReferenceCatalog {
   samples: readonly BundledSample[];
   superCommands: readonly SuperQuerySuggestion[];
   shortcuts: readonly KeyboardShortcutEntry[];
+  glossary: readonly GlossaryEntry[];
 }
 
 export const FEATURE_REFERENCE: FeatureReferenceCatalog = {
@@ -840,6 +1084,7 @@ export const FEATURE_REFERENCE: FeatureReferenceCatalog = {
   samples: BUNDLED_SAMPLES,
   superCommands: SUPER_QUERY_TEMPLATES,
   shortcuts: KEYBOARD_SHORTCUTS,
+  glossary: GLOSSARY_ENTRIES,
 };
 
 export function findSampleById(id: string): BundledSample | undefined {

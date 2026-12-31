@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useViewerStore } from '../../state/viewerStore';
 import { requestConfirm } from '../../utils/dialogService';
 import {
   FEATURE_REFERENCE,
@@ -29,7 +30,9 @@ import {
   computeOverallStats,
   computeTrackProgress,
   filterExamples,
+  filterGlossary,
   filterTracks,
+  findNextTutorialStep,
   loadTutorialProgress,
   markQuizPassed,
   saveTutorialProgress,
@@ -82,7 +85,8 @@ function actionRequiresBoard(action: TutorialAction): boolean {
 
 export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) {
   const [hubTab, setHubTab] = useState<HubTab>('tours');
-  const [docked, setDocked] = useState(false);
+  const docked = useViewerStore((s) => s.tutorialsDocked);
+  const setDocked = useCallback((next: boolean) => useViewerStore.getState().setTutorialsDocked(next), []);
   const [query, setQuery] = useState('');
   const [exampleCategory, setExampleCategory] = useState<string>('All');
   const [progress, setProgress] = useState<TutorialProgressState>(() => loadTutorialProgress());
@@ -92,15 +96,14 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
   const [stepIndex, setStepIndex] = useState(0);
   const [quizChoice, setQuizChoice] = useState<number | null>(null);
   const [quizFeedback, setQuizFeedback] = useState<string | null>(null);
+  const [quizAttempts, setQuizAttempts] = useState(0);
 
   const modalRef = useRef<HTMLDivElement>(null);
   useFocusTrap(modalRef, open && !docked);
 
   useEffect(() => {
-    if (!open) {
-      setDocked(false);
-    }
-  }, [open]);
+    if (!open) setDocked(false);
+  }, [open, setDocked]);
 
   const updateProgress = useCallback((next: TutorialProgressState) => {
     setProgress(next);
@@ -115,12 +118,16 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
   );
 
   const activeTrack: TutorialTrack = useMemo(() => {
+    // Search owns the detail pane: never show a non-matching track
+    // beside a filtered list. Invalid persisted IDs fall back safely.
     return (
-      TUTORIAL_TRACKS.find((t) => t.id === selectedTrackId) ??
+      visibleTracks.find((t) => t.id === selectedTrackId) ??
       visibleTracks[0] ??
+      TUTORIAL_TRACKS.find((t) => t.id === selectedTrackId) ??
       TUTORIAL_TRACKS[0]
     );
   }, [selectedTrackId, visibleTracks]);
+  const nextStep = useMemo(() => findNextTutorialStep(progress), [progress]);
 
   const activeTrackStats = useMemo(
     () => computeTrackProgress(activeTrack, progress),
@@ -137,6 +144,7 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
       setStepIndex(nextStepIndex);
       setQuizChoice(null);
       setQuizFeedback(null);
+      setQuizAttempts(0);
       updateProgress({ ...progress, lastTrackId: trackId });
     },
     [progress, updateProgress],
@@ -214,9 +222,15 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
       updateProgress(markQuizPassed(progress, activeTrack.quiz.id));
       setQuizFeedback(`Correct! ${activeTrack.quiz.explanation}`);
     } else {
-      setQuizFeedback(`Not quite — try again. Hint: ${activeTrack.quiz.explanation}`);
+      const attempts = quizAttempts + 1;
+      setQuizAttempts(attempts);
+      setQuizFeedback(
+        attempts >= 2
+          ? `Not quite. Review the track steps, then try again. Explanation: ${activeTrack.quiz.explanation}`
+          : 'Not quite — re-read the step tips and try once more before the explanation is revealed.',
+      );
     }
-  }, [activeTrack.quiz, progress, quizChoice, updateProgress]);
+  }, [activeTrack.quiz, progress, quizAttempts, quizChoice, updateProgress]);
 
   const handleResetProgress = useCallback(async () => {
     const ok = await requestConfirm({
@@ -227,8 +241,14 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
     });
     if (!ok) return;
     updateProgress({ ...EMPTY_TUTORIAL_PROGRESS });
+    setSelectedTrackId(TUTORIAL_TRACKS[0].id);
+    setStepIndex(0);
+    setQuery('');
+    setExampleCategory('All');
+    setHubTab('tours');
     setQuizChoice(null);
     setQuizFeedback(null);
+    setQuizAttempts(0);
     actions.onToast('Tutorial progress reset.');
   }, [actions, updateProgress]);
 
@@ -259,6 +279,16 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
         ),
       }))
       .filter((ws) => ws.tools.length > 0);
+  }, [query]);
+
+  const filteredGlossary = useMemo(() => filterGlossary(query), [query]);
+  const filteredSamples = useMemo(() => {
+    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return FEATURE_REFERENCE.samples;
+    return FEATURE_REFERENCE.samples.filter((sample) => {
+      const hay = `${sample.id} ${sample.name} ${sample.description ?? ''} ${sample.format ?? ''}`.toLowerCase();
+      return terms.every((term) => hay.includes(term));
+    });
   }, [query]);
 
   if (!open) return null;
@@ -383,6 +413,22 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
             </p>
           </div>
           <div className="flex items-center gap-1.5">
+            {nextStep && (
+              <button
+                type="button"
+                data-testid="tutorials-continue-btn"
+                onClick={() => {
+                  setHubTab('tours');
+                  setQuery('');
+                  selectTrack(nextStep.track.id, nextStep.stepIndex);
+                }}
+                className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-emerald-500/50 bg-emerald-950/60 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                title={`Continue ${nextStep.track.title}, step ${nextStep.stepIndex + 1}`}
+              >
+                <Play className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Continue</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setDocked(true)}
@@ -450,8 +496,18 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search tutorials, tools, >commands…"
               aria-label="Search tutorials and reference"
-              className="w-full rounded-md border border-slate-700 bg-slate-950/80 py-1.5 pl-8 pr-2.5 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+              className="w-full rounded-md border border-slate-700 bg-slate-950/80 py-1.5 pl-8 pr-7 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
             />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear tutorial search"
+                onClick={() => setQuery('')}
+                className="absolute right-1.5 rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </label>
         </div>
 
@@ -503,6 +559,14 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
               </nav>
 
               {/* Active track detail */}
+              {visibleTracks.length === 0 ? (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-[12px] text-slate-300">
+                  No tracks match every search term. Clear the search or try terms like
+                  {' '}<button type="button" className="text-cyan-300 hover:underline" onClick={() => setQuery('verify itinerary')}>verify itinerary</button>,
+                  {' '}<button type="button" className="text-cyan-300 hover:underline" onClick={() => setQuery('accessory fit')}>accessory fit</button>, or
+                  {' '}<button type="button" className="text-cyan-300 hover:underline" onClick={() => setQuery('')}>show all tracks</button>.
+                </div>
+              ) : (
               <div className="space-y-4">
                 <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -695,6 +759,7 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
                   </div>
                 </section>
               </div>
+              )}
             </div>
           )}
 
@@ -839,6 +904,47 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
                     </div>
                   ))}
                 </div>
+              </section>
+
+              <section className="space-y-2.5">
+                <h3 className="text-sm font-semibold text-slate-100">Bundled Sample Boards ({filteredSamples.length})</h3>
+                <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3">
+                  {filteredSamples.map((sample) => (
+                    <div key={sample.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-[12px] font-semibold text-slate-100">{sample.name}</div>
+                          <div className="font-mono text-[10px] text-slate-500">{sample.id}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => runAction({ type: 'load-sample', sampleId: sample.id, label: sample.name }, true)}
+                          className="shrink-0 rounded border border-cyan-500/40 bg-cyan-950/60 px-2 py-1 text-[10px] font-medium text-cyan-200 hover:bg-cyan-900/70"
+                        >
+                          Load
+                        </button>
+                      </div>
+                      {sample.description && <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">{sample.description}</p>}
+                    </div>
+                  ))}
+                </div>
+                {filteredSamples.length === 0 && <p className="text-[11px] text-slate-400">No bundled samples match your search.</p>}
+              </section>
+
+              <section className="space-y-2.5">
+                <h3 className="text-sm font-semibold text-slate-100">Glossary ({filteredGlossary.length})</h3>
+                <div className="grid gap-2 md:grid-cols-2">
+                  {filteredGlossary.map((entry) => (
+                    <div key={entry.term} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-[12px] text-cyan-200">{entry.term}</strong>
+                        <span className="font-mono text-[9px] text-slate-500">{entry.where}</span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-300">{entry.definition}</p>
+                    </div>
+                  ))}
+                </div>
+                {filteredGlossary.length === 0 && <p className="text-[11px] text-slate-400">No glossary terms match your search.</p>}
               </section>
 
               {/* Keyboard Shortcuts */}

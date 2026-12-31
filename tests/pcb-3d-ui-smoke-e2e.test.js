@@ -144,6 +144,23 @@ test('Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Chang
       45000,
     );
 
+    // Tutorials hub: toolbar discoverability, multi-term search, docked coach.
+    await realClickSelector(session, '[data-testid="toolbar-tutorials-btn"]');
+    await waitFor(`Boolean(document.querySelector('[data-testid="tutorials-modal"]'))`, 5000);
+    await evalJs(`(() => {
+      const input = document.querySelector('input[aria-label="Search tutorials and reference"]');
+      input.focus();
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, 'verify itinerary');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitFor(`Boolean(document.querySelector('[data-testid="tutorial-track-advanced-verification"]'))`, 3000);
+    await realClickSelector(session, '[data-testid="tutorial-track-advanced-verification"]');
+    await realClickSelector(session, '[data-testid="tutorials-dock-btn"]');
+    await waitFor(`Boolean(document.querySelector('[data-testid="tutorial-step-coach"]'))`, 3000);
+    await evalJs(`document.querySelector('[data-testid="tutorial-step-coach"] button[aria-label="Close tutorials"]')?.click()`);
+    await waitFor(`!document.querySelector('[data-testid="tutorial-step-coach"]')`, 3000);
+
     // 1. All Tools popover: role="dialog", filter, Esc clears filter first, Esc closes second, pin works
     await realClickSelector(session, '#allToolsMenuBtn');
     await waitFor(`Boolean(document.getElementById('allToolsPopover'))`, 5000);

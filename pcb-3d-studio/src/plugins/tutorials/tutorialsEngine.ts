@@ -5,8 +5,10 @@ import {
   type AppStorageSpec,
 } from '../../utils/appStorage';
 import {
+  GLOSSARY_ENTRIES,
   REAL_WORLD_EXAMPLES,
   TUTORIAL_TRACKS,
+  type GlossaryEntry,
   type RealWorldExample,
   type TutorialTrack,
 } from './tutorialsData';
@@ -41,17 +43,27 @@ export const TUTORIAL_PROGRESS_SPEC: AppStorageSpec<TutorialProgressState> = {
   },
 };
 
-export function loadTutorialProgress(): TutorialProgressState {
-  const loaded = readAppStorage(APP_STORAGE_KEYS.tutorialProgress, TUTORIAL_PROGRESS_SPEC);
+const KNOWN_STEP_IDS = new Set(TUTORIAL_TRACKS.flatMap((t) => t.steps.map((step) => step.id)));
+const KNOWN_QUIZ_IDS = new Set(TUTORIAL_TRACKS.map((t) => t.quiz.id));
+const KNOWN_TRACK_IDS = new Set(TUTORIAL_TRACKS.map((t) => t.id));
+
+/** Drop stale/foreign IDs from older builds and cap hostile storage. */
+export function sanitizeTutorialProgress(state: TutorialProgressState): TutorialProgressState {
   return {
-    completedStepIds: [...new Set(loaded.completedStepIds)],
-    passedQuizIds: [...new Set(loaded.passedQuizIds)],
-    lastTrackId: loaded.lastTrackId,
+    completedStepIds: [...new Set(state.completedStepIds.filter((id) => KNOWN_STEP_IDS.has(id)))].slice(0, KNOWN_STEP_IDS.size),
+    passedQuizIds: [...new Set(state.passedQuizIds.filter((id) => KNOWN_QUIZ_IDS.has(id)))].slice(0, KNOWN_QUIZ_IDS.size),
+    lastTrackId: state.lastTrackId && KNOWN_TRACK_IDS.has(state.lastTrackId) ? state.lastTrackId : null,
   };
 }
 
+export function loadTutorialProgress(): TutorialProgressState {
+  return sanitizeTutorialProgress(
+    readAppStorage(APP_STORAGE_KEYS.tutorialProgress, TUTORIAL_PROGRESS_SPEC),
+  );
+}
+
 export function saveTutorialProgress(state: TutorialProgressState): void {
-  writeAppStorage(APP_STORAGE_KEYS.tutorialProgress, state, TUTORIAL_PROGRESS_SPEC.version);
+  writeAppStorage(APP_STORAGE_KEYS.tutorialProgress, sanitizeTutorialProgress(state), TUTORIAL_PROGRESS_SPEC.version);
 }
 
 export function toggleStepComplete(
@@ -127,21 +139,52 @@ export function computeOverallStats(
   };
 }
 
+function queryTerms(query: string): string[] {
+  return query.trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+}
+
+function matchesAllTerms(haystack: string, terms: readonly string[]): boolean {
+  const hay = haystack.toLowerCase();
+  return terms.every((term) => hay.includes(term));
+}
+
 export function filterTracks(
   query: string,
   tracks: readonly TutorialTrack[] = TUTORIAL_TRACKS,
 ): TutorialTrack[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [...tracks];
-  return tracks.filter((track) => {
-    const hay = [
-      track.title,
-      track.description,
-      track.level,
-      ...track.steps.flatMap((s) => [s.title, s.summary, s.realWorldTip, ...s.instructions]),
-    ].join(' ').toLowerCase();
-    return hay.includes(q);
+  const terms = queryTerms(query);
+  if (!terms.length) return [...tracks];
+  return tracks.filter((track) => matchesAllTerms([
+    track.id,
+    track.title,
+    track.description,
+    track.level,
+    track.quiz.prompt,
+    ...track.steps.flatMap((s) => [s.id, s.title, s.summary, s.realWorldTip, s.shortcut ?? '', ...s.instructions, ...s.actions.map((a) => a.label)]),
+  ].join(' '), terms));
+}
+
+export interface NextTutorialStep {
+  track: TutorialTrack;
+  stepIndex: number;
+}
+
+/** First incomplete step, preferring the last-opened track. */
+export function findNextTutorialStep(
+  progress: TutorialProgressState,
+  tracks: readonly TutorialTrack[] = TUTORIAL_TRACKS,
+): NextTutorialStep | null {
+  const done = new Set(progress.completedStepIds);
+  const ordered = [...tracks].sort((a, b) => {
+    if (a.id === progress.lastTrackId) return -1;
+    if (b.id === progress.lastTrackId) return 1;
+    return 0;
   });
+  for (const track of ordered) {
+    const stepIndex = track.steps.findIndex((step) => !done.has(step.id));
+    if (stepIndex >= 0) return { track, stepIndex };
+  }
+  return null;
 }
 
 export function filterExamples(
@@ -149,18 +192,30 @@ export function filterExamples(
   category: string,
   examples: readonly RealWorldExample[] = REAL_WORLD_EXAMPLES,
 ): RealWorldExample[] {
-  const q = query.trim().toLowerCase();
+  const terms = queryTerms(query);
   return examples.filter((ex) => {
     if (category !== 'All' && ex.category !== category) return false;
-    if (!q) return true;
-    const hay = [
+    if (!terms.length) return true;
+    return matchesAllTerms([
+      ex.id,
       ex.title,
       ex.category,
       ex.scenario,
       ex.outcome,
       ...ex.sampleCommands,
-      ...ex.steps.flatMap((s) => [s.tool, s.actionLabel, s.detail, s.command ?? '']),
-    ].join(' ').toLowerCase();
-    return hay.includes(q);
+      ...ex.steps.flatMap((s) => [s.tool, s.actionLabel, s.detail, s.command ?? '', s.action?.label ?? '']),
+    ].join(' '), terms);
   });
+}
+
+
+export function filterGlossary(
+  query: string,
+  entries: readonly GlossaryEntry[] = GLOSSARY_ENTRIES,
+): GlossaryEntry[] {
+  const terms = queryTerms(query);
+  if (!terms.length) return [...entries];
+  return entries.filter((entry) =>
+    matchesAllTerms(`${entry.term} ${entry.definition} ${entry.where}`, terms),
+  );
 }

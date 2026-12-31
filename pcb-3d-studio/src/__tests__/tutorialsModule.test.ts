@@ -17,7 +17,10 @@ import {
   computeOverallStats,
   computeTrackProgress,
   filterExamples,
+  filterGlossary,
   filterTracks,
+  findNextTutorialStep,
+  sanitizeTutorialProgress,
   markQuizPassed,
   toggleStepComplete,
 } from '../plugins/tutorials/tutorialsEngine';
@@ -140,6 +143,34 @@ describe('PCB viewer interactive tutorials module', () => {
     expect(filterTracks('zzzz-no-match')).toEqual([]);
     expect(filterExamples('', 'Rework & Lab').every((e) => e.category === 'Rework & Lab')).toBe(true);
     expect(filterExamples('blind', 'All').some((e) => e.id === 'ex-blind-vias')).toBe(true);
+  });
+
+  it('sanitizes stale progress, searches multi-term, and finds continue step', () => {
+    const clean = sanitizeTutorialProgress({
+      completedStepIds: ['gs-load', 'gs-load', 'foreign-step'],
+      passedQuizIds: ['q-gs', 'foreign-quiz'],
+      lastTrackId: 'foreign-track',
+    });
+    expect(clean).toEqual({ completedStepIds: ['gs-load'], passedQuizIds: ['q-gs'], lastTrackId: null });
+    expect(filterTracks('verify itinerary').some((t) => t.id === 'advanced-verification')).toBe(true);
+    expect(filterTracks('accessory enclosure fit').some((t) => t.id === 'accessories-enclosure')).toBe(true);
+    expect(filterExamples('blue wire itinerary', 'All').some((e) => e.id === 'ex-verification-itinerary')).toBe(true);
+    expect(filterGlossary('aabb collision').some((e) => e.term.includes('AABB'))).toBe(true);
+    const next = findNextTutorialStep({ completedStepIds: ['gs-load'], passedQuizIds: [], lastTrackId: 'getting-started' });
+    expect(next?.track.id).toBe('getting-started');
+    expect(next?.stepIndex).toBe(1);
+    expect(TUTORIAL_TRACKS.length).toBeGreaterThanOrEqual(8);
+    expect(REAL_WORLD_EXAMPLES.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('wires discoverability and modal shortcut guard', () => {
+    const root = resolve(import.meta.dirname, '..');
+    const palette = readFileSync(resolve(root, 'hooks/useCommandPaletteEntries.ts'), 'utf8');
+    const about = readFileSync(resolve(root, 'components/AboutModal.tsx'), 'utf8');
+    const shortcuts = readFileSync(resolve(root, 'hooks/useBoardKeyboardShortcuts.ts'), 'utf8');
+    expect(palette).toContain("id: 'act:tutorials'");
+    expect(about).toContain('about-open-tutorials');
+    expect(shortcuts).toContain('s.tutorialsOpen && !s.tutorialsDocked');
   });
 
   it('enforces offline and DOM-safety guardrails in tutorials source', () => {
