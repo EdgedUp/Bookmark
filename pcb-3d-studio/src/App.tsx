@@ -27,6 +27,7 @@ import { useModelPipeline } from './hooks/useModelPipeline';
 import { useModelVault } from './hooks/useModelVault';
 import { useOverlaySlot } from './hooks/useOverlaySlot';
 import { usePlanePeek } from './hooks/usePlanePeek';
+import type { EmcAuditResult, EmcFinding } from './plugins/emc/emcStitching';
 import { useVirtualDepop } from './hooks/useVirtualDepop';
 import { shouldHandleVirtualDepopUndo } from './plugins/bom/virtualDepop';
 import type { DepopGhost } from './plugins/bom/VirtualDepopGhostOverlay';
@@ -302,6 +303,9 @@ const RuntimeModelsPanel = lazy(() =>
 const DrcPanel = lazy(() =>
   import('./plugins/drc/DrcPanel').then((m) => ({ default: m.DrcPanel })),
 );
+const EmcPanel = lazy(() =>
+  import('./plugins/emc/EmcPanel').then((m) => ({ default: m.EmcPanel })),
+);
 const BoardDiffPanel = lazy(() =>
   import('./plugins/diff/BoardDiffPanel').then((m) => ({ default: m.BoardDiffPanel })),
 );
@@ -463,6 +467,8 @@ export default function App() {
     setOverlayPick(null);
   }, [overlaySlotKind]);
   const [drcPinsHidden, setDrcPinsHidden] = useState(false);
+  const [emcResult, setEmcResult] = useState<EmcAuditResult | null>(null);
+  const [emcActiveFinding, setEmcActiveFinding] = useState<EmcFinding | null>(null);
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
   const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
@@ -1343,6 +1349,9 @@ export default function App() {
   [state.bomRows, effectiveRemovedIds, depopRemovedIds, reworkDnpIds]);
   const depopRemovedRefDes = useMemo(
     () => depopItems.map((i) => i.refDes), [depopItems],
+  );
+  const emcRemovedRefDes = useMemo(
+    () => new Set(depopRemovedRefDes), [depopRemovedRefDes],
   );
   // Ghost boxes captured BEFORE hiding (bounds of a hidden element
   // are unverified); refreshed whenever a part is newly removed.
@@ -2621,6 +2630,10 @@ export default function App() {
                   }
                   showToast(`Focused ${c.netName} crossing void on ${c.refPlaneLayer} (${c.xMm.toFixed(2)}, ${c.yMm.toFixed(2)} mm)`);
                 }}
+                emcFindings={emcResult?.findings ?? []}
+                showEmcPins={state.activeTab === 'drc' && Boolean(emcResult)}
+                activeEmcFindingId={emcActiveFinding?.id ?? null}
+                onSelectEmcFinding={(f) => setEmcActiveFinding(f)}
                 reworkMods={reworkMods}
                 showReworkPins={state.activeTab === 'rework'}
                 activeReworkModId={activeReworkModId}
@@ -4489,6 +4502,73 @@ export default function App() {
                   />
                     )}
                   </StoreShallowSlice>
+                )}
+
+                {state.activeTab === 'drc' && (
+                  <Suspense fallback={null}>
+                    <EmcPanel
+                      geometry={state.ipcGeometry}
+                      stackup={state.ipcStackup}
+                      boardName={state.boardName}
+                      boardSha256={state.boardSha256 || null}
+                      redactionEnabled={state.redactionEnabled}
+                      removedRefDes={emcRemovedRefDes}
+                      activeFindingId={emcActiveFinding?.id ?? null}
+                      onSelectFinding={setEmcActiveFinding}
+                      onResultChange={setEmcResult}
+                      onFocusFinding={(f) => {
+                        highlightNet(`net/${f.netName}`, f.netName, '#f59e0b');
+                        const viewer = viewerRef.current;
+                        if (viewer?.loaded) {
+                          const bounds = viewer.getBoardBounds();
+                          const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+                          const tx = f.xMm / 1000;
+                          const tz = -f.yMm / 1000;
+                          viewer.setCameraState(
+                            { target: [tx, yCenter, tz], position: [tx, yCenter + 0.02, tz + 0.014] },
+                            true,
+                          );
+                        }
+                      }}
+                      onPeekFinding={(f) => {
+                        if (!f.layerName) { showToast('No plane layer for this EMC finding.'); return; }
+                        planePeek.toggle({
+                          layerName: f.layerName, netName: f.netName,
+                          areaMm2: 10000, estimated: true,
+                          bboxMm: { minX: f.xMm - 10, minY: f.yMm - 10, maxX: f.xMm + 10, maxY: f.yMm + 10 },
+                        });
+                      }}
+                      onCreateFinding={(f) => {
+                        setPendingFindingDraft({
+                          title: `EMC ${f.category}: ${f.netName}`,
+                          description: `${f.evidence} ${f.suggestion}`,
+                          severity: f.severity === 'severe' ? 'major' : 'warning',
+                          category: 'emc',
+                          evidence: [{ kind: 'other', label: f.netName, id: `net/${f.netName}` }],
+                        });
+                        useViewerStore.getState().setActiveTab('review');
+                        showToast('Drafted Review finding from EMC audit.');
+                      }}
+                      onAddItinerary={(f) => {
+                        let added = 0;
+                        setVerificationItinerary((prev) => {
+                          const result = appendItineraryStops(prev, [
+                            createItineraryStop({
+                              id: nextItineraryStopId(prev),
+                              kind: 'net', spec: f.netName, label: f.netName,
+                            }),
+                          ]);
+                          added = result.added;
+                          return result.itinerary;
+                        });
+                        if (!added) { showToast('Itinerary is full.'); return; }
+                        setConnectivitySubTab('verify');
+                        state.setActiveTab('connectivity');
+                        showToast(state.redactionEnabled ? 'Added itinerary stop.' : `Added itinerary stop ${f.netName}.`);
+                      }}
+                      onToast={showToast}
+                    />
+                  </Suspense>
                 )}
 
                 {state.activeTab === 'diff' && (

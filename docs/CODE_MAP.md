@@ -399,8 +399,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4875 lines)
-- L347:App
+### pcb-3d-studio/src/App.tsx (4955 lines)
+- L351:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -451,8 +451,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:Tabs, L97:TabPanel
 ### pcb-3d-studio/src/components/ViewportDock.tsx (738 lines)
 - L87:ViewportDock
-### pcb-3d-studio/src/components/ViewportOverlays.tsx (129 lines)
-- L48:ViewportOverlays
+### pcb-3d-studio/src/components/ViewportOverlays.tsx (148 lines)
+- L56:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
 ### pcb-3d-studio/src/components/WorkflowHome.tsx (319 lines)
@@ -741,6 +741,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L332:rectCorners, L344:pointToRectDist, L353:segmentToRectDist, L372:rectToRectDist, L399:nowMs
 ### pcb-3d-studio/src/plugins/drc/rules/unroutedNet.ts (31 lines)
 - L3:unroutedNetRule
+### pcb-3d-studio/src/plugins/emc/emcExport.ts (193 lines)
+- L24:redactEmcModel, L38:serializeEmcMarkdown, L76:buildEmcPdfDeck, L130:exportEmcAudit
+### pcb-3d-studio/src/plugins/emc/EmcPanel.tsx (289 lines)
+- L42:drawEmcHeatmap, L88:EmcPanel
+### pcb-3d-studio/src/plugins/emc/emcStitching.ts (481 lines)
+- L41:EMC_DEFAULT_THRESHOLDS, L105:classifyEmcNet, L188:runEmcStitchingAudit
+### pcb-3d-studio/src/plugins/emc/EmcWidgets.tsx (43 lines)
+- L13:EmcWidgets
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)
 - L85:computeMeasurement, L125:formatDistance, L134:buildSnapIndex, L216:findNearestClearances, L294:computeMinNetClearanceMm
 ### pcb-3d-studio/src/plugins/measure/MeasurePanel.tsx (536 lines)
@@ -1015,8 +1023,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (176 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (1154 lines)
-- L81:GLOSSARY_ENTRIES, L100:TUTORIAL_TRACKS, L842:REAL_WORLD_EXAMPLES, L1143:FEATURE_REFERENCE, L1151:findSampleById
+### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (1218 lines)
+- L81:GLOSSARY_ENTRIES, L102:TUTORIAL_TRACKS, L906:REAL_WORLD_EXAMPLES, L1207:FEATURE_REFERENCE, L1215:findSampleById
 ### pcb-3d-studio/src/plugins/tutorials/tutorialsEngine.ts (222 lines)
 - L22:EMPTY_TUTORIAL_PROGRESS, L32:TUTORIAL_PROGRESS_SPEC, L51:sanitizeTutorialProgress, L59:loadTutorialProgress, L65:saveTutorialProgress, L69:toggleStepComplete, L81:markQuizPassed
 - L99:computeTrackProgress, L115:computeOverallStats, L142:queryTerms, L146:matchesAllTerms, L151:filterTracks, L173:findNextTutorialStep, L190:filterExamples
@@ -1862,6 +1870,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L387: resends geometry once on missing-geometry, idle-releases, and clears cache on…
 - L405: DRC big-board benchmark (testcase10-RevC-Full.xml, informational)
 - L409: logs a warmed median and exact counts
+### pcb-3d-studio/src/__tests__/emcExport.test.ts (86 lines, 5 cases)
+- L31: EMC export
+- L32: markdown carries method, thresholds, findings
+- L39: redaction scrubs net, coords, refDes, board
+- L47: redacted export downloads MD only; stale signature downloads nothing
+- L68: unredacted export bundles MD+PDF+PNG zip
+### pcb-3d-studio/src/__tests__/emcStitching.test.ts (150 lines, 13 cases)
+- L31: classifyEmcNet
+- L32: classifies ground/power/high-speed/signal
+- L43: runEmcStitchingAudit
+- L44: flags signal via far from ground stitch, passes near one
+- L57: high-speed nets use stricter limits
+- L66: detects reference transition ground to power
+- L74: detects isolated ground island and edge gaps
+- L87: connector return uses worst pin; what-if removal clears it
+- L108: jumper to ground counts as estimated stitch
+- L116: null geometry is honest, deterministic ordering
+- L126: testcase10 sample runs within budget
+- L139: edge gap wrap
+- L140: gap crossing outline start is one finding
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly

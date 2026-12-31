@@ -94,6 +94,8 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
   { term: 'Resolver confidence', definition: 'Why a package model was chosen: IPC pins, outline trust, height/material evidence, pin-1, warnings, and the fallback if the choice is wrong.', where: 'Explore · 3D Models → Package diagnostics' },
   { term: 'ExportGateway / redaction', definition: 'Fail-closed export boundary that scrubs identifiers and blocks opaque/binary payloads when redaction is enabled.', where: 'Top bar · Export' },
   { term: 'Import confidence', definition: 'High/Medium/Low/Unknown rating derived from repairs, dropped features, stackup sanitation, tolerance tier, and diagnostics.', where: 'Verify · File Repair' },
+  { term: 'EMC stitching', definition: 'Ground vias placed beside signal layer transitions and along board edges/connectors so return current stays under its signal. The audit flags distance, reference changes, splits, islands, and edge/connector gaps — heuristic, not compliance.', where: 'Verify · Design Checks → EMC Stitching Audit' },
+  { term: 'Return detour', definition: 'Estimated extra return-path length when the nearest ground stitch is far from a signal via; relative ranking only.', where: 'Verify · Design Checks → EMC Stitching Audit' },
   { term: 'GPU recovery', definition: 'Backend-aware rebuild after WebGPU device loss or WebGL context loss, restoring camera, layers, selection, and hide state.', where: 'Viewport toast · Restore view' },
 ];
 
@@ -835,6 +837,68 @@ export const TUTORIAL_TRACKS: readonly TutorialTrack[] = [
       ],
       correctIndex: 1,
       explanation: 'Resolver confidence separates parsed evidence from inference so generated geometry is never mistaken for measured CAD.',
+    },
+  },
+
+  {
+    id: 'emc-stitching',
+    badge: '10',
+    title: 'EMC Stitching Audit',
+    level: 'Advanced',
+    estimatedMinutes: 6,
+    recommendedSampleId: 'testcase10-revc-full',
+    description: 'Find return-current discontinuities — far stitch vias, reference transitions, plane splits, isolated ground islands, edge and connector return gaps — and export an honest heuristic report.',
+    steps: [
+      {
+        id: 'emc-run',
+        title: 'Run the audit and read the score',
+        summary: 'Score is relative triage, never an EMC compliance verdict.',
+        instructions: [
+          'Open Verify → Design Checks → EMC Stitching Audit and Run audit.',
+          'Tag high-speed nets that naming missed; they get stricter stitch limits.',
+          'Read caveats: name-based classes, empty-net pours never invented as ground, suggested stitches ignore keepouts.',
+        ],
+        realWorldTip: 'Fix severe high-speed via-stitch and reference-transition findings first; edge gaps matter most near cables/connectors.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'drc', label: 'Open EMC Audit' }],
+      },
+      {
+        id: 'emc-inspect',
+        title: 'Inspect findings on the heatmap and in 3D',
+        summary: 'Filter by category/severity, focus the camera, Peek the plane.',
+        instructions: [
+          'Use the heatmap for hotspots, filters for category/severity, and click a finding to focus it in 3D with marker pins.',
+          'Peek plane isolates the reference layer with drill/outer layers; native highlight tints the net on visible layers.',
+          'Check evidence, measured distance vs limit, estimated detour, risk, and confidence before acting.',
+        ],
+        realWorldTip: 'A reference transition GND→power needs decoupling between references, not just another ground via.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'drc', label: 'Open EMC Audit' }],
+      },
+      {
+        id: 'emc-act-export',
+        title: 'Turn findings into review, itinerary, and export',
+        summary: 'Draft a Review finding, add an itinerary stop, export MD/PDF/PNG ZIP.',
+        instructions: [
+          'From a finding, create a Review finding or add its net to the Verification Itinerary.',
+          'Export ZIP contains Markdown, PDF, and heatmap PNG through ExportGateway; redaction withholds binaries and scrubs identifiers.',
+          'What-if removals are applied and labelled — re-run after depop/jumper changes.',
+        ],
+        realWorldTip: 'Attach the export to the layout review with thresholds recorded; changing thresholds changes the score.',
+        requiresBoard: true,
+        actions: [{ type: 'open-tab', tab: 'drc', label: 'Open EMC Audit' }],
+      },
+    ],
+    quiz: {
+      id: 'q-emc-stitching',
+      prompt: 'The EMC audit score is 92/100. What does that prove?',
+      options: [
+        'The board passes EMC compliance',
+        'Relative heuristic triage at the recorded thresholds — still verify classes, keepouts, and real emissions',
+        'No stitch vias are needed anywhere',
+      ],
+      correctIndex: 1,
+      explanation: 'The audit ranks return-path discontinuities from parsed geometry; it is not a field simulation or compliance test.',
     },
   },
 ];

@@ -7,6 +7,7 @@ import { MeasureWidgets } from '../plugins/measure/MeasureWidgets';
 import type { MeasurementResult, MeasureUnit } from '../plugins/measure/measureMath';
 import type { ReworkMod } from '../plugins/rework/reworkData';
 import type { PlaneSplitCrossing } from '../plugins/signals/signalAnalyzer';
+import type { EmcFinding } from '../plugins/emc/emcStitching';
 
 const DrcWidgets = lazy(() =>
   import('../plugins/drc/DrcWidgets').then((m) => ({ default: m.DrcWidgets })),
@@ -16,6 +17,9 @@ const SignalCrossingWidgets = lazy(() =>
 );
 const ReworkWidgets = lazy(() =>
   import('../plugins/rework/ReworkWidgets').then((m) => ({ default: m.ReworkWidgets })),
+);
+const EmcWidgets = lazy(() =>
+  import('../plugins/emc/EmcWidgets').then((m) => ({ default: m.EmcWidgets })),
 );
 
 export interface ViewportOverlaysProps {
@@ -40,6 +44,10 @@ export interface ViewportOverlaysProps {
   showReworkPins?: boolean;
   activeReworkModId?: string | null;
   onSelectReworkMod?: (id: string) => void;
+  emcFindings?: readonly EmcFinding[];
+  showEmcPins?: boolean;
+  activeEmcFindingId?: string | null;
+  onSelectEmcFinding?: (f: EmcFinding) => void;
 }
 
 /**
@@ -67,6 +75,10 @@ export function ViewportOverlays({
   showReworkPins = false,
   activeReworkModId = null,
   onSelectReworkMod,
+  emcFindings = [],
+  showEmcPins = false,
+  activeEmcFindingId = null,
+  onSelectEmcFinding,
 }: ViewportOverlaysProps) {
   return (
     <>
@@ -108,6 +120,13 @@ export function ViewportOverlays({
               activeKey={activeCrossingKey}
               onSelectCrossing={onSelectCrossing}
             />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {showEmcPins && emcFindings.length > 0 && onSelectEmcFinding && (
+        <ErrorBoundary label="EMC overlay pins" variant="overlay" noticeClassName="bottom-60" resetKey={`${emcFindings.length}-${emcFindings[0]?.id ?? ''}`}>
+          <Suspense fallback={null}>
+            <EmcWidgets findings={emcFindings} visible activeFindingId={activeEmcFindingId} onSelectFinding={onSelectEmcFinding} />
           </Suspense>
         </ErrorBoundary>
       )}
