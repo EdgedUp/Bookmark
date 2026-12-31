@@ -271,6 +271,7 @@ export const TUTORIAL_TRACKS: readonly TutorialTrack[] = [
         instructions: [
           'Open Explore → 3D Models to load local STEP/glTF/GLB assets into the browser model vault and export mapping bundles.',
           'Use Package Verifier exports (CSV/JSON/Markdown) to audit footprint-to-3D body fit and record waivers.',
+          'Expand a package group to export its generated multi-material assembly as STEP AP242/AP214, a CadQuery .py script, or a manifest — terminals are placed from the parsed IPC-2581 <Pin> coordinates (depopulated grids and thermal pads included), and the body uses the <Package> outline polygon when it is not a courtyard.',
           'Add User Accessories (enclosures, heatsinks, brackets) and save a Reusable Board Snapshot (.zip) — raw source XML stays omitted unless you explicitly check it.',
         ],
         realWorldTip: 'The 7.6 MB OpenCascade STEP WASM kernel loads lazily only when you import your first STEP file — keeping initial startup fast.',

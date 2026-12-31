@@ -134,6 +134,12 @@ export interface IpcPackageDefinition {
   pinOneOrientation?: string;
   outlineBoundsMm: { minX: number; minY: number; maxX: number; maxY: number } | null;
   assemblyBoundsMm: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  /** Package-local <Outline> polygon rings in mm (arcs tessellated).
+   * May be a body outline or a courtyard — consumers must sanity-check
+   * against body dimensions before extruding. */
+  outlinePolygonsMm?: IpcPoint2D[][];
+  /** Package-local AssemblyDrawing outline rings in mm. */
+  assemblyPolygonsMm?: IpcPoint2D[][];
   pins: IpcPackagePin[];
 }
 
@@ -508,6 +514,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   let packageOutlineTarget: 'outline' | 'assembly' | null = null;
   let curPackagePin: IpcPackagePin | null = null;
   let curPackagePinPrimRef = '';
+  let curPackageOutlineRing: IpcPoint2D[] | null = null;
 
   // Unused interface guard removed cleanly via void reference pattern not needed; skip Ctx type.
   void (0 as unknown as Ctx);
@@ -805,6 +812,17 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     }
   };
 
+  const packageOutlineRing = (begin: boolean): IpcPoint2D[] | null => {
+    if (!curPackage || !packageOutlineTarget) return null;
+    const key = packageOutlineTarget === 'assembly' ? 'assemblyPolygonsMm' : 'outlinePolygonsMm';
+    if (!begin && curPackageOutlineRing && curPackageOutlineRing.length > 8192) return null;
+    if (begin || !curPackageOutlineRing) {
+      curPackageOutlineRing = [];
+      (curPackage[key] ??= []).push(curPackageOutlineRing);
+    }
+    return curPackageOutlineRing;
+  };
+
   const finalizeOpenTag = (rawName: string, attrText: string, selfClosing: boolean) => {
     const name = rawName.toLowerCase();
     const attrs = attrText.length > 0 ? parseAttrs(attrText) : {};
@@ -988,6 +1006,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         packageOutlineTarget = null;
         curPackagePin = null;
         curPackagePinPrimRef = '';
+        curPackageOutlineRing = null;
       }
     } else if (inPackage && name === 'assemblydrawing') {
       inAssemblyDrawing = true;
@@ -1318,6 +1337,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
       if (Number.isFinite(x) && Number.isFinite(y)) {
         expandPackageBounds(x, y);
+        packageOutlineRing(true)?.push({ x, y });
         if (curSlot) {
           if (!curSlot.outlinePts) curSlot.outlinePts = [];
           curSlot.outlinePts.push({ x, y });
@@ -1353,6 +1373,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const y = unitToMm(num(attrs.y, NaN), globalUnit);
       if (Number.isFinite(x) && Number.isFinite(y)) {
         expandPackageBounds(x, y);
+        packageOutlineRing(false)?.push({ x, y });
         if (curSlot) {
           if (!curSlot.outlinePts) curSlot.outlinePts = [];
           curSlot.outlinePts.push({ x, y });
@@ -1379,6 +1400,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const cw = String(attrs.clockwise || '').toLowerCase() === 'true';
       if (Number.isFinite(x) && Number.isFinite(y)) {
         expandPackageBounds(x, y);
+        { const ring = packageOutlineRing(false); if (ring) appendArcPoints(ring, x, y, cx, cy, cw); }
         if (curSlot) {
           if (!curSlot.outlinePts) curSlot.outlinePts = [];
           // Local-space tessellation; the slot affine (incl. mirror)
@@ -1510,7 +1532,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       inAssemblyDrawing = false;
     } else if (name === 'outline' && inPackage) {
       packageOutlineDepth = Math.max(0, packageOutlineDepth - 1);
-      if (packageOutlineDepth === 0) packageOutlineTarget = null;
+      if (packageOutlineDepth === 0) { packageOutlineTarget = null; curPackageOutlineRing = null; }
     } else if (name === 'pin' && curPackage && curPackagePin) {
       const prim = curPackagePinPrimRef ? stdPrims.get(curPackagePinPrimRef) : undefined;
       if (prim) {
@@ -1531,6 +1553,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         packageOutlineTarget = null;
         curPackagePin = null;
         curPackagePinPrimRef = '';
+        curPackageOutlineRing = null;
       }
     } else if (name === 'component') {
       if (inComponent && curComp && curComp.refDes) {

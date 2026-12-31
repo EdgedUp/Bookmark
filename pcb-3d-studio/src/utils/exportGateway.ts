@@ -10,7 +10,7 @@ import type { Deck } from '../plugins/presentation/types';
 
 export type RedactedDeck = Deck & { readonly __brand: 'RedactedDeck' };
 
-export type ExportFormat = 'json' | 'csv' | 'md' | 'html' | 'pptx' | 'pdf' | 'svg' | 'png' | 'glb' | 'xml' | 'txt' | 'zip';
+export type ExportFormat = 'json' | 'csv' | 'md' | 'html' | 'pptx' | 'pdf' | 'svg' | 'png' | 'glb' | 'xml' | 'txt' | 'zip' | 'step' | 'py';
 
 export interface ExportPolicy {
   redacted: boolean;
@@ -303,8 +303,17 @@ function embedManifest(
   if (format === 'md' || format === 'txt') {
     return { content: `${content}\n\n<!-- ${tag} -->\n`, manifestValues: summaryValues };
   }
-  if (format === 'csv') {
+  if (format === 'csv' || format === 'py') {
     return { content: `# ${tag}\n${content}`, manifestValues: summaryValues };
+  }
+  if (format === 'step') {
+    // Part 21 comment after END-ISO-10303-21 would be trailing garbage;
+    // embed before the final ENDSEC instead.
+    const marker = 'ENDSEC;\nEND-ISO-10303-21;';
+    const embedded = content.includes(marker)
+      ? content.replace(marker, `/* ${tag} */\n${marker}`)
+      : `${content}\n/* ${tag} */\n`;
+    return { content: embedded, manifestValues: summaryValues };
   }
   if (format === 'json') {
     try {

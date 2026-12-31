@@ -89,6 +89,12 @@ export interface PackageSpec {
   exposedPadYmm?: number;
   polarized?: boolean;
   pinPositions?: PackagePinPosition[];
+  /** Exposed/thermal pads filtered out of pinPositions, same centered frame. */
+  thermalPads?: PackagePinPosition[];
+  /** Largest IPC <Package><Outline> ring, centered in the pinPositions frame.
+   * May be a courtyard; geometry builders sanity-check vs body dims. */
+  outlinePolygonMm?: Array<{ x: number; y: number }>;
+  outlineSource?: 'package-outline' | 'assembly-outline';
   originOffsetMm?: { x: number; y: number };
   /** Left, right, bottom, top counts in package-local coordinates. */
   pinSides?: [number, number, number, number];

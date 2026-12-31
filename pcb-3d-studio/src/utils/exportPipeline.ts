@@ -164,10 +164,11 @@ export function inferExportFormat(filename: string, explicit?: ExportFormat): Ex
   if (
     ext === 'json' || ext === 'csv' || ext === 'md' || ext === 'html' ||
     ext === 'pptx' || ext === 'pdf' || ext === 'svg' || ext === 'png' ||
-    ext === 'glb' || ext === 'xml' || ext === 'txt' || ext === 'zip'
+    ext === 'glb' || ext === 'xml' || ext === 'txt' || ext === 'zip' || ext === 'py'
   ) {
     return ext;
   }
+  if (ext === 'step' || ext === 'stp') return 'step';
   return 'txt';
 }
 

@@ -506,8 +506,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:num, L31:prim, L34:unionPrims, L51:IDENTITY_AFFINE, L53:isIdentityAffine, L58:affineFromLocRotMirror, L68:composeAffine
 - L80:applyAffine, L84:applyAffineLinear, L88:affineDet, L91:normalizeDeg, L95:parseMirrorAttr, L100:arcLengthMm, L122:appendArcPoints
 - L191:layerPreScan, L378:orderConductorsByStackup
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (1978 lines)
-- L212:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (2001 lines)
+- L218:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (276 lines)
 - L147:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1409 lines)
@@ -797,9 +797,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L161:withVaultMappingEnabled, L164:toggleVaultMappingEnabled, L167:setVaultMappingsEnabled, L174:removeVaultMappings, L191:selectVaultSnapshot
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (1832 lines)
-- L317:parseMilPartNumber, L1197:parsePackageName, L1481:resolvePackageSpec, L1793:packageSpecKey, L1828:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (122 lines)
+### pcb-3d-studio/src/plugins/models/packageAssembly.ts (728 lines)
+- L26:PACKAGE_ASSEMBLY_SCHEMA_VERSION, L104:resolvePackageTemplate, L213:normalizePackageSpec, L252:buildPackageAssembly, L419:validatePackageAssembly, L506:assemblyToStep, L649:cadqueryScriptForAssembly
+- L694:PACKAGE_ASSEMBLY_CACHE_MAX, L699:getOrBuildPackageAssembly, L719:getPackageAssemblyCacheStats, L723:clearPackageAssemblyCache
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (1960 lines)
+- L317:parseMilPartNumber, L1197:parsePackageName, L1521:resolvePackageSpec, L1867:usableOutlinePolygon, L1919:packageSpecKey, L1956:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (128 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1265 lines)
 - L219:decodePackageDesignations, L546:pinOneQuadrant, L600:verifyPackage, L950:formatPackageVerificationText, L969:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L993:loadPackageVerifierWaivers, L1011:savePackageVerifierWaivers
@@ -809,13 +812,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:POLARITY_OVERRIDES_STORAGE_KEY, L11:loadPolarityOverrides, L29:savePolarityOverrides, L36:togglePolarityOverride
 ### pcb-3d-studio/src/plugins/models/procedural.worker.ts (101 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1691 lines)
-- L48:resolveModelQuality, L72:sampleArrayPoints, L143:classifyPackage, L514:isTallConnector, L521:hasConnectorPortFace, L535:buildConnectorEdgeGeometry, L632:buildProceduralPackageGeometry
-- L1364:buildFarSimplifiedPackageGeometry, L1395:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1396:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1397:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1449:getProceduralCacheStats, L1454:setProceduralGeometryCacheLimits, L1462:clearProceduralCaches
-- L1472:getOrBuildProceduralGeometry, L1488:PROCEDURAL_WORKER_IDLE_MS, L1531:setProceduralWorkerBoardId, L1541:cancelProceduralWorkerForBoard, L1546:disposeProceduralWorker, L1553:setProceduralWorkerFactory, L1559:hasActiveProceduralWorker
-- L1595:buildProceduralInWorker, L1635:registerProceduralModelLoader, L1654:createProceduralModelSource
-### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (682 lines)
-- L76:RuntimeModelsPanel
+### pcb-3d-studio/src/plugins/models/proceduralPackages.ts (1734 lines)
+- L49:resolveModelQuality, L73:sampleArrayPoints, L144:classifyPackage, L544:isTallConnector, L551:hasConnectorPortFace, L565:buildConnectorEdgeGeometry, L662:buildProceduralPackageGeometry
+- L1407:buildFarSimplifiedPackageGeometry, L1438:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1439:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1440:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1492:getProceduralCacheStats, L1497:setProceduralGeometryCacheLimits, L1505:clearProceduralCaches
+- L1515:getOrBuildProceduralGeometry, L1531:PROCEDURAL_WORKER_IDLE_MS, L1574:setProceduralWorkerBoardId, L1584:cancelProceduralWorkerForBoard, L1589:disposeProceduralWorker, L1596:setProceduralWorkerFactory, L1602:hasActiveProceduralWorker
+- L1638:buildProceduralInWorker, L1678:registerProceduralModelLoader, L1697:createProceduralModelSource
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (722 lines)
+- L78:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/sha256Hex.ts (58 lines)
 - L17:sha256HexSync, L55:isSha256Hex
 ### pcb-3d-studio/src/plugins/models/stepMesh.ts (280 lines)
@@ -1001,8 +1004,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (176 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (1077 lines)
-- L81:GLOSSARY_ENTRIES, L98:TUTORIAL_TRACKS, L765:REAL_WORLD_EXAMPLES, L1066:FEATURE_REFERENCE, L1074:findSampleById
+### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (1078 lines)
+- L81:GLOSSARY_ENTRIES, L98:TUTORIAL_TRACKS, L766:REAL_WORLD_EXAMPLES, L1067:FEATURE_REFERENCE, L1075:findSampleById
 ### pcb-3d-studio/src/plugins/tutorials/tutorialsEngine.ts (222 lines)
 - L22:EMPTY_TUTORIAL_PROGRESS, L32:TUTORIAL_PROGRESS_SPEC, L51:sanitizeTutorialProgress, L59:loadTutorialProgress, L65:saveTutorialProgress, L69:toggleStepComplete, L81:markQuizPassed
 - L99:computeTrackProgress, L115:computeOverallStats, L142:queryTerms, L146:matchesAllTerms, L151:filterTracks, L173:findNextTutorialStep, L190:filterExamples
@@ -1045,12 +1048,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/utils/drawerWidth.ts (69 lines)
 - L13:DRAWER_WIDTH_KEY, L14:DRAWER_COMPACT_WIDTH, L15:DRAWER_EXPANDED_WIDTH, L16:DRAWER_MIN_WIDTH, L17:DRAWER_MAX_WIDTH, L19:clampDrawerWidth, L25:toggledDrawerWidth
 - L30:isDrawerExpanded, L38:effectiveDrawerWidth, L50:loadDrawerWidth, L61:saveDrawerWidth
-### pcb-3d-studio/src/utils/exportGateway.ts (547 lines)
+### pcb-3d-studio/src/utils/exportGateway.ts (556 lines)
 - L59:registerActiveExportContextProvider, L63:getActiveExportContext, L71:deriveBoardForbiddenTokens, L107:fnv1a32Hex, L116:fnv1a32BytesHex, L230:scanExportForLeaks, L264:sanitizeExportStem
-- L345:scrubExportTokens, L405:detectOpaqueOrBinaryPayload, L428:prepareTextExport, L510:prepareBinaryExport
-### pcb-3d-studio/src/utils/exportPipeline.ts (417 lines)
-- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L161:inferExportFormat, L181:stricterClassification
-- L213:CrossBoardExportError, L220:mergePolicy, L280:downloadDataUrl, L302:downloadBlobFile, L327:downloadTextFile, L364:copyResultToast, L370:copyToClipboard
+- L354:scrubExportTokens, L414:detectOpaqueOrBinaryPayload, L437:prepareTextExport, L519:prepareBinaryExport
+### pcb-3d-studio/src/utils/exportPipeline.ts (418 lines)
+- L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L161:inferExportFormat, L182:stricterClassification
+- L214:CrossBoardExportError, L221:mergePolicy, L281:downloadDataUrl, L303:downloadBlobFile, L328:downloadTextFile, L365:copyResultToast, L371:copyToClipboard
 ### pcb-3d-studio/src/utils/gpuRecovery.ts (846 lines)
 - L79:createGpuRecoveryStateMachine, L304:attachWebglContextListeners, L328:getWebglLoseContextExt, L365:restoreWebglContextAndWait, L418:waitForRemountedViewer, L446:waitForRendererReady, L548:installWebGpuDeviceTracker
 - L573:subscribeWebGpuDeviceLoss, L580:getActiveWebGpuDevices, L588:markIntentionalWebGpuTeardown, L598:simulateWebGpuDeviceLoss, L615:resetWebGpuDeviceTrackerForTests, L680:captureViewerSnapshot, L737:restoreViewerSnapshot
@@ -2257,6 +2260,27 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L259: both panels use the one-shot guard instead of an ever-emitted set
 - L272: lazy overlay preload + loading affordance
 - L273: preloads ghost/rework chunks on idle and shows a fallback chip
+### pcb-3d-studio/src/__tests__/packageAssembly.test.ts (365 lines, 20 cases)
+- L76: IPC package outline parsing
+- L77: captures outline/assembly polygon rings and converts inches to mm
+- L100: parsed-pin PackageSpec
+- L101: drives a depopulated 27x27 CGA from parsed coordinates, not a full grid
+- L122: retains thermal pads separately and dedupes exact duplicate pins
+- L135: rejects a courtyard outline as the body but keeps the assembly outline
+- L146: keeps same-number pins at different coordinates (non-standard pinout)
+- L166: package assembly templates
+- L167: routes CFP/QFP/flatpack/BGA/LGA families to dedicated templates
+- L184: ceramic hermetic assembly has body, seal ring, lid, and gold terminals
+- L205: normalized spec hash is stable and schema-versioned
+- L216: assembly cache hits by spec key and clears
+- L228: STEP assembly export
+- L259: emits an equivalent CadQuery assembly script
+- L268: manifest records template, hash, counts, and honest generator
+- L276: viewer geometry from parsed outline
+- L277: extrudes a non-rectangular outline body and renders thermal pads
+- L319: export gateway formats for assembly files
+- L320: infers step/py and embeds redacted manifest without corrupting syntax
+- L338: mirrors the outline for bottom-side pad-sourced pins
 ### pcb-3d-studio/src/__tests__/packageSpec.test.ts (569 lines, 31 cases)
 - L24: packageSpec resolver
 - L25: decodes IPC/Library Expert chip dimensions instead of using a generic box

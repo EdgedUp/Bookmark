@@ -4,6 +4,8 @@ import { Copy, FolderUp, Globe, Trash2 } from 'lucide-react';
 import { filterDiagnosticsConflictsOnly, type ModelDiagnosticSummary, type PackageDiagnosticGroup } from './modelDiagnostics';
 import { idbClearKicadModelCache, idbGetKicadCacheStats, type KicadCacheStats } from './kicadIdbCache';
 import { summarizePackageSpec } from './packageSpec';
+import type { StepSchema } from './packageAssembly';
+import { downloadTextFile } from '../../utils/exportPipeline';
 import { STEP_DETAIL_PRESETS, type StepDetailPreset } from './stepMesh';
 import {
   DEFAULT_VAULT_TRANSFORM,
@@ -115,6 +117,28 @@ export function RuntimeModelsPanel({
   snapshotSlot,
 }: RuntimeModelsPanelProps) {
   const vaultFilesRef = useRef<HTMLInputElement>(null);
+  const [assemblyExportError, setAssemblyExportError] = useState<string | null>(null);
+  const exportPackageAssembly = async (spec: import('./packageSpec').PackageSpec, kind: StepSchema | 'cadquery' | 'manifest') => {
+    try {
+      // Lazy: STEP writer stays out of the entry bundle until export.
+      const { assemblyToStep, cadqueryScriptForAssembly, getOrBuildPackageAssembly, validatePackageAssembly } =
+        await import('./packageAssembly');
+      const assembly = getOrBuildPackageAssembly(spec);
+      const problems = validatePackageAssembly(assembly);
+      if (problems.length) throw new Error(`Assembly validation failed: ${problems.join('; ')}`);
+      const stem = `${spec.code || 'package'}-${assembly.normalized.templateId}`.replace(/[^A-Za-z0-9_.-]+/g, '_');
+      if (kind === 'cadquery') {
+        downloadTextFile(cadqueryScriptForAssembly(assembly), `${stem}.py`, 'text/x-python;charset=utf-8');
+      } else if (kind === 'manifest') {
+        downloadTextFile(JSON.stringify(assembly.manifest, null, 2), `${stem}-manifest.json`, 'application/json');
+      } else {
+        downloadTextFile(assemblyToStep(assembly, kind), `${stem}-${kind.toLowerCase()}.step`, 'application/step;charset=utf-8');
+      }
+      setAssemblyExportError(null);
+    } catch (error) {
+      setAssemblyExportError(error instanceof Error ? error.message : String(error));
+    }
+  };
   const vaultBundleRef = useRef<HTMLInputElement>(null);
   const [vaultModelId, setVaultModelId] = useState('');
   const [vaultScope, setVaultScope] = useState<VaultMappingScope>('package');
@@ -569,6 +593,11 @@ export function RuntimeModelsPanel({
               <Copy className="h-3 w-3" /> Copy
             </button>
           </div>
+        {assemblyExportError && (
+          <div role="alert" className="rounded border border-rose-700/60 bg-rose-950/40 px-2 py-1 text-[11px] text-rose-200">
+            Package assembly export failed: {assemblyExportError}
+          </div>
+        )}
         <div id="modelSourceSummary" className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px] text-slate-300">
           <span>Components: {diagnostics.summary.components}</span>
           <span>Unique specs: {diagnostics.summary.uniquePackages}</span>
@@ -620,6 +649,17 @@ export function RuntimeModelsPanel({
               </summary>
               <div className="mt-1 space-y-1 text-[10px] leading-relaxed text-slate-400">
                 <div>Canonical: {summarizePackageSpec(group.spec)} · {group.spec.family} · {group.spec.construction ?? group.spec.material} · {group.spec.confidenceLabel} confidence</div>
+                <div className="flex flex-wrap gap-1.5 pt-0.5" role="group" aria-label={`Export generated assembly for ${group.packageName}`}>
+                  <button type="button" data-package-assembly-export="AP242" className="rounded border border-slate-700 px-1.5 py-0.5" onClick={() => void exportPackageAssembly(group.spec, 'AP242')}>STEP AP242</button>
+                  <button type="button" data-package-assembly-export="AP214" className="rounded border border-slate-700 px-1.5 py-0.5" onClick={() => void exportPackageAssembly(group.spec, 'AP214')}>STEP AP214</button>
+                  <button type="button" data-package-assembly-export="cadquery" className="rounded border border-slate-700 px-1.5 py-0.5" onClick={() => void exportPackageAssembly(group.spec, 'cadquery')}>CadQuery .py</button>
+                  <button type="button" data-package-assembly-export="manifest" className="rounded border border-slate-700 px-1.5 py-0.5" onClick={() => void exportPackageAssembly(group.spec, 'manifest')}>Manifest</button>
+                  <span className="self-center text-slate-500">
+                    {group.spec.pinPositions?.length ? `${group.spec.pinPositions.length} IPC pins` : 'generated pins'}
+                    {group.spec.outlinePolygonMm?.length ? ' · IPC outline' : ''}
+                    {group.spec.thermalPads?.length ? ` · ${group.spec.thermalPads.length} thermal` : ''}
+                  </span>
+                </div>
                 <div>Refs: {group.refDes.join(', ')}</div>
                 {group.details.map((detail) => <div key={detail}>{detail}</div>)}
                 {group.partNumbers.length > 0 && <div>Part numbers: {group.partNumbers.join(', ')}</div>}

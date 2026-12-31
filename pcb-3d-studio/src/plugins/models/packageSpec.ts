@@ -1232,6 +1232,7 @@ export function parsePackageName(
 
 interface GeometryInference {
   points: PackagePinPosition[];
+  thermalPads: PackagePinPosition[];
   pitchMm?: number;
   leadSpanXmm?: number;
   leadSpanYmm?: number;
@@ -1278,13 +1279,22 @@ function inferPitch(points: PackagePinPosition[]): number | undefined {
 
 function localPadPoints(input: PackageResolveInput): PackagePinPosition[] {
   if (input.packageDefinition?.pins.length) {
-    return input.packageDefinition.pins.map((pin) => ({
-      number: pin.number,
-      xMm: pin.x,
-      yMm: pin.y,
-      widthMm: pin.widthMm,
-      heightMm: pin.heightMm,
-    }));
+    const seen = new Set<string>();
+    const points: PackagePinPosition[] = [];
+    for (const pin of input.packageDefinition.pins) {
+      if (!Number.isFinite(pin.x) || !Number.isFinite(pin.y)) continue;
+      const key = `${pin.number}:${Math.round(pin.x * 10000)},${Math.round(pin.y * 10000)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      points.push({
+        number: pin.number,
+        xMm: pin.x,
+        yMm: pin.y,
+        widthMm: pin.widthMm,
+        heightMm: pin.heightMm,
+      });
+    }
+    return points;
   }
   if (!input.placement || !input.pads?.length) return [];
   const rotation = (input.placement.rotationDeg * Math.PI) / 180;
@@ -1318,7 +1328,7 @@ function localPadPoints(input: PackageResolveInput): PackagePinPosition[] {
 function inferGeometry(input: PackageResolveInput): GeometryInference {
   const rawPoints = localPadPoints(input);
   const evidence: string[] = [];
-  if (!rawPoints.length) return { points: [], evidence };
+  if (!rawPoints.length) return { points: [], thermalPads: [], evidence };
 
   const rawMinX = Math.min(...rawPoints.map((p) => p.xMm));
   const rawMaxX = Math.max(...rawPoints.map((p) => p.xMm));
@@ -1364,6 +1374,7 @@ function inferGeometry(input: PackageResolveInput): GeometryInference {
   );
   return {
     points: usable,
+    thermalPads: exposed,
     pitchMm,
     leadSpanXmm: spanX,
     leadSpanYmm: spanY,
@@ -1476,6 +1487,35 @@ function familyFromGeometry(
     };
   }
   return null;
+}
+
+function largestOutlineRing(
+  definition: IpcPackageDefinition | null | undefined,
+): { ring: Array<{ x: number; y: number }>; source: 'package-outline' | 'assembly-outline' } | undefined {
+  const candidates: Array<{ ring: Array<{ x: number; y: number }>; source: 'package-outline' | 'assembly-outline' }> = [
+    ...(definition?.outlinePolygonsMm ?? []).map((ring) => ({ ring, source: 'package-outline' as const })),
+    ...(definition?.assemblyPolygonsMm ?? []).map((ring) => ({ ring, source: 'assembly-outline' as const })),
+  ];
+  let best: (typeof candidates)[number] | undefined;
+  let bestArea = 0;
+  for (const candidate of candidates) {
+    const pts = candidate.ring.filter((pt) => Number.isFinite(pt.x) && Number.isFinite(pt.y));
+    if (pts.length < 3) continue;
+    let twiceArea = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      twiceArea += a.x * b.y - b.x * a.y;
+    }
+    const area = Math.abs(twiceArea) / 2;
+    // Prefer the package outline over the assembly drawing at equal area.
+    const score = area * (candidate.source === 'package-outline' ? 1.001 : 1);
+    if (score > bestArea) {
+      bestArea = score;
+      best = { ring: pts, source: candidate.source };
+    }
+  }
+  return best;
 }
 
 export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
@@ -1723,6 +1763,41 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     verificationEvidence.push('5962 case-letter candidate corroborated by SMD-0.5/CBCC1-N3 footprint signature; letter alone was not generalized');
   }
 
+  // Centered package-local frame shared by pins, thermal pads, and the
+  // IPC outline ring: pin-bbox center when pins exist (originOffsetMm
+  // restores the as-placed origin in the viewer), else outline center.
+  const outline = largestOutlineRing(input.packageDefinition);
+  const frameCenter = geometry.points.length
+    ? {
+        x: (Math.min(...geometry.points.map((pt) => pt.xMm)) + Math.max(...geometry.points.map((pt) => pt.xMm))) / 2,
+        y: (Math.min(...geometry.points.map((pt) => pt.yMm)) + Math.max(...geometry.points.map((pt) => pt.yMm))) / 2,
+      }
+    : outline
+      ? {
+          x: (Math.min(...outline.ring.map((pt) => pt.x)) + Math.max(...outline.ring.map((pt) => pt.x))) / 2,
+          y: (Math.min(...outline.ring.map((pt) => pt.y)) + Math.max(...outline.ring.map((pt) => pt.y))) / 2,
+        }
+      : undefined;
+  const centeredPins = geometry.points.length && frameCenter
+    ? geometry.points.map((pt) => ({ ...pt, xMm: pt.xMm - frameCenter.x, yMm: pt.yMm - frameCenter.y }))
+    : undefined;
+  const centeredThermal = frameCenter
+    ? geometry.thermalPads.map((pt) => ({ ...pt, xMm: pt.xMm - frameCenter.x, yMm: pt.yMm - frameCenter.y }))
+    : [];
+  // Pad-sourced pins are x-flipped for bottom placements (localPadPoints);
+  // mirror the outline the same way so body and pins stay aligned. When
+  // pins come from the package definition, the viewer mirror handles both.
+  const outlineMirrorX = !input.packageDefinition?.pins.length && input.placement?.side === 'BOTTOM' ? -1 : 1;
+  const centeredOutline = outline && frameCenter
+    ? outline.ring.map((pt) => ({ x: outlineMirrorX * pt.x - frameCenter.x, y: pt.y - frameCenter.y }))
+    : undefined;
+  if (centeredOutline) {
+    evidence.push(`IPC ${outline?.source === 'assembly-outline' ? 'assembly' : 'package'} outline polygon captured (${centeredOutline.length} points)`);
+  }
+  if (centeredThermal.length) {
+    evidence.push(`${centeredThermal.length} exposed/thermal pad(s) retained separately from signal pins`);
+  }
+
   return {
     family,
     code: parsed?.code ?? `GEN_${Math.round(bodyX * 10)}X${Math.round(bodyY * 10)}_${pinCount}`,
@@ -1749,17 +1824,11 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     exposedPadXmm: geometry.exposedPadXmm ?? parsed?.exposedPadXmm,
     exposedPadYmm: geometry.exposedPadYmm ?? parsed?.exposedPadYmm,
     polarized: parsed?.polarized,
-    pinPositions: geometry.points.length ? (() => {
-      const xs = geometry.points.map((pt) => pt.xMm);
-      const ys = geometry.points.map((pt) => pt.yMm);
-      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-      const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-      return geometry.points.map((pt) => ({ ...pt, xMm: pt.xMm - cx, yMm: pt.yMm - cy }));
-    })() : undefined,
-    originOffsetMm: geometry.points.length ? {
-      x: (Math.min(...geometry.points.map((pt) => pt.xMm)) + Math.max(...geometry.points.map((pt) => pt.xMm))) / 2,
-      y: (Math.min(...geometry.points.map((pt) => pt.yMm)) + Math.max(...geometry.points.map((pt) => pt.yMm))) / 2,
-    } : undefined,
+    pinPositions: centeredPins,
+    thermalPads: centeredThermal.length ? centeredThermal : undefined,
+    outlinePolygonMm: centeredOutline,
+    outlineSource: outline?.source,
+    originOffsetMm: frameCenter,
     pinSides,
     pinOne: geometry.pinOne,
     rows: geometry.rows ?? parsed?.rows,
@@ -1790,10 +1859,67 @@ function pinLayoutHash(spec: PackageSpec): string {
   return (hash >>> 0).toString(36);
 }
 
+/**
+ * The IPC outline is the body only when its bbox plausibly matches the
+ * resolved body dims. A materially larger ring is a courtyard/keepout
+ * and must not become the body; a sliver ring is a marking, not a body.
+ */
+export function usableOutlinePolygon(spec: PackageSpec): Array<{ x: number; y: number }> | undefined {
+  if (!spec.outlinePolygonMm?.length) return undefined;
+  const ring: Array<{ x: number; y: number }> = [];
+  for (const pt of spec.outlinePolygonMm) {
+    if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+    const last = ring[ring.length - 1];
+    if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 1e-6) continue;
+    ring.push({ x: pt.x, y: pt.y });
+  }
+  while (ring.length > 1 && Math.hypot(ring[0].x - ring[ring.length - 1].x, ring[0].y - ring[ring.length - 1].y) < 1e-6) {
+    ring.pop();
+  }
+  if (ring.length < 3) return undefined;
+  const xs = ring.map((pt) => pt.x);
+  const ys = ring.map((pt) => pt.y);
+  const w = Math.max(...xs) - Math.min(...xs);
+  const h = Math.max(...ys) - Math.min(...ys);
+  if (w < 0.1 || h < 0.1) return undefined;
+  const tolX = Math.max(0.3, spec.bodyXmm * 0.15);
+  const tolY = Math.max(0.3, spec.bodyYmm * 0.15);
+  if (Math.abs(w - spec.bodyXmm) > tolX || Math.abs(h - spec.bodyYmm) > tolY) return undefined;
+  let twiceArea = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    twiceArea += a.x * b.y - b.x * a.y;
+  }
+  if (Math.abs(twiceArea) / 2 < w * h * 0.25) return undefined;
+  return ring;
+}
+
+function outlineLayoutHash(spec: PackageSpec): string {
+  const parts: string[] = [];
+  if (spec.outlinePolygonMm?.length) {
+    parts.push(spec.outlinePolygonMm.map((pt) => `${Math.round(pt.x * 1000)},${Math.round(pt.y * 1000)}`).join(';'));
+  }
+  if (spec.thermalPads?.length) {
+    parts.push([...spec.thermalPads]
+      .sort((a, b) => a.number.localeCompare(b.number) || a.xMm - b.xMm || a.yMm - b.yMm)
+      .map((pin) => `${pin.number}:${Math.round(pin.xMm * 1000)},${Math.round(pin.yMm * 1000)},${Math.round((pin.widthMm ?? 0) * 1000)}x${Math.round((pin.heightMm ?? 0) * 1000)}`)
+      .join(';'));
+  }
+  if (!parts.length) return '';
+  let hash = 0x811c9dc5;
+  const text = parts.join('|');
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 export function packageSpecKey(spec: PackageSpec): string {
   const rounded = (value: number | undefined) => Math.round((value ?? 0) * 1000);
   return [
-    'proc3',
+    'proc4',
     spec.family,
     spec.code,
     spec.subtype ?? '',
@@ -1822,6 +1948,8 @@ export function packageSpecKey(spec: PackageSpec): string {
     spec.cols ?? '',
     spec.pinPositions?.length ?? 0,
     pinLayoutHash(spec),
+    spec.thermalPads?.length ?? 0,
+    outlineLayoutHash(spec),
   ].join(':');
 }
 

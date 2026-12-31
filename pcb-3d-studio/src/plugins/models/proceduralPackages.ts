@@ -30,6 +30,7 @@ import {
 import {
   packageSpecKey,
   resolvePackageSpec,
+  usableOutlinePolygon,
   type PackageFamily,
   type PackagePinPosition,
   type PackageSpec,
@@ -327,6 +328,35 @@ function createTaperedBody(
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** Extrude the IPC <Package><Outline> polygon as the body when it
+ * plausibly is the body (usableOutlinePolygon rejects courtyards).
+ * Shape Y maps to -Z after rotateX(-PI/2), matching package-local
+ * Y-toward-footprint-top; extrusion depth becomes +Y height. */
+function createOutlineBody(
+  spec: PackageSpec,
+  heightMm: number,
+): BufferGeometry | null {
+  const ring = usableOutlinePolygon(spec);
+  if (!ring) return null;
+  const shape = new Shape();
+  ring.forEach((pt, i) => {
+    const x = mm(pt.x);
+    const y = mm(pt.y);
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  });
+  shape.closePath();
+  const geometry = new ExtrudeGeometry(shape, {
+    depth: mm(Math.max(0.05, heightMm)),
+    bevelEnabled: false,
+    steps: 1,
+  });
+  geometry.rotateX(-Math.PI / 2);
+  geometry.computeBoundingBox();
+  if (geometry.boundingBox) geometry.translate(0, -geometry.boundingBox.min.y, 0);
   return geometry;
 }
 
@@ -943,7 +973,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       : spec.family === 'bga'
         ? Math.max(0.35, spec.bodyZmm - ballHeightMm * 0.55)
         : Math.max(0.25, spec.bodyZmm - lidHeightMm - 0.04);
-    const body = createTaperedBody(
+    const body = createOutlineBody(spec, substrateHeightMm) ?? createTaperedBody(
       width,
       depth,
       mm(substrateHeightMm),
@@ -1042,7 +1072,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
     const lidHeightMm = clamp(spec.bodyZmm * 0.26, 0.25, 0.7);
     const sealHeightMm = clamp(spec.bodyZmm * 0.07, 0.08, 0.18);
     const baseHeightMm = Math.max(0.3, spec.bodyZmm - lidHeightMm - sealHeightMm);
-    const base = createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.03), quality);
+    const base = createOutlineBody(spec, baseHeightMm) ?? createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.03), quality);
     base.translate(0, mm(0.06), 0);
     bodyGeos.push(base);
     const seal = createExtrudedBody(
@@ -1097,7 +1127,7 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
     const lidHeightMm = clamp(spec.bodyZmm * 0.2, 0.25, 0.45);
     const sealHeightMm = clamp(spec.bodyZmm * 0.14, 0.16, 0.35);
     const baseHeightMm = Math.max(0.35, spec.bodyZmm - lidHeightMm - sealHeightMm);
-    const base = createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.035), quality);
+    const base = createOutlineBody(spec, baseHeightMm) ?? createExtrudedBody(width, depth, mm(baseHeightMm), mm(0.035), quality);
     base.translate(0, mm(liftMm), 0);
     bodyGeos.push(base);
     const seal = createExtrudedBody(
@@ -1141,11 +1171,12 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
     spec.family === 'plcc'
   ) {
     const liftMm = spec.family === 'qfn' ? 0 : 0.1;
-    const body = createTaperedBody(width, depth, height, mm(clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.045, 0.04, 0.28)));
+    const body = createOutlineBody(spec, spec.bodyZmm) ??
+      createTaperedBody(width, depth, height, mm(clamp(Math.min(spec.bodyXmm, spec.bodyYmm) * 0.045, 0.04, 0.28)));
     body.translate(0, mm(liftMm), 0);
     bodyGeos.push(body);
     addPerimeterLeads(spec, metalGeos, liftMm, quality);
-    if (spec.exposedPadXmm && spec.exposedPadYmm) {
+    if (spec.exposedPadXmm && spec.exposedPadYmm && !spec.thermalPads?.length) {
       const pad = new BoxGeometry(mm(spec.exposedPadXmm), mm(0.08), mm(spec.exposedPadYmm));
       pad.translate(0, mm(0.04), 0);
       metalGeos.push(pad);
@@ -1286,12 +1317,24 @@ export function buildProceduralPackageGeometry(spec: PackageSpec, quality: Resol
       metalGeos.push(pin);
     });
   } else {
-    const body = createTaperedBody(width, depth, height, mm(0.06));
+    const body = createOutlineBody(spec, spec.bodyZmm) ?? createTaperedBody(width, depth, height, mm(0.06));
     bodyGeos.push(body);
     if (spec.pinPositions?.length && spec.pinCount > 2) {
       addPerimeterLeads(spec, metalGeos, 0.05, quality);
     }
     addPinOneMarker(spec, accentGeos, spec.bodyZmm, quality);
+  }
+
+  if (spec.thermalPads?.length) {
+    for (const pad of spec.thermalPads) {
+      const thermal = new BoxGeometry(
+        mm(clamp(pad.widthMm ?? spec.exposedPadXmm ?? 1, 0.1, spec.bodyXmm)),
+        mm(0.08),
+        mm(clamp(pad.heightMm ?? spec.exposedPadYmm ?? 1, 0.1, spec.bodyYmm)),
+      );
+      thermal.translate(mm(pad.xMm), mm(0.04), mm(-pad.yMm));
+      metalGeos.push(thermal);
+    }
   }
 
   const parts: ModelPart[] = [];
@@ -1369,7 +1412,7 @@ export function buildFarSimplifiedPackageGeometry(spec: PackageSpec): ModelGeome
   const width = mm(spec.bodyXmm);
   const depth = mm(spec.bodyYmm);
   const height = mm(spec.bodyZmm);
-  const body = createExtrudedBody(width, depth, height, mm(0.04), 'performance');
+  const body = createOutlineBody(spec, spec.bodyZmm) ?? createExtrudedBody(width, depth, height, mm(0.04), 'performance');
   const plateHeightMm = clamp(spec.bodyZmm * 0.12, 0.05, 0.35);
   const plate = new BoxGeometry(width * 0.94, mm(plateHeightMm), depth * 0.94);
   plate.translate(0, mm(plateHeightMm / 2), 0);
