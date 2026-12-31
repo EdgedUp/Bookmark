@@ -18,6 +18,7 @@ const result: EmcAuditResult = {
   byCategory: {
     'via-stitch': 1, 'reference-transition': 0, 'plane-split': 0,
     'ground-island': 0, 'edge-stitch': 0, 'connector-return': 0,
+    'diff-pair': 0, 'plane-perforation': 0, 'ground-density': 0, 'chassis-bond': 0,
   },
   stats: {
     signalVias: 1, groundVias: 1, highSpeedVias: 1, groundIslands: 0,

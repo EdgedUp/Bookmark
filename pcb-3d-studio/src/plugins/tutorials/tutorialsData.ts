@@ -847,7 +847,7 @@ export const TUTORIAL_TRACKS: readonly TutorialTrack[] = [
     level: 'Advanced',
     estimatedMinutes: 6,
     recommendedSampleId: 'testcase10-revc-full',
-    description: 'Find return-current discontinuities — far stitch vias, reference transitions, plane splits, isolated ground islands, edge and connector return gaps — and export an honest heuristic report.',
+    description: 'Find return-current discontinuities — stitch vias in the wrong return domain, reference transitions, plane splits/perforation, ground islands/density, edge/cutout/connector/chassis gaps, diff-pair asymmetry — and export an honest heuristic report.',
     steps: [
       {
         id: 'emc-run',
@@ -855,8 +855,8 @@ export const TUTORIAL_TRACKS: readonly TutorialTrack[] = [
         summary: 'Score is relative triage, never an EMC compliance verdict.',
         instructions: [
           'Open Verify → Design Checks → EMC Stitching Audit and Run audit.',
-          'Tag high-speed nets that naming missed; they get stricter stitch limits.',
-          'Read caveats: name-based classes, empty-net pours never invented as ground, suggested stitches ignore keepouts.',
+          'Tag high-speed nets that naming missed (wildcards like USB_* work); ground/power/force-signal overrides fix misclassification.',
+          'Read caveats: name-based classes, spatial reference resolution, suggested stitches are search areas (keepouts unmodelled). Large boards run in a worker with Cancel.',
         ],
         realWorldTip: 'Fix severe high-speed via-stitch and reference-transition findings first; edge gaps matter most near cables/connectors.',
         requiresBoard: true,
@@ -867,8 +867,8 @@ export const TUTORIAL_TRACKS: readonly TutorialTrack[] = [
         title: 'Inspect findings on the heatmap and in 3D',
         summary: 'Filter by category/severity, focus the camera, Peek the plane.',
         instructions: [
-          'Use the heatmap for hotspots, filters for category/severity, and click a finding to focus it in 3D with marker pins.',
-          'Peek plane isolates the reference layer with drill/outer layers; native highlight tints the net on visible layers.',
+          'Click a heatmap hotspot (cyan × = suggested stitch) or a grouped finding to focus it in 3D with marker pins.',
+          'Peek plane isolates the finding reference plane (not the signal layer) with drill/outer layers.',
           'Check evidence, measured distance vs limit, estimated detour, risk, and confidence before acting.',
         ],
         realWorldTip: 'A reference transition GND→power needs decoupling between references, not just another ground via.',

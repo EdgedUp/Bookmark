@@ -28,7 +28,10 @@ import { useModelVault } from './hooks/useModelVault';
 import { useOverlaySlot } from './hooks/useOverlaySlot';
 import { usePlanePeek } from './hooks/usePlanePeek';
 import type { EmcAuditResult, EmcFinding } from './plugins/emc/emcStitching';
-import type { EmcPanelSettings } from './plugins/emc/EmcPanel';
+import {
+  EMC_DEFAULT_SETTINGS, normalizeEmcSettingsRecord,
+  type EmcPanelSettings,
+} from './plugins/emc/emcSettings';
 import { useVirtualDepop } from './hooks/useVirtualDepop';
 import { shouldHandleVirtualDepopUndo } from './plugins/bom/virtualDepop';
 import type { DepopGhost } from './plugins/bom/VirtualDepopGhostOverlay';
@@ -474,23 +477,14 @@ export default function App() {
   // EMC settings live in App (not the lazy panel) and persist per
   // board SHA, so tab switches / panel remounts keep thresholds and
   // net tags instead of resetting and staling the result.
-  const emcDefaultSettings: EmcPanelSettings = {
-    thresholds: {
-      stitchWarnMm: 2.54, stitchSevereMm: 5.08,
-      highSpeedWarnMm: 1.27, highSpeedSevereMm: 2.54,
-      edgeGapWarnMm: 12.7, edgeGapSevereMm: 25.4,
-      connectorWarnMm: 2.54, connectorSevereMm: 5.08,
-    },
-    highSpeedTags: '', groundTags: '', powerTags: '',
-  };
+  const emcDefaultSettings: EmcPanelSettings = EMC_DEFAULT_SETTINGS;
   const [emcSettingsByBoard, setEmcSettingsByBoard] = useState<
-    Record<string, EmcPanelSettings>>(() => readAppStorage(
-      APP_STORAGE_KEYS.emcSettings,
-      {
+    Record<string, EmcPanelSettings>>(() => normalizeEmcSettingsRecord(
+      readAppStorage(APP_STORAGE_KEYS.emcSettings, {
         version: 1, defaultValue: {},
-        validate: (raw): raw is Record<string, EmcPanelSettings> =>
+        validate: (raw): raw is Record<string, unknown> =>
           typeof raw === 'object' && raw !== null && !Array.isArray(raw),
-      },
+      }),
     ));
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
@@ -1381,7 +1375,10 @@ export default function App() {
   const emcSettings = emcSettingsByBoard[emcBoardSettingsKey] ?? emcDefaultSettings;
   const setEmcSettings = (next: EmcPanelSettings) => {
     setEmcSettingsByBoard((prev) => {
-      const merged = { ...prev, [emcBoardSettingsKey]: next };
+      // Re-insert current board last so pruning keeps it (LRU).
+      const { [emcBoardSettingsKey]: _drop, ...rest } = prev;
+      const merged = normalizeEmcSettingsRecord(
+        { ...rest, [emcBoardSettingsKey]: next });
       writeAppStorage(APP_STORAGE_KEYS.emcSettings, merged, 1);
       return merged;
     });
@@ -4600,29 +4597,64 @@ export default function App() {
                       onSelectFinding={setEmcActiveFinding}
                       onResultChange={(r, sig) => { setEmcResult(r); setEmcRunSignature(sig); }}
                       onFocusFinding={(f) => {
-                        highlightNet(`net/${f.netName}`, f.netName, '#f59e0b');
+                        if (!state.redactionEnabled) {
+                          highlightNet(`net/${f.netName}`, f.netName, '#f59e0b');
+                        }
                         const viewer = viewerRef.current;
                         if (viewer?.loaded) {
                           const bounds = viewer.getBoardBounds();
                           const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+                          const diag = bounds
+                            ? Math.hypot(bounds.max[0] - bounds.min[0],
+                              bounds.max[2] - bounds.min[2]) : 0.2;
+                          const lift = Math.min(0.12, Math.max(0.012, diag * 0.09));
                           const tx = f.xMm / 1000;
                           const tz = -f.yMm / 1000;
                           viewer.setCameraState(
-                            { target: [tx, yCenter, tz], position: [tx, yCenter + 0.02, tz + 0.014] },
+                            { target: [tx, yCenter, tz],
+                              position: [tx, yCenter + lift, tz + lift * 0.7] },
                             true,
                           );
                         }
                       }}
                       onPeekFinding={(f) => {
-                        if (!f.layerName) { showToast('No plane layer for this EMC finding.'); return; }
+                        const layerName = f.referenceLayerName ?? f.layerName;
+                        const netName = f.referenceNetName ?? f.netName;
+                        if (!layerName) { showToast('No plane layer for this EMC finding.'); return; }
+                        // Real pour extent when the reference pour is
+                        // in the parsed geometry; estimated box else.
+                        let areaMm2 = 0;
+                        let bboxMm = { minX: f.xMm - 10, minY: f.yMm - 10,
+                          maxX: f.xMm + 10, maxY: f.yMm + 10 };
+                        let estimated = true;
+                        for (const poly of state.ipcGeometry?.polygons ?? []) {
+                          if (poly.isHole || poly.layerName !== layerName
+                            || poly.net !== netName || poly.points.length < 3) continue;
+                          let a = 0;
+                          const bb = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+                          poly.points.forEach((pt, i) => {
+                            const q = poly.points[(i + 1) % poly.points.length];
+                            a += pt.x * q.y - q.x * pt.y;
+                            bb.minX = Math.min(bb.minX, pt.x); bb.maxX = Math.max(bb.maxX, pt.x);
+                            bb.minY = Math.min(bb.minY, pt.y); bb.maxY = Math.max(bb.maxY, pt.y);
+                          });
+                          if (Math.abs(a) / 2 > areaMm2) {
+                            areaMm2 = Math.abs(a) / 2; bboxMm = bb; estimated = false;
+                          }
+                        }
                         planePeek.toggle({
-                          layerName: f.layerName, netName: f.netName,
-                          areaMm2: 10000, estimated: true,
-                          bboxMm: { minX: f.xMm - 10, minY: f.yMm - 10, maxX: f.xMm + 10, maxY: f.yMm + 10 },
+                          layerName, netName,
+                          areaMm2: areaMm2 || 10000, estimated, bboxMm,
                         });
                       }}
                       onCreateFinding={(f) => {
-                        setPendingFindingDraft({
+                        setPendingFindingDraft(state.redactionEnabled ? {
+                          title: `EMC ${f.category}`,
+                          description: 'EMC finding detail withheld (redaction on). Re-run unredacted for evidence.',
+                          severity: f.severity === 'severe' ? 'major' : 'warning',
+                          category: 'emc',
+                          evidence: [],
+                        } : {
                           title: `EMC ${f.category}: ${f.netName}`,
                           description: `${f.evidence} ${f.suggestion}`,
                           severity: f.severity === 'severe' ? 'major' : 'warning',
@@ -4633,6 +4665,10 @@ export default function App() {
                         showToast('Drafted Review finding from EMC audit.');
                       }}
                       onAddItinerary={(f) => {
+                        if (state.redactionEnabled) {
+                          showToast('Itinerary stop withheld while redaction is on (stop stores the net name).');
+                          return;
+                        }
                         let added = 0;
                         setVerificationItinerary((prev) => {
                           const result = appendItineraryStops(prev, [
@@ -4647,7 +4683,7 @@ export default function App() {
                         if (!added) { showToast('Itinerary is full.'); return; }
                         setConnectivitySubTab('verify');
                         state.setActiveTab('connectivity');
-                        showToast(state.redactionEnabled ? 'Added itinerary stop.' : `Added itinerary stop ${f.netName}.`);
+                        showToast(`Added itinerary stop ${f.netName}.`);
                       }}
                       onToast={showToast}
                     />

@@ -14,7 +14,8 @@ const TEXT_ASSET_EXT_RE = /\.(js|mjs|css|html|svg|json)$/i;
  * so normal feature work passes while accidental dependency bloat fails fast.
  */
 export const PCB3D_ASSET_BUDGETS = Object.freeze({
-  maxAssetCount: 75,
+  // 76 since the EMC audit worker chunk (emc.worker, lazy) landed.
+  maxAssetCount: 76,
   maxTotalBytes: 18 * 1024 * 1024,
   maxJsCssBytes: 7 * 1024 * 1024,
   // Stricter than 800 KB decimal (786,432 bytes = 768 KiB).
@@ -49,6 +50,7 @@ export const WHITELISTED_WORKER_PATTERNS = Object.freeze([
   /^bvh\.worker-[^/]+\.js$/i,
   /^boardParse\.worker-[^/]+\.js$/i,
   /^procedural\.worker-[^/]+\.js$/i,
+  /^emc\.worker-[^/]+\.js$/i,
 ]);
 
 /**

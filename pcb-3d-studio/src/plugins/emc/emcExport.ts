@@ -25,9 +25,13 @@ export function redactEmcModel(model: EmcExportModel): EmcExportModel {
   const scrub = (f: EmcFinding, i: number): EmcFinding => ({
     ...f,
     netName: `NET-${i + 1}`, layerName: f.layerName ? 'LAYER' : null,
-    xMm: 0, yMm: 0, refDes: undefined, suggestedStitch: undefined,
+    referenceLayerName: f.referenceLayerName ? 'LAYER' : null,
+    referenceNetName: f.referenceNetName ? 'NET' : null,
+    // NaN marks withheld coordinates (serialized as "withheld",
+    // never as a fake (0, 0) location).
+    xMm: NaN, yMm: NaN, refDes: undefined, suggestedStitch: undefined,
     // Measured/detour distances are derived board geometry: withhold.
-    measuredMm: null, limitMm: null, detourMm: 0,
+    measuredMm: null, limitMm: null, detourMm: NaN,
     evidence: 'Redacted finding detail withheld.',
     suggestion: 'See unredacted audit for suggested action.',
   });
@@ -49,6 +53,11 @@ export function serializeEmcMarkdown(
     `Score: ${r.score}/100 (relative audit score — not EMC compliance)`,
     `Findings: ${r.counts.severe} severe, ${r.counts.warning} warning, ${r.counts.info} info`,
     `Signal vias: ${r.stats.signalVias} (${r.stats.highSpeedVias} high-speed), ground vias: ${r.stats.groundVias}`,
+    ...(r.stats.truncated
+      ? [`Findings list capped at ${r.findings.length} of ${r.stats.totalFindings ?? r.findings.length} total (per-category slots reserved); counts/score cover all findings.`]
+      : []),
+    `By category: ${Object.entries(r.byCategory).filter(([, n]) => n > 0)
+      .map(([c, n]) => `${c} ${n}`).join(', ') || 'none'}`, 
     '',
     '## Method & thresholds',
     `- Stitch warn/severe: ${r.thresholds.stitchWarnMm}/${r.thresholds.stitchSevereMm} mm; high-speed ${r.thresholds.highSpeedWarnMm}/${r.thresholds.highSpeedSevereMm} mm`,
@@ -62,8 +71,10 @@ export function serializeEmcMarkdown(
   for (const f of r.findings) {
     lines.push(
       `### [${f.severity.toUpperCase()}] ${f.category} — ${f.netName}`,
-      `- Location: (${f.xMm.toFixed(2)}, ${f.yMm.toFixed(2)}) mm${f.layerName ? `, layer ${f.layerName}` : ''}${f.refDes ? `, ${f.refDes}` : ''}`,
-      `- Measured: ${fmt(f.measuredMm)} (limit ${fmt(f.limitMm)}), estimated detour ${f.detourMm.toFixed(2)} mm, risk ${f.risk}/100, confidence ${f.confidence}`,
+      Number.isFinite(f.xMm)
+        ? `- Location: (${f.xMm.toFixed(2)}, ${f.yMm.toFixed(2)}) mm${f.layerName ? `, layer ${f.layerName}` : ''}${f.refDes ? `, ${f.refDes}` : ''}`
+        : '- Location: withheld (redaction)',
+      `- Measured: ${fmt(f.measuredMm)} (limit ${fmt(f.limitMm)}), estimated detour ${Number.isFinite(f.detourMm) ? `${f.detourMm.toFixed(2)} mm` : 'withheld'}, risk ${f.risk}/100, confidence ${f.confidence}`,
       `- Evidence: ${f.evidence}`,
       `- Suggestion: ${f.suggestion}`,
       ...(f.suggestedStitch

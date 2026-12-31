@@ -80,7 +80,7 @@ describe('runEmcStitchingAudit', () => {
           { x: 70, y: 50 }, { x: 95, y: 50 }, { x: 95, y: 75 }, { x: 70, y: 75 }] },
       ],
     }), null);
-    expect(r.byCategory['ground-island']).toBe(1); // TOP island, plane tied by via
+    expect(r.byCategory['ground-island']).toBe(2); // TOP island + single-tie plane
     expect(r.byCategory['edge-stitch']).toBeGreaterThan(0);
   });
 
