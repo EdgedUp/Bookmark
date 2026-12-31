@@ -1,11 +1,11 @@
 /**
  * Accessory fit / clearance / snap / measure (pure, zero-dependency).
  *
- * ESTIMATED: accessory world bounds are an axis-aligned bounding box (AABB)
- * of the model's local bounds under its transform — not a mesh-accurate
- * interference check. Rotated/non-rectangular models over-report collision;
- * concave models can under-report. Component bounds are likewise GLB AABBs.
- * Treat results as a fit estimate to verify in 3D, never as DRC sign-off.
+ * Two tiers: (1) AABB estimate from local bounds — rotated/concave models
+ * over-report collision. (2) When the overlay supplies parsed mesh
+ * triangles, clearance is exact triangle-to-component-AABB distance via
+ * a BVH (meshBvh.ts); component geometry remains its GLB AABB, so it is
+ * exact on the accessory side only. Never DRC sign-off.
  *
  * Spatially bounded: component candidates come from the shared STR R-tree
  * (SpatialIndex) queried with the accessory box expanded by a search radius,
@@ -23,6 +23,9 @@ import {
   type AnchorLookup,
   type UserAccessory,
 } from './userAccessories';
+import { TriangleBvh, type TriangleMm } from './meshBvh';
+
+export type { TriangleMm };
 
 export interface BoxMm {
   min: [number, number, number];
@@ -104,6 +107,36 @@ export function accessoryWorldBoxMm(
   };
 }
 
+/** Transform one model-local point (mm, x/y-up/z) to board mm. */
+export function transformAccessoryLocalPointMm(
+  acc: UserAccessory,
+  lookup: AnchorLookup,
+  local: [number, number, number],
+): [number, number, number] {
+  const tf = resolveAccessoryTransform(acc, lookup);
+  const scaled: [number, number, number] = [local[0] * tf.scale, local[1] * tf.scale, local[2] * tf.scale];
+  const r = rotateEulerXyz(scaled, tf.rotationRad);
+  return [tf.positionM[0] * 1000 + r[0], -tf.positionM[2] * 1000 - r[2], tf.positionM[1] * 1000 + r[1]];
+}
+
+/** Bulk local-triangle transform (resolves the accessory transform once). */
+export function transformLocalTrianglesMm(
+  acc: UserAccessory,
+  lookup: AnchorLookup,
+  triangles: readonly TriangleMm[],
+): TriangleMm[] {
+  const tf = resolveAccessoryTransform(acc, lookup);
+  const pos: [number, number, number] = [
+    tf.positionM[0] * 1000, -tf.positionM[2] * 1000, tf.positionM[1] * 1000,
+  ];
+  const point = (local: [number, number, number]): [number, number, number] => {
+    const scaled: [number, number, number] = [local[0] * tf.scale, local[1] * tf.scale, local[2] * tf.scale];
+    const r = rotateEulerXyz(scaled, tf.rotationRad);
+    return [pos[0] + r[0], pos[1] - r[2], pos[2] + r[1]];
+  };
+  return triangles.map((tri) => ({ a: point(tri.a), b: point(tri.b), c: point(tri.c) }));
+}
+
 export function geometryBoxToBoardMm(box: GeometryBox): BoxMm {
   const a = gltfToBoardMm(box.min);
   const b = gltfToBoardMm(box.max);
@@ -152,6 +185,8 @@ export interface FitEntry {
   overlapDepthMm: number;
   collision: boolean;
   isAnchor: boolean;
+  /** True when clearance3dMm is exact mesh-to-AABB (BVH), not AABB-AABB. */
+  exactMesh?: boolean;
 }
 
 export interface AccessoryFitReport {
@@ -170,10 +205,14 @@ export interface AccessoryFitReport {
   boardEdgeClearanceMm: number | null;
   overhangsBoard: boolean;
   caveat: string;
+  /** True when mesh triangles were supplied and clearances are exact. */
+  exactMesh: boolean;
 }
 
 export const FIT_CAVEAT =
   'Estimated AABB fit only (accessory + component bounding boxes, not mesh-accurate). Verify interference in 3D.';
+export const FIT_CAVEAT_EXACT_MESH =
+  'Exact accessory-mesh to component-AABB clearance (BVH). Component geometry is its bounding box; verify interference in 3D.';
 
 function pointInPolygon(x: number, y: number, pts: ReadonlyArray<{ x: number; y: number }>): boolean {
   let inside = false;
@@ -421,6 +460,8 @@ export function evaluateAccessoryFit(args: {
   accessory: UserAccessory;
   lookup: AnchorLookup;
   localBounds?: AccessoryLocalBoundsMm | null;
+  /** Model-local mesh triangles (mm); enables exact BVH clearance. */
+  localTriangles?: readonly TriangleMm[] | null;
   components: readonly FitComponent[];
   /** Prebuilt index over `components` (see buildFitComponentIndex). When
    *  omitted one is built for this call only. */
@@ -439,6 +480,9 @@ export function evaluateAccessoryFit(args: {
     minX: box.min[0] - radius, minY: box.min[1] - radius,
     maxX: box.max[0] + radius, maxY: box.max[1] + radius,
   }).map((e) => e.item);
+  const bvh = args.localTriangles?.length
+    ? new TriangleBvh(transformLocalTrianglesMm(args.accessory, args.lookup, args.localTriangles))
+    : null;
   const anchorRef = args.accessory.anchor.kind === 'component'
     ? args.accessory.anchor.refDes.trim().toLowerCase()
     : null;
@@ -451,14 +495,18 @@ export function evaluateAccessoryFit(args: {
       axisOverlap(box.min[1], box.max[1], c.box.min[1], c.box.max[1]),
       axisOverlap(box.min[2], box.max[2], c.box.min[2], c.box.max[2]),
     );
+    const exactClearance = bvh ? bvh.distanceToBoxMm(c.box) : null;
     return {
       componentId: c.id,
       refDes: c.refDes,
-      clearance3dMm: Math.hypot(gx, gy, gz),
+      clearance3dMm: exactClearance ?? Math.hypot(gx, gy, gz),
       clearanceXyMm: Math.hypot(gx, gy),
       overlapDepthMm: Math.max(0, overlap),
-      collision: overlap > 1e-6,
+      // Exact mesh intersection wins; AABB overlap alone no longer flags
+      // a collision when the mesh is known to clear the component box.
+      collision: exactClearance !== null ? exactClearance <= 1e-9 : overlap > 1e-6,
       isAnchor: anchorRef !== null && c.refDes.trim().toLowerCase() === anchorRef,
+      exactMesh: exactClearance !== null,
     };
   }).sort((a, b) => (a.collision === b.collision
     ? a.clearance3dMm - b.clearance3dMm
@@ -477,7 +525,8 @@ export function evaluateAccessoryFit(args: {
     truncated: entries.length > limit,
     boardEdgeClearanceMm: edge.clearanceMm,
     overhangsBoard: edge.overhangs,
-    caveat: FIT_CAVEAT,
+    caveat: bvh ? FIT_CAVEAT_EXACT_MESH : FIT_CAVEAT,
+    exactMesh: Boolean(bvh),
   };
 }
 

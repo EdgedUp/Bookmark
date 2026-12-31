@@ -25,8 +25,10 @@ import type {
   AccessoryFitReport,
   AccessoryLocalBoundsMm,
   AccessoryToAccessoryReport,
+  BoxMm,
   FitComponent,
   HeightEnvelopeReport,
+  TriangleMm,
 } from '../plugins/models/accessoryFit';
 import {
   createPendingAccessoryAnchor,
@@ -99,6 +101,8 @@ export function useUserAccessories({
   const [pendingAnchor, setPendingAnchor] = useState<PendingAccessoryAnchor | null>(null);
   /** Model-local bounds (mm) reported by the overlay once geometry loads. */
   const [modelBoundsMm, setModelBoundsMm] = useState<ReadonlyMap<string, AccessoryLocalBoundsMm>>(new Map());
+  /** Model-local mesh triangles (mm) for exact BVH fit clearance. */
+  const [modelTrianglesMm, setModelTrianglesMm] = useState<ReadonlyMap<string, TriangleMm[]>>(new Map());
   const undoStackRef = useRef<UserAccessory[][]>([]);
   const dragStartRef = useRef<UserAccessory[] | null>(null);
   const accessoriesRef = useRef(accessories);
@@ -169,6 +173,15 @@ export function useUserAccessories({
         && cur.max.every((v, i) => Math.abs(v - bounds.max[i]) < 1e-6)) return prev;
       const next = new Map(prev);
       next.set(modelId, bounds);
+      return next;
+    });
+  }, []);
+
+  const handleModelMesh = useCallback((modelId: string, triangles: TriangleMm[]) => {
+    setModelTrianglesMm((prev) => {
+      if (prev.get(modelId)?.length === triangles.length) return prev;
+      const next = new Map(prev);
+      next.set(modelId, triangles);
       return next;
     });
   }, []);
@@ -249,6 +262,7 @@ export function useUserAccessories({
         accessory: acc,
         lookup: anchorLookup,
         localBounds: modelBoundsMm.get(acc.modelId) ?? null,
+        localTriangles: modelTrianglesMm.get(acc.modelId) ?? null,
         components: fitComponents.components,
         componentIndex: fitComponents.index,
         outlines,
@@ -256,7 +270,7 @@ export function useUserAccessories({
       }));
     }
     return out;
-  }, [accessories, anchorLookup, fitComponents, fitMod, ipcGeometry, modelBoundsMm]);
+  }, [accessories, anchorLookup, fitComponents, fitMod, ipcGeometry, modelBoundsMm, modelTrianglesMm]);
 
   const accessoryPairFit = useMemo<AccessoryToAccessoryReport>(
     () => (fitMod
@@ -277,6 +291,21 @@ export function useUserAccessories({
       : { maxHeightMm: enclosureMaxZMm, topMaxMm: 0, bottomMaxMm: 0, totalStackMm: boardThicknessMm ?? 1.6, exceedingItems: [], tallestTop: null, tallestBottom: null, estimated: false }),
     [accessories, anchorLookup, boardThicknessMm, enclosureMaxZMm, fitComponents.components, fitMod, modelBoundsMm],
   );
+
+  /** Depth-occluder AABBs for the overlay: board slab + component boxes. */
+  const occluderBoxes = useMemo<readonly BoxMm[]>(() => {
+    const boxes: BoxMm[] = fitComponents.components.map((c) => c.box);
+    const outline = ipcGeometry?.profileOutline;
+    if (outline?.length) {
+      const xs = outline.map((pt) => pt.x);
+      const ys = outline.map((pt) => pt.y);
+      const half = Math.max(0.1, (boardThicknessMm ?? 1.6) / 2);
+      const min: [number, number, number] = [Math.min(...xs), Math.min(...ys), -half];
+      const max: [number, number, number] = [Math.max(...xs), Math.max(...ys), half];
+      boxes.unshift({ min, max, center: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, 0] });
+    }
+    return boxes;
+  }, [boardThicknessMm, fitComponents.components, ipcGeometry]);
 
   const collidingAccessoryIds = useMemo<ReadonlySet<string>>(() => {
     const out = new Set<string>(accessoryPairFit.collidingIds);
@@ -726,6 +755,8 @@ export function useUserAccessories({
     focusAccessory,
     modelBoundsMm,
     handleModelBounds,
+    handleModelMesh,
+    occluderBoxes,
     undoDepth,
     handleUndoAccessories,
     vaultModels,

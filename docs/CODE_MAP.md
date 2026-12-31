@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4873 lines)
+### pcb-3d-studio/src/App.tsx (4875 lines)
 - L347:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
@@ -569,8 +569,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:useShareStateRestore
 ### pcb-3d-studio/src/hooks/useSuperCommandDispatcher.ts (261 lines)
 - L35:useSuperCommandDispatcher
-### pcb-3d-studio/src/hooks/useUserAccessories.ts (751 lines)
-- L55:DEFAULT_WORKSPACE_EXPORT_OPTS, L75:useUserAccessories
+### pcb-3d-studio/src/hooks/useUserAccessories.ts (782 lines)
+- L57:DEFAULT_WORKSPACE_EXPORT_OPTS, L77:useUserAccessories
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
 ### pcb-3d-studio/src/hooks/useVirtualDepop.ts (161 lines)
@@ -749,10 +749,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L11:MeasureWidgets
 ### pcb-3d-studio/src/plugins/models/AccessoryEnvelopeGroupsBar.tsx (124 lines)
 - L29:AccessoryEnvelopeGroupsBar
-### pcb-3d-studio/src/plugins/models/accessoryFit.ts (975 lines)
-- L40:ESTIMATED_LOCAL_BOUNDS_MM, L68:accessoryWorldBoxMm, L107:geometryBoxToBoardMm, L119:boardMmBoxToGeometryBox, L175:FIT_CAVEAT, L311:boardEdgeClearanceMm, L414:buildFitComponentIndex
-- L420:evaluateAccessoryFit, L502:buildSnapTargets, L580:normalizeYawDeg, L591:snapAccessoryToTarget, L636:accessoryBoardXyMm, L658:measureAccessoryToBox, L698:seatAccessoryOnSurface
-- L764:evaluateAccessoryToAccessoryFit, L877:evaluateHeightEnvelope, L953:cameraPoseForAccessory
+### pcb-3d-studio/src/plugins/models/accessoryFit.ts (1024 lines)
+- L43:ESTIMATED_LOCAL_BOUNDS_MM, L71:accessoryWorldBoxMm, L111:transformAccessoryLocalPointMm, L123:transformLocalTrianglesMm, L140:geometryBoxToBoardMm, L152:boardMmBoxToGeometryBox, L212:FIT_CAVEAT
+- L214:FIT_CAVEAT_EXACT_MESH, L350:boardEdgeClearanceMm, L453:buildFitComponentIndex, L459:evaluateAccessoryFit, L551:buildSnapTargets, L629:normalizeYawDeg, L640:snapAccessoryToTarget
+- L685:accessoryBoardXyMm, L707:measureAccessoryToBox, L747:seatAccessoryOnSurface, L813:evaluateAccessoryToAccessoryFit, L926:evaluateHeightEnvelope, L1002:cameraPoseForAccessory
 ### pcb-3d-studio/src/plugins/models/AccessoryFitBomPanel.tsx (223 lines)
 - L23:AccessoryFitBomPanel
 ### pcb-3d-studio/src/plugins/models/boardSnapshotBundle.ts (794 lines)
@@ -774,6 +774,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L62:closeKicadCacheConnection, L70:idbGetKicadModel, L127:idbPutKicadModel, L157:idbGetKicadCacheStats, L187:idbClearKicadModelCache
 ### pcb-3d-studio/src/plugins/models/localModelSource.ts (179 lines)
 - L44:createLocalFileModelSource, L120:localEntriesFromFileList, L146:createLocalSourceFromUrls
+### pcb-3d-studio/src/plugins/models/meshBvh.ts (348 lines)
+- L49:TriangleBvh, L131:boxDistanceMm, L168:pointTriangleDistanceMm, L224:segmentSegmentDistanceMm, L282:triangleIntersectsBox, L329:triangleBoxDistanceMm
 ### pcb-3d-studio/src/plugins/models/milOutlines.ts (45 lines)
 - L16:DISCRETE_OUTLINES, L29:CDR_CASES, L38:CDR_KNOWN_EIA, L43:CWR_MIL_CASE_LETTERS, L44:CWR11_CASE_LETTERS
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
@@ -797,13 +799,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L161:withVaultMappingEnabled, L164:toggleVaultMappingEnabled, L167:setVaultMappingsEnabled, L174:removeVaultMappings, L191:selectVaultSnapshot
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-### pcb-3d-studio/src/plugins/models/packageAssembly.ts (728 lines)
-- L26:PACKAGE_ASSEMBLY_SCHEMA_VERSION, L104:resolvePackageTemplate, L213:normalizePackageSpec, L252:buildPackageAssembly, L419:validatePackageAssembly, L506:assemblyToStep, L649:cadqueryScriptForAssembly
-- L694:PACKAGE_ASSEMBLY_CACHE_MAX, L699:getOrBuildPackageAssembly, L719:getPackageAssemblyCacheStats, L723:clearPackageAssemblyCache
+### pcb-3d-studio/src/plugins/models/packageAssembly.ts (615 lines)
+- L28:PACKAGE_ASSEMBLY_SCHEMA_VERSION, L125:resolvePackageTemplate, L224:normalizePackageSpec, L291:buildPackageAssembly, L496:validatePackageAssembly, L536:cadqueryScriptForAssembly, L581:PACKAGE_ASSEMBLY_CACHE_MAX
+- L586:getOrBuildPackageAssembly, L606:getPackageAssemblyCacheStats, L610:clearPackageAssemblyCache
 ### pcb-3d-studio/src/plugins/models/packageSpec.ts (1960 lines)
 - L317:parseMilPartNumber, L1197:parsePackageName, L1521:resolvePackageSpec, L1867:usableOutlinePolygon, L1919:packageSpecKey, L1956:summarizePackageSpec
 ### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (128 lines)
 - (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/models/packageStep.ts (349 lines)
+- L96:assemblyToStep
 ### pcb-3d-studio/src/plugins/models/packageVerifier.ts (1265 lines)
 - L219:decodePackageDesignations, L546:pinOneQuadrant, L600:verifyPackage, L950:formatPackageVerificationText, L969:PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, L993:loadPackageVerifierWaivers, L1011:savePackageVerifierWaivers
 - L1020:acknowledgePackageGroup, L1046:clearPackageGroupWaiver, L1055:findPackageWaiver, L1064:isConflictWaived, L1079:applyPackageWaiver, L1114:hasActiveConflicts, L1124:filterConflictsOnly
@@ -817,7 +821,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1407:buildFarSimplifiedPackageGeometry, L1438:PROCEDURAL_SPEC_CACHE_MAX_ENTRIES, L1439:PROCEDURAL_GEOMETRY_CACHE_MAX_ENTRIES, L1440:PROCEDURAL_GEOMETRY_CACHE_MAX_BYTES, L1492:getProceduralCacheStats, L1497:setProceduralGeometryCacheLimits, L1505:clearProceduralCaches
 - L1515:getOrBuildProceduralGeometry, L1531:PROCEDURAL_WORKER_IDLE_MS, L1574:setProceduralWorkerBoardId, L1584:cancelProceduralWorkerForBoard, L1589:disposeProceduralWorker, L1596:setProceduralWorkerFactory, L1602:hasActiveProceduralWorker
 - L1638:buildProceduralInWorker, L1678:registerProceduralModelLoader, L1697:createProceduralModelSource
-### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (722 lines)
+### pcb-3d-studio/src/plugins/models/RuntimeModelsPanel.tsx (735 lines)
 - L78:RuntimeModelsPanel
 ### pcb-3d-studio/src/plugins/models/sha256Hex.ts (58 lines)
 - L17:sha256HexSync, L55:isSha256Hex
@@ -826,6 +830,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/stepMeshCache.ts (211 lines)
 - L3:STEP_MESH_CACHE_DB, L4:DEFAULT_STEP_CACHE_MAX_ENTRIES, L5:DEFAULT_STEP_CACHE_MAX_BYTES, L19:estimateStepMeshesBytes, L31:planStepMeshCacheEvictions, L100:getCachedStepMeshes, L124:putCachedStepMeshes
 - L183:clearStepMeshCache, L206:defaultStepMeshCache
+### pcb-3d-studio/src/plugins/models/stepValidation.ts (182 lines)
+- L97:validateStepText
 ### pcb-3d-studio/src/plugins/models/userAccessories.ts (769 lines)
 - L16:USER_ACCESSORIES_NAMESPACE, L17:ENCLOSURE_MAX_Z_NAMESPACE, L18:USER_ACCESSORIES_SCHEMA_VERSION, L37:ACCESSORY_MATERIAL_PRESETS, L49:normalizeAccessoryMaterial, L139:createAccessoryId, L144:clampFinite
 - L149:normalizeVec3, L158:normalizeUserAccessory, L227:loadEnclosureMaxZMm, L234:saveEnclosureMaxZMm, L242:loadUserAccessories, L254:saveUserAccessories, L264:rotateOffsetMm
@@ -833,9 +839,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L449:accessoryToBomRow, L479:mergeBomWithAccessories, L490:ACCESSORY_NUDGE_STEPS_MM, L493:resetAccessoryTransform, L501:nudgeAccessory, L524:arrayAccessory, L559:flipAccessoryZ
 - L578:createLinkedMirrorPair, L601:groupAccessories, L615:ungroupAccessory, L637:applyGroupVisibility, L646:applyGroupLock, L655:deleteAccessoryGroup, L673:createPendingAccessoryAnchor
 - L684:pendingAnchorForBoard, L697:rayIntersectsAabb, L723:moveAccessoryGroup, L736:syncLinkedMirror
-### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (732 lines)
-- L119:StaleAccessoryProtoError, L136:loadSharedAccessoryProto, L176:loadSharedAccessoryProtoWithRetry, L212:resolveAccessoryMaterialOverride, L227:accessoryMaterialState, L305:localBoundsMmFromGroup, L320:shouldShowAccessoryInstance
-- L332:UserAccessoriesOverlay
+### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (850 lines)
+- L129:StaleAccessoryProtoError, L146:loadSharedAccessoryProto, L186:loadSharedAccessoryProtoWithRetry, L222:resolveAccessoryMaterialOverride, L237:accessoryMaterialState, L315:MAX_ACCESSORY_FIT_TRIANGLES, L318:localTrianglesMmFromGroup
+- L348:localBoundsMmFromGroup, L363:shouldShowAccessoryInstance, L375:UserAccessoriesOverlay
 ### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1035 lines)
 - L121:buildAccessoriesFromModels, L162:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
@@ -2192,6 +2198,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: computes 3D Euclidean distance, deltas, and AABB clearance
 - L20: reports zero clearance for overlapping bounding boxes
 - L28: computes minimum pin-to-pin clearance between two nets
+### pcb-3d-studio/src/__tests__/modelPlan.test.ts (187 lines, 15 cases)
+- L18: P0/P1 STEP validation corpus (in-repo Part 21 parser)
+- L46: columns are analytic cylinders, balls analytic spheres (not faceted)
+- L57: perimeter leads are formed foot/riser/shoulder solids
+- L68: validator catches dangling refs and uncolored solids
+- L77: outline provenance, confidence, pin-1
+- L78: absent outline is reported honestly with rectangular body
+- L85: courtyard-sized outline is rejected with provenance detail
+- L102: pin-1 is carried into normalized spec and STEP metadata
+- L111: BVH exact mesh clearance
+- L114: triangle-box distance is exact for separated and intersecting cases
+- L120: BVH prunes and agrees with brute force
+- L132: exact mesh fit clears an AABB false-positive collision
+- L169: depth occluders + diagnostics compare wiring
+- L173: overlay renders instanced depth-only occluders, off in xray
+- L181: diagnostics show model compare, outline verdict, and pin-1
 ### pcb-3d-studio/src/__tests__/modelVault.test.ts (481 lines, 27 cases)
 - L69: model vault
 - L70: hashes and dedupes by content id with aliases

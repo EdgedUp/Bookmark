@@ -4,11 +4,12 @@
  * dx/dy/dz/rotation/scale updates transforms in O(1) without re-tessellating.
  * Camera-locked transparent WebGL canvas matching VirtualDepopGhostOverlay.
  *
- * LIMITATION (overlay depth): accessories render on a separate transparent
- * canvas composited above the board viewer, so there is no shared depth
- * buffer — an accessory behind the board/components still draws on top
- * (mitigated only by opacity/X-ray). True occlusion would require injecting
- * meshes into the board viewer's scene, which its API does not expose.
+ * Depth occlusion: the board viewer does not expose its scene/depth, so
+ * this layer renders depth-only occluder boxes (board slab + component
+ * AABBs, one InstancedMesh) into its own depth buffer before the
+ * accessories. An accessory behind the board/components is hidden where
+ * those boxes cover it — AABB-accurate, not mesh-accurate, and disabled
+ * in X-ray. Capture renders include the same occluders.
  */
 import { useEffect, useRef } from 'react';
 import {
@@ -20,6 +21,9 @@ import {
   Group,
   Material,
   Mesh,
+  BoxGeometry,
+  InstancedMesh,
+  Matrix4,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
@@ -45,7 +49,9 @@ import {
   type AnchorLookup,
   type UserAccessory,
 } from './userAccessories';
-import type { AccessoryLocalBoundsMm } from './accessoryFit';
+import type { AccessoryLocalBoundsMm, BoxMm, TriangleMm } from './accessoryFit';
+
+export type { BoxMm, TriangleMm };
 
 export interface UserAccessoriesOverlayProps {
   visible: boolean;
@@ -72,6 +78,10 @@ export interface UserAccessoriesOverlayProps {
   onError?: (msg: string) => void;
   /** Reports model-local bounds in mm once geometry is parsed (fit checks). */
   onModelBounds?: (modelId: string, bounds: AccessoryLocalBoundsMm) => void;
+  /** Reports model-local mesh triangles in mm (exact BVH fit checks). */
+  onModelMesh?: (modelId: string, triangles: TriangleMm[]) => void;
+  /** Board/component AABBs in board mm rendered depth-only for occlusion. */
+  occluderBoxes?: readonly BoxMm[];
 }
 
 async function parseModelToGroup(
@@ -301,6 +311,39 @@ function cloneWithMaterial(
   return clone;
 }
 
+/** Cap for exact-fit triangles reported per model (deterministic stride). */
+export const MAX_ACCESSORY_FIT_TRIANGLES = 12000;
+
+/** Model-local triangles in mm from parsed geometry (metres), capped. */
+export function localTrianglesMmFromGroup(group: Group): TriangleMm[] {
+  group.updateMatrixWorld(true);
+  const all: TriangleMm[] = [];
+  group.traverse((obj) => {
+    const mesh = obj as Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const position = mesh.geometry.getAttribute('position');
+    if (!position) return;
+    const index = mesh.geometry.getIndex();
+    const vertexCount = index ? index.count : position.count;
+    const v = new Vector3();
+    const readVertex = (i: number): [number, number, number] => {
+      v.fromBufferAttribute(position, index ? index.getX(i) : i);
+      v.applyMatrix4(mesh.matrixWorld);
+      return [v.x * 1000, v.y * 1000, v.z * 1000];
+    };
+    for (let i = 0; i + 2 < vertexCount; i += 3) {
+      all.push({ a: readVertex(i), b: readVertex(i + 1), c: readVertex(i + 2) });
+    }
+  });
+  if (all.length <= MAX_ACCESSORY_FIT_TRIANGLES) return all;
+  const stride = all.length / MAX_ACCESSORY_FIT_TRIANGLES;
+  const sampled: TriangleMm[] = [];
+  for (let i = 0; i < MAX_ACCESSORY_FIT_TRIANGLES; i++) {
+    sampled.push(all[Math.floor(i * stride)]);
+  }
+  return sampled;
+}
+
 /** Model-local AABB in mm from parsed geometry (world units are metres). */
 export function localBoundsMmFromGroup(group: Group): AccessoryLocalBoundsMm | null {
   const box = new Box3().setFromObject(group);
@@ -346,6 +389,8 @@ export function UserAccessoriesOverlay({
   onSelectAccessory,
   onError,
   onModelBounds,
+  onModelMesh,
+  occluderBoxes,
 }: UserAccessoriesOverlayProps) {
   const sharedHost = useSharedOverlayHost();
   const sceneRef = useRef<Scene | null>(null);
@@ -370,6 +415,9 @@ export function UserAccessoriesOverlay({
   onErrorRef.current = onError;
   const onModelBoundsRef = useRef(onModelBounds);
   onModelBoundsRef.current = onModelBounds;
+  const onModelMeshRef = useRef(onModelMesh);
+  onModelMeshRef.current = onModelMesh;
+  const occluderRef = useRef<InstancedMesh | null>(null);
   const collidingRef = useRef(collidingAccessoryIds);
   collidingRef.current = collidingAccessoryIds;
   const isolatedRef = useRef(isolatedAccessoryId);
@@ -698,6 +746,9 @@ export function UserAccessoriesOverlay({
           }) || !latest) return;
           const bounds = localBoundsMmFromGroup(proto);
           if (bounds) onModelBoundsRef.current?.(acc.modelId, bounds);
+          if (onModelMeshRef.current) {
+            onModelMeshRef.current(acc.modelId, localTrianglesMmFromGroup(proto));
+          }
           const instGroup = cloneWithMaterial(
             proto,
             acc.id === selectedRef.current,
@@ -719,6 +770,17 @@ export function UserAccessoriesOverlay({
           }
         });
     }
+    // Proto cache memory budget: keep at most 24 parsed models; evict
+    // least-recently-inserted protos not backing a live instance.
+    if (protoCacheRef.current.size > 24) {
+      const inUse = new Set([...instancesRef.current.values()].map((inst) => inst.modelId));
+      for (const [modelId, proto] of protoCacheRef.current) {
+        if (protoCacheRef.current.size <= 24) break;
+        if (inUse.has(modelId)) continue;
+        protoCacheRef.current.delete(modelId);
+        disposeGroup(proto);
+      }
+    }
     sharedHost?.notifyDirty();
     return () => {
       // Only this run's instance insertion is cancelled; the shared proto
@@ -726,6 +788,62 @@ export function UserAccessoriesOverlay({
       cancelled = true;
     };
   }, [visible, sharedHost, accessories, selectedAccessoryId, xrayActive, isolatedAccessoryId, collidingAccessoryIds, lookup]);
+
+  // Depth-only occluders (board slab + component AABBs) as one
+  // InstancedMesh: colorWrite off, depthWrite on, rendered first so
+  // accessories behind board/components are correctly hidden.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || !visible) return;
+    if (occluderRef.current) {
+      scene.remove(occluderRef.current);
+      occluderRef.current.geometry.dispose();
+      (occluderRef.current.material as Material).dispose();
+      occluderRef.current = null;
+    }
+    // LOD/memory cap: keep the board slab (first box) plus the 6000
+    // largest component boxes; sub-0.3mm parts occlude negligibly.
+    const sorted = [...(occluderBoxes ?? [])]
+      .filter((box) => [...box.min, ...box.max].every(Number.isFinite)
+        && box.max[0] > box.min[0] && box.max[1] > box.min[1] && box.max[2] > box.min[2])
+      .sort((a, b) => ((b.max[0] - b.min[0]) * (b.max[1] - b.min[1]))
+        - ((a.max[0] - a.min[0]) * (a.max[1] - a.min[1])));
+    const boxes = sorted.slice(0, 6000);
+    if (!boxes.length || xrayActive) {
+      sharedHost?.notifyDirty();
+      return;
+    }
+    const geometry = new BoxGeometry(1, 1, 1);
+    const material = new MeshBasicMaterial({ colorWrite: false, depthWrite: true, depthTest: true });
+    const instanced = new InstancedMesh(geometry, material, boxes.length);
+    instanced.renderOrder = -10;
+    instanced.frustumCulled = false;
+    const matrix = new Matrix4();
+    boxes.forEach((box, i) => {
+      // Board mm (x, y, height) -> scene metres (x, height, -y).
+      matrix.makeScale(
+        (box.max[0] - box.min[0]) / 1000,
+        (box.max[2] - box.min[2]) / 1000,
+        (box.max[1] - box.min[1]) / 1000,
+      );
+      matrix.setPosition(
+        (box.min[0] + box.max[0]) / 2000,
+        (box.min[2] + box.max[2]) / 2000,
+        -(box.min[1] + box.max[1]) / 2000,
+      );
+      instanced.setMatrixAt(i, matrix);
+    });
+    instanced.instanceMatrix.needsUpdate = true;
+    scene.add(instanced);
+    occluderRef.current = instanced;
+    sharedHost?.notifyDirty();
+    return () => {
+      scene.remove(instanced);
+      geometry.dispose();
+      material.dispose();
+      if (occluderRef.current === instanced) occluderRef.current = null;
+    };
+  }, [visible, sharedHost, occluderBoxes, xrayActive]);
 
   return null;
 }

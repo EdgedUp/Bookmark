@@ -3676,6 +3676,8 @@ export default function App() {
                 isolatedAccessoryId={userAccessories.isolatedAccessoryId}
                 collidingAccessoryIds={userAccessories.collidingAccessoryIds}
                 onModelBounds={userAccessories.handleModelBounds}
+                onModelMesh={userAccessories.handleModelMesh}
+                occluderBoxes={userAccessories.occluderBoxes}
                 lookup={userAccessories.anchorLookup}
                 placementMode={userAccessories.placementMode}
                 onPlaceAtBoardXy={userAccessories.handlePlaceAtBoardXy}

@@ -11,7 +11,9 @@
  * CadQuery is not available in the browser / file:// runtime, so the
  * assembly is built by this TypeScript generator instead: distinct
  * sub-solids (body, seal ring, lid, terminals, thermal pads) with
- * explicit material colors, exported as faceted B-rep STEP AP214/AP242
+ * explicit material colors, exported as B-rep STEP AP214/AP242
+ * (analytic cylindrical/spherical surfaces for columns/balls, planar
+ * faces elsewhere, formed-lead segment solids for perimeter leads)
  * with styled items. `cadqueryScriptForAssembly` emits the equivalent
  * cq.Assembly() Python for downstream CadQuery use. The viewer renders
  * the same spec through proceduralPackages (richer lead forming); this
@@ -51,6 +53,13 @@ export interface AssemblyMaterial {
 export interface AssemblySolid {
   name: string;
   role: 'body' | 'seal-ring' | 'lid' | 'terminal' | 'thermal-pad';
+  /** Analytic surface kind for STEP export; footprint is the plan-view ring. */
+  shape?: 'prism' | 'cylinder' | 'sphere';
+  /** Cylinder/sphere centre + radius (mm) when shape is analytic. */
+  centerMm?: { x: number; y: number };
+  radiusMm?: number;
+  /** Formed-lead segment ('foot' | 'riser' | 'shoulder') of a terminal. */
+  segment?: string;
   material: AssemblyMaterial;
   /** Footprint polygon in package-local mm (x right, y toward footprint top). */
   footprintMm: Array<{ x: number; y: number }>;
@@ -76,6 +85,18 @@ export interface NormalizedPackageSpec {
   thermalPads: Array<{ number: string; xMm: number; yMm: number; widthMm?: number; heightMm?: number }>;
   outlinePolygonMm?: Array<{ x: number; y: number }>;
   outlineUsedForBody: boolean;
+  /** Where the outline came from and why it was/wasn't trusted as the body. */
+  outlineProvenance: {
+    source: 'package-outline' | 'assembly-outline' | 'none';
+    verdict: 'body' | 'rejected-courtyard-or-mismatch' | 'absent';
+    /** 0..1 trust that the outline is the physical body, not a courtyard. */
+    confidence: number;
+    detail: string;
+  };
+  /** Pin-1 location in package-local mm (alignment preview / STEP metadata). */
+  pinOneMm?: { x: number; y: number; number?: string };
+  /** Height/material evidence: parsed vs inferred defaults. */
+  evidence: { height: 'parsed' | 'inferred'; material: 'parsed' | 'inferred'; pins: 'ipc' | 'generated' };
   dimensionSource?: string;
   confidence: number;
   /** SHA-256 of the canonical normalized spec (schema-versioned). */
@@ -124,16 +145,6 @@ export function resolvePackageTemplate(spec: PackageSpec): { templateId: Package
     case 'header': return { templateId: 'perimeter-leads', terminalKind: 'perimeter-lead' };
     default: return { templateId: 'generic', terminalKind: spec.pinPositions?.length ? 'perimeter-lead' : 'none' };
   }
-}
-
-function polygonArea(pts: Array<{ x: number; y: number }>): number {
-  let twice = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % pts.length];
-    twice += a.x * b.y - b.x * a.y;
-  }
-  return twice / 2;
 }
 
 function dedupeRing(pts: Array<{ x: number; y: number }>): Array<{ x: number; y: number }> {
@@ -213,6 +224,27 @@ function generatedPins(spec: PackageSpec, terminalKind: TerminalKind): Normalize
 export function normalizePackageSpec(spec: PackageSpec): NormalizedPackageSpec {
   const { templateId, terminalKind } = resolvePackageTemplate(spec);
   const outline = usableOutlinePolygon(spec);
+  const outlineProvenance: NormalizedPackageSpec['outlineProvenance'] = outline
+    ? {
+        source: spec.outlineSource ?? 'package-outline',
+        verdict: 'body',
+        confidence: spec.outlineSource === 'assembly-outline' ? 0.72 : 0.92,
+        detail: spec.outlineSource === 'assembly-outline'
+          ? 'AssemblyDrawing outline matches body dims; may include silkscreen/courtyard margin.'
+          : 'Package <Outline> matches body dims within tolerance; treated as physical body.',
+      }
+    : spec.outlinePolygonMm?.length
+      ? {
+          source: spec.outlineSource ?? 'package-outline',
+          verdict: 'rejected-courtyard-or-mismatch',
+          confidence: 0.25,
+          detail: 'Outline bbox/area disagrees with body dims (likely courtyard); rectangular body used.',
+        }
+      : { source: 'none', verdict: 'absent', confidence: 0, detail: 'No IPC outline; rectangular body from spec dims.' };
+  const pinOnePin = spec.pinPositions?.find((pin) => pin.number === '1' || pin.number === 'A1');
+  const pinOneMm = spec.pinOne
+    ? { x: spec.pinOne.x, y: spec.pinOne.y, number: pinOnePin?.number }
+    : pinOnePin ? { x: pinOnePin.xMm, y: pinOnePin.yMm, number: pinOnePin.number } : undefined;
   const pins = spec.pinPositions?.length
     ? spec.pinPositions.map((p) => ({ number: p.number, xMm: p.xMm, yMm: p.yMm, widthMm: p.widthMm, heightMm: p.heightMm }))
     : terminalKind === 'none' ? [] : generatedPins(spec, terminalKind);
@@ -231,6 +263,13 @@ export function normalizePackageSpec(spec: PackageSpec): NormalizedPackageSpec {
     thermalPads: (spec.thermalPads ?? []).map((p) => ({ number: p.number, xMm: p.xMm, yMm: p.yMm, widthMm: p.widthMm, heightMm: p.heightMm })),
     outlinePolygonMm: outline,
     outlineUsedForBody: Boolean(outline),
+    outlineProvenance,
+    pinOneMm,
+    evidence: {
+      height: spec.dimensionSource && /ipc|package|datasheet|jedec|mil/i.test(spec.dimensionSource) ? 'parsed' : 'inferred',
+      material: spec.material === 'ceramic' || spec.material === 'plastic' ? 'parsed' : 'inferred',
+      pins: spec.pinPositions?.length ? 'ipc' : 'generated',
+    },
     dimensionSource: spec.dimensionSource,
     confidence: spec.confidence,
   };
@@ -311,12 +350,14 @@ export function buildPackageAssembly(spec: PackageSpec): PackageAssembly {
       const radius = (spec.columnDiameterMm ?? clamp(spec.pitchMm * 0.4, 0.16, 0.51)) / 2;
       solids.push({
         name, role: 'terminal', material: termMat, pinNumber: pin.number,
+        shape: 'cylinder', centerMm: { x: pin.xMm, y: pin.yMm }, radiusMm: radius,
         footprintMm: circlePolygon(pin.xMm, pin.yMm, radius),
         zBottomMm: 0, zTopMm: columnHeightMm,
       });
     } else if (normalized.terminalKind === 'ball') {
       solids.push({
         name, role: 'terminal', material: termMat, pinNumber: pin.number,
+        shape: 'sphere', centerMm: { x: pin.xMm, y: pin.yMm }, radiusMm: ballRadiusMm,
         footprintMm: circlePolygon(pin.xMm, pin.yMm, ballRadiusMm),
         topFootprintMm: circlePolygon(pin.xMm, pin.yMm, ballRadiusMm * 0.55),
         zBottomMm: 0, zTopMm: ballRadiusMm * 1.55,
@@ -345,14 +386,43 @@ export function buildPackageAssembly(spec: PackageSpec): PackageAssembly {
       const toe = horizontal ? Math.abs(pin.xMm) + (pin.widthMm ?? 0) / 2 : Math.abs(pin.yMm) + (pin.heightMm ?? 0) / 2;
       const bodyEdge = (horizontal ? spec.bodyXmm : spec.bodyYmm) / 2;
       const length = Math.max(0.25, toe - bodyEdge + 0.04);
-      const centerAlong = Math.sign(horizontal ? pin.xMm : pin.yMm) * (bodyEdge + length / 2 - 0.04);
-      solids.push({
-        name, role: 'terminal', material: termMat, pinNumber: pin.number,
-        footprintMm: horizontal
-          ? rectPolygon(centerAlong, pin.yMm, length, leadWidth)
-          : rectPolygon(pin.xMm, centerAlong, leadWidth, length),
-        zBottomMm: 0, zTopMm: thickness,
-      });
+      const sign = Math.sign(horizontal ? pin.xMm : pin.yMm) || 1;
+      const centerAlong = sign * (bodyEdge + length / 2 - 0.04);
+      const rectAt = (along: number, len: number) => horizontal
+        ? rectPolygon(along, pin.yMm, len, leadWidth)
+        : rectPolygon(pin.xMm, along, leadWidth, len);
+      // Formed gull-wing profile as three solids: solder foot on the pad,
+      // riser at the heel, shoulder into the body at standoff height.
+      // Flat/unformed families (ceramic flatpack, LCC) keep a single foot.
+      const unformed = spec.family === 'ceramic-flatpack' || spec.family === 'lcc' ||
+        /unformed|flat/i.test(spec.leadForm ?? '');
+      if (unformed || length < 0.45) {
+        solids.push({
+          name, role: 'terminal', material: termMat, pinNumber: pin.number, segment: 'foot',
+          footprintMm: rectAt(centerAlong, length),
+          zBottomMm: 0, zTopMm: thickness,
+        });
+      } else {
+        const footLen = Math.max(0.2, length * 0.45);
+        const shoulderZ = Math.max(thickness + 0.05, liftMm + Math.min(0.35, spec.bodyZmm * 0.25));
+        const footCenter = sign * (bodyEdge + length - footLen / 2 - 0.04);
+        const heelAlong = sign * (bodyEdge + length - footLen);
+        const shoulderLen = Math.max(0.15, length - footLen);
+        const shoulderCenter = sign * (bodyEdge + shoulderLen / 2 - 0.04);
+        solids.push({
+          name: `${name}-foot`, role: 'terminal', material: termMat, pinNumber: pin.number, segment: 'foot',
+          footprintMm: rectAt(footCenter, footLen), zBottomMm: 0, zTopMm: thickness,
+        });
+        solids.push({
+          name: `${name}-riser`, role: 'terminal', material: termMat, pinNumber: pin.number, segment: 'riser',
+          footprintMm: rectAt(heelAlong, Math.max(thickness, 0.08)), zBottomMm: 0, zTopMm: shoulderZ,
+        });
+        solids.push({
+          name: `${name}-shoulder`, role: 'terminal', material: termMat, pinNumber: pin.number, segment: 'shoulder',
+          footprintMm: rectAt(shoulderCenter, shoulderLen),
+          zBottomMm: shoulderZ - thickness, zTopMm: shoulderZ,
+        });
+      }
     }
   }
   for (const pad of normalized.thermalPads) {
@@ -392,7 +462,7 @@ export function buildPackageAssembly(spec: PackageSpec): PackageAssembly {
 
   const manifest: Record<string, unknown> = {
     schemaVersion: PACKAGE_ASSEMBLY_SCHEMA_VERSION,
-    generator: 'pcb-3d-studio TypeScript faceted STEP generator (CadQuery unavailable in browser runtime)',
+    generator: 'pcb-3d-studio TypeScript analytic B-rep STEP generator (CadQuery unavailable in browser runtime)',
     templateId: normalized.templateId,
     terminalKind: normalized.terminalKind,
     family: normalized.family,
@@ -403,14 +473,21 @@ export function buildPackageAssembly(spec: PackageSpec): PackageAssembly {
     outlineUsedForBody: normalized.outlineUsedForBody,
     pinCount: normalized.pinCount,
     terminalSolids: solids.filter((s) => s.role === 'terminal').length,
+    terminalPins: solids.filter((s) => s.role === 'terminal' && (!s.segment || s.segment === 'foot')).length,
+    analyticSolids: solids.filter((s) => s.shape === 'cylinder' || s.shape === 'sphere').length,
+    formedLeadSegments: solids.filter((s) => s.segment && s.segment !== 'foot').length,
+    outlineProvenance: normalized.outlineProvenance,
+    pinOneMm: normalized.pinOneMm ?? null,
+    evidence: normalized.evidence,
+    confidence: normalized.confidence,
     thermalPadSolids: solids.filter((s) => s.role === 'thermal-pad').length,
     solidCount: solids.length,
     materials: [...new Map(solids.map((s) => [s.material.name, s.material])).values()],
     bboxMm,
     notes: [
       'Pin coordinates are package-local mm from the IPC-2581 <Package> definition when present.',
-      'Perimeter leads are exported as solder-foot solids; the viewer draws the formed lead profile.',
-      'Cylinders/balls are faceted prisms in STEP; colors ride styled items per solid.',
+      'Perimeter leads export as formed foot/riser/shoulder solids (unformed families: single foot).',
+      'Columns/balls export as analytic cylindrical/spherical STEP surfaces; colors ride styled items per solid.',
     ],
   };
   return { normalized, solids, bboxMm, manifest };
@@ -421,8 +498,17 @@ export function validatePackageAssembly(assembly: PackageAssembly): string[] {
   const { normalized, solids, bboxMm } = assembly;
   if (!solids.some((s) => s.role === 'body')) problems.push('missing body solid');
   const terminals = solids.filter((s) => s.role === 'terminal');
-  if (normalized.terminalKind !== 'none' && terminals.length !== normalized.pins.length) {
-    problems.push(`terminal solids ${terminals.length} != pins ${normalized.pins.length}`);
+  // One foot (or unsegmented) solid per pin; pin numbers may repeat in
+  // grid naming (A1..Z27 cycles), so count solids, not distinct names.
+  const terminalPins = terminals.filter((s) => !s.segment || s.segment === 'foot').length;
+  if (normalized.terminalKind !== 'none' && terminalPins !== normalized.pins.length) {
+    problems.push(`terminal pins ${terminalPins} != pins ${normalized.pins.length}`);
+  }
+  for (const solid of terminals) {
+    if ((solid.shape === 'cylinder' || solid.shape === 'sphere') &&
+        (!solid.centerMm || !(solid.radiusMm && solid.radiusMm > 0))) {
+      problems.push(`analytic solid ${solid.name} missing centre/radius`);
+    }
   }
   const seen = new Set<string>();
   for (const solid of solids) {
@@ -433,7 +519,7 @@ export function validatePackageAssembly(assembly: PackageAssembly): string[] {
       if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) problems.push(`solid ${solid.name} non-finite point`);
     }
     if (solid.role === 'terminal' && solid.pinNumber) {
-      const key = `${solid.pinNumber}:${solid.footprintMm[0]?.x.toFixed(4)},${solid.footprintMm[0]?.y.toFixed(4)}`;
+      const key = `${solid.pinNumber}:${solid.segment ?? ''}:${solid.footprintMm[0]?.x.toFixed(4)},${solid.footprintMm[0]?.y.toFixed(4)}:${solid.zBottomMm.toFixed(4)}`;
       if (seen.has(key)) problems.push(`duplicate terminal ${key}`);
       seen.add(key);
     }
@@ -444,206 +530,7 @@ export function validatePackageAssembly(assembly: PackageAssembly): string[] {
   return problems;
 }
 
-// ---------------------------------------------------------------------------
-// STEP Part 21 writer (AP214 / AP242, faceted B-rep, styled colors, mm)
-// ---------------------------------------------------------------------------
-
-export type StepSchema = 'AP214' | 'AP242';
-
-function stepString(value: string): string {
-  return `'${value.replace(/'/g, "''").replace(/[^\x20-\x7e]/g, '?')}'`;
-}
-
-function stepNumber(value: number): string {
-  const rounded = Math.round(value * 1e6) / 1e6;
-  const text = Object.is(rounded, -0) ? '0' : String(rounded);
-  return text.includes('.') || text.includes('e') ? text : `${text}.`;
-}
-
-class StepBuilder {
-  private entities: string[] = [];
-  add(type: string, args: string): number {
-    this.entities.push(`${type}(${args})`);
-    return this.entities.length;
-  }
-  addComplex(parts: string[]): number {
-    this.entities.push(`(${parts.join(' ')})`);
-    return this.entities.length;
-  }
-  ref(id: number): string {
-    return `#${id}`;
-  }
-  render(schema: StepSchema, productName: string): string {
-    const schemaId = schema === 'AP214'
-      ? 'AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 }'
-      : 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }';
-    const lines = [
-      'ISO-10303-21;',
-      'HEADER;',
-      `FILE_DESCRIPTION(('pcb-3d-studio package assembly ${schema}'),'2;1');`,
-      `FILE_NAME(${stepString(`${productName}.step`)},'2026-01-01T00:00:00',('pcb-3d-studio'),(''),` +
-        `'pcb-3d-studio TypeScript STEP generator','','');`,
-      `FILE_SCHEMA(('${schemaId}'));`,
-      'ENDSEC;',
-      'DATA;',
-      ...this.entities.map((entity, i) => `#${i + 1}=${entity};`),
-      'ENDSEC;',
-      'END-ISO-10303-21;',
-      '',
-    ];
-    return lines.join('\n');
-  }
-}
-
-interface Vec3 { x: number; y: number; z: number }
-
-function sub(a: Vec3, b: Vec3): Vec3 { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
-function normalize(v: Vec3): Vec3 {
-  const len = Math.hypot(v.x, v.y, v.z) || 1;
-  return { x: v.x / len, y: v.y / len, z: v.z / len };
-}
-
-export function assemblyToStep(assembly: PackageAssembly, schema: StepSchema = 'AP242'): string {
-  const b = new StepBuilder();
-  const productName = `${assembly.normalized.code || 'package'}-${assembly.normalized.templateId}`
-    .replace(/[^A-Za-z0-9_.-]+/g, '_');
-
-  const pointIds = new Map<string, number>();
-  const cartesian = (p: Vec3): number => {
-    const key = `${p.x.toFixed(6)},${p.y.toFixed(6)},${p.z.toFixed(6)}`;
-    let id = pointIds.get(key);
-    if (!id) {
-      id = b.add('CARTESIAN_POINT', `' ',(${stepNumber(p.x)},${stepNumber(p.y)},${stepNumber(p.z)})`);
-      pointIds.set(key, id);
-    }
-    return id;
-  };
-  const vertexIds = new Map<string, number>();
-  const vertex = (p: Vec3): number => {
-    const key = `${p.x.toFixed(6)},${p.y.toFixed(6)},${p.z.toFixed(6)}`;
-    let id = vertexIds.get(key);
-    if (!id) {
-      id = b.add('VERTEX_POINT', `' ',${b.ref(cartesian(p))}`);
-      vertexIds.set(key, id);
-    }
-    return id;
-  };
-  const directionIds = new Map<string, number>();
-  const direction = (v: Vec3): number => {
-    const n = normalize(v);
-    const key = `${n.x.toFixed(6)},${n.y.toFixed(6)},${n.z.toFixed(6)}`;
-    let id = directionIds.get(key);
-    if (!id) {
-      id = b.add('DIRECTION', `' ',(${stepNumber(n.x)},${stepNumber(n.y)},${stepNumber(n.z)})`);
-      directionIds.set(key, id);
-    }
-    return id;
-  };
-  const edgeIds = new Map<string, number>();
-  const orientedEdge = (from: Vec3, to: Vec3): number => {
-    const keyOf = (p: Vec3) => `${p.x.toFixed(6)},${p.y.toFixed(6)},${p.z.toFixed(6)}`;
-    const forwardKey = `${keyOf(from)}>${keyOf(to)}`;
-    const reverseKey = `${keyOf(to)}>${keyOf(from)}`;
-    let edge = edgeIds.get(forwardKey);
-    let orientation = '.T.';
-    if (!edge) {
-      edge = edgeIds.get(reverseKey);
-      if (edge) orientation = '.F.';
-    }
-    if (!edge) {
-      const delta = sub(to, from);
-      const length = Math.hypot(delta.x, delta.y, delta.z);
-      const vector = b.add('VECTOR', `' ',${b.ref(direction(delta))},${stepNumber(length)}`);
-      const line = b.add('LINE', `' ',${b.ref(cartesian(from))},${b.ref(vector)}`);
-      edge = b.add('EDGE_CURVE', `' ',${b.ref(vertex(from))},${b.ref(vertex(to))},${b.ref(line)},.T.`);
-      edgeIds.set(forwardKey, edge);
-    }
-    return b.add('ORIENTED_EDGE', `' ',*,*,${b.ref(edge)},${orientation}`);
-  };
-  const face = (ring: Vec3[]): number => {
-    const edges = ring.map((pt, i) => orientedEdge(pt, ring[(i + 1) % ring.length]));
-    const loop = b.add('EDGE_LOOP', `' ',(${edges.map((e) => b.ref(e)).join(',')})`);
-    const bound = b.add('FACE_BOUND', `' ',${b.ref(loop)},.T.`);
-    // Newell normal for the (planar) ring.
-    let normal: Vec3 = { x: 0, y: 0, z: 0 };
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i];
-      const c = ring[(i + 1) % ring.length];
-      normal = {
-        x: normal.x + (a.y - c.y) * (a.z + c.z),
-        y: normal.y + (a.z - c.z) * (a.x + c.x),
-        z: normal.z + (a.x - c.x) * (a.y + c.y),
-      };
-    }
-    normal = normalize(normal);
-    const refDir = normalize(sub(ring[1], ring[0]));
-    const placement = b.add(
-      'AXIS2_PLACEMENT_3D',
-      `' ',${b.ref(cartesian(ring[0]))},${b.ref(direction(normal))},${b.ref(direction(refDir))}`,
-    );
-    const plane = b.add('PLANE', `' ',${b.ref(placement)}`);
-    return b.add('ADVANCED_FACE', `' ',(${b.ref(bound)}),${b.ref(plane)},.T.`);
-  };
-
-  const solidIds: number[] = [];
-  const styledItemIds: number[] = [];
-  for (const solid of assembly.solids) {
-    let footprint = dedupeRing(solid.footprintMm);
-    let top = dedupeRing(solid.topFootprintMm ?? solid.footprintMm);
-    if (polygonArea(footprint) < 0) {
-      footprint = [...footprint].reverse();
-      top = [...top].reverse();
-    }
-    const bottom: Vec3[] = footprint.map((p) => ({ x: p.x, y: p.y, z: solid.zBottomMm }));
-    const topRing: Vec3[] = top.map((p) => ({ x: p.x, y: p.y, z: solid.zTopMm }));
-    const faces: number[] = [];
-    faces.push(face([...bottom].reverse()));
-    faces.push(face(topRing));
-    const n = Math.min(bottom.length, topRing.length);
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      faces.push(face([bottom[i], bottom[j], topRing[j], topRing[i]]));
-    }
-    const shell = b.add('CLOSED_SHELL', `' ',(${faces.map((f) => b.ref(f)).join(',')})`);
-    const brep = b.add('MANIFOLD_SOLID_BREP', `${stepString(solid.name)},${b.ref(shell)}`);
-    solidIds.push(brep);
-    const hex = solid.material.colorHex;
-    const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-    const colour = b.add('COLOUR_RGB', `${stepString(solid.material.name)},${rgb.map(stepNumber).join(',')}`);
-    const fillColour = b.add('FILL_AREA_STYLE_COLOUR', `' ',${b.ref(colour)}`);
-    const fillStyle = b.add('FILL_AREA_STYLE', `' ',(${b.ref(fillColour)})`);
-    const surfaceFill = b.add('SURFACE_STYLE_FILL_AREA', b.ref(fillStyle));
-    const sideStyle = b.add('SURFACE_SIDE_STYLE', `' ',(${b.ref(surfaceFill)})`);
-    const usage = b.add('SURFACE_STYLE_USAGE', `.BOTH.,${b.ref(sideStyle)}`);
-    const assignment = b.add('PRESENTATION_STYLE_ASSIGNMENT', `(${b.ref(usage)})`);
-    styledItemIds.push(b.add('STYLED_ITEM', `${stepString(solid.material.name)},(${b.ref(assignment)}),${b.ref(brep)}`));
-  }
-
-  // Units + representation context (mm, radians, steradians).
-  const lengthUnit = b.addComplex(['LENGTH_UNIT()', 'NAMED_UNIT(*)', 'SI_UNIT(.MILLI.,.METRE.)']);
-  const angleUnit = b.addComplex(['NAMED_UNIT(*)', 'PLANE_ANGLE_UNIT()', 'SI_UNIT($,.RADIAN.)']);
-  const solidAngleUnit = b.addComplex(['NAMED_UNIT(*)', 'SI_UNIT($,.STERADIAN.)', 'SOLID_ANGLE_UNIT()']);
-  const uncertainty = b.add('UNCERTAINTY_MEASURE_WITH_UNIT',
-    `LENGTH_MEASURE(0.001),${b.ref(lengthUnit)},'DISTANCE_ACCURACY_VALUE','Maximum Tolerance'`);
-  const context = b.addComplex([
-    'GEOMETRIC_REPRESENTATION_CONTEXT(3)',
-    `GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((${b.ref(uncertainty)}))`,
-    `GLOBAL_UNIT_ASSIGNED_CONTEXT((${b.ref(lengthUnit)},${b.ref(angleUnit)},${b.ref(solidAngleUnit)}))`,
-    `REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY')`,
-  ]);
-  const origin = cartesian({ x: 0, y: 0, z: 0 });
-  const zDir = direction({ x: 0, y: 0, z: 1 });
-  const xDir = direction({ x: 1, y: 0, z: 0 });
-  const axisPlacement = b.add('AXIS2_PLACEMENT_3D', `' ',${b.ref(origin)},${b.ref(zDir)},${b.ref(xDir)}`);
-  const representation = b.add('ADVANCED_BREP_SHAPE_REPRESENTATION',
-    `${stepString(productName)},(${[...solidIds, axisPlacement].map((id) => b.ref(id)).join(',')}),${b.ref(context)}`);
-  const product = b.add('PRODUCT', `${stepString(productName)},${stepString(productName)},'',()`);
-  const formation = b.add('PRODUCT_FORMATION', `' ',' ',${b.ref(product)}`);
-  const propertyDef = b.add('PROPERTY_DEFINITION', `'shape',' ',${b.ref(formation)}`);
-  b.add('SHAPE_DEFINITION_REPRESENTATION', `${b.ref(propertyDef)},${b.ref(representation)}`);
-  void styledItemIds;
-  return b.render(schema, productName);
-}
+export { assemblyToStep, type StepSchema } from './packageStep';
 
 /** Equivalent CadQuery script for downstream use where CadQuery exists. */
 export function cadqueryScriptForAssembly(assembly: PackageAssembly): string {

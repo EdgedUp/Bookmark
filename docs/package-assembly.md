@@ -16,16 +16,30 @@ resolvePackageSpec ──▶ PackageSpec (pinPositions + thermalPads + outlinePo
         └──▶ packageAssembly: NormalizedPackageSpec (schema v1, SHA-256 spec
              hash) → template resolver → multi-material solids
              (body / seal-ring / lid / terminals / thermal pads)
-             → STEP AP214/AP242 (faceted B-rep, styled colors, mm)
+             → STEP AP214/AP242 (analytic B-rep, styled colors, mm; packageStep.ts)
              → CadQuery .py equivalent (cq.Assembly + cq.Color)
              → manifest JSON
 ```
 
 CadQuery is unavailable in the browser/file:// runtime, so generation is
 TypeScript. The exported `.py` reproduces the same assembly with
-`cq.Assembly()` for downstream CadQuery/OCC use. Cylinders and balls are
-faceted prisms in STEP; perimeter leads export as solder-foot solids
-(the viewer draws the formed profile).
+`cq.Assembly()` for downstream CadQuery/OCC use. Columns/balls export as
+analytic CYLINDRICAL_SURFACE/SPHERICAL_SURFACE solids; perimeter leads
+export as formed foot/riser/shoulder solids (unformed families: single
+foot). Template, outline provenance/confidence, pin-1, and evidence ride
+DESCRIPTIVE_REPRESENTATION_ITEM metadata in the STEP file.
+
+Validation: `stepValidation.ts` is an in-repo Part 21 structural parser
+(refs, solids, colors, analytic surfaces, metadata, point bbox) used by
+the corpus tests (CGA/BGA/CQFP/QFP). No OCC/CadQuery/FreeCAD is available
+in the browser or CI VM, so kernel acceptance still needs one exported
+file opened downstream — do not claim otherwise.
+
+Accessories: the overlay renders depth-only occluder boxes (board slab +
+component AABBs, one InstancedMesh, off in X-ray) so accessories behind
+board/components are hidden AABB-accurately. Fit clearance is exact
+accessory-mesh-to-component-AABB via a triangle BVH (`meshBvh.ts`) when
+the parsed mesh is available, falling back to the AABB estimate.
 
 ## Rules
 

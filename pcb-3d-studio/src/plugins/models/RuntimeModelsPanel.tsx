@@ -3,7 +3,7 @@ import type { ModelStatus } from '@boardui/viewer';
 import { Copy, FolderUp, Globe, Trash2 } from 'lucide-react';
 import { filterDiagnosticsConflictsOnly, type ModelDiagnosticSummary, type PackageDiagnosticGroup } from './modelDiagnostics';
 import { idbClearKicadModelCache, idbGetKicadCacheStats, type KicadCacheStats } from './kicadIdbCache';
-import { summarizePackageSpec } from './packageSpec';
+import { summarizePackageSpec, usableOutlinePolygon } from './packageSpec';
 import type { StepSchema } from './packageAssembly';
 import { downloadTextFile } from '../../utils/exportPipeline';
 import { STEP_DETAIL_PRESETS, type StepDetailPreset } from './stepMesh';
@@ -649,6 +649,19 @@ export function RuntimeModelsPanel({
               </summary>
               <div className="mt-1 space-y-1 text-[10px] leading-relaxed text-slate-400">
                 <div>Canonical: {summarizePackageSpec(group.spec)} · {group.spec.family} · {group.spec.construction ?? group.spec.material} · {group.spec.confidenceLabel} confidence</div>
+                <div>
+                  Model compare: chosen {Object.entries(group.outcomes).map(([kind, count]) => `${kind}×${count}`).join(', ') || 'none'}
+                  {' · '}procedural fallback {group.spec.pinPositions?.length ? `exact ${group.spec.pinPositions.length} IPC pins` : 'generated pin grid'}
+                  {' · '}outline {group.spec.outlinePolygonMm?.length
+                    ? usableOutlinePolygon(group.spec)
+                      ? `${group.spec.outlineSource ?? 'package-outline'} trusted as body`
+                      : `${group.spec.outlineSource ?? 'package-outline'} rejected (courtyard/mismatch)`
+                    : 'absent (rectangular body)'}
+                  {' · '}pin-1 {group.spec.pinOne
+                    ? `@ ${group.spec.pinOne.x.toFixed(2)},${group.spec.pinOne.y.toFixed(2)} mm`
+                    : 'not marked'}
+                  {' · '}dims {group.spec.dimensionSource ?? 'inferred'}
+                </div>
                 <div className="flex flex-wrap gap-1.5 pt-0.5" role="group" aria-label={`Export generated assembly for ${group.packageName}`}>
                   <button type="button" data-package-assembly-export="AP242" className="rounded border border-slate-700 px-1.5 py-0.5" onClick={() => void exportPackageAssembly(group.spec, 'AP242')}>STEP AP242</button>
                   <button type="button" data-package-assembly-export="AP214" className="rounded border border-slate-700 px-1.5 py-0.5" onClick={() => void exportPackageAssembly(group.spec, 'AP214')}>STEP AP214</button>
