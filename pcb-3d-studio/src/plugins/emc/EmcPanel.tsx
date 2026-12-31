@@ -12,7 +12,22 @@ import {
 } from './emcStitching';
 import { exportEmcAudit } from './emcExport';
 
+export interface EmcPanelSettings {
+  thresholds: EmcThresholds;
+  highSpeedTags: string;
+  groundTags: string;
+  powerTags: string;
+}
+export const EMC_DEFAULT_SETTINGS: EmcPanelSettings = {
+  thresholds: EMC_DEFAULT_THRESHOLDS,
+  highSpeedTags: '', groundTags: '', powerTags: '',
+};
+
 export interface EmcPanelProps {
+  /** Controlled settings: live in App (persisted per board) so tab
+   *  switches do not reset thresholds/tags and stale the result. */
+  settings: EmcPanelSettings;
+  onSettingsChange: (s: EmcPanelSettings) => void;
   geometry: IpcBoardGeometry | null;
   stackup: IpcStackupData | null;
   boardName: string;
@@ -92,8 +107,11 @@ export function drawEmcHeatmap(
 }
 
 export function EmcPanel(props: EmcPanelProps) {
-  const [thresholds, setThresholds] = useState<EmcThresholds>(EMC_DEFAULT_THRESHOLDS);
-  const [hsTags, setHsTags] = useState('');
+  const { thresholds, highSpeedTags: hsTags, groundTags, powerTags } = props.settings;
+  const setThresholds = (fn: (t: EmcThresholds) => EmcThresholds) =>
+    props.onSettingsChange({ ...props.settings, thresholds: fn(thresholds) });
+  const setHsTags = (v: string) =>
+    props.onSettingsChange({ ...props.settings, highSpeedTags: v });
   const result = props.result;
   const [category, setCategory] = useState<EmcCategory | 'all'>('all');
   const [severity, setSeverity] = useState<EmcSeverity | 'all'>('all');
@@ -103,11 +121,11 @@ export function EmcPanel(props: EmcPanelProps) {
 
   const signature = useMemo(
     () => JSON.stringify({
-      board: props.boardSha256, thresholds, hsTags,
+      board: props.boardSha256, thresholds, hsTags, groundTags, powerTags,
       removed: [...props.removedRefDes].sort(),
       jumpers: (props.jumpers ?? []).map((j) => `${j.netName}@${j.xMm},${j.yMm}`).sort(),
     }),
-    [props.boardSha256, thresholds, hsTags, props.removedRefDes, props.jumpers],
+    [props.boardSha256, thresholds, hsTags, groundTags, powerTags, props.removedRefDes, props.jumpers],
   );
   const stale = Boolean(result) && runSignature !== signature;
   sigRef.current = signature;
@@ -121,6 +139,8 @@ export function EmcPanel(props: EmcPanelProps) {
     const r = runEmcStitchingAudit(props.geometry, props.stackup, {
       thresholds,
       highSpeedNets: hsTags.split(/[,\s]+/).filter(Boolean),
+      groundNets: groundTags.split(/[,\s]+/).filter(Boolean),
+      powerNets: powerTags.split(/[,\s]+/).filter(Boolean),
       removedRefDes: props.removedRefDes,
       jumpers: props.jumpers,
     });
@@ -187,7 +207,7 @@ export function EmcPanel(props: EmcPanelProps) {
           </span>
         )}
         <span className="ml-auto flex gap-1.5">
-          <button type="button" onClick={run} disabled={!props.geometry}
+          <button type="button" onClick={run} disabled={!props.geometry} data-testid="emc-run"
             className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40">
             <Play className="h-3 w-3" /> Run audit
           </button>
@@ -219,6 +239,22 @@ export function EmcPanel(props: EmcPanelProps) {
           placeholder="e.g. CLK_100M, USB_DP"
           className="mt-0.5 w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-100" />
       </label>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <label className="block text-[11px] text-slate-300">
+          Ground net overrides
+          <input value={groundTags} aria-label="Ground net overrides"
+            onChange={(e) => props.onSettingsChange({ ...props.settings, groundTags: e.target.value })}
+            placeholder="e.g. MYREF, SHIELD_GND"
+            className="mt-0.5 w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-100" />
+        </label>
+        <label className="block text-[11px] text-slate-300">
+          Power net overrides
+          <input value={powerTags} aria-label="Power net overrides"
+            onChange={(e) => props.onSettingsChange({ ...props.settings, powerTags: e.target.value })}
+            placeholder="e.g. VSYS, CORE_RAIL"
+            className="mt-0.5 w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 font-mono text-[11px] text-slate-100" />
+        </label>
+      </div>
       <canvas ref={canvasRef} width={640} height={420} data-testid="emc-heatmap"
         className="mt-2 w-full rounded-lg border border-slate-700" />
       {result && (

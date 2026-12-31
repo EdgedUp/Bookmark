@@ -16,6 +16,7 @@ import type { IpcBoardGeometry, IpcPoint2D } from '../../core/ipcGeometryParser'
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import { pointInRing } from '../../core/geometry/predicates';
 import { detectPlaneSplitCrossings } from '../signals/signalAnalyzer';
+import { DIFF_PAIR_PATTERNS } from '../search/commandIndex';
 
 export type EmcSeverity = 'info' | 'warning' | 'severe';
 export type EmcCategory =
@@ -49,6 +50,10 @@ export interface EmcOptions {
   thresholds?: Partial<EmcThresholds>;
   /** User-tagged high-speed net names (exact, case-insensitive). */
   highSpeedNets?: readonly string[];
+  /** User override tags (exact, case-insensitive); ground/power
+   *  overrides win over name regexes and high-speed tags. */
+  groundNets?: readonly string[];
+  powerNets?: readonly string[];
   /** What-if: refDes virtually removed — their pads stop counting as
    *  connector returns / ground ties. Copper itself stays. */
   removedRefDes?: ReadonlySet<string>;
@@ -92,36 +97,71 @@ export interface EmcAuditResult {
     groundIslands: number; isolatedIslands: number;
     edgeSamples: number; connectors: number;
     truncated: boolean; whatIf: boolean;
+    /** Plane-split detector hit its internal cap; counts/score may
+     *  understate that category. */
+    planeSplitTruncated?: boolean;
+    /** Connector pins beyond the worst-per-connector finding. */
+    connectorPinsFlagged?: number;
   };
   caveats: string[];
   thresholds: EmcThresholds;
 }
 
-const GROUND_RE = /^([adps]?gnd[a-z]?([_-]?\d+)?|gnd([_-][a-z0-9]+)*|vss[a-z]?([_-]?\d+)?|earth|chassis|shield|.*[_-]gnd([_-]?\d+)?)$/i;
-const POWER_RE = /^([+-]?(\d+(\.\d+)?v\d*|p\d+v\d*)([_-].*)?|vcc|vdd|vdda|vddd|vin|vout|vbus|vbat|vcore|vpll|pwr|power|.*[_-](vcc|vdd|pwr))$/i;
+const GROUND_RE = /^([adps]?gnd[a-z]?([_-]?\d+)?|gnd([_-][a-z0-9]+)*|vss[a-z0-9]*([_-][a-z0-9]+)*|earth|chassis|shield|.*[_-]gnd([_-]?\d+)?|gndref|refgnd)$/i;
+const POWER_RE = /^([+-]?(\d+(\.\d+)?v\d*|p\d+v\d*)([_-].*)?|v(cc|dd|dda|ddd|ddio|ddcore|in|out|bus|bat|core|pll|ref|aux|ana|dig|io)[a-z0-9]*([_-][a-z0-9]+)*|.*[_-](vcc|vdd|vbus|pwr)([_-][a-z0-9]+)*|pwr|power)$/i;
 // rf/ant/eth only as delimited tokens: PERF/GRANT/TOGETHER are not HS.
-const HIGHSPEED_RE = /(clk|clock|usb|hdmi|pcie|pci_e|sata|rgmii|sgmii|lvds|mipi|ddr|serdes|(^|[_-])(eth|rf|ant|tx|rx)\d*([_-]|$)|[_-][pn]$)/i;
+// Bare _P/_N is NOT high-speed (RESET_P); diff pairs are detected by
+// partner presence in the audit, not by suffix alone.
+const HIGHSPEED_RE = /(clk|clock|usb|hdmi|displayport|pcie|pci_e|sata|ethernet|rgmii|sgmii|lvds|mipi|ddr|serdes|thunderbolt|(^|[_-])(eth|rf|ant|tx|rx|dp|dn)\d*([_-]|$)|(^|[_-])rf(out|in)([_-]|$|\d)|[_-](dp|dn)$)/i;
 const CONNECTOR_RE = /^(j|cn|conn)\d/i;
 const CONNECTOR_PKG_RE = /conn|header|receptacle|plug|hdr/i;
 
+export interface EmcNetTags {
+  highSpeed?: ReadonlySet<string>;
+  ground?: ReadonlySet<string>;
+  power?: ReadonlySet<string>;
+}
+
 export function classifyEmcNet(
   name: string,
-  highSpeedTags?: ReadonlySet<string>,
+  tags?: ReadonlySet<string> | EmcNetTags,
 ): EmcNetClass {
   const n = name.trim();
   if (!n) return 'signal';
+  const t: EmcNetTags = tags && typeof (tags as ReadonlySet<string>).has === 'function'
+    ? { highSpeed: tags as ReadonlySet<string> } : ((tags as EmcNetTags) ?? {});
+  const key = n.toLowerCase();
+  // Explicit user overrides win over every name heuristic.
+  if (t.ground?.has(key)) return 'ground';
+  if (t.power?.has(key)) return 'power';
+  if (t.highSpeed?.has(key)) return 'high-speed';
   if (GROUND_RE.test(n)) return 'ground';
-  if (highSpeedTags?.has(n.toLowerCase())) return 'high-speed';
   if (POWER_RE.test(n)) return 'power';
   if (HIGHSPEED_RE.test(n)) return 'high-speed';
   return 'signal';
 }
 
+/** Net names that form a differential pair with a partner present. */
+export function diffPairNetNames(names: Iterable<string>): Set<string> {
+  const upper = new Map<string, string>();
+  for (const n of names) if (n) upper.set(n.toUpperCase(), n);
+  const out = new Set<string>();
+  for (const [up, orig] of upper) {
+    for (const { re, negSfx, minStem } of DIFF_PAIR_PATTERNS) {
+      const m = re.exec(up);
+      if (!m?.[1] || (minStem && m[1].length < minStem)) continue;
+      const partner = upper.get(`${m[1]}${negSfx}`);
+      if (partner && partner !== orig) { out.add(orig); out.add(partner); break; }
+    }
+  }
+  return out;
+}
+
 /* Spatial grid nearest-neighbour (expanding ring search). */
-class PointGrid {
-  private cells = new Map<string, Array<{ x: number; y: number }>>();
-  private pts: Array<{ x: number; y: number }>;
-  constructor(private cellMm: number, pts: Array<{ x: number; y: number }>) {
+class PointGrid<T extends { x: number; y: number }> {
+  private cells = new Map<string, T[]>();
+  private pts: T[];
+  constructor(private cellMm: number, pts: T[]) {
     this.pts = pts;
     for (const p of pts) {
       const k = `${Math.floor(p.x / cellMm)},${Math.floor(p.y / cellMm)}`;
@@ -131,19 +171,20 @@ class PointGrid {
     this.count = pts.length;
   }
   readonly count: number;
-  nearest(x: number, y: number): { x: number; y: number; dist: number } | null {
+  nearest(x: number, y: number, accept?: (p: T) => boolean): (T & { dist: number }) | null {
     if (!this.count) return null;
     const cx = Math.floor(x / this.cellMm);
     const cy = Math.floor(y / this.cellMm);
-    const bestRef: { best: { x: number; y: number; dist: number } | null } = { best: null };
+    const bestRef: { best: (T & { dist: number }) | null } = { best: null };
     // Sparse/clustered points: ring scan is O(ring^2) map lookups and
     // explodes when the nearest stitch is far away. Brute force over
     // a bounded point set is cheaper and exact.
-    if (this.count <= 2048) {
-      let best: { x: number; y: number; dist: number } | null = null;
+    if (this.count <= 4096) {
+      let best: (T & { dist: number }) | null = null;
       for (const p of this.pts) {
+        if (accept && !accept(p)) continue;
         const d = Math.hypot(p.x - x, p.y - y);
-        if (!best || d < best.dist) best = { x: p.x, y: p.y, dist: d };
+        if (!best || d < best.dist) best = { ...p, dist: d };
       }
       return best;
     }
@@ -152,8 +193,9 @@ class PointGrid {
         // Nearest is >~80mm away despite many points (clustered):
         // finish exactly by brute force instead of scanning rings.
         for (const p of this.pts) {
+          if (accept && !accept(p)) continue;
           const d = Math.hypot(p.x - x, p.y - y);
-          if (!bestRef.best || d < bestRef.best.dist) bestRef.best = { x: p.x, y: p.y, dist: d };
+          if (!bestRef.best || d < bestRef.best.dist) bestRef.best = { ...p, dist: d };
         }
         break;
       }
@@ -163,8 +205,9 @@ class PointGrid {
           const arr = this.cells.get(`${cx + dx},${cy + dy}`);
           if (!arr) continue;
           for (const p of arr) {
+            if (accept && !accept(p)) continue;
             const d = Math.hypot(p.x - x, p.y - y);
-            if (!bestRef.best || d < bestRef.best.dist) bestRef.best = { x: p.x, y: p.y, dist: d };
+            if (!bestRef.best || d < bestRef.best.dist) bestRef.best = { ...p, dist: d };
           }
         }
       }
@@ -226,7 +269,13 @@ export function runEmcStitchingAudit(
   thresholds.highSpeedSevereMm = Math.max(thresholds.highSpeedSevereMm, thresholds.highSpeedWarnMm);
   thresholds.edgeGapSevereMm = Math.max(thresholds.edgeGapSevereMm, thresholds.edgeGapWarnMm);
   thresholds.connectorSevereMm = Math.max(thresholds.connectorSevereMm, thresholds.connectorWarnMm);
-  const tags = new Set((options.highSpeedNets ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
+  const tagSet = (xs?: readonly string[]) =>
+    new Set((xs ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
+  const tags: EmcNetTags = {
+    highSpeed: tagSet(options.highSpeedNets),
+    ground: tagSet(options.groundNets),
+    power: tagSet(options.powerNets),
+  };
   const removed = options.removedRefDes ?? new Set<string>();
   const maxFindings = options.maxFindings ?? 500;
   const findings: EmcFinding[] = [];
@@ -234,7 +283,8 @@ export function runEmcStitchingAudit(
     'Heuristic audit only — not an EMC compliance verdict or field simulation.',
     'Net classes are name/tag based; verify ground/power/high-speed assignments.',
     'Suggested stitch locations ignore keepouts, antipads and manufacturability.',
-    'Reference-transition check compares adjacent reference classes per side; a shared class on either side counts as a common return.',
+    'Reference-transition check compares adjacent reference net identities per side; only a shared exact net counts as a common return.',
+    'Stitch candidates must match the reference ground net and span the signal/reference layers when those are known; unknown span/reference lowers confidence.',
   ];
   const empty: EmcAuditResult = {
     findings, score: 100,
@@ -253,20 +303,30 @@ export function runEmcStitchingAudit(
   if (!geometry) { caveats.push('No parsed IPC geometry — load an IPC-2581 board.'); return empty; }
   const g = geometry;
   const cls = (net: string) => classifyEmcNet(net, tags);
+  // Differential pairs (partner present) are high-speed even when the
+  // name carries no HS token; bare _P/_N without a partner is not.
+  const diffNets = diffPairNetNames([
+    ...g.traces.map((t) => t.net), ...g.pads.map((p) => p.net),
+    ...g.holes.map((h) => h.net),
+  ]);
+  const isHighSpeed = (net: string) => cls(net) === 'high-speed' || diffNets.has(net);
 
   const vias = collectVias(g);
   const groundVias = vias.filter((v) => cls(v.net) === 'ground');
-  const jumperStitches = (options.jumpers ?? [])
+  interface StitchPoint { x: number; y: number; net: string; from?: string; to?: string }
+  const jumperStitches: StitchPoint[] = (options.jumpers ?? [])
     .filter((j) => cls(j.netName) === 'ground')
-    .map((j) => ({ x: j.xMm, y: j.yMm }));
-  const stitchGrid = new PointGrid(2.54, [
-    ...groundVias.map((v) => ({ x: v.x, y: v.y })), ...jumperStitches,
-  ]);
+    .map((j) => ({ x: j.xMm, y: j.yMm, net: j.netName }));
+  const stitchPoints: StitchPoint[] = [
+    ...groundVias.map((v) => ({ x: v.x, y: v.y, net: v.net, from: v.from, to: v.to })),
+    ...jumperStitches,
+  ];
+  const stitchGrid = new PointGrid(2.54, stitchPoints);
   empty.stats.groundVias = groundVias.length;
   if (!groundVias.length) caveats.push('No ground vias identified — stitch distances are unbounded.');
 
   /* Dominant pour net class per conductor layer (reference estimate). */
-  const layerRefClass = new Map<string, EmcNetClass>();
+  const layerRefNet = new Map<string, string>();
   {
     const areaByLayerNet = new Map<string, Map<string, number>>();
     for (const poly of g.polygons ?? []) {
@@ -279,30 +339,75 @@ export function runEmcStitchingAudit(
       let bestNet = ''; let bestArea = 0;
       for (const [net, area] of m) if (area > bestArea) { bestArea = area; bestNet = net; }
       const c = cls(bestNet);
-      if (c === 'ground' || c === 'power') layerRefClass.set(layer, c);
+      if (c === 'ground' || c === 'power') layerRefNet.set(layer, bestNet);
     }
   }
   const layers = g.conductorLayers;
-  const adjacentRefs = (layer: string | undefined): Set<EmcNetClass> => {
-    const out = new Set<EmcNetClass>();
+  const adjacentRefs = (layer: string | undefined): Set<string> => {
+    const out = new Set<string>();
     if (!layer) return out;
     const i = layers.indexOf(layer);
     if (i < 0) return out; // unknown layer: never judge its own pour
     for (const j of [i - 1, i + 1]) {
-      const c = layers[j] ? layerRefClass.get(layers[j]) : undefined;
-      if (c) out.add(c);
+      const net = layers[j] ? layerRefNet.get(layers[j]) : undefined;
+      if (net) out.add(net);
     }
     return out;
   };
+  const layerIdx = (layer?: string) => (layer ? layers.indexOf(layer) : -1);
+  /** Does a stitch via span cover every required layer index?
+   *  Unknown span/layer => eligible but flagged unknown. */
+  const spanState = (p: StitchPoint, required: number[]):
+    'covers' | 'misses' | 'unknown' => {
+    const a = layerIdx(p.from); const b = layerIdx(p.to);
+    if (a < 0 || b < 0 || !required.length) return 'unknown';
+    const lo = Math.min(a, b); const hi = Math.max(a, b);
+    return required.every((i) => i >= lo && i <= hi) ? 'covers' : 'misses';
+  };
 
-  const clampStitch = (x: number, y: number) => {
+  /* Suggested stitch: search a small ring of candidates avoiding the
+   * profile cutouts, pads, holes and component bodies. This is a
+   * search area, not a manufacturable placement — keepouts/antipads
+   * in the source data are not modelled. */
+  const obstaclePts = [
+    ...g.pads.map((p) => ({ x: p.x, y: p.y, r: Math.max(p.widthMm, p.heightMm) / 2 + 0.35 })),
+    ...g.holes.map((h) => ({ x: h.x, y: h.y, r: (h.padDiameterMm || h.diameterMm) / 2 + 0.35 })),
+  ];
+  const suggestStitch = (x: number, y: number) => {
     const b = g.boardBoundsMm;
+    const inside = (cx: number, cy: number) => {
+      if (b && (cx < b.minX + 0.4 || cx > b.maxX - 0.4
+        || cy < b.minY + 0.4 || cy > b.maxY - 0.4)) return false;
+      if (g.profileOutline.length >= 3
+        && !pointInRing(cx, cy, g.profileOutline)) return false;
+      for (const cut of g.profileCutouts ?? []) {
+        if (cut.length >= 3 && pointInRing(cx, cy, cut)) return false;
+      }
+      for (const c of g.components) {
+        // Component body estimate from package outline when present.
+        const pkg = g.packages.find((pk) => pk.name === c.packageRef);
+        const bb = pkg?.outlineBoundsMm;
+        if (!bb) continue;
+        const hw = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) / 2;
+        if (Math.abs(cx - c.x) <= hw && Math.abs(cy - c.y) <= hw) return false;
+      }
+      return !obstaclePts.some((o) => Math.hypot(cx - o.x, cy - o.y) < o.r);
+    };
+    for (const r of [0.8, 1.2, 1.6, 2.2, 3.0]) {
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const cx = x + Math.cos(a) * r; const cy = y + Math.sin(a) * r;
+        if (inside(cx, cy)) return { xMm: cx, yMm: cy };
+      }
+    }
+    // No clear candidate: fall back to clamped offset (search area).
     if (!b) return { xMm: x + 0.8, yMm: y };
     return {
       xMm: Math.min(Math.max(x + 0.8, b.minX + 0.4), b.maxX - 0.4),
       yMm: Math.min(Math.max(y, b.minY + 0.4), b.maxY - 0.4),
     };
   };
+  const clampStitch = suggestStitch;
 
   /* 1+2. Signal-via stitching + reference transitions. */
   let fid = 0;
@@ -310,11 +415,32 @@ export function runEmcStitchingAudit(
     const c = cls(v.net);
     if (c === 'ground' || c === 'power') continue;
     empty.stats.signalVias++;
-    const hs = c === 'high-speed';
+    const hs = isHighSpeed(v.net);
     if (hs) empty.stats.highSpeedVias++;
     const warn = hs ? thresholds.highSpeedWarnMm : thresholds.stitchWarnMm;
     const severe = hs ? thresholds.highSpeedSevereMm : thresholds.stitchSevereMm;
-    const near = stitchGrid.nearest(v.x, v.y);
+    // Return domain: reference ground nets adjacent to the via's
+    // layers. A stitch only counts if it is on one of those nets
+    // (AGND does not return DGND) and spans the signal/reference
+    // layers. Unknown reference/span stays eligible at lower
+    // confidence rather than inventing coverage.
+    const refNets = new Set([...adjacentRefs(v.from), ...adjacentRefs(v.to)]);
+    const groundRefs = [...refNets].filter((n) => cls(n) === 'ground');
+    const requiredIdx = [layerIdx(v.from), layerIdx(v.to),
+      ...[...refNets].map((n) => {
+        const layer = [...layerRefNet.entries()].find(([, net]) => net === n)?.[0];
+        return layerIdx(layer);
+      })].filter((i) => i >= 0);
+    let spanUnknown = false;
+    const near = stitchGrid.nearest(v.x, v.y, (pt) => {
+      if (groundRefs.length && !groundRefs.some(
+        (n) => n.toLowerCase() === pt.net.toLowerCase())) return false;
+      const st = spanState(pt, requiredIdx);
+      if (st === 'misses') return false;
+      if (st === 'unknown') spanUnknown = true;
+      return true;
+    });
+    const domainKnown = groundRefs.length > 0 && !spanUnknown;
     const dist = near?.dist ?? Infinity;
     if (dist > warn) {
       const severity: EmcSeverity = dist > severe ? 'severe' : 'warning';
@@ -325,10 +451,10 @@ export function runEmcStitchingAudit(
         measuredMm: Number.isFinite(dist) ? dist : null, limitMm: warn,
         detourMm: Number.isFinite(dist) ? 2 * dist : 0,
         risk: Math.min(100, Math.round((dist / severe) * (hs ? 70 : 50))),
-        confidence: near ? 'high' : 'medium',
+        confidence: near && domainKnown ? 'high' : 'medium',
         evidence: near
-          ? `Nearest ground stitch via ${dist.toFixed(2)} mm away (limit ${warn} mm${hs ? ', high-speed' : ''}).`
-          : 'No ground stitch via on the board.',
+          ? `Nearest ${groundRefs.length ? groundRefs.join('/') : 'ground'} stitch via ${dist.toFixed(2)} mm away (limit ${warn} mm${hs ? ', high-speed' : ''})${domainKnown ? '' : '; reference/span not fully known'}.`
+          : `No ${groundRefs.length ? groundRefs.join('/') : 'ground'} stitch via spanning the reference layers.`, 
         suggestion: 'Add a ground stitch via beside this signal via, tied to the reference plane(s).',
         suggestedStitch: clampStitch(v.x, v.y),
       });
@@ -338,7 +464,8 @@ export function runEmcStitchingAudit(
     const refFrom = [...refsFrom].join('/');
     const refTo = [...refsTo].join('/');
     // Stripline between two references: only flag when neither side
-    // shares a reference class with the other (no common return).
+    // shares the exact reference net with the other. AGND -> DGND is
+    // a transition even though both are "ground class".
     if (refsFrom.size && refsTo.size
       && ![...refsFrom].some((c) => refsTo.has(c))) {
       findings.push({
@@ -356,8 +483,19 @@ export function runEmcStitchingAudit(
   }
 
   /* 3. Plane-split crossings — shared signals engine. */
-  for (const c of detectPlaneSplitCrossings(g, stackup, new Set())) {
-    const nc = cls(c.netName);
+  const priorityNetIds = new Set<string>();
+  for (const net of diffNets) priorityNetIds.add(`net/${net}`);
+  for (const t of g.traces) if (isHighSpeed(t.net)) priorityNetIds.add(`net/${t.net}`);
+  const crossings = detectPlaneSplitCrossings(g, stackup, priorityNetIds);
+  // Detector caps at 80 crossings internally; surface that instead
+  // of letting counts/score silently understate this category.
+  if (crossings.length >= 80) {
+    empty.stats.planeSplitTruncated = true;
+    empty.stats.truncated = true;
+    caveats.push('Plane-split crossings hit the detector cap (80) — counts/score may understate plane-split findings.');
+  }
+  for (const c of crossings) {
+    const nc: EmcNetClass = isHighSpeed(c.netName) ? 'high-speed' : cls(c.netName);
     findings.push({
       id: `emc-${fid++}`, category: 'plane-split',
       severity: nc === 'high-speed' ? 'severe' : 'warning',
@@ -523,6 +661,7 @@ export function runEmcStitchingAudit(
         .map((p) => ({ x: p.x, y: p.y })),
     ]);
     const worstByConnector = new Map<string, EmcFinding>();
+    const flaggedByConnector = new Map<string, number>();
     for (const p of g.pads) {
       if (!p.componentRef || !connectorRefs.has(p.componentRef)) continue;
       if (removed.has(p.componentRef)) continue;
@@ -531,6 +670,8 @@ export function runEmcStitchingAudit(
       const near = returnGrid.nearest(p.x, p.y);
       const dist = near?.dist ?? Infinity;
       if (dist <= thresholds.connectorWarnMm) continue;
+      flaggedByConnector.set(p.componentRef,
+        (flaggedByConnector.get(p.componentRef) ?? 0) + 1);
       const f: EmcFinding = {
         id: `emc-${fid++}`, category: 'connector-return',
         severity: dist > thresholds.connectorSevereMm ? 'severe' : 'warning',
@@ -550,7 +691,13 @@ export function runEmcStitchingAudit(
         worstByConnector.set(p.componentRef, f);
       }
     }
-    findings.push(...worstByConnector.values());
+    for (const f of worstByConnector.values()) {
+      const n = flaggedByConnector.get(f.refDes ?? '') ?? 1;
+      if (n > 1) f.evidence += ` (${n} pins on this connector exceed the limit; worst shown.)`;
+      findings.push(f);
+    }
+    empty.stats.connectorPinsFlagged =
+      [...flaggedByConnector.values()].reduce((a, b) => a + b, 0);
   }
 
   findings.sort((a, b) =>
@@ -567,9 +714,14 @@ export function runEmcStitchingAudit(
     empty.counts[f.severity]++;
     empty.byCategory[f.category]++;
   }
-  empty.score = Math.max(0, Math.round(
-    100 - empty.counts.severe * 6 - empty.counts.warning * 2 - empty.counts.info * 0.5,
-  ));
+  // Density-normalized score: raw counts saturate at 0 on any large
+  // board and are not comparable across sizes. Penalty scales with
+  // findings per audited signal via (floor keeps small boards sane);
+  // still a relative triage number, not compliance.
+  const denom = Math.max(20, empty.stats.signalVias);
+  const penalty = (empty.counts.severe * 6 + empty.counts.warning * 2
+    + empty.counts.info * 0.5) * (20 / denom);
+  empty.score = Math.max(0, Math.min(100, Math.round(100 - penalty)));
   if (empty.stats.whatIf) {
     caveats.push('WHAT-IF: virtually removed components/jumpers applied — not as-built.');
   }

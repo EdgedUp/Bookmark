@@ -24,6 +24,7 @@ export const APP_STORAGE_KEYS = Object.freeze({
   modelSourcePrefs: 'dla-pcb3d-model-source-prefs-v1',
   stepDetail: 'dla-pcb3d-step-detail-v1',
   tutorialProgress: 'dla-pcb3d-tutorials-progress-v1',
+  emcSettings: 'dla-pcb3d-emc-settings-v1',
 });
 
 /** Exact shared keys coordinated with other apps in the suite (preserved on clear unless opted in). */

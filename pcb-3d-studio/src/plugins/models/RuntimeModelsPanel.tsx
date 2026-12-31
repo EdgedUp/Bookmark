@@ -718,7 +718,7 @@ export function RuntimeModelsPanel({
                     <div className="space-y-1 rounded border border-slate-800 bg-slate-900/60 p-1.5" data-model-improvement={group.packageName}>
                       <div>
                         Resolver {explanation.label} {(explanation.score * 100).toFixed(0)}% · template {explanation.templateId}
-                        {override ? ' · export override active (viewer model unchanged)' : ''}
+                        {override ? ' · override active (material/height in viewer; template/fidelity in export)' : ''}
                       </div>
                       <div>{explanation.reasons.join('; ')}</div>
                       {explanation.warnings.length > 0 && <div className="text-amber-300">{explanation.warnings.join('; ')}</div>}

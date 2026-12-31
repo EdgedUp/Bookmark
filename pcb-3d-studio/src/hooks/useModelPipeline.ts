@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { kicadSource } from '@boardui/models';
 import type { BoardViewerElement, ModelSource } from '@boardui/viewer';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
@@ -34,6 +34,10 @@ import {
 } from '../plugins/models/proceduralPackages';
 import { createVaultModelSource, vaultTeachingConfirmedIndexes } from '../plugins/models/modelVault';
 import type { StepDetailPreset } from '../plugins/models/stepMesh';
+import {
+  PACKAGE_OVERRIDES_CHANGED_EVENT, applyPackageOverrideToSpec,
+  loadPackageOverrides, overrideForSpec,
+} from '../plugins/models/packageOverrides';
 
 export interface UseModelPipelineOptions {
   viewerRef: RefObject<BoardViewerElement | null>;
@@ -106,8 +110,15 @@ export function useModelPipeline({
     return [...keys].sort().join('|');
   }, [vaultSnapshot.mappings]);
 
+  const [packageOverridesVersion, setPackageOverridesVersion] = useState(0);
+  useEffect(() => {
+    const onChange = () => setPackageOverridesVersion((v) => v + 1);
+    window.addEventListener(PACKAGE_OVERRIDES_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(PACKAGE_OVERRIDES_CHANGED_EVENT, onChange);
+  }, []);
   const packageSpecById = useMemo(() => {
     void vaultConfirmationSignature;
+    void packageOverridesVersion;
     const resolveStarted = performance.now();
     const packagesByName = new Map(
       (ipcGeometry?.packages ?? []).map((definition) => [definition.name, definition]),
@@ -159,10 +170,12 @@ export function useModelPipeline({
     });
     learnedSignaturesRef.current = signatures;
     const specs = new Map<string, PackageSpec>();
-    bomRows.forEach((row, index) => specs.set(row.id, resolved[index]));
+    const overrides = loadPackageOverrides();
+    bomRows.forEach((row, index) => specs.set(row.id,
+      applyPackageOverrideToSpec(resolved[index], overrideForSpec(overrides, resolved[index]))));
     modelResolutionMsRef.current = performance.now() - resolveStarted;
     return specs;
-  }, [bomRows, boardSha256, geometryIndex, ipcGeometry, modelResolutionMsRef, vaultConfirmationSignature, vaultSnapshotRef]);
+  }, [bomRows, boardSha256, geometryIndex, ipcGeometry, modelResolutionMsRef, packageOverridesVersion, vaultConfirmationSignature, vaultSnapshotRef]);
 
   packageSpecByIdRef.current = packageSpecById;
 

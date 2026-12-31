@@ -113,6 +113,9 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`document.querySelector('board-viewer').selection === ${JSON.stringify(selectedCompId)} && Boolean(document.getElementById('elementDetailsCard'))`, 10000);
 
     // 4. Send BOM to Active Project BOM handoff key
+    await waitFor(`Boolean(document.querySelector('[data-testid="bom-import-sync-menu-btn"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="bom-import-sync-menu-btn"]').click()`);
+    await waitFor(`Boolean(document.getElementById('bomSendToFinderBtn'))`, 10000);
     await evalJs(`document.getElementById('bomSendToFinderBtn').click()`);
     const activeBom = await evalJs(`JSON.parse(localStorage.getItem('dla-milspec-active-bom-v1') || '{}')`);
     assert.equal(activeBom.source, 'pcb-3d-viewer');
@@ -969,6 +972,29 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.match(drcText, /Checked\s+[1-9]\d*\s+traces/);
     assert.match(drcText, /[1-9]\d*\s+holes/);
     assert.equal(await evalJs(`Boolean(document.getElementById('drcAutoIsolateToggle'))`), true, 'missing #drcAutoIsolateToggle');
+
+    // 20b. EMC stitching audit: run, score, finding focus, settings persist across tab switch
+    await waitFor(`Boolean(document.querySelector('[data-testid="emc-run"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="emc-run"]').click()`);
+    await waitFor(`(document.querySelector('[aria-label="EMC stitching audit"]')?.textContent || '').includes('Score')`, 15000);
+    const emcText = await evalJs(`document.querySelector('[aria-label="EMC stitching audit"]').textContent`);
+    assert.match(emcText, /Score \d+\/100/);
+    assert.match(emcText, /signal vias/);
+    const emcFindingCount = await evalJs(`document.querySelectorAll('[data-emc-finding]').length`);
+    if (emcFindingCount > 0) {
+      await evalJs(`document.querySelector('[data-emc-finding]').click()`);
+      await waitFor(`(document.querySelector('[aria-label="EMC stitching audit"]')?.textContent || '').includes('Detour est.')`, 5000);
+    }
+    // Settings survive leaving and returning to the tab (App-owned state).
+    await evalJs(`(() => {
+      const input = document.querySelector('input[aria-label="Ground net overrides"]');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, 'MYREF_GND');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await openTab('diff');
+    await openTab('drc');
+    await waitFor(`document.querySelector('input[aria-label="Ground net overrides"]')?.value === 'MYREF_GND'`, 10000);
 
     // 21. (#5) Dual-Board Visual Diff Web Worker computes Rev A vs Rev B canvas & deltas
     await openTab('diff');

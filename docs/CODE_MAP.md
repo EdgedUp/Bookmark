@@ -399,8 +399,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5004 lines)
-- L351:App
+### pcb-3d-studio/src/App.tsx (5038 lines)
+- L352:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -557,8 +557,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L19:useHighlightControls
 ### pcb-3d-studio/src/hooks/useLayerControls.ts (125 lines)
 - L27:useLayerControls
-### pcb-3d-studio/src/hooks/useModelPipeline.ts (334 lines)
-- L72:useModelPipeline
+### pcb-3d-studio/src/hooks/useModelPipeline.ts (347 lines)
+- L76:useModelPipeline
 ### pcb-3d-studio/src/hooks/useModelVault.ts (502 lines)
 - L67:useModelVault
 ### pcb-3d-studio/src/hooks/useOverlaySlot.ts (69 lines)
@@ -569,8 +569,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:useShareStateRestore
 ### pcb-3d-studio/src/hooks/useSuperCommandDispatcher.ts (261 lines)
 - L35:useSuperCommandDispatcher
-### pcb-3d-studio/src/hooks/useUserAccessories.ts (782 lines)
-- L57:DEFAULT_WORKSPACE_EXPORT_OPTS, L77:useUserAccessories
+### pcb-3d-studio/src/hooks/useUserAccessories.ts (811 lines)
+- L58:DEFAULT_WORKSPACE_EXPORT_OPTS, L80:useUserAccessories
 ### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
 - L31:useViewportNavigation
 ### pcb-3d-studio/src/hooks/useVirtualDepop.ts (161 lines)
@@ -743,10 +743,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L3:unroutedNetRule
 ### pcb-3d-studio/src/plugins/emc/emcExport.ts (195 lines)
 - L24:redactEmcModel, L40:serializeEmcMarkdown, L78:buildEmcPdfDeck, L132:exportEmcAudit
-### pcb-3d-studio/src/plugins/emc/EmcPanel.tsx (302 lines)
-- L48:drawEmcHeatmap, L94:EmcPanel
-### pcb-3d-studio/src/plugins/emc/emcStitching.ts (578 lines)
-- L41:EMC_DEFAULT_THRESHOLDS, L107:classifyEmcNet, L212:runEmcStitchingAudit
+### pcb-3d-studio/src/plugins/emc/EmcPanel.tsx (338 lines)
+- L21:EMC_DEFAULT_SETTINGS, L63:drawEmcHeatmap, L109:EmcPanel
+### pcb-3d-studio/src/plugins/emc/emcStitching.ts (730 lines)
+- L42:EMC_DEFAULT_THRESHOLDS, L125:classifyEmcNet, L145:diffPairNetNames, L255:runEmcStitchingAudit
 ### pcb-3d-studio/src/plugins/emc/EmcWidgets.tsx (54 lines)
 - L14:EmcWidgets
 ### pcb-3d-studio/src/plugins/measure/measureMath.ts (347 lines)
@@ -770,6 +770,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L563:parseAccessoriesPackZipAsync, L573:buildBoardSnapshotZip, L671:isBoardSnapshotZip, L683:parseBoardSnapshotZip, L751:parseBoardSnapshotZipAsync, L765:gateBundleExport
 ### pcb-3d-studio/src/plugins/models/ComponentContextMenu.tsx (432 lines)
 - L82:ComponentContextMenu
+### pcb-3d-studio/src/plugins/models/componentMesh.ts (85 lines)
+- L18:componentMeshTriangles
 ### pcb-3d-studio/src/plugins/models/fastStep.worker.ts (67 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/fastStepLoader.ts (613 lines)
@@ -791,9 +793,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
 - L104:buildPackageDiagnostics, L225:formatModelDiagnosticsText, L260:filterDiagnosticsConflictsOnly, L280:exportModelDiagnosticsCsv, L286:exportModelDiagnosticsJson, L296:exportModelDiagnosticsMarkdown, L324:wrapModelSource
 - L347:wrapModelRef
-### pcb-3d-studio/src/plugins/models/modelImprovement.ts (564 lines)
-- L95:buildModelCorpusFixtures, L210:explainResolverConfidence, L267:PACKAGE_OVERRIDES_STORAGE_KEY, L279:sanitizePackageOverride, L299:sanitizePackageOverrides, L316:loadPackageOverrides, L327:savePackageOverrides
-- L335:stablePackageOverrideKey, L339:overrideForSpec, L346:withPackageOverride, L378:buildAlignmentPreview, L461:planModelInstancing, L509:VISUAL_REGRESSION_VIEWS, L529:compareRgbaFrames
+### pcb-3d-studio/src/plugins/models/modelImprovement.ts (475 lines)
+- L94:buildModelCorpusFixtures, L209:explainResolverConfidence, L289:buildAlignmentPreview, L372:planModelInstancing, L420:VISUAL_REGRESSION_VIEWS, L440:compareRgbaFrames
 ### pcb-3d-studio/src/plugins/models/modelVault.ts (1791 lines)
 - L225:validateVaultImport, L323:validateVaultModelBytes, L329:hashModelBytes, L339:resolveVaultMapping, L378:vaultTeachingConfirmedIndexes, L444:filterVaultModels, L467:searchVaultModels
 - L472:sortVaultModels, L488:collectVaultTags, L500:filterVaultMappings, L514:searchVaultMappings, L517:sortVaultMappings, L538:createVaultMappingId, L548:cloneVaultMapping
@@ -815,9 +816,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/packageAssembly.ts (826 lines)
 - L28:PACKAGE_ASSEMBLY_SCHEMA_VERSION, L143:resolvePackageTemplate, L168:terminalKindForTemplate, L218:chamferPolygon, L295:normalizePackageSpec, L415:buildPackageAssembly, L704:validatePackageAssembly
 - L744:cadqueryScriptForAssembly, L789:PACKAGE_ASSEMBLY_CACHE_MAX, L794:getOrBuildPackageAssembly, L817:getPackageAssemblyCacheStats, L821:clearPackageAssemblyCache
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (2057 lines)
-- L320:parseMilPartNumber, L1212:parsePackageName, L1564:resolvePackageSpec, L1962:usableOutlinePolygon, L2014:packageSpecKey, L2053:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (139 lines)
+### pcb-3d-studio/src/plugins/models/packageOverrides.ts (136 lines)
+- L11:PACKAGE_OVERRIDES_CHANGED_EVENT, L14:PACKAGE_OVERRIDES_STORAGE_KEY, L26:sanitizePackageOverride, L46:sanitizePackageOverrides, L63:loadPackageOverrides, L74:savePackageOverrides, L86:stablePackageOverrideKey
+- L90:overrideForSpec, L97:withPackageOverride, L115:applyPackageOverrideToSpec
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (2075 lines)
+- L27:classifyDimensionSource, L333:parseMilPartNumber, L1227:parsePackageName, L1579:resolvePackageSpec, L1980:usableOutlinePolygon, L2032:packageSpecKey, L2071:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (144 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/packageStep.ts (349 lines)
 - L96:assemblyToStep
@@ -1039,12 +1043,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L39:asBoardKey, L46:computeSha256Hex, L333:DEFAULT_APPEARANCE, L344:drawerOpenOnLoad, L428:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (107 lines)
 - L4:ACTIVE_BOM_STORAGE_KEY, L33:escapeCsvCell, L51:serializePcbBomToCsv, L70:saveActiveProjectBom, L89:loadActiveProjectBom
-### pcb-3d-studio/src/utils/appStorage.ts (509 lines)
-- L18:THEME_SHARED_KEY, L19:ACTIVE_BOM_SHARED_KEY, L20:CROSS_PROBE_SHARED_KEY, L22:APP_STORAGE_KEYS, L30:SHARED_CROSS_APP_STORAGE_KEYS, L37:APP_STORAGE_PREFIXES, L47:APP_STORAGE_LEGACY_KEYS
-- L56:APP_IDB_DATABASES, L64:APP_CACHE_STORAGE_PREFIXES, L71:APP_CACHE_STORAGE_NAMES, L95:isSharedCrossAppKey, L99:isAppOwnedStorageKey, L105:isAppOwnedCacheName, L122:readRawAppStorage
-- L135:readAppStorage, L169:writeAppStorage, L190:writeRawAppStorage, L198:removeAppStorage, L211:isStringRecord, L231:loadModelSourcePrefs, L253:saveModelSourcePref
-- L265:removeModelSourcePref, L293:getLocalStorageUsageSummary, L328:clearAppLocalStorage, L367:clearAppCacheStorageDetailed, L394:clearAppCacheStorage, L415:deleteAppIndexedDbDetailed, L450:deleteAppIndexedDb
-- L472:clearAllAppSavedData
+### pcb-3d-studio/src/utils/appStorage.ts (510 lines)
+- L18:THEME_SHARED_KEY, L19:ACTIVE_BOM_SHARED_KEY, L20:CROSS_PROBE_SHARED_KEY, L22:APP_STORAGE_KEYS, L31:SHARED_CROSS_APP_STORAGE_KEYS, L38:APP_STORAGE_PREFIXES, L48:APP_STORAGE_LEGACY_KEYS
+- L57:APP_IDB_DATABASES, L65:APP_CACHE_STORAGE_PREFIXES, L72:APP_CACHE_STORAGE_NAMES, L96:isSharedCrossAppKey, L100:isAppOwnedStorageKey, L106:isAppOwnedCacheName, L123:readRawAppStorage
+- L136:readAppStorage, L170:writeAppStorage, L191:writeRawAppStorage, L199:removeAppStorage, L212:isStringRecord, L232:loadModelSourcePrefs, L254:saveModelSourcePref
+- L266:removeModelSourcePref, L294:getLocalStorageUsageSummary, L329:clearAppLocalStorage, L368:clearAppCacheStorageDetailed, L395:clearAppCacheStorage, L416:deleteAppIndexedDbDetailed, L451:deleteAppIndexedDb
+- L473:clearAllAppSavedData
 ### pcb-3d-studio/src/utils/asyncTask.ts (103 lines)
 - L22:isAbortError, L33:createAsyncTaskRunner, L91:yieldToMain
 ### pcb-3d-studio/src/utils/boardStorage.ts (125 lines)
@@ -1247,12 +1251,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
 ### tests/pcb-3d-accessories-e2e.test.js (174 lines, 1 cases)
 - L18: Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reopen …
-### tests/pcb-3d-e2e.test.js (1643 lines, 5 cases)
+### tests/pcb-3d-e2e.test.js (1669 lines, 5 cases)
 - L14: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
-- L1515: Headless Chrome E2E: GPU context loss & restore (E2E-flag build, backend=webg…
-- L1522: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
-- L1533: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
-- L1568: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
+- L1541: Headless Chrome E2E: GPU context loss & restore (E2E-flag build, backend=webg…
+- L1548: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
+- L1559: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
+- L1594: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
 ### tests/pcb-3d-ui-smoke-e2e.test.js (477 lines, 3 cases)
 - L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
 - L327: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
@@ -1596,6 +1600,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L25: returns null for normal search queries and invalid super-commands
 - L36: parses all supported > super-commands
 - L94: builds executable super-command preview entries
+### pcb-3d-studio/src/__tests__/componentMesh.test.ts (48 lines, 6 cases)
+- L8: componentMeshTriangles
+- L9: anchors body mesh to measured component box
+- L18: bottom side hangs from box top
+- L26: typed provenance + override to viewer spec
+- L27: classifies dimension sources once, typed
+- L37: material/height override applies to viewer spec with provenance
 ### pcb-3d-studio/src/__tests__/conformance.test.ts (847 lines, 55 cases)
 - L71: IPC-2581 conformance center
 - L72: finds casing, ordinal pins, unresolved refs, duplicates, missing outline/diel…
@@ -1876,7 +1887,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L39: redaction scrubs net, coords, refDes, board
 - L49: redacted export downloads MD only; stale signature downloads nothing
 - L70: unredacted export bundles MD+PDF+PNG zip
-### pcb-3d-studio/src/__tests__/emcStitching.test.ts (222 lines, 20 cases)
+### pcb-3d-studio/src/__tests__/emcStitching.test.ts (349 lines, 29 cases)
 - L31: classifyEmcNet
 - L32: classifies ground/power/high-speed/signal
 - L43: runEmcStitchingAudit
@@ -1897,6 +1908,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L187: stacked blind vias with different spans are not merged
 - L199: ground island tie respects via span; concave centroid stays inside
 - L213: sparse far ground via does not explode nearest search
+- L223: EMC improvement plan P0/P1
+- L224: classification corpus: VDDIO/VSSIO/GNDREF/ETHERNET/RFOUT, RESET_P not HS
+- L238: user ground/power overrides win over regex and HS tags
+- L249: AGND stitch does not cover a DGND-referenced signal via
+- L264: blind ground via not spanning reference does not cover
+- L280: AGND -> DGND reference transition flags despite both ground class
+- L292: diff pair with partner is HS; lone _P is not
+- L308: suggested stitch avoids profile cutout and pads
+- L321: connector finding reports flagged pin count; score density-normalized
 ### pcb-3d-studio/src/__tests__/enginesAndUtils.test.ts (189 lines, 11 cases)
 - L36: safeStorageSet
 - L37: reports ok, quotaExceeded, and unavailable storage cleanly

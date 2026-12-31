@@ -219,3 +219,130 @@ describe('EMC review fixes', () => {
     expect(r.stats.signalVias).toBe(500);
   });
 });
+
+describe('EMC improvement plan P0/P1', () => {
+  it('classification corpus: VDDIO/VSSIO/GNDREF/ETHERNET/RFOUT, RESET_P not HS', () => {
+    for (const n of ['VSSIO', 'GNDREF', 'REFGND', 'VSS_CORE']) {
+      expect(classifyEmcNet(n), n).toBe('ground');
+    }
+    for (const n of ['VDDIO', 'VDD_CORE', 'VBUS_5V', 'VDD_1V8', 'SYS_VBUS']) {
+      expect(classifyEmcNet(n), n).toBe('power');
+    }
+    for (const n of ['ETHERNET_TX', 'RFOUT', 'RF_IN', 'USB_DP', 'HDMI_D0_P']) {
+      expect(classifyEmcNet(n), n).toBe('high-speed');
+    }
+    expect(classifyEmcNet('RESET_P')).toBe('signal');
+    expect(classifyEmcNet('GPIO_P')).toBe('signal');
+  });
+
+  it('user ground/power overrides win over regex and HS tags', () => {
+    expect(classifyEmcNet('NET42', { ground: new Set(['net42']) })).toBe('ground');
+    expect(classifyEmcNet('GND', { power: new Set(['gnd']) })).toBe('power');
+    expect(classifyEmcNet('CLK', { ground: new Set(['clk']), highSpeed: new Set(['clk']) })).toBe('ground');
+    const r = runEmcStitchingAudit(board({
+      holes: [hole(10, 10, 'MYREF'), hole(11, 10, 'SIG_A'), hole(60, 60, 'SIG_B')],
+    }), null, { groundNets: ['MYREF'] });
+    expect(r.findings.filter((f) => f.category === 'via-stitch').map((f) => f.netName))
+      .toEqual(['SIG_B']);
+  });
+
+  it('AGND stitch does not cover a DGND-referenced signal via', () => {
+    const r = runEmcStitchingAudit(board({
+      conductorLayers: ['TOP', 'DGND_PLANE', 'BOTTOM'],
+      holes: [
+        hole(10, 10, 'AGND'), // 1mm away but wrong return domain
+        hole(11, 10, 'SIG_A', 'TOP', 'BOTTOM'),
+        hole(60, 60, 'DGND'),
+      ],
+      polygons: [plane('DGND_PLANE', 'DGND')],
+    }), null);
+    const stitch = r.findings.filter((f) => f.category === 'via-stitch');
+    expect(stitch.map((f) => f.netName)).toContain('SIG_A');
+    expect(stitch.find((f) => f.netName === 'SIG_A')!.evidence).toMatch(/DGND/);
+  });
+
+  it('blind ground via not spanning reference does not cover', () => {
+    const r = runEmcStitchingAudit(board({
+      holes: [
+        hole(10, 10, 'GND', 'TOP', 'GND_PLANE'), // stops at plane, signal goes to BOTTOM ref
+        hole(11, 10, 'SIG_A', 'TOP', 'BOTTOM'),
+        hole(60, 60, 'GND'),
+      ],
+      polygons: [plane('GND_PLANE', 'GND'), plane('PWR_PLANE', 'GND')],
+    }), null);
+    // Required span includes BOTTOM-adjacent PWR_PLANE (GND net there):
+    // the blind via misses it, the through via at 60,60 covers.
+    const stitch = r.findings.filter((f) => f.category === 'via-stitch');
+    expect(stitch.map((f) => f.netName)).toContain('SIG_A');
+    expect(stitch[0].measuredMm).toBeGreaterThan(40);
+  });
+
+  it('AGND -> DGND reference transition flags despite both ground class', () => {
+    const r = runEmcStitchingAudit(board({
+      conductorLayers: ['TOP', 'AGND_PLANE', 'DGND_PLANE', 'BOTTOM'],
+      holes: [hole(10, 10, 'DGND'), hole(10.5, 10, 'SIG_D', 'TOP', 'BOTTOM')],
+      polygons: [plane('AGND_PLANE', 'AGND'), plane('DGND_PLANE', 'DGND')],
+    }), null);
+    const t = r.findings.find((f) => f.category === 'reference-transition');
+    expect(t).toBeDefined();
+    expect(t!.evidence).toMatch(/AGND/);
+    expect(t!.evidence).toMatch(/DGND/);
+  });
+
+  it('diff pair with partner is HS; lone _P is not', () => {
+    const r = runEmcStitchingAudit(board({
+      holes: [
+        hole(10, 10, 'GND'),
+        hole(12, 10, 'DATA_P'), hole(12, 12, 'DATA_N'),
+        hole(12, 14, 'RESET_P'),
+      ],
+    }), null);
+    const stitch = r.findings.filter((f) => f.category === 'via-stitch')
+      .map((f) => f.netName);
+    // DATA_P 2mm > 1.27 HS warn; RESET_P 4.47mm > 2.54 signal warn too,
+    // but HS count only includes the pair.
+    expect(stitch).toContain('DATA_P');
+    expect(r.stats.highSpeedVias).toBe(2);
+  });
+
+  it('suggested stitch avoids profile cutout and pads', () => {
+    const r = runEmcStitchingAudit(board({
+      holes: [hole(10, 10, 'GND'), hole(50, 40, 'SIG_A')],
+      profileCutouts: [[
+        { x: 50.4, y: 39.6 }, { x: 52, y: 39.6 }, { x: 52, y: 40.4 }, { x: 50.4, y: 40.4 },
+      ]],
+    }), null);
+    const f = r.findings.find((x) => x.category === 'via-stitch')!;
+    const s = f.suggestedStitch!;
+    const inCutout = s.xMm > 50.4 && s.xMm < 52 && s.yMm > 39.6 && s.yMm < 40.4;
+    expect(inCutout).toBe(false);
+  });
+
+  it('connector finding reports flagged pin count; score density-normalized', () => {
+    const pads = [0, 1, 2].map((i) => ({
+      layerName: 'TOP', net: `SIG_${i}`, x: 90, y: 60 + i * 2,
+      widthMm: 1, heightMm: 1, diameterMm: 1, componentRef: 'J1', pin: `${i + 1}`,
+    }));
+    const r = runEmcStitchingAudit(board({
+      holes: [hole(10, 10, 'GND')],
+      components: [{
+        refDes: 'J1', part: '', packageRef: 'HDR', layerRef: 'TOP',
+        side: 'TOP', mountType: 'SMT', heightMm: null, x: 90, y: 62, rotationDeg: 0,
+      }],
+      pads,
+    }), null);
+    const f = r.findings.find((x) => x.category === 'connector-return')!;
+    expect(f.evidence).toMatch(/3 pins/);
+    expect(r.stats.connectorPinsFlagged).toBe(3);
+    // Large board: many signal vias, few severe -> score not saturated 0.
+    const holes = [hole(0, 0, 'GND')];
+    for (let x = 0; x <= 100; x += 10) { holes.push(hole(x, 1, 'GND')); holes.push(hole(x, 79, 'GND')); }
+    for (let y = 0; y <= 80; y += 10) { holes.push(hole(1, y, 'GND')); holes.push(hole(99, y, 'GND')); }
+    for (let x = 5; x < 90; x += 10) for (let y = 5; y < 70; y += 10) holes.push(hole(x, y, 'GND'));
+    for (let i = 0; i < 400; i++) holes.push(hole(2 + (i % 20) * 4, 2 + Math.floor(i / 20) * 3.5, `OK_${i}`));
+    holes.push(hole(97, 77, 'FAR_1'), hole(96, 76, 'FAR_2'));
+    const big = runEmcStitchingAudit(board({ holes }), null);
+    expect(big.counts.severe).toBeGreaterThan(0);
+    expect(big.score).toBeGreaterThan(50);
+  });
+});

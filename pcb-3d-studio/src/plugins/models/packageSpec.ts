@@ -22,6 +22,19 @@ export type {
 
 type PartialSpec = Partial<PackageSpec> & { evidence: string[] };
 
+/** Single place mapping the human dimensionSource label to typed
+ *  provenance; all other control flow uses the typed value. */
+export function classifyDimensionSource(
+  source: string | undefined,
+): PackageSpec['dimensionProvenance'] {
+  if (!source) return 'inferred';
+  if (source.startsWith('IPC placeholder')) return 'placeholder';
+  if (source.startsWith('IPC')) return 'ipc';
+  if (source.startsWith('parsed-name')) return 'parsed';
+  if (source.startsWith('JEDEC/MIL reference') || source.startsWith('standard-table')) return 'standard';
+  return 'inferred';
+}
+
 const CHIP_DIMS_MM: Readonly<Record<string, [number, number, number]>> = {
   '01005': [0.4, 0.2, 0.2],
   '0201': [0.6, 0.3, 0.3],
@@ -1205,6 +1218,8 @@ function parseHeaderName(text: string, refDes: string, actualPinCount: number): 
     cols,
     confidence: dims ? 0.78 : 0.62,
     source: 'standard-table',
+    explicitHeaderPitch: Boolean(explicitHeaderPitch),
+    estimatedBody: !dims,
     evidence: [dims ? 'Matched connector/header family with explicit body dimensions' : 'Estimated connector/header body from pin count and pitch', ...(explicitHeaderPitch ? [`Explicit header pitch ${explicitHeaderPitch.toFixed(3)} mm`] : [])],
   };
 }
@@ -1665,11 +1680,11 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   let bodyX = parsed?.bodyXmm;
   let bodyY = parsed?.bodyYmm;
   let dimensionSource = parsed?.dimensionSource;
-  const estimatedBody = parsed?.evidence.some((entry) => entry.startsWith('Estimated ')) ||
-    dimensionSource?.startsWith('extrapolated');
-  const explicitBody = dimensionSource?.startsWith('parsed-name') ||
-    dimensionSource?.startsWith('JEDEC/MIL reference') ||
-    dimensionSource?.startsWith('standard-table');
+  const parsedProvenance = classifyDimensionSource(dimensionSource);
+  const estimatedBody = parsed?.estimatedBody
+    ?? (parsedProvenance === 'inferred'
+      && parsed?.evidence.some((entry) => entry.startsWith('Estimated ')));
+  const explicitBody = parsedProvenance === 'parsed' || parsedProvenance === 'standard';
   // AssemblyDrawing bounds are often courtyard/footprint extents, not the
   // physical body (testcase10 SMC0805: 4.32×2.29 mm assembly vs 2.0×1.25 mm
   // EIA body). Only let them replace a non-explicit parsed body when the
@@ -1791,7 +1806,7 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   }
 
   let pitch = parsed?.pitchMm;
-  const explicitHeaderPitch = parsed?.evidence.some((entry) => entry.startsWith('Explicit header pitch'));
+  const explicitHeaderPitch = parsed?.explicitHeaderPitch ?? false;
   // Two-terminal pad-centre spacing is not a package pitch; keep the
   // standard-table pitch for lead width / KiCad matching.
   const twoTerminal = family === 'chip' || family === 'polarized-chip' || pinCount <= 2;
@@ -1882,8 +1897,8 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   const pinOneCentered = centeredPins?.find((p) => p.number === '1' || p.number === 'A1');
   const fieldProvenance: PackageSpec['fieldProvenance'] = {
     body: evidence.some((e) => e.startsWith('Conflict: assembly outline')) ? 'conflict'
-      : dimensionSource?.startsWith('IPC') ? 'parsed'
-      : dimensionSource && /parsed-name|JEDEC|standard-table|EIA/i.test(dimensionSource) ? 'standard' : 'inferred',
+      : classifyDimensionSource(dimensionSource) === 'ipc' ? 'parsed'
+      : ['parsed', 'standard'].includes(classifyDimensionSource(dimensionSource) ?? '') ? 'standard' : 'inferred',
     height: componentHeight || packageHeight ? 'parsed' : parsed?.bodyZmm ? 'standard' : 'inferred',
     material: evidence.some((e) => e.startsWith('Conflict: package name decoded') || e.startsWith('Conflict: part number decoded')) ? 'conflict'
       : parsed?.material && parsed.material !== 'unknown' ? 'standard' : 'inferred',
@@ -1913,6 +1928,9 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     columnHeightMm: parsed?.columnHeightMm,
     columnDiameterMm: parsed?.columnDiameterMm,
     dimensionSource,
+    dimensionProvenance: classifyDimensionSource(dimensionSource),
+    estimatedBody,
+    explicitHeaderPitch,
     exposedPadXmm: geometry.exposedPadXmm ?? parsed?.exposedPadXmm,
     exposedPadYmm: geometry.exposedPadYmm ?? parsed?.exposedPadYmm,
     polarized: parsed?.polarized,

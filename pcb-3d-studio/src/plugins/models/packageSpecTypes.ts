@@ -90,6 +90,11 @@ export interface PackageSpec {
   columnHeightMm?: number;
   columnDiameterMm?: number;
   dimensionSource?: string;
+  /** Typed provenance derived once from dimensionSource; control flow
+   *  keys off this, not evidence/dimensionSource strings. */
+  dimensionProvenance?: 'parsed' | 'standard' | 'inferred' | 'ipc' | 'placeholder';
+  estimatedBody?: boolean;
+  explicitHeaderPitch?: boolean;
   exposedPadXmm?: number;
   exposedPadYmm?: number;
   polarized?: boolean;

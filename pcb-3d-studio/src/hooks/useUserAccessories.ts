@@ -45,6 +45,7 @@ import {
 } from '../plugins/models/userAccessories';
 import type { BuiltBundleModel, SnapshotWorkspacePayload } from '../plugins/models/boardSnapshotBundle';
 import type { ReworkMod } from '../plugins/rework/reworkData';
+import type { PackageSpec } from '../plugins/models/packageSpec';
 import { saveReworkMods } from '../plugins/rework/reworkData';
 
 export interface WorkspaceSnapshotExportOptions {
@@ -71,6 +72,8 @@ export interface UseUserAccessoriesOptions {
   vaultModels: readonly VaultModelMeta[];
   onVaultSnapshotChange: (snap: VaultSnapshot) => void;
   reworkMods?: readonly ReworkMod[];
+  /** Resolved package specs for exact component body-mesh fit. */
+  packageSpecById?: ReadonlyMap<string, PackageSpec>;
   onRestoreReworkMods?: (mods: ReworkMod[]) => void;
 }
 
@@ -82,6 +85,7 @@ export function useUserAccessories({
   onVaultSnapshotChange,
   reworkMods = [],
   onRestoreReworkMods,
+  packageSpecById,
 }: UseUserAccessoriesOptions) {
   const boardSha256 = useViewerStore((s) => s.boardSha256);
   const boardName = useViewerStore((s) => s.boardName);
@@ -229,11 +233,16 @@ export function useUserAccessories({
 
   type FitModule = typeof import('../plugins/models/accessoryFit');
   const [fitMod, setFitMod] = useState<FitModule | null>(null);
+  type MeshModule = typeof import('../plugins/models/componentMesh');
+  const [meshMod, setMeshMod] = useState<MeshModule | null>(null);
   useEffect(() => {
     if (fitMod || (accessories.length === 0 && enclosureMaxZMm === null)) return;
     let active = true;
     void import('../plugins/models/accessoryFit').then((mod) => {
       if (active) setFitMod(mod);
+    });
+    void import('../plugins/models/componentMesh').then((mod) => {
+      if (active) setMeshMod(mod);
     });
     return () => { active = false; };
   }, [accessories.length, enclosureMaxZMm, fitMod]);
@@ -243,12 +252,32 @@ export function useUserAccessories({
   const fitComponents = useMemo(() => {
     if (!fitMod) return { components: [] as FitComponent[], index: null };
     const components: FitComponent[] = [];
+    const placementByRef = new Map(
+      (ipcGeometry?.components ?? []).map((c) => [c.refDes, c]));
     for (const row of bomRows) {
       const box = geometryIndex?.getBox(row.id);
-      if (box) components.push({ id: row.id, refDes: row.refDes, box: fitMod.geometryBoxToBoardMm(box) });
+      if (!box) continue;
+      const boxMm = fitMod.geometryBoxToBoardMm(box);
+      const spec = packageSpecById?.get(row.id);
+      const placement = placementByRef.get(row.refDes);
+      // Exact body mesh (assembly solids anchored to measured box);
+      // falls back to AABB-only when no spec/mesh module yet.
+      const trianglesMm = spec && meshMod
+        ? meshMod.componentMeshTriangles(spec, boxMm, {
+            rotationDeg: placement?.rotationDeg ?? 0,
+            side: placement?.side ?? row.side,
+          })
+        : [];
+      components.push({
+        id: row.id, refDes: row.refDes, box: boxMm,
+        ...(trianglesMm.length ? {
+          trianglesMm,
+          meshKey: `${row.id}:${spec!.family}:${spec!.code}:${placement?.rotationDeg ?? 0}:${placement?.side ?? row.side}`,
+        } : {}),
+      });
     }
     return { components, index: fitMod.buildFitComponentIndex(components) };
-  }, [bomRows, fitMod, geometryIndex]);
+  }, [bomRows, fitMod, geometryIndex, ipcGeometry, meshMod, packageSpecById]);
 
   /** Fit/clearance per accessory (estimated AABB; see accessoryFit caveat). */
   const fitByAccessoryId = useMemo<ReadonlyMap<string, AccessoryFitReport>>(() => {

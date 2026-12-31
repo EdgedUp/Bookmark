@@ -28,6 +28,7 @@ import { useModelVault } from './hooks/useModelVault';
 import { useOverlaySlot } from './hooks/useOverlaySlot';
 import { usePlanePeek } from './hooks/usePlanePeek';
 import type { EmcAuditResult, EmcFinding } from './plugins/emc/emcStitching';
+import type { EmcPanelSettings } from './plugins/emc/EmcPanel';
 import { useVirtualDepop } from './hooks/useVirtualDepop';
 import { shouldHandleVirtualDepopUndo } from './plugins/bom/virtualDepop';
 import type { DepopGhost } from './plugins/bom/VirtualDepopGhostOverlay';
@@ -470,6 +471,27 @@ export default function App() {
   const [emcResult, setEmcResult] = useState<EmcAuditResult | null>(null);
   const [emcRunSignature, setEmcRunSignature] = useState('');
   const [emcActiveFinding, setEmcActiveFinding] = useState<EmcFinding | null>(null);
+  // EMC settings live in App (not the lazy panel) and persist per
+  // board SHA, so tab switches / panel remounts keep thresholds and
+  // net tags instead of resetting and staling the result.
+  const emcDefaultSettings: EmcPanelSettings = {
+    thresholds: {
+      stitchWarnMm: 2.54, stitchSevereMm: 5.08,
+      highSpeedWarnMm: 1.27, highSpeedSevereMm: 2.54,
+      edgeGapWarnMm: 12.7, edgeGapSevereMm: 25.4,
+      connectorWarnMm: 2.54, connectorSevereMm: 5.08,
+    },
+    highSpeedTags: '', groundTags: '', powerTags: '',
+  };
+  const [emcSettingsByBoard, setEmcSettingsByBoard] = useState<
+    Record<string, EmcPanelSettings>>(() => readAppStorage(
+      APP_STORAGE_KEYS.emcSettings,
+      {
+        version: 1, defaultValue: {},
+        validate: (raw): raw is Record<string, EmcPanelSettings> =>
+          typeof raw === 'object' && raw !== null && !Array.isArray(raw),
+      },
+    ));
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
   const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
@@ -1315,6 +1337,7 @@ export default function App() {
       setVaultSnapshot(snap);
     },
     reworkMods,
+    packageSpecById,
     onRestoreReworkMods: (mods) => setReworkMods(mods),
   });
   const snapshotFileInputRef = useRef<HTMLInputElement>(null);
@@ -1354,6 +1377,15 @@ export default function App() {
   const emcRemovedRefDes = useMemo(
     () => new Set(depopRemovedRefDes), [depopRemovedRefDes],
   );
+  const emcBoardSettingsKey = state.boardSha256 || state.boardName || 'unsaved';
+  const emcSettings = emcSettingsByBoard[emcBoardSettingsKey] ?? emcDefaultSettings;
+  const setEmcSettings = (next: EmcPanelSettings) => {
+    setEmcSettingsByBoard((prev) => {
+      const merged = { ...prev, [emcBoardSettingsKey]: next };
+      writeAppStorage(APP_STORAGE_KEYS.emcSettings, merged, 1);
+      return merged;
+    });
+  };
   // EMC result is board-scoped: a swap must not leave pins/panel
   // showing the previous board's findings (sha can be null for
   // samples, so key on geometry identity too).
@@ -4553,6 +4585,8 @@ export default function App() {
                 {state.activeTab === 'drc' && (
                   <Suspense fallback={null}>
                     <EmcPanel
+                      settings={emcSettings}
+                      onSettingsChange={setEmcSettings}
                       geometry={state.ipcGeometry}
                       stackup={state.ipcStackup}
                       boardName={state.boardName}
