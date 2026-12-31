@@ -1,4 +1,5 @@
 import { recordRender } from '../../utils/renderPerf';
+import { requestConfirm } from '../../utils/dialogService';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight, BookOpen, Cable, ClipboardCheck,
@@ -1437,14 +1438,19 @@ export function ReworkPanel({
                             })
                             .filter((row) => !q || row.text.toLowerCase().includes(q) || `${row.h.x.toFixed(1)},${row.h.y.toFixed(1)}`.includes(q))
                             .sort((a, b) => rankOrder[a.ev.safetyStatus] - rankOrder[b.ev.safetyStatus] || a.ev.distanceMm - b.ev.distanceMm);
-                          const applyHoleSafely = (best: ReturnType<typeof evaluateHole>) => {
+                          const applyHoleSafely = async (best: ReturnType<typeof evaluateHole>) => {
                             const summary = `${best.name} | ${best.net || 'no-net'} | ${best.plating} | ${best.spanLabel} | drill Ø${best.diameterMm.toFixed(2)}mm (${best.distanceMm.toFixed(1)}mm away)`;
                             if (best.safetyStatus === 'unsafe') {
                               onToast?.(`⚠ BLOCKED unsafe hole: ${summary} — ${best.warning ?? 'unsafe'}. Select a verified NPTH/through hole manually.`);
                               return false;
                             }
                             if (best.safetyStatus === 'verify') {
-                              const ok = window.confirm(`Verify feedthrough hole before applying:\n\n${summary}\n\n${best.warning ?? ''}\n\nApply this position?`);
+                              const ok = await requestConfirm({
+                                title: 'Verify feedthrough hole',
+                                message: `${summary}\n\n${best.warning ?? ''}\n\nApply this position?`,
+                                confirmLabel: 'Apply position',
+                                tone: 'danger',
+                              });
                               if (!ok) {
                                 onToast?.(`Cancelled — did not apply unverified hole ${best.name}.`);
                                 return false;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { requestConfirm } from '../../utils/dialogService';
 import {
   ArrowDown,
   ArrowUp,
@@ -166,9 +167,12 @@ export function BomCrossProbePanel({
         onToast(`BOM import rejected: ${file.name} matched 0 of ${boardOnlyRows.length} components.`);
         return;
       }
-      if (typeof window !== 'undefined' && !window.confirm(
-        `External BOM preview (${file.name}):\n• Matched: ${result.matchedCount}/${boardOnlyRows.length}\n• New columns: ${result.extraColumns.length}\n\nApply merge?`,
-      )) {
+      const ok = await requestConfirm({
+        title: 'Apply external BOM merge',
+        message: `External BOM preview (${file.name}):\n• Matched: ${result.matchedCount}/${boardOnlyRows.length}\n• New columns: ${result.extraColumns.length}\n\nApply merge?`,
+        confirmLabel: 'Apply merge',
+      });
+      if (!ok) {
         onToast('BOM import cancelled.');
         return;
       }
@@ -201,7 +205,7 @@ export function BomCrossProbePanel({
         `• Extra: ${result.extra}\n` +
         `• Qty mismatch: ${result.qtyMismatch}\n\n` +
         `Apply Teamcenter comparison?`;
-      if (typeof window !== 'undefined' && !window.confirm(previewMsg)) {
+      if (!(await requestConfirm({ title: 'Apply Teamcenter BOM', message: previewMsg, confirmLabel: 'Apply comparison' }))) {
         onToast('Teamcenter import cancelled.');
         return;
       }
@@ -236,9 +240,12 @@ export function BomCrossProbePanel({
       onToast(`Active BOM pull rejected: ${active.fileName} matched 0 of ${boardOnlyRows.length} components.`);
       return;
     }
-    if (typeof window !== 'undefined' && !window.confirm(
-      `Active BOM preview (${active.fileName}):\n• Matched: ${result.matchedCount}/${boardOnlyRows.length}\n• Columns: ${result.extraColumns.length}\n\nApply merge?`,
-    )) {
+    const ok = await requestConfirm({
+      title: 'Pull Active Project BOM',
+      message: `Active BOM preview (${active.fileName}):\n• Matched: ${result.matchedCount}/${boardOnlyRows.length}\n• Columns: ${result.extraColumns.length}\n\nApply merge?`,
+      confirmLabel: 'Apply merge',
+    });
+    if (!ok) {
       onToast('Active BOM pull cancelled.');
       return;
     }

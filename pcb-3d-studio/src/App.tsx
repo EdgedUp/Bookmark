@@ -250,6 +250,7 @@ import {
   writeAppStorage,
 } from './utils/appStorage';
 import { applyPcbTheme, subscribeToThemeSync, togglePcbTheme, type PcbThemeMode } from './utils/themeSync';
+import { requestConfirm } from './utils/dialogService';
 import { decodeViewStateHash, replaceNavHash, type ShareableViewState } from './utils/urlState';
 import { formatSubTabLabel } from './components/ui/navKeys';
 import {
@@ -1514,14 +1515,32 @@ export default function App() {
         return;
       }
       const { scenario } = parsed;
+      let confirmMessage: string | null = null;
       const gate = resolveScenarioImportGate({
         redacted: getActiveExportContext().policy.redacted,
         scenario,
         currentBoardSha256: boardKeyAtStart,
-        confirm: (message) => typeof window !== 'undefined'
-          && window.confirm(message),
+        confirm: (message) => {
+          confirmMessage = message;
+          return false;
+        },
       });
-      if (!gate.ok) {
+      if (confirmMessage !== null) {
+        const proceed = await requestConfirm({
+          title: 'Confirm scenario import',
+          message: confirmMessage,
+          confirmLabel: 'Load scenario',
+          tone: 'danger',
+        });
+        if (useViewerStore.getState().boardSha256 !== boardKeyAtStart) {
+          showToast('Board changed while confirming scenario load — cancelled.', { kind: 'info' });
+          return;
+        }
+        if (!proceed) {
+          showToast('Scenario load cancelled — nothing changed.', { kind: 'info' });
+          return;
+        }
+      } else if (!gate.ok) {
         showToast(gate.error, { kind: 'error' });
         return;
       }

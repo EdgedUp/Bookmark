@@ -1,5 +1,6 @@
 import { recordRender } from '../../utils/renderPerf';
 import { getDefaultLocalStorage } from '../../utils/safeStorage';
+import { requestPrompt } from '../../utils/dialogService';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileText, GitBranch,
@@ -280,10 +281,17 @@ export function ReviewPanel(props: ReviewPanelProps) {
   const selectedFinding: Finding | null =
     session.findings.find((f) => f.id === selectedFindingId) ?? null;
 
-  const bulkTransition = (to: FindingStatus) => {
+  const bulkTransition = async (to: FindingStatus) => {
     let reason = (bulkWaiverReason || transitionNote).trim();
-    if (to === 'waived' && !reason && typeof window !== 'undefined' && typeof window.prompt === 'function') {
-      reason = (window.prompt('Waiver reason for selected findings:') ?? '').trim();
+    if (to === 'waived' && !reason) {
+      const entered = await requestPrompt({
+        title: 'Waiver reason',
+        message: 'Enter a waiver reason for the selected findings:',
+        placeholder: 'e.g. Accepted per ECO-1234',
+        confirmLabel: 'Apply waiver',
+      });
+      if (entered === null) return;
+      reason = entered.trim();
     }
     let next = session;
     let ok = 0; let failed = 0;

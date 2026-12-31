@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { requestConfirm } from '../../utils/dialogService';
 import {
   ArrowDown, ArrowUp, Camera, Copy, Download, FileCode, RefreshCw,
   Sparkles, Trash2, Upload,
@@ -62,7 +63,7 @@ export function ReworkExportTab({
     exportReworkMarkdown(boardName, mods),
   );
 
-  const importJsonText = (txt: string) => {
+  const importJsonText = async (txt: string) => {
     try {
       const parsed = JSON.parse(txt);
       const payloadBoardSha =
@@ -86,9 +87,17 @@ export function ReworkExportTab({
         onToast?.(errors[0] ? `Import rejected: ${errors[0]}` : 'Invalid rework JSON file (no valid modifications)');
         return;
       }
-      if (boardShaMismatch && typeof window !== 'undefined' && !window.confirm('This rework bundle was exported for a DIFFERENT board SHA-256. Proceed anyway?')) {
-        onToast?.('Import cancelled (board SHA mismatch).');
-        return;
+      if (boardShaMismatch) {
+        const proceedMismatch = await requestConfirm({
+          title: 'Board mismatch',
+          message: 'This rework bundle was exported for a DIFFERENT board SHA-256. Proceed anyway?',
+          confirmLabel: 'Proceed anyway',
+          tone: 'danger',
+        });
+        if (!proceedMismatch) {
+          onToast?.('Import cancelled (board SHA mismatch).');
+          return;
+        }
       }
       const msg =
         `Import preview:\n` +
@@ -97,7 +106,7 @@ export function ReworkExportTab({
         `• Unchanged: ${unchanged}\n` +
         (rejected > 0 ? `• Rejected invalid: ${rejected}\n` : '') +
         `\nApply import? (Undoable with Ctrl+Z)`;
-      if (typeof window !== 'undefined' && !window.confirm(msg)) {
+      if (!(await requestConfirm({ title: 'Import rework JSON', message: msg, confirmLabel: 'Apply import' }))) {
         onToast?.('Import cancelled.');
         return;
       }

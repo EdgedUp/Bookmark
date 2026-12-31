@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { requestConfirm } from '../../utils/dialogService';
 import type { ElementInfo } from '@boardui/viewer';
 import { Check, Download, Eye, EyeOff, MapPin, Plus, Trash2, Upload } from 'lucide-react';
 import {
@@ -132,9 +133,17 @@ export function AnnotationsPanel({
       onToast('Annotation import rejected: no valid annotations found.');
       return;
     }
-    if (boardShaMismatch && typeof window !== 'undefined' && !window.confirm('This annotation bundle is from a DIFFERENT board SHA-256. Import anyway?')) {
-      onToast('Annotation import cancelled (board SHA mismatch).');
-      return;
+    if (boardShaMismatch) {
+      const proceedMismatch = await requestConfirm({
+        title: 'Board mismatch',
+        message: 'This annotation bundle is from a DIFFERENT board SHA-256. Import anyway?',
+        confirmLabel: 'Import anyway',
+        tone: 'danger',
+      });
+      if (!proceedMismatch) {
+        onToast('Annotation import cancelled (board SHA mismatch).');
+        return;
+      }
     }
     const previewMsg =
       `Annotation import preview:\n` +
@@ -143,7 +152,7 @@ export function AnnotationsPanel({
       `• Unchanged: ${unchanged}\n` +
       (rejected > 0 ? `• Rejected invalid: ${rejected}\n` : '') +
       `\nApply import?`;
-    if (typeof window !== 'undefined' && !window.confirm(previewMsg)) {
+    if (!(await requestConfirm({ title: 'Import annotations', message: previewMsg, confirmLabel: 'Apply import' }))) {
       onToast('Annotation import cancelled.');
       return;
     }

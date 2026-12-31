@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
-import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
 import type { BundledSample } from '../core/samples';
 import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
 import type { DiffWorkerRequest, DiffWorkerResponse } from '../plugins/diff/diff.worker';
@@ -359,12 +358,13 @@ export function useAnalysisWorkers({
         window.setTimeout(() => {
           void Promise.all([
             import('../plugins/diff/boardDiffEngine'),
+            import('../core/ipc2581Compatibility'),
             import('../core/ipcStackupSanitizer'),
             import('../core/ipcXmlScanner'),
             import('../core/ipcGeometryParser'),
             import('../core/ipcStackupParser'),
           ])
-            .then(([{ computeBoardDiff }, { sanitizeIpc2581Stackup }, { createXmlTokenStream }, { parseIpc2581Geometry }, { parseIpc2581Stackup }]) => {
+            .then(([{ computeBoardDiff }, { normalizeIpc2581Compatibility }, { sanitizeIpc2581Stackup }, { createXmlTokenStream }, { parseIpc2581Geometry }, { parseIpc2581Stackup }]) => {
               if (reqId !== diffReqIdRef.current) return;
               const st = useViewerStore.getState();
               const cleanRevBXml = sanitizeIpc2581Stackup(normalizeIpc2581Compatibility(revBXml).xml).xml;

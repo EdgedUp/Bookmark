@@ -5,7 +5,7 @@ import {
   setCachedConformanceReport,
   setPreparedConformanceInputs,
   setCachedConnectivityMemo,
-} from '../core/analysisCache';
+} from '../core/analysisCacheStore';
 import {
   loadPersistedConformanceReport,
   loadPersistedConnectivityGraph,
@@ -25,7 +25,6 @@ import {
   buildGeometryIndexFromGlb,
   createGeometryIndexFromData,
 } from '../core/geometryIndex';
-import { normalizeIpc2581Compatibility } from '../core/ipc2581Compatibility';
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { IpcStackupData } from '../core/ipcStackupParser';
 import type { StackupSanitizationSummary } from '../core/ipcStackupSanitizerTypes';
@@ -36,6 +35,7 @@ import { createLocalSourceFromUrls } from '../plugins/models/localModelSource';
 import type { LoadTimings } from '../plugins/performance/performance';
 import { computeSha256Hex, useViewerStore } from '../state/viewerStore';
 import { isAbortError } from '../utils/asyncTask';
+import { requestConfirm } from '../utils/dialogService';
 import { createManagedWorker, type ManagedWorkerClient } from '../utils/managedWorker';
 import { disposeProceduralWorker, setProceduralWorkerBoardId } from '../plugins/models/proceduralPackages';
 import {
@@ -356,10 +356,12 @@ export function useBoardLoader({
             loadInProgressRef.current = false;
             return;
           }
-          if (sizeOnly.warnLargeFile && !sampleId && typeof window !== 'undefined' && typeof window.confirm === 'function') {
-            const proceed = window.confirm(
-              `"${file.name}" is ${(file.size / 1048576).toFixed(1)} MB (above 50 MB). Large IPC-2581 files use substantial memory and may take a while to convert. Continue?`,
-            );
+          if (sizeOnly.warnLargeFile && !sampleId) {
+            const proceed = await requestConfirm({
+              title: 'Large IPC-2581 file',
+              message: `"${file.name}" is ${(file.size / 1048576).toFixed(1)} MB (above 50 MB). Large IPC-2581 files use substantial memory and may take a while to convert. Continue?`,
+              confirmLabel: 'Continue import',
+            });
             if (!proceed) {
               loadInProgressRef.current = false;
               showToast('Import cancelled — previous board unchanged.');
@@ -545,6 +547,9 @@ export function useBoardLoader({
             }
             xmlText = await file.text();
             xmlTextForDiagnostics = xmlText;
+            const { normalizeIpc2581Compatibility } = await import(
+              '../core/ipc2581Compatibility'
+            );
             const compat = normalizeIpc2581Compatibility(xmlText);
             compatCounts = {
               pinRefCaseNormalizations: compat.pinRefCaseNormalizations,

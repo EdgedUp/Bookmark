@@ -43,6 +43,10 @@ export default defineConfig({
     chunkSizeWarningLimit: 800,
     rollupOptions: {
       output: {
+        // Keep manualChunks strictly scoped so lazy chunks (like analysis-core)
+        // never swallow eagerly imported helpers back into index.html preloads.
+        onlyExplicitManualChunks: true,
+        experimentalMinChunkSize: 8000,
         manualChunks(id) {
           if (id.includes('node_modules/three/')) return 'three';
           if (id.includes('node_modules/read-excel-file/')) return 'read-excel-file';
@@ -61,6 +65,28 @@ export default defineConfig({
             return 'model-engine';
           }
           if (id.includes('node_modules/@boardui/')) return 'boardui';
+          if (
+            id.includes('/src/core/analysisCache.ts') ||
+            id.includes('/src/core/conformance.ts') ||
+            id.includes('/src/core/conformanceRepair.ts') ||
+            id.includes('/src/core/ipc2581Compatibility.ts') ||
+            id.includes('/src/core/ipcStackupSanitizer.ts') ||
+            id.includes('/src/core/ipcXmlScanner.ts') ||
+            id.includes('/src/core/ipcStepSelection.ts') ||
+            id.includes('/src/core/ipcUnits.ts') ||
+            id.includes('/src/core/layerFunction.ts') ||
+            id.includes('/src/core/geometry/predicates.ts') ||
+            id.includes('/src/plugins/connectivity/connectivity.ts') ||
+            id.includes('/src/plugins/connectivity/connectivityGeometry.ts') ||
+            id.includes('/src/plugins/connectivity/connectivityChecks.ts') ||
+            id.includes('/src/plugins/connectivity/connectivityPaths.ts') ||
+            id.includes('/src/plugins/connectivity/connectivityQueries.ts') ||
+            id.includes('/src/plugins/connectivity/connectivitySerializers.ts') ||
+            id.includes('/src/plugins/connectivity/connectivityXml.ts') ||
+            id.includes('/src/plugins/connectivity/componentKind.ts')
+          ) {
+            return 'analysis-core';
+          }
           return undefined;
         },
       },

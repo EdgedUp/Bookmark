@@ -4,6 +4,7 @@
  * export/import (.zip), and Reusable Board Snapshot export/re-open (.zip).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { requestConfirm } from '../utils/dialogService';
 import type { BoardViewerElement } from '@boardui/viewer';
 import type { BomRow } from '../core/pluginTypes';
 import {
@@ -448,9 +449,12 @@ export function useUserAccessories({
       const bytes = new Uint8Array(rawBuf);
       const parsed = await parseAccessoriesPackZipAsync(bytes);
       if (parsed.manifest.boardSha256 && boardSha256 && parsed.manifest.boardSha256 !== boardSha256) {
-        const proceed = window.confirm(
-          `This Accessories Pack was saved for board "${parsed.manifest.boardName}", which differs from the currently loaded board "${boardName}". Import anyway?`,
-        );
+        const proceed = await requestConfirm({
+          title: 'Board mismatch',
+          message: `This Accessories Pack was saved for board "${parsed.manifest.boardName}", which differs from the currently loaded board "${boardName}". Import anyway?`,
+          confirmLabel: 'Import anyway',
+          tone: 'danger',
+        });
         if (!proceed) return;
       }
       // Restore missing model binaries into local modelVault

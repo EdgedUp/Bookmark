@@ -1,5 +1,6 @@
 import { Suspense, lazy } from 'react';
 import { ErrorBoundary, scrubErrorMessage } from './ErrorBoundary';
+import { ConfirmDialogHost } from './ConfirmDialogHost';
 import type { ConversionDiagnosticBundle } from '../core/conversionDiagnostics';
 import { exportVaultBundle, type VaultSnapshot } from '../plugins/models/modelVault';
 import { downloadTextFile } from '../utils/exportPipeline';
@@ -247,6 +248,7 @@ export function AppGlobalOverlays({
           {toastMessage}
         </div>
       ) : null}
+      <ConfirmDialogHost />
     </>
   );
 }
