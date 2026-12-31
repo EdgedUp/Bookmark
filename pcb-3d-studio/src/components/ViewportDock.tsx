@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   ChevronDown,
   Compass,
   Eye,
@@ -15,6 +16,8 @@ import {
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Menu } from './ui/Menu';
 import { WhatIfScenarioControls } from '../plugins/bom/WhatIfScenarioControls';
+import { DOCK_SHORTCUT_ROWS } from '../config/shortcuts';
+import { useViewerStore } from '../state/viewerStore';
 import {
   capModeChips,
   type ModeChip,
@@ -79,19 +82,6 @@ const MOUSE_CONTROLS: Array<[string, string]> = [
   ['Right-click', 'Part model & polarity menu'],
   ['Right-click ghost', 'Restore a virtually removed part'],
   ['Right-click part', 'Rework actions (wire, DNP, deadbug)'],
-];
-
-const SHORTCUTS: Array<[string, string]> = [
-  ['Ctrl+K', 'Search parts, nets, or tools'],
-  ['T / B / I', 'Top / Bottom / Iso view'],
-  ['F', 'Focus selected element'],
-  ['X', 'Toggle X-Ray mode'],
-  ['Shift+B', 'Toggle Bare Board view'],
-  ['M', 'Toggle Measure mode'],
-  ['1–6', 'Switch inspector workspace'],
-  ['Ctrl+Z', 'Undo virtual removal'],
-  ['Alt+←', 'Back to previous tool (in drawer)'],
-  ['Esc', 'Close popover, then clear selection'],
 ];
 
 export function ViewportDock({
@@ -658,7 +648,7 @@ export function ViewportDock({
                 Keyboard
               </div>
               <div className="space-y-1">
-                {SHORTCUTS.map(([key, desc]) => (
+                {DOCK_SHORTCUT_ROWS.map(([key, desc]) => (
                   <div key={key} className="flex items-center justify-between gap-2 text-[11px]">
                     <kbd className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-200">
                       {key}
@@ -667,6 +657,23 @@ export function ViewportDock({
                   </div>
                 ))}
               </div>
+            </div>
+            <div className="border-t border-slate-800 pt-2">
+              <button
+                type="button"
+                data-testid="dock-open-tutorials-btn"
+                onClick={() => {
+                  closeHelp(false);
+                  useViewerStore.getState().setTutorialsOpen(true);
+                }}
+                className="flex w-full items-center justify-between gap-2 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-2.5 py-1.5 text-[11px] font-medium text-cyan-200 hover:bg-cyan-950/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  Open Interactive Tutorials &amp; Examples
+                </span>
+                <kbd className="rounded border border-cyan-500/40 bg-slate-900/70 px-1 font-mono text-[11px]">?</kbd>
+              </button>
             </div>
           </div>
         </div>

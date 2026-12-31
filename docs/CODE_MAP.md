@@ -449,14 +449,16 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L152:consumeSubTabEcho, L159:resetSubTabEchoGuard, L172:menuKeyAction
 ### pcb-3d-studio/src/components/ui/Tabs.tsx (109 lines)
 - L28:Tabs, L97:TabPanel
-### pcb-3d-studio/src/components/ViewportDock.tsx (731 lines)
-- L97:ViewportDock
+### pcb-3d-studio/src/components/ViewportDock.tsx (738 lines)
+- L87:ViewportDock
 ### pcb-3d-studio/src/components/ViewportOverlays.tsx (129 lines)
 - L48:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
-### pcb-3d-studio/src/components/WorkspaceInspector.tsx (788 lines)
-- L127:WorkspaceInspector
+### pcb-3d-studio/src/components/WorkspaceInspector.tsx (922 lines)
+- L130:WorkspaceInspector
+### pcb-3d-studio/src/config/shortcuts.ts (66 lines)
+- L15:KEYBOARD_SHORTCUTS, L30:DOCK_SHORTCUT_ROWS, L35:TOOL_SHORTCUT_BADGES, L46:TUTORIAL_TARGET_BY_TAB
 ### pcb-3d-studio/src/config/workspaces.ts (250 lines)
 - L24:WORKSPACES, L231:ALL_WORKSPACE_TOOLS, L243:getWorkspaceForTab, L247:getToolMeta
 ### pcb-3d-studio/src/core/analysisCache.ts (62 lines)
@@ -997,19 +999,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (176 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (1093 lines)
-- L78:KEYBOARD_SHORTCUTS, L97:GLOSSARY_ENTRIES, L114:TUTORIAL_TRACKS, L781:REAL_WORLD_EXAMPLES, L1082:FEATURE_REFERENCE, L1090:findSampleById
+### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (1077 lines)
+- L81:GLOSSARY_ENTRIES, L98:TUTORIAL_TRACKS, L765:REAL_WORLD_EXAMPLES, L1066:FEATURE_REFERENCE, L1074:findSampleById
 ### pcb-3d-studio/src/plugins/tutorials/tutorialsEngine.ts (222 lines)
 - L22:EMPTY_TUTORIAL_PROGRESS, L32:TUTORIAL_PROGRESS_SPEC, L51:sanitizeTutorialProgress, L59:loadTutorialProgress, L65:saveTutorialProgress, L69:toggleStepComplete, L81:markQuizPassed
-- L99:computeTrackProgress, L115:computeOverallStats, L151:filterTracks, L173:findNextTutorialStep, L190:filterExamples, L212:filterGlossary
-### pcb-3d-studio/src/plugins/tutorials/TutorialsModal.tsx (1034 lines)
-- L86:TutorialsModal
+- L99:computeTrackProgress, L115:computeOverallStats, L142:queryTerms, L146:matchesAllTerms, L151:filterTracks, L173:findNextTutorialStep, L190:filterExamples
+- L212:filterGlossary
+### pcb-3d-studio/src/plugins/tutorials/TutorialsModal.tsx (1080 lines)
+- L88:TutorialsModal
 ### pcb-3d-studio/src/state/hoverCoalesce.ts (142 lines)
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
 ### pcb-3d-studio/src/state/storeSlices.ts (132 lines)
 - L14:useAppStoreSelector, L18:useAppStoreShallow, L23:useSelectionState, L37:useLayerState, L42:useLoadProgressState, L58:pickAppRootState
-### pcb-3d-studio/src/state/viewerStore.ts (853 lines)
-- L39:asBoardKey, L46:computeSha256Hex, L329:DEFAULT_APPEARANCE, L340:drawerOpenOnLoad, L407:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (899 lines)
+- L39:asBoardKey, L46:computeSha256Hex, L331:DEFAULT_APPEARANCE, L342:drawerOpenOnLoad, L409:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (107 lines)
 - L4:ACTIVE_BOM_STORAGE_KEY, L33:escapeCsvCell, L51:serializePcbBomToCsv, L70:saveActiveProjectBom, L89:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/appStorage.ts (509 lines)
@@ -2861,17 +2864,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L29: column precedence (P1-16)
 - L30: Part Number beats Item No; Find No is not RefDes
 - L38: description/manufacturer headers do not hijack official PN or RefDes
-### pcb-3d-studio/src/__tests__/tutorialsModule.test.ts (186 lines, 10 cases)
-- L41: PCB viewer interactive tutorials module
-- L42: covers every workspace tool across the 6 workspaces
-- L57: references only real bundled sample IDs
-- L79: uses only valid parseable Ctrl+K super-commands
-- L97: tracks step completion, quiz mastery, and overall stats accurately
-- L121: persists progress via versioned appStorage and falls back safely on corrupt d…
-- L141: filters tracks and real-world examples cleanly
-- L148: sanitizes stale progress, searches multi-term, and finds continue step
-- L166: wires discoverability and modal shortcut guard
-- L176: enforces offline and DOM-safety guardrails in tutorials source
+### pcb-3d-studio/src/__tests__/tutorialsModule.test.ts (241 lines, 12 cases)
+- L45: PCB viewer interactive tutorials module
+- L46: covers every workspace tool across the 6 workspaces
+- L61: references only real bundled sample IDs
+- L83: uses only valid parseable Ctrl+K super-commands
+- L101: tracks step completion, quiz mastery, and overall stats accurately
+- L125: persists progress via versioned appStorage and falls back safely on corrupt d…
+- L145: filters tracks and real-world examples cleanly
+- L152: sanitizes stale progress, searches multi-term, and finds continue step
+- L170: wires discoverability and modal shortcut guard
+- L180: shares dock shortcuts and maps every tool to a valid contextual tutorial step
+- L197: enforces single-modal exclusivity while keeping docked Step Coach visible
+- L231: enforces offline and DOM-safety guardrails in tutorials source
 ### pcb-3d-studio/src/__tests__/uiBatch1.test.ts (371 lines, 25 cases)
 - L29: shortcut guards
 - L30: flags form fields and contenteditable, incl. nested

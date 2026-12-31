@@ -137,6 +137,7 @@ export interface PcbViewerState {
   aboutOpen: boolean;
   tutorialsOpen: boolean;
   tutorialsDocked: boolean;
+  tutorialTarget: { trackId: string; stepIndex: number; token: number } | null;
   toastMessage: string | null;
 
   // Multi-net highlighting
@@ -286,6 +287,7 @@ export interface PcbViewerState {
   setAboutOpen: (open: boolean) => void;
   setTutorialsOpen: (open: boolean) => void;
   setTutorialsDocked: (docked: boolean) => void;
+  openTutorialTarget: (trackId: string, stepIndex?: number) => void;
   setToast: (msg: string | null) => void;
   setBomMergeResult: (rows: BomRow[], extraColumns: string[], fileName: string | null) => void;
   setHighlightedNets: (items: ActiveNetHighlight[]) => void;
@@ -460,6 +462,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   aboutOpen: false,
   tutorialsOpen: false,
   tutorialsDocked: false,
+  tutorialTarget: null,
   toastMessage: null,
 
   highlightedNets: [],
@@ -695,7 +698,16 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   setAutoRepairStackup: (autoRepairStackup) => set({ autoRepairStackup }),
   setConversionDiagnostics: (conversionDiagnostics) => set({ conversionDiagnostics }),
   setLastException: (lastException) => set({ lastException }),
-  setWarningsPanelOpen: (warningsPanelOpen) => set({ warningsPanelOpen }),
+  setWarningsPanelOpen: (warningsPanelOpen) => set((state) => (
+    warningsPanelOpen
+      ? {
+          warningsPanelOpen,
+          aboutOpen: false,
+          commandPaletteOpen: false,
+          tutorialsOpen: state.tutorialsDocked ? state.tutorialsOpen : false,
+        }
+      : { warningsPanelOpen }
+  )),
   setBoardLoadedData: (payload) => {
     hoverCoalescer.cancel();
     set({
@@ -766,10 +778,44 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   setHovered: (hovered) => {
     hoverCoalescer.offer(hovered, get().hovered);
   },
-  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
-  setAboutOpen: (aboutOpen) => set({ aboutOpen }),
-  setTutorialsOpen: (tutorialsOpen) => set(tutorialsOpen ? { tutorialsOpen } : { tutorialsOpen, tutorialsDocked: false }),
+  setCommandPaletteOpen: (commandPaletteOpen) => set((state) => (
+    commandPaletteOpen
+      ? {
+          commandPaletteOpen,
+          aboutOpen: false,
+          warningsPanelOpen: false,
+          tutorialsOpen: state.tutorialsDocked ? state.tutorialsOpen : false,
+        }
+      : { commandPaletteOpen }
+  )),
+  setAboutOpen: (aboutOpen) => set((state) => (
+    aboutOpen
+      ? {
+          aboutOpen,
+          commandPaletteOpen: false,
+          warningsPanelOpen: false,
+          tutorialsOpen: state.tutorialsDocked ? state.tutorialsOpen : false,
+        }
+      : { aboutOpen }
+  )),
+  setTutorialsOpen: (tutorialsOpen) => set(
+    tutorialsOpen
+      ? { tutorialsOpen, aboutOpen: false, warningsPanelOpen: false, commandPaletteOpen: false }
+      : { tutorialsOpen, tutorialsDocked: false },
+  ),
   setTutorialsDocked: (tutorialsDocked) => set({ tutorialsDocked }),
+  openTutorialTarget: (trackId, stepIndex = 0) => set((state) => ({
+    tutorialsOpen: true,
+    tutorialsDocked: false,
+    aboutOpen: false,
+    warningsPanelOpen: false,
+    commandPaletteOpen: false,
+    tutorialTarget: {
+      trackId,
+      stepIndex,
+      token: (state.tutorialTarget?.token ?? 0) + 1,
+    },
+  })),
   setToast: (toastMessage) => set({ toastMessage }),
   setBomMergeResult: (bomRows, externalBomColumns, externalBomFileName) =>
     set({ bomRows, externalBomColumns, externalBomFileName }),

@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ALL_WORKSPACE_TOOLS } from '../config/workspaces';
+import { DOCK_SHORTCUT_ROWS, TUTORIAL_TARGET_BY_TAB } from '../config/shortcuts';
 import { BUNDLED_SAMPLES } from '../core/samples';
+import { useViewerStore } from '../state/viewerStore';
 import { readAppStorage, writeAppStorage } from '../utils/appStorage';
 import { parseSuperCommand } from '../plugins/search/commandParser';
 import {
@@ -20,6 +22,8 @@ import {
   filterGlossary,
   filterTracks,
   findNextTutorialStep,
+  matchesAllTerms,
+  queryTerms,
   sanitizeTutorialProgress,
   markQuizPassed,
   toggleStepComplete,
@@ -171,6 +175,57 @@ describe('PCB viewer interactive tutorials module', () => {
     expect(palette).toContain("id: 'act:tutorials'");
     expect(about).toContain('about-open-tutorials');
     expect(shortcuts).toContain('s.tutorialsOpen && !s.tutorialsDocked');
+  });
+
+  it('shares dock shortcuts and maps every tool to a valid contextual tutorial step', () => {
+    const dockKeys = new Set(DOCK_SHORTCUT_ROWS.map(([keys]) => keys));
+    expect(dockKeys.has('?')).toBe(true);
+    expect(dockKeys.has('Alt + ←')).toBe(true);
+    for (const tool of ALL_WORKSPACE_TOOLS) {
+      const target = TUTORIAL_TARGET_BY_TAB[tool.id];
+      expect(target, `missing tutorial target for ${tool.id}`).toBeDefined();
+      const track = TUTORIAL_TRACKS.find((t) => t.id === target.trackId);
+      expect(track, `invalid trackId ${target.trackId} for ${tool.id}`).toBeDefined();
+      expect(target.stepIndex).toBeGreaterThanOrEqual(0);
+      expect(target.stepIndex).toBeLessThan(track!.steps.length);
+    }
+    const terms = queryTerms('export png');
+    expect(matchesAllTerms('>export png-transparent Export transparent PNG', terms)).toBe(true);
+    expect(matchesAllTerms('>layers reset Restore default visibility', terms)).toBe(false);
+  });
+
+  it('enforces single-modal exclusivity while keeping docked Step Coach visible', () => {
+    const s = useViewerStore.getState();
+    s.setAboutOpen(true);
+    s.setWarningsPanelOpen(true);
+    expect(useViewerStore.getState().aboutOpen).toBe(false);
+    expect(useViewerStore.getState().warningsPanelOpen).toBe(true);
+
+    s.openTutorialTarget('verify-workspace', 1);
+    let cur = useViewerStore.getState();
+    expect(cur.tutorialsOpen).toBe(true);
+    expect(cur.tutorialsDocked).toBe(false);
+    expect(cur.warningsPanelOpen).toBe(false);
+    expect(cur.tutorialTarget?.trackId).toBe('verify-workspace');
+    expect(cur.tutorialTarget?.stepIndex).toBe(1);
+
+    // Undocked tutorials close when another modal opens.
+    s.setAboutOpen(true);
+    expect(useViewerStore.getState().tutorialsOpen).toBe(false);
+    expect(useViewerStore.getState().aboutOpen).toBe(true);
+
+    // Docked Step Coach stays visible while another modal opens.
+    s.setTutorialsOpen(true);
+    s.setTutorialsDocked(true);
+    s.setAboutOpen(true);
+    cur = useViewerStore.getState();
+    expect(cur.tutorialsOpen).toBe(true);
+    expect(cur.tutorialsDocked).toBe(true);
+    expect(cur.aboutOpen).toBe(true);
+
+    // Clean up store state.
+    s.setAboutOpen(false);
+    s.setTutorialsOpen(false);
   });
 
   it('enforces offline and DOM-safety guardrails in tutorials source', () => {

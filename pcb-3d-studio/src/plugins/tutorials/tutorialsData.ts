@@ -1,7 +1,10 @@
 import type { PluginTabId } from '../../core/pluginTypes';
 import { BUNDLED_SAMPLES, type BundledSample } from '../../core/samples';
 import { WORKSPACES } from '../../config/workspaces';
+import { KEYBOARD_SHORTCUTS, type KeyboardShortcutEntry } from '../../config/shortcuts';
 import { SUPER_QUERY_TEMPLATES, type SuperQuerySuggestion } from '../search/commandParser';
+
+export { KEYBOARD_SHORTCUTS, type KeyboardShortcutEntry };
 
 export type TutorialAction =
   | { type: 'load-sample'; sampleId: string; label: string }
@@ -68,25 +71,6 @@ export interface RealWorldExample {
   sampleCommands: readonly string[];
   relatedTrackId: string;
 }
-
-export interface KeyboardShortcutEntry {
-  keys: string;
-  action: string;
-  scope: string;
-}
-
-export const KEYBOARD_SHORTCUTS: readonly KeyboardShortcutEntry[] = [
-  { keys: '?', action: 'Open / close Interactive Tutorials & Field Guide', scope: 'Global' },
-  { keys: 'Ctrl/Cmd + K', action: 'Open unified Search & > super-command palette', scope: 'Board loaded' },
-  { keys: '1 – 6', action: 'Switch workspace rail (Explore, Signals, Verify, Review, Rework, Info)', scope: 'Board loaded' },
-  { keys: 'T / B / I', action: 'Snap camera to Top, Bottom, or Isometric view', scope: 'Board loaded' },
-  { keys: 'F', action: 'Focus & zoom camera onto the currently selected part, pin, or net', scope: 'Selection active' },
-  { keys: 'X', action: 'Toggle X-Ray translucent copper/stackup mode', scope: 'Board loaded' },
-  { keys: 'Shift + B', action: 'Toggle Bare Board mode (hide components to inspect copper & pads)', scope: 'Board loaded' },
-  { keys: 'M', action: 'Toggle Measure mode and open the Verify → Measure tool', scope: 'Board loaded' },
-  { keys: 'Esc', action: 'Dismiss active modal, popover, mode (Measure/Pin), or clear selection', scope: 'Global' },
-  { keys: 'Left Drag / Scroll', action: 'Orbit 3D board and zoom (Right Drag or two-finger drag pans)', scope: '3D Canvas' },
-];
 
 export interface GlossaryEntry {
   term: string;

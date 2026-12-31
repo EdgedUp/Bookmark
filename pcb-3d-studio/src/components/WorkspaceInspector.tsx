@@ -3,12 +3,14 @@ import {
   Activity,
   BarChart3,
   Cable,
+  ChevronDown,
   ClipboardCheck,
   Compass,
   Cpu,
   FileCheck2,
   Gauge,
   GitCompare,
+  HelpCircle,
   Highlighter,
   Layers,
   LayoutGrid,
@@ -30,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PluginTabId } from '../core/pluginTypes';
+import { TOOL_SHORTCUT_BADGES, TUTORIAL_TARGET_BY_TAB } from '../config/shortcuts';
 import {
   ALL_WORKSPACE_TOOLS,
   WORKSPACES,
@@ -134,18 +137,49 @@ export function WorkspaceInspector({
   children,
 }: WorkspaceInspectorProps) {
   const [allToolsOpen, setAllToolsOpen] = useState(false);
+  const [siblingMenuOpen, setSiblingMenuOpen] = useState(false);
   const [toolFilter, setToolFilter] = useState('');
   const [toolPrefs, setToolPrefs] = useState<ToolPrefs>(loadToolPrefs);
   const toolFilterRef = useRef<HTMLInputElement>(null);
+  const siblingBtnRef = useRef<HTMLButtonElement>(null);
+  const siblingMenuRef = useRef<HTMLDivElement>(null);
   // Recent tools: record every active-tab change (rail, digits,
   // Ctrl+K, All Tools) and persist best-effort.
   useEffect(() => {
+    setSiblingMenuOpen(false);
     setToolPrefs((prev) => {
       const next = recordRecentTool(prev, activeTab);
       if (next !== prev) saveToolPrefs(next);
       return next;
     });
   }, [activeTab]);
+  useEffect(() => {
+    if (!siblingMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        siblingMenuRef.current &&
+        !siblingMenuRef.current.contains(target) &&
+        (!siblingBtnRef.current || !siblingBtnRef.current.contains(target))
+      ) {
+        setSiblingMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSiblingMenuOpen(false);
+        siblingBtnRef.current?.focus();
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [siblingMenuOpen]);
   const togglePin = (tab: PluginTabId) => {
     setToolPrefs((prev) => {
       const next = togglePinnedTool(prev, tab);
@@ -210,12 +244,17 @@ export function WorkspaceInspector({
   const activeWorkspace = getWorkspaceForTab(activeTab);
   const activeTool = getToolMeta(activeTab);
 
-  // Alt+← Back: only with history + drawer focus, never while typing.
+  // Alt+← Back: works from the drawer, body, or 3D canvas (never while typing).
   useEffect(() => {
     if (!sidebarOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      const active = document.activeElement as HTMLElement | null;
       const drawerFocus = Boolean(
-        drawerRef.current?.contains(document.activeElement),
+        drawerRef.current?.contains(active) ||
+        active === document.body ||
+        active === document.documentElement ||
+        active?.closest?.('board-viewer') ||
+        active?.tagName === 'CANVAS',
       );
       if (!shouldHandleToolBack({
         key: e.key,
@@ -304,6 +343,11 @@ export function WorkspaceInspector({
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5 text-[11px] font-medium leading-tight">
               <span>{tool.label}</span>
+              {TOOL_SHORTCUT_BADGES[tool.id] && (
+                <kbd className="rounded border border-slate-700 bg-slate-800 px-1 py-px font-mono text-[11px] text-slate-300">
+                  {TOOL_SHORTCUT_BADGES[tool.id]}
+                </kbd>
+              )}
               {(mergedBadges.toolDots?.[tool.id] ?? []).map((dot) => (
                 <span
                   key={dot}
@@ -504,14 +548,35 @@ export function WorkspaceInspector({
           {/* Drawer Header */}
           <div className="flex items-start justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-2">
             <div className="min-w-0 flex-1">
-              <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1" data-testid="inspector-breadcrumb">
+              <nav aria-label="Breadcrumb" className="relative flex min-w-0 items-center gap-1" data-testid="inspector-breadcrumb">
                 <span className="shrink-0 text-xs font-semibold tracking-tight text-slate-100">
                   {activeWorkspace.label}
                 </span>
                 <span aria-hidden="true" className="shrink-0 text-[11px] font-medium text-slate-500">›</span>
-                <span className={`truncate text-[11px] font-medium ${subTabLabel ? 'text-slate-300' : 'text-cyan-300'}`}>
-                  {activeTool.label}
-                </span>
+                {activeWorkspace.tools.length > 1 ? (
+                  <button
+                    ref={siblingBtnRef}
+                    type="button"
+                    data-testid="inspector-sibling-switcher"
+                    aria-haspopup="dialog"
+                    aria-expanded={siblingMenuOpen}
+                    onClick={() => {
+                      setAllToolsOpen(false);
+                      setSiblingMenuOpen((v) => !v);
+                    }}
+                    className={`inline-flex min-w-0 items-center gap-0.5 rounded px-1 py-0.5 text-[11px] font-medium hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                      subTabLabel ? 'text-slate-300' : 'text-cyan-300'
+                    }`}
+                    title={`Switch tool inside ${activeWorkspace.label}`}
+                  >
+                    <span className="truncate">{activeTool.label}</span>
+                    <ChevronDown className="h-3 w-3 shrink-0 opacity-75" />
+                  </button>
+                ) : (
+                  <span className={`truncate text-[11px] font-medium ${subTabLabel ? 'text-slate-300' : 'text-cyan-300'}`}>
+                    {activeTool.label}
+                  </span>
+                )}
                 {subTabLabel && (
                   <>
                     <span aria-hidden="true" className="shrink-0 text-[11px] font-medium text-slate-500">›</span>
@@ -519,6 +584,44 @@ export function WorkspaceInspector({
                       {subTabLabel}
                     </span>
                   </>
+                )}
+                {siblingMenuOpen && activeWorkspace.tools.length > 1 && (
+                  <div
+                    ref={siblingMenuRef}
+                    role="dialog"
+                    data-testid="inspector-sibling-menu"
+                    aria-label={`${activeWorkspace.label} tools`}
+                    className="absolute left-0 top-full z-40 mt-1 w-56 rounded-xl border border-slate-700 bg-slate-900/95 py-1 shadow-2xl backdrop-blur"
+                  >
+                    {activeWorkspace.tools.map((tool) => {
+                      const ToolIcon = TOOL_ICONS[tool.id];
+                      const active = tool.id === activeTab;
+                      return (
+                        <button
+                          key={tool.id}
+                          type="button"
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => {
+                            setSiblingMenuOpen(false);
+                            onSelectTab(tool.id);
+                          }}
+                          className={`flex min-h-[28px] w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 ${
+                            active ? 'bg-cyan-950/60 font-semibold text-cyan-200' : 'text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="inline-flex min-w-0 items-center gap-2">
+                            <ToolIcon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-cyan-300' : 'text-slate-400'}`} />
+                            <span className="truncate">{tool.label}</span>
+                          </span>
+                          {TOOL_SHORTCUT_BADGES[tool.id] && (
+                            <kbd className="rounded border border-slate-700 bg-slate-800 px-1 font-mono text-[11px] text-slate-300">
+                              {TOOL_SHORTCUT_BADGES[tool.id]}
+                            </kbd>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </nav>
               <p className="mt-0.5 truncate text-[11px] text-slate-400" title={activeTool.description}>
@@ -533,11 +636,24 @@ export function WorkspaceInspector({
                 onClick={goBackTool}
                 className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded border border-slate-700 bg-slate-800 p-1 text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 hover:bg-slate-700 hover:text-slate-100 disabled:opacity-35 transition-colors"
                 title={prevTool
-                  ? `Back to ${prevTool.label} (Alt+← in drawer)`
+                  ? `Back to ${prevTool.label} (Alt+←)`
                   : 'No previous tool'}
                 aria-label={prevTool ? `Back to ${prevTool.label}` : 'Back to previous tool'}
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                data-testid="inspector-contextual-help-btn"
+                onClick={() => {
+                  const target = TUTORIAL_TARGET_BY_TAB[activeTab];
+                  useViewerStore.getState().openTutorialTarget(target.trackId, target.stepIndex);
+                }}
+                className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded border border-slate-700 bg-slate-800 p-1 text-slate-300 hover:border-cyan-500/60 hover:bg-slate-700 hover:text-cyan-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                title={`Tutorial & guide for ${activeTool.label}`}
+                aria-label={`Open tutorial for ${activeTool.label}`}
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
               </button>
               <button
                 ref={allToolsBtnRef}
@@ -545,7 +661,10 @@ export function WorkspaceInspector({
                 type="button"
                 aria-haspopup="dialog"
                 aria-expanded={allToolsOpen}
-                onClick={() => setAllToolsOpen((v) => !v)}
+                onClick={() => {
+                  setSiblingMenuOpen(false);
+                  setAllToolsOpen((v) => !v);
+                }}
                 className={`inline-flex min-h-[28px] items-center gap-1 rounded border px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                   allToolsOpen
                     ? 'border-cyan-500 bg-cyan-950/60 text-cyan-200'
@@ -616,8 +735,23 @@ export function WorkspaceInspector({
                   placeholder="Filter tools…"
                   aria-label="Filter tools"
                   data-testid="all-tools-filter"
-                  className="min-h-[28px] w-full rounded-lg border border-slate-700 bg-slate-950/70 py-1 pl-7 pr-2 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  className="min-h-[28px] w-full rounded-lg border border-slate-700 bg-slate-950/70 py-1 pl-7 pr-7 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                 />
+                {toolFilter && (
+                  <button
+                    type="button"
+                    data-testid="all-tools-filter-clear"
+                    aria-label="Clear tool filter"
+                    title="Clear filter (Esc)"
+                    onClick={() => {
+                      setToolFilter('');
+                      toolFilterRef.current?.focus();
+                    }}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
               {pinnedTools.length > 0 && (
                 <div className="mb-2.5" data-testid="all-tools-pinned">

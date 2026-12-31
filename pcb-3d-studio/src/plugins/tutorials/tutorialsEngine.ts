@@ -139,11 +139,11 @@ export function computeOverallStats(
   };
 }
 
-function queryTerms(query: string): string[] {
+export function queryTerms(query: string): string[] {
   return query.trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
 }
 
-function matchesAllTerms(haystack: string, terms: readonly string[]): boolean {
+export function matchesAllTerms(haystack: string, terms: readonly string[]): boolean {
   const hay = haystack.toLowerCase();
   return terms.every((term) => hay.includes(term));
 }

@@ -35,6 +35,8 @@ import {
   findNextTutorialStep,
   loadTutorialProgress,
   markQuizPassed,
+  matchesAllTerms,
+  queryTerms,
   saveTutorialProgress,
   toggleStepComplete,
   type TutorialProgressState,
@@ -86,6 +88,7 @@ function actionRequiresBoard(action: TutorialAction): boolean {
 export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) {
   const [hubTab, setHubTab] = useState<HubTab>('tours');
   const docked = useViewerStore((s) => s.tutorialsDocked);
+  const tutorialTarget = useViewerStore((s) => s.tutorialTarget);
   const setDocked = useCallback((next: boolean) => useViewerStore.getState().setTutorialsDocked(next), []);
   const [query, setQuery] = useState('');
   const [exampleCategory, setExampleCategory] = useState<string>('All');
@@ -99,6 +102,9 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
   const [quizAttempts, setQuizAttempts] = useState(0);
 
   const modalRef = useRef<HTMLDivElement>(null);
+  const handledTargetTokenRef = useRef<number | null>(null);
+  const prevActiveTrackIdRef = useRef<string | null>(null);
+  const pendingTrackStepRef = useRef<{ trackId: string; stepIndex: number } | null>(null);
   useFocusTrap(modalRef, open && !docked);
 
   useEffect(() => {
@@ -127,6 +133,46 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
       TUTORIAL_TRACKS[0]
     );
   }, [selectedTrackId, visibleTracks]);
+
+  // Reset step & quiz state when search switches the active track implicitly.
+  useEffect(() => {
+    const prevId = prevActiveTrackIdRef.current;
+    prevActiveTrackIdRef.current = activeTrack.id;
+    if (prevId === null || prevId === activeTrack.id) return;
+    const pending = pendingTrackStepRef.current;
+    if (pending && pending.trackId === activeTrack.id) {
+      pendingTrackStepRef.current = null;
+      return;
+    }
+    setStepIndex(0);
+    setQuizChoice(null);
+    setQuizFeedback(null);
+    setQuizAttempts(0);
+  }, [activeTrack.id]);
+
+  // Apply contextual deep-link targets triggered by the inspector `?` button.
+  useEffect(() => {
+    if (!open || !tutorialTarget) return;
+    if (handledTargetTokenRef.current === tutorialTarget.token) return;
+    handledTargetTokenRef.current = tutorialTarget.token;
+    const track = TUTORIAL_TRACKS.find((t) => t.id === tutorialTarget.trackId);
+    if (!track) return;
+    const clampedStep = Math.min(Math.max(0, tutorialTarget.stepIndex), track.steps.length - 1);
+    pendingTrackStepRef.current = { trackId: track.id, stepIndex: clampedStep };
+    setHubTab('tours');
+    setQuery('');
+    setSelectedTrackId(track.id);
+    setStepIndex(clampedStep);
+    setQuizChoice(null);
+    setQuizFeedback(null);
+    setQuizAttempts(0);
+    setProgress((prev) => {
+      const next = { ...prev, lastTrackId: track.id };
+      saveTutorialProgress(next);
+      return next;
+    });
+  }, [open, tutorialTarget]);
+
   const nextStep = useMemo(() => findNextTutorialStep(progress), [progress]);
 
   const activeTrackStats = useMemo(
@@ -140,6 +186,7 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
 
   const selectTrack = useCallback(
     (trackId: string, nextStepIndex = 0) => {
+      pendingTrackStepRef.current = { trackId, stepIndex: nextStepIndex };
       setSelectedTrackId(trackId);
       setStepIndex(nextStepIndex);
       setQuizChoice(null);
@@ -198,7 +245,7 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
         setDocked(true);
       }
     },
-    [actions],
+    [actions, setDocked],
   );
 
   const copyCommand = useCallback(
@@ -253,29 +300,29 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
   }, [actions, updateProgress]);
 
   const filteredCommands = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return FEATURE_REFERENCE.superCommands;
+    const terms = queryTerms(query);
+    if (!terms.length) return FEATURE_REFERENCE.superCommands;
     return FEATURE_REFERENCE.superCommands.filter((c) =>
-      `${c.syntax} ${c.description} ${c.badge}`.toLowerCase().includes(q),
+      matchesAllTerms(`${c.syntax} ${c.description} ${c.badge}`, terms),
     );
   }, [query]);
 
   const filteredShortcuts = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return FEATURE_REFERENCE.shortcuts;
+    const terms = queryTerms(query);
+    if (!terms.length) return FEATURE_REFERENCE.shortcuts;
     return FEATURE_REFERENCE.shortcuts.filter((s) =>
-      `${s.keys} ${s.action} ${s.scope}`.toLowerCase().includes(q),
+      matchesAllTerms(`${s.keys} ${s.action} ${s.scope}`, terms),
     );
   }, [query]);
 
   const filteredWorkspaces = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return FEATURE_REFERENCE.workspaces;
+    const terms = queryTerms(query);
+    if (!terms.length) return FEATURE_REFERENCE.workspaces;
     return FEATURE_REFERENCE.workspaces
       .map((ws) => ({
         ...ws,
         tools: ws.tools.filter((t) =>
-          `${ws.label} ${t.label} ${t.description} ${t.keywords}`.toLowerCase().includes(q),
+          matchesAllTerms(`${ws.label} ${t.label} ${t.description} ${t.keywords}`, terms),
         ),
       }))
       .filter((ws) => ws.tools.length > 0);
@@ -283,12 +330,11 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
 
   const filteredGlossary = useMemo(() => filterGlossary(query), [query]);
   const filteredSamples = useMemo(() => {
-    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const terms = queryTerms(query);
     if (!terms.length) return FEATURE_REFERENCE.samples;
-    return FEATURE_REFERENCE.samples.filter((sample) => {
-      const hay = `${sample.id} ${sample.name} ${sample.description ?? ''} ${sample.format ?? ''}`.toLowerCase();
-      return terms.every((term) => hay.includes(term));
-    });
+    return FEATURE_REFERENCE.samples.filter((sample) =>
+      matchesAllTerms(`${sample.id} ${sample.name} ${sample.description ?? ''} ${sample.format ?? ''}`, terms),
+    );
   }, [query]);
 
   if (!open) return null;
@@ -299,17 +345,17 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
       <aside
         data-testid="tutorial-step-coach"
         aria-label="Interactive Step Coach"
-        className="pointer-events-auto fixed bottom-4 left-4 z-40 w-[min(390px,calc(100vw-2rem))] rounded-xl border border-cyan-500/60 bg-slate-900/95 p-3 text-xs text-slate-100 shadow-2xl backdrop-blur"
+        className="pointer-events-auto fixed bottom-4 left-4 z-40 w-[min(390px,calc(100vw-2rem))] rounded-xl border border-[var(--pcb-info-border)] bg-[var(--pcb-surface)] p-3 text-xs pcb-text-primary shadow-2xl backdrop-blur"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide pcb-text-info">
               <BookOpen className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">
                 {activeTrack.badge} · Step {safeStepIndex + 1}/{activeTrack.steps.length}
               </span>
             </div>
-            <div className="mt-0.5 truncate text-[13px] font-semibold text-slate-100">
+            <div className="mt-0.5 truncate text-[13px] font-semibold pcb-text-primary">
               {activeStep.title}
             </div>
           </div>
@@ -396,20 +442,20 @@ export function TutorialsModal({ open, onClose, actions }: TutorialsModalProps) 
     >
       <div
         ref={modalRef}
-        className="flex h-[min(860px,calc(100vh-2rem))] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-xs text-slate-200 shadow-2xl"
+        className="flex h-[min(860px,calc(100vh-2rem))] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--pcb-control-border)] bg-[var(--pcb-surface)] text-xs pcb-text-primary shadow-2xl"
       >
         {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/70 px-4 py-3">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--pcb-border)] bg-[var(--pcb-surface-muted)] px-4 py-3">
           <div className="min-w-0">
-            <h2 id="tutorialsModalTitle" className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-              <BookOpen className="h-4 w-4 text-cyan-400" />
+            <h2 id="tutorialsModalTitle" className="flex items-center gap-2 text-sm font-semibold pcb-text-primary">
+              <BookOpen className="h-4 w-4 pcb-text-info" />
               <span>Interactive Tutorials &amp; Field Guide</span>
-              <span className="hidden rounded-full border border-cyan-500/40 bg-cyan-950/60 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-200 sm:inline">
+              <span className="pcb-badge-info hidden rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold sm:inline">
                 {overallStats.percent}% · {overallStats.completedSteps}/{overallStats.totalSteps} steps
               </span>
             </h2>
-            <p className="mt-0.5 text-[11px] text-slate-400">
-              Hands-on walkthroughs, real-world case studies, and copyable super-commands for every PCB viewer tool. Press <kbd className="rounded border border-slate-700 bg-slate-800 px-1 font-mono text-[10px]">?</kbd> anytime.
+            <p className="mt-0.5 text-[11px] pcb-text-muted">
+              Hands-on walkthroughs, real-world case studies, and copyable super-commands for every PCB viewer tool. Press <kbd className="pcb-control rounded px-1 font-mono text-[10px]">?</kbd> anytime.
             </p>
           </div>
           <div className="flex items-center gap-1.5">
