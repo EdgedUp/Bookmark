@@ -783,9 +783,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/modelDiagnostics.ts (384 lines)
 - L104:buildPackageDiagnostics, L225:formatModelDiagnosticsText, L260:filterDiagnosticsConflictsOnly, L280:exportModelDiagnosticsCsv, L286:exportModelDiagnosticsJson, L296:exportModelDiagnosticsMarkdown, L324:wrapModelSource
 - L347:wrapModelRef
-### pcb-3d-studio/src/plugins/models/modelImprovement.ts (554 lines)
-- L95:buildModelCorpusFixtures, L210:explainResolverConfidence, L263:PACKAGE_OVERRIDES_STORAGE_KEY, L275:sanitizePackageOverride, L295:sanitizePackageOverrides, L312:loadPackageOverrides, L323:savePackageOverrides
-- L330:overrideForSpec, L337:withPackageOverride, L368:buildAlignmentPreview, L451:planModelInstancing, L499:VISUAL_REGRESSION_VIEWS, L519:compareRgbaFrames
+### pcb-3d-studio/src/plugins/models/modelImprovement.ts (564 lines)
+- L95:buildModelCorpusFixtures, L210:explainResolverConfidence, L267:PACKAGE_OVERRIDES_STORAGE_KEY, L279:sanitizePackageOverride, L299:sanitizePackageOverrides, L316:loadPackageOverrides, L327:savePackageOverrides
+- L335:stablePackageOverrideKey, L339:overrideForSpec, L346:withPackageOverride, L378:buildAlignmentPreview, L461:planModelInstancing, L509:VISUAL_REGRESSION_VIEWS, L529:compareRgbaFrames
 ### pcb-3d-studio/src/plugins/models/modelVault.ts (1791 lines)
 - L225:validateVaultImport, L323:validateVaultModelBytes, L329:hashModelBytes, L339:resolveVaultMapping, L378:vaultTeachingConfirmedIndexes, L444:filterVaultModels, L467:searchVaultModels
 - L472:sortVaultModels, L488:collectVaultTags, L500:filterVaultMappings, L514:searchVaultMappings, L517:sortVaultMappings, L538:createVaultMappingId, L548:cloneVaultMapping
@@ -804,12 +804,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L161:withVaultMappingEnabled, L164:toggleVaultMappingEnabled, L167:setVaultMappingsEnabled, L174:removeVaultMappings, L191:selectVaultSnapshot
 ### pcb-3d-studio/src/plugins/models/modelVaultTypes.ts (85 lines)
 - L68:DEFAULT_VAULT_TRANSFORM, L75:VAULT_MODEL_EXTENSIONS, L77:MAX_VAULT_MODEL_BYTES, L79:VAULT_IMPORT_WARN_BYTES, L81:MAX_VAULT_BUNDLE_BINARY_BYTES, L83:VAULT_BUNDLE_WARN_BYTES, L84:VAULT_QUEUE_DECISIONS_STORAGE_KEY
-### pcb-3d-studio/src/plugins/models/packageAssembly.ts (821 lines)
-- L28:PACKAGE_ASSEMBLY_SCHEMA_VERSION, L143:resolvePackageTemplate, L168:terminalKindForTemplate, L218:chamferPolygon, L295:normalizePackageSpec, L414:buildPackageAssembly, L699:validatePackageAssembly
-- L739:cadqueryScriptForAssembly, L784:PACKAGE_ASSEMBLY_CACHE_MAX, L789:getOrBuildPackageAssembly, L812:getPackageAssemblyCacheStats, L816:clearPackageAssemblyCache
-### pcb-3d-studio/src/plugins/models/packageSpec.ts (2024 lines)
-- L320:parseMilPartNumber, L1212:parsePackageName, L1558:resolvePackageSpec, L1931:usableOutlinePolygon, L1983:packageSpecKey, L2020:summarizePackageSpec
-### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (130 lines)
+### pcb-3d-studio/src/plugins/models/packageAssembly.ts (826 lines)
+- L28:PACKAGE_ASSEMBLY_SCHEMA_VERSION, L143:resolvePackageTemplate, L168:terminalKindForTemplate, L218:chamferPolygon, L295:normalizePackageSpec, L415:buildPackageAssembly, L704:validatePackageAssembly
+- L744:cadqueryScriptForAssembly, L789:PACKAGE_ASSEMBLY_CACHE_MAX, L794:getOrBuildPackageAssembly, L817:getPackageAssemblyCacheStats, L821:clearPackageAssemblyCache
+### pcb-3d-studio/src/plugins/models/packageSpec.ts (2057 lines)
+- L320:parseMilPartNumber, L1212:parsePackageName, L1564:resolvePackageSpec, L1962:usableOutlinePolygon, L2014:packageSpecKey, L2053:summarizePackageSpec
+### pcb-3d-studio/src/plugins/models/packageSpecTypes.ts (139 lines)
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/models/packageStep.ts (349 lines)
 - L96:assemblyToStep
@@ -2242,6 +2242,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L174: depth occluders + diagnostics compare wiring
 - L178: overlay renders instanced depth-only occluders, off in xray
 - L186: diagnostics show model compare, outline verdict, and pin-1
+### pcb-3d-studio/src/__tests__/modelReviewPlan.test.ts (71 lines, 7 cases)
+- L10: model review plan P1
+- L11: provenance is typed and material is not claimed parsed
+- L18: conflicts cap confidence and surface as warnings
+- L30: exact pinOneMm stored; fallback scales by lead span
+- L40: lone offset pin does not create spurious pitch
+- L49: stable override key survives material/height drift and migrates legacy
+- L60: chip termination axis follows pin pair, not body aspect
 ### pcb-3d-studio/src/__tests__/modelVault.test.ts (481 lines, 27 cases)
 - L69: model vault
 - L70: hashes and dedupes by content id with aliases

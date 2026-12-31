@@ -215,9 +215,13 @@ export function explainResolverConfidence(
   const reasons: string[] = [];
   const warnings: string[] = [];
   let score = spec.confidence;
+  const conflicts = [...(spec.evidence ?? []), ...(spec.verificationEvidence ?? [])]
+    .filter((entry) => entry.startsWith('Conflict:'));
+  for (const conflict of conflicts) warnings.push(conflict);
+  if (conflicts.length) score = Math.min(score, 0.74);
   if (normalized.evidence.pins === 'ipc') {
     reasons.push(`${normalized.pins.length} IPC pin coordinates drive terminal placement`);
-    score = Math.min(1, score + 0.05);
+    if (!conflicts.length) score = Math.min(1, score + 0.05);
   } else if (normalized.terminalKind !== 'none') {
     warnings.push('Pins generated from grid/perimeter rules, not IPC coordinates');
     score -= 0.12;
@@ -230,10 +234,10 @@ export function explainResolverConfidence(
   } else {
     warnings.push('No IPC outline; body is a chamfered rectangle from spec dims');
   }
-  if (normalized.evidence.height === 'parsed') reasons.push('Height from parsed/standard dimensions');
+  if (normalized.evidence.height === 'parsed' || normalized.evidence.height === 'standard' || normalized.evidence.height === 'override') reasons.push(`Height provenance: ${normalized.evidence.height}`);
   else { warnings.push('Height inferred from family defaults'); score -= 0.06; }
-  if (normalized.evidence.material === 'parsed') reasons.push(override?.material ? `Material ${normalized.material} from user override` : `Material ${normalized.material} parsed`);
-  else warnings.push('Material inferred; lid/terminal finish may be wrong');
+  if (normalized.evidence.material === 'inferred' || normalized.evidence.material === 'conflict') warnings.push(`Material provenance: ${normalized.evidence.material}; lid/terminal finish may be wrong`);
+  else reasons.push(`Material ${normalized.material} provenance: ${normalized.evidence.material}`);
   if (normalized.pinOneMm) reasons.push(`Pin-1 at ${normalized.pinOneMm.x.toFixed(2)}, ${normalized.pinOneMm.y.toFixed(2)} mm`);
   else warnings.push('No pin-1 marker location; alignment unverified');
   if (override) reasons.push('User override applied (template/material/height/fidelity)');
@@ -327,11 +331,16 @@ export function savePackageOverrides(
   return writeAppStorage(PACKAGE_OVERRIDES_STORAGE_KEY, sanitizePackageOverrides(overrides), 1, storage).ok;
 }
 
+/** Stable override identity: survives resolver dim/material drift. */
+export function stablePackageOverrideKey(spec: PackageSpec): string {
+  return ['ovr1', spec.family, spec.code, spec.subtype ?? '', spec.passiveKind ?? '',
+    spec.pinCount, Math.round(spec.pitchMm * 100)].join(':');
+}
 export function overrideForSpec(
   overrides: PackageOverridesMap,
   spec: PackageSpec,
 ): PackageAssemblyOverride | undefined {
-  return overrides[packageSpecKey(spec)];
+  return overrides[stablePackageOverrideKey(spec)] ?? overrides[packageSpecKey(spec)];
 }
 
 export function withPackageOverride(
@@ -340,10 +349,11 @@ export function withPackageOverride(
   override: PackageAssemblyOverride | null,
 ): PackageOverridesMap {
   const next = { ...overrides };
-  const key = packageSpecKey(spec);
+  const key = stablePackageOverrideKey(spec);
   const clean = override ? sanitizePackageOverride(override) : null;
   if (clean) next[key] = clean;
   else delete next[key];
+  delete next[packageSpecKey(spec)]; // migrate legacy key
   return next;
 }
 

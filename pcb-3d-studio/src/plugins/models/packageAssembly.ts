@@ -96,7 +96,7 @@ export interface NormalizedPackageSpec {
   /** Pin-1 location in package-local mm (alignment preview / STEP metadata). */
   pinOneMm?: { x: number; y: number; number?: string };
   /** Height/material evidence: parsed vs inferred defaults. */
-  evidence: { height: 'parsed' | 'inferred'; material: 'parsed' | 'inferred'; pins: 'ipc' | 'generated' };
+  evidence: { height: string; material: string; pins: 'ipc' | 'generated' };
   dimensionSource?: string;
   confidence: number;
   /** Fidelity details actually generated (chamfer/lid profile/marking). */
@@ -333,15 +333,16 @@ export function normalizePackageSpec(
   // Prefer the exact pin-1/A1 coordinate (IPC or generated); only fall back
   // to scaling the normalized quadrant by the body half-extents.
   const pinOnePin = pins.find((pin) => pin.number === '1' || pin.number === 'A1');
-  const pinOneMm = pinOnePin
+  const pinOneMm = spec.pinOneMm ?? (pinOnePin
     ? { x: pinOnePin.xMm, y: pinOnePin.yMm, number: pinOnePin.number }
     : spec.pinOne
       ? {
-          x: clamp(spec.pinOne.x, -1, 1) * spec.bodyXmm / 2,
-          y: clamp(spec.pinOne.y, -1, 1) * spec.bodyYmm / 2,
+          // Normalized across lead span, so scale by lead span not body.
+          x: clamp(spec.pinOne.x, -1, 1) * (spec.leadSpanXmm ?? spec.bodyXmm) / 2,
+          y: clamp(spec.pinOne.y, -1, 1) * (spec.leadSpanYmm ?? spec.bodyYmm) / 2,
           number: undefined,
         }
-      : undefined;
+      : undefined);
   const base: Omit<NormalizedPackageSpec, 'specHash'> = {
     schemaVersion: PACKAGE_ASSEMBLY_SCHEMA_VERSION,
     templateId,
@@ -360,8 +361,8 @@ export function normalizePackageSpec(
     outlineProvenance,
     pinOneMm,
     evidence: {
-      height: !override?.bodyZmm && spec.dimensionSource && /ipc|package|datasheet|jedec|mil|standard-table|eia|reference/i.test(spec.dimensionSource) ? 'parsed' : 'inferred',
-      material: !override?.material && (spec.material === 'ceramic' || spec.material === 'plastic') ? 'parsed' : 'inferred',
+      height: override?.bodyZmm ? 'override' : spec.fieldProvenance?.height ?? 'inferred',
+      material: override?.material ? 'override' : spec.fieldProvenance?.material ?? 'inferred',
       pins: spec.pinPositions?.length ? 'ipc' : 'generated',
     },
     dimensionSource: spec.dimensionSource,
@@ -542,9 +543,13 @@ export function buildPackageAssembly(
       // Component termination wraps the body end; the IPC pin primitive
       // is the PCB pad (often wider/longer than the body) and must not
       // become the exported terminal footprint.
-      const alongX = spec.bodyXmm >= spec.bodyYmm;
+      const pinPair = normalized.pins.length >= 2
+        ? { dx: Math.abs(normalized.pins[1].xMm - normalized.pins[0].xMm), dy: Math.abs(normalized.pins[1].yMm - normalized.pins[0].yMm) }
+        : null;
+      const alongX = pinPair && (pinPair.dx > 0.01 || pinPair.dy > 0.01)
+        ? pinPair.dx >= pinPair.dy : spec.bodyXmm >= spec.bodyYmm;
       const lengthMm = alongX ? spec.bodyXmm : spec.bodyYmm;
-      const widthMm = alongX ? spec.bodyYmm : spec.bodyXmm;
+      const widthMm = Math.max(0.1, (alongX ? spec.bodyYmm : spec.bodyXmm) - normalized.fidelity.chamferMm);
       const termLen = clamp(spec.leadLengthMm ?? lengthMm * 0.22, 0.08, lengthMm * 0.45);
       const sign = Math.sign(alongX ? pin.xMm : pin.yMm) || 1;
       const centerAlong = sign * (lengthMm / 2 - termLen / 2);

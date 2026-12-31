@@ -635,7 +635,7 @@ export function RuntimeModelsPanel({
           <span>Active conflicts: {diagnostics.summary.activeVerificationConflicts ?? diagnostics.summary.verificationConflicts}</span>
           <span>Waived: {diagnostics.summary.waivedVerificationConflicts ?? 0}</span>
           <span>Groups w/ conflicts: {diagnostics.summary.groupsWithActiveConflicts ?? 0}</span>
-          <span>LOD plan: {lodPlan.entries.filter((e) => e.instanced).length} instanced groups · ~{(lodPlan.totalEstimatedTriangles / 1000).toFixed(0)}k tris · {(lodPlan.totalEstimatedBytes / 1048576).toFixed(1)} MiB templates{lodPlan.overBudget ? ' · OVER BUDGET' : ''}</span>
+          <span>LOD plan (diagnostics estimate, viewer instancing not live): {lodPlan.entries.filter((e) => e.instanced).length} instanced groups · ~{(lodPlan.totalEstimatedTriangles / 1000).toFixed(0)}k tris · {(lodPlan.totalEstimatedBytes / 1048576).toFixed(1)} MiB templates{lodPlan.overBudget ? ' · OVER BUDGET' : ''}</span>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Export package verifier">
           <button type="button" id="verifierExportCsvBtn" onClick={() => onExportVerifier?.('csv')} className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px]">Verifier CSV</button>

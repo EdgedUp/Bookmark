@@ -1298,7 +1298,13 @@ function inferPitch(points: PackagePinPosition[]): number | undefined {
     if (centers.length < 3) return undefined;
     const diffs = centers.slice(1).map((value, i) => value - centers[i])
       .filter((diff) => diff >= 0.2 && diff <= 5.08);
-    return median(diffs);
+    if (!diffs.length) return undefined;
+    // Require repeated support: a lone small diff from an offset/thermal
+    // pin must not become the pitch. Candidate = smallest diff with at
+    // least two occurrences within tolerance (staggered rows repeat it).
+    const supported = diffs.filter((diff) =>
+      diffs.filter((other) => Math.abs(other - diff) <= Math.max(0.03, diff * 0.05)).length >= 2);
+    return supported.length ? Math.min(...supported) : undefined;
   };
   const axisCandidates = [
     axisPitch(points.map((p) => p.xMm)),
@@ -1669,11 +1675,18 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   // EIA body). Only let them replace a non-explicit parsed body when the
   // sorted-axis ratios are plausible; estimated bodies may still use them.
   const assemblyPlausible = (() => {
-    if (!assemblySize || estimatedBody || !bodyX || !bodyY) return true;
-    const parsedAxes = [bodyX, bodyY].sort((a, b) => a - b);
-    const assemblyAxes = [assemblySize.x, assemblySize.y].sort((a, b) => a - b);
-    const ratios = assemblyAxes.map((value, i) => value / parsedAxes[i]);
-    return Math.max(...ratios) <= 1.45 && Math.min(...ratios) >= 0.55;
+    if (!assemblySize || !bodyX || !bodyY) return true;
+    // Orientation-aware: a rotated courtyard must not pass by axis sorting.
+    const ratios = [assemblySize.x / bodyX, assemblySize.y / bodyY];
+    if (Math.max(...ratios) <= 1.45 && Math.min(...ratios) >= 0.55) return true;
+    // Estimated bodies are unreliable; assembly bounds within the IPC lead
+    // span are still plausible body evidence (not a courtyard beyond pads).
+    if (estimatedBody && geometry.leadSpanXmm && geometry.leadSpanYmm) {
+      return assemblySize.x <= geometry.leadSpanXmm * 1.15 &&
+        assemblySize.y <= geometry.leadSpanYmm * 1.15 &&
+        assemblySize.x >= bodyX * 0.55 && assemblySize.y >= bodyY * 0.55;
+    }
+    return false;
   })();
   if (assemblySize && !explicitBody && !assemblyPlausible && bodyX && bodyY) {
     evidence.push(`Conflict: assembly outline ${assemblySize.x.toFixed(2)}×${assemblySize.y.toFixed(2)} mm is implausible vs resolved body ${bodyX.toFixed(2)}×${bodyY.toFixed(2)} mm (likely courtyard); keeping resolved body`);
@@ -1802,11 +1815,15 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
   }
   const leadSpanX = geometry.leadSpanXmm ?? parsed?.leadSpanXmm ?? bodyX + leadLength * 2;
   const leadSpanY = geometry.leadSpanYmm ?? parsed?.leadSpanYmm ?? bodyY + leadLength * 2;
-  const confidence = clamp(
-    (parsed?.confidence ?? 0.35) + (geometry.points.length ? 0.05 : 0) -
-      (severePinCountMismatch ? 0.25 : 0),
-    0.05,
-    0.99,
+  const conflictCount = evidence.filter((entry) => entry.startsWith('Conflict:')).length;
+  const confidence = Math.min(
+    clamp(
+      (parsed?.confidence ?? 0.35) + (geometry.points.length && !conflictCount ? 0.05 : 0) -
+        (severePinCountMismatch ? 0.25 : 0) - Math.min(0.2, conflictCount * 0.08),
+      0.05,
+      0.99,
+    ),
+    severePinCountMismatch ? 0.59 : conflictCount ? 0.74 : 0.99,
   );
   // Quad topology override: a QFP/CQFP/PLCC/LCC has leads on all four
   // sides by definition. IPC pad capture sometimes only surfaces two
@@ -1862,6 +1879,17 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     evidence.push(`${centeredThermal.length} exposed/thermal pad(s) retained separately from signal pins`);
   }
 
+  const pinOneCentered = centeredPins?.find((p) => p.number === '1' || p.number === 'A1');
+  const fieldProvenance: PackageSpec['fieldProvenance'] = {
+    body: evidence.some((e) => e.startsWith('Conflict: assembly outline')) ? 'conflict'
+      : dimensionSource?.startsWith('IPC') ? 'parsed'
+      : dimensionSource && /parsed-name|JEDEC|standard-table|EIA/i.test(dimensionSource) ? 'standard' : 'inferred',
+    height: componentHeight || packageHeight ? 'parsed' : parsed?.bodyZmm ? 'standard' : 'inferred',
+    material: evidence.some((e) => e.startsWith('Conflict: package name decoded') || e.startsWith('Conflict: part number decoded')) ? 'conflict'
+      : parsed?.material && parsed.material !== 'unknown' ? 'standard' : 'inferred',
+    pitch: geometryPitchUsable && geometry.pitchMm ? 'parsed' : parsed?.pitchMm ? 'standard' : 'inferred',
+    pinOne: pinOneCentered ? 'parsed' : 'inferred',
+  };
   return {
     family,
     code: parsed?.code ?? `GEN_${Math.round(bodyX * 10)}X${Math.round(bodyY * 10)}_${pinCount}`,
@@ -1895,6 +1923,9 @@ export function resolvePackageSpec(input: PackageResolveInput): PackageSpec {
     originOffsetMm: frameCenter,
     pinSides,
     pinOne: geometry.pinOne,
+    pinOneMm: pinOneCentered ? { x: pinOneCentered.xMm, y: pinOneCentered.yMm, number: pinOneCentered.number } : undefined,
+    pitchConfidence: geometry.pitchMm ? 0.9 : parsed?.pitchMm ? 0.75 : 0.4,
+    fieldProvenance,
     rows: geometry.rows ?? parsed?.rows,
     cols: geometry.cols ?? parsed?.cols,
     confidence,
@@ -1983,7 +2014,7 @@ function outlineLayoutHash(spec: PackageSpec): string {
 export function packageSpecKey(spec: PackageSpec): string {
   const rounded = (value: number | undefined) => Math.round((value ?? 0) * 1000);
   return [
-    'proc4',
+    'proc5',
     spec.family,
     spec.code,
     spec.subtype ?? '',
@@ -2014,6 +2045,8 @@ export function packageSpecKey(spec: PackageSpec): string {
     pinLayoutHash(spec),
     spec.thermalPads?.length ?? 0,
     outlineLayoutHash(spec),
+    spec.pinOneMm ? `${Math.round(spec.pinOneMm.x*1000)},${Math.round(spec.pinOneMm.y*1000)}` : '',
+    spec.fieldProvenance ? Object.values(spec.fieldProvenance).join('-') : '',
   ].join(':');
 }
 

@@ -91,3 +91,6 @@ override editor, and the LOD plan per package group.
 Load a board → Explore → 3D Models → expand a package group in
 Package diagnostics → **STEP AP242** / **STEP AP214** /
 **CadQuery .py** / **Manifest**.
+
+
+> Validation note: STEP is structurally validated (Part 21 parser, corpus AP214/AP242); external OCC/CadQuery/FreeCAD kernel acceptance is not yet verified. Accessory exact mesh-to-mesh fit requires component triangles (production path is exact mesh-to-AABB); LOD/instancing is a diagnostics estimate, not live viewer InstancedMesh. Package overrides apply to STEP/CadQuery/manifest export, not the viewer model, and are keyed by a stable package identity with legacy-key migration.

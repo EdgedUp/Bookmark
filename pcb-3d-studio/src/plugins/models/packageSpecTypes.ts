@@ -62,6 +62,11 @@ export interface PackagePinPosition {
   heightMm?: number;
 }
 
+export type FieldProvenance = 'parsed' | 'standard' | 'inferred' | 'override' | 'conflict';
+export interface PackageFieldProvenance {
+  body: FieldProvenance; height: FieldProvenance; material: FieldProvenance;
+  pitch: FieldProvenance; pinOne: FieldProvenance;
+}
 export interface PackageSpec {
   family: PackageFamily;
   code: string;
@@ -101,6 +106,10 @@ export interface PackageSpec {
   /** Pin-1 direction normalized to -1..1 across the lead span (NOT mm).
    * Exact mm comes from the pin-1/A1 entry in pinPositions. */
   pinOne?: { x: number; y: number };
+  /** Exact pin-1/A1 coordinate in centered pin frame, mm. */
+  pinOneMm?: { x: number; y: number; number?: string };
+  pitchConfidence?: number;
+  fieldProvenance?: PackageFieldProvenance;
   /** User-assigned override inverting cathode band / pin-1 marker orientation. */
   polarityFlipped?: boolean;
   rows?: number;
