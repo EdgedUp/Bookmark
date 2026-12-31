@@ -474,7 +474,7 @@ export function RuntimeModelsPanel({
       >
         <summary className="cursor-pointer list-none font-semibold text-amber-200 flex items-center gap-1.5">
           <Globe className="h-3.5 w-3.5 shrink-0" />
-          <span>Online KiCad Libraries (Opt-in · {kicadOnlineEnabled ? 'On' : 'Air-Gapped Off'})</span>
+          <span>Online KiCad Libraries (On by default · {kicadOnlineEnabled ? 'On' : 'Air-Gapped Off'})</span>
         </summary>
         <div className="mt-2 space-y-2 border-t border-amber-500/20 pt-2">
           <label className="flex items-start justify-between gap-2 cursor-pointer">
@@ -483,7 +483,7 @@ export function RuntimeModelsPanel({
                 Fetch KiCad Online Libraries (Opt-in)
               </div>
               <p className="mt-0.5 text-[10px] text-amber-200/80">
-                Disabled by default to preserve air-gapped operation. Enabling first tries exact KiCad footprint names, then strict KiCad equivalents decoded from JEDEC/vendor/IPC packages (never scaled; wrong material/lead form/pitch/grid rejected), from <code>gitlab.com/kicad/libraries</code> (CC-BY-SA 4.0).
+                On by default: lookup sends package/model names (never board files) to <code>gitlab.com/kicad/libraries</code> (CC-BY-SA 4.0), first exact KiCad footprint names, then strict KiCad equivalents decoded from JEDEC/vendor/IPC packages (never scaled; wrong material/lead form/pitch/grid rejected). Disable for air-gapped operation.
               </p>
             </div>
             <input

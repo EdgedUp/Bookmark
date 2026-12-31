@@ -1,4 +1,5 @@
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
+import { getDefaultLocalStorage, safeStorageSet } from '../../utils/safeStorage';
 import {
   parseMilPartNumber,
   parsePackageName,
@@ -986,11 +987,7 @@ export interface WaiverStorageLike {
 }
 
 function defaultWaiverStorage(): WaiverStorageLike | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
-  } catch {
-    return null;
-  }
+  return getDefaultLocalStorage();
 }
 
 export function loadPackageVerifierWaivers(
@@ -1016,12 +1013,7 @@ export function savePackageVerifierWaivers(
   storage: WaiverStorageLike | null = defaultWaiverStorage(),
 ): boolean {
   if (!storage) return false;
-  try {
-    storage.setItem(PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, JSON.stringify(waivers));
-    return true;
-  } catch {
-    return false;
-  }
+  return safeStorageSet(PACKAGE_VERIFIER_WAIVER_STORAGE_KEY, JSON.stringify(waivers), storage).ok;
 }
 
 /** Acknowledge/waive a package group; replaces any waiver for that group. */

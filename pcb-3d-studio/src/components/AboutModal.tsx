@@ -14,6 +14,7 @@ import {
   getAnalysisCacheStats,
   type AnalysisCacheStats,
 } from '../core/analysisIdbCache';
+import { closeKicadCacheConnection } from '../plugins/models/kicadIdbCache';
 
 export interface AboutModalProps {
   open: boolean;
@@ -37,10 +38,12 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
   const [includeSharedKeys, setIncludeSharedKeys] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [needsReload, setNeedsReload] = useState(false);
 
   const refreshStats = useCallback(async () => {
     setLsStats(getLocalStorageUsageSummary());
-    const stats = await getAnalysisCacheStats();
+    // avoidCreate: measuring must not recreate a just-cleared database.
+    const stats = await getAnalysisCacheStats({ avoidCreate: true });
     setCacheStats(stats);
   }, []);
 
@@ -60,7 +63,11 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
     try {
       const result = await clearAllAppSavedData({
         includeSharedKeys,
-        beforeDeleteDatabases: closeAnalysisCacheConnection,
+        // Close every cached IDB connection or deleteDatabase blocks.
+        beforeDeleteDatabases: async () => {
+          await closeAnalysisCacheConnection();
+          await closeKicadCacheConnection();
+        },
       });
       const keyCount = result.localStorage.removedKeys.length;
       const dbCount = result.deletedDatabases.length;
@@ -69,12 +76,34 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
         !includeSharedKeys && result.localStorage.skippedSharedKeys.length > 0
           ? ` Preserved ${result.localStorage.skippedSharedKeys.length} shared cross-app key(s).`
           : '';
-      setStatusMessage(
-        `Cleared ${keyCount} saved key(s), ${dbCount} local database(s), and ${cacheCount} app cache(s).${sharedNote}`,
-      );
+      const failures: string[] = [];
+      if (result.blockedDatabases.length > 0) {
+        failures.push(`blocked database(s): ${result.blockedDatabases.join(', ')}`);
+      }
+      if (result.failedDatabases.length > 0) {
+        failures.push(`failed database(s): ${result.failedDatabases.join(', ')}`);
+      }
+      if (result.failedCaches.length > 0) {
+        failures.push(`failed cache(s): ${result.failedCaches.join(', ')}`);
+      }
       setConfirmOpen(false);
       setIncludeSharedKeys(false);
-      await refreshStats();
+      // In-memory annotations/rework/accessories/vault state would
+      // resurrect cleared data on the next autosave: reload is required.
+      setNeedsReload(true);
+      if (failures.length > 0) {
+        setStatusMessage(
+          `Cleared ${keyCount} saved key(s), ${dbCount} local database(s), and ${cacheCount} app cache(s), ` +
+          `but some data could not be deleted (${failures.join('; ')}).${sharedNote} ` +
+          'Reload now, then clear again before editing.',
+        );
+        await refreshStats();
+      } else {
+        setStatusMessage(
+          `Cleared ${keyCount} saved key(s), ${dbCount} local database(s), and ${cacheCount} app cache(s).${sharedNote} Reloading…`,
+        );
+        window.setTimeout(() => window.location.reload(), 900);
+      }
     } finally {
       setClearing(false);
     }
@@ -110,8 +139,9 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
           <p>
             100% client-side IPC-2581 Rev A/B/C (<code>.xml</code> / <code>.cvg</code>) to glTF/GLB
             converter and 3D viewer powered by your fork of{' '}
-            <strong className="text-slate-100">EdgedUp/boardui</strong> (v1.2.0). No board files leave
-            your machine unless you explicitly opt into fetching KiCad 3D models from GitLab.
+            <strong className="text-slate-100">EdgedUp/boardui</strong> (v1.2.0). Board files are
+            never uploaded; KiCad model lookup (on by default) requests package/model
+            names from GitLab — disable it for air-gapped use.
           </p>
           <div className="rounded border border-slate-800 bg-slate-950/60 p-3 space-y-1.5 text-[11px]">
             <div>
@@ -125,8 +155,9 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
               <span className="font-mono">LGPL-2.1</span>.
             </div>
             <div>
-              <strong className="text-cyan-300">KiCad 3D Libraries (optional)</strong> — Disabled by
-              default to keep the app air-gapped. When opted in, models come from gitlab.com under{' '}
+              <strong className="text-cyan-300">KiCad 3D Libraries (optional)</strong> — On by
+              default; lookup sends package/model names (never board files) to gitlab.com.
+              Disable Online KiCad Libraries for air-gapped use. Models are under{' '}
               <span className="font-mono">CC-BY-SA 4.0</span> with design exception.
             </div>
             <div>
@@ -145,18 +176,23 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
                 Data &amp; privacy
               </h3>
               <span className="rounded bg-emerald-950/70 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                Stays in browser
+                Local + optional KiCad lookup
               </span>
             </div>
             <p className="text-slate-300">
-              Everything stays locally in your browser. No board files, analysis results,
-              workspaces, annotations, or model vault assets are sent to any server.
+              Board files, analysis results, workspaces, annotations, and model vault
+              assets stay in your browser and are never uploaded. The one network
+              exception is KiCad model lookup (on by default): it requests
+              package/model names from gitlab.com. Disable Online KiCad Libraries
+              for fully air-gapped use. The suite-wide service-worker cache
+              (app assets/samples) is not cleared here.
             </p>
             <ul className="space-y-1 text-slate-300">
               <li className="flex flex-wrap items-center justify-between gap-2">
                 <span>
                   <strong className="text-slate-100">IndexedDB analysis cache</strong>{' '}
-                  (LRU cap: {ANALYSIS_IDB_MAX_ENTRIES}/store, {formatBytes(ANALYSIS_IDB_MAX_BYTES)})
+                  (soft LRU cap: {ANALYSIS_IDB_MAX_ENTRIES}/store, {formatBytes(ANALYSIS_IDB_MAX_BYTES)};
+                  a single newest entry may exceed it)
                 </span>
                 <span className="font-mono text-[10px] text-cyan-300" data-testid="analysis-cache-readout">
                   {cacheStats === null
@@ -169,7 +205,7 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
               <li className="flex flex-wrap items-center justify-between gap-2">
                 <span>
                   <strong className="text-slate-100">Workspaces, annotations &amp; prefs</strong>{' '}
-                  (localStorage)
+                  (browser storage)
                 </span>
                 <span className="font-mono text-[10px] text-cyan-300" data-testid="local-storage-readout">
                   {lsStats === null
@@ -191,6 +227,15 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
                 className="rounded border border-emerald-800/70 bg-emerald-950/50 px-2.5 py-1.5 text-[11px] text-emerald-200"
               >
                 {statusMessage}
+                {needsReload && (
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="ml-2 rounded border border-emerald-700/70 px-2 py-0.5 text-[11px] font-medium text-emerald-100 hover:bg-emerald-900/50"
+                  >
+                    Reload now
+                  </button>
+                )}
               </div>
             )}
 
@@ -213,7 +258,9 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
                 <p className="text-rose-100">
                   Delete all saved workspaces, annotations, preferences, cached analyses, model
                   vault data, and app-owned Cache Storage entries for this viewer? Other apps (DLA
-                  Finder, Lessons Learned, ECAD Studio) are never touched.
+                  Finder, Lessons Learned, ECAD Studio) are never touched. The app reloads
+                  afterwards so in-memory state cannot resurrect cleared data; unsaved
+                  in-memory work will be lost.
                 </p>
                 <label className="flex items-start gap-2 text-[11px] text-slate-200">
                   <input

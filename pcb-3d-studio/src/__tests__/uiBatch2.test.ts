@@ -269,7 +269,7 @@ describe('Batch 2B chrome / empty / a11y / mobile', () => {
     const app = src('../App.tsx');
     expect(app).toContain('data-testid="first-run-hint"');
     expect(app).toContain('Drag orbit · Right-drag pan · Click inspect · Ctrl+K');
-    expect(app).toContain('dla-pcb3d-first-run-hint-v1');
+    expect(app).toContain('APP_STORAGE_KEYS.firstRunHint');
     // Hint stacks inside the dock flex-col (no absolute bottom-20
     // collision with the mode-chip strip above the dock).
     expect(app).not.toContain('bottom-20 left-1/2');

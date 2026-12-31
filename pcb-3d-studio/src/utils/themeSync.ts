@@ -1,3 +1,5 @@
+import { getDefaultLocalStorage, safeStorageSet } from './safeStorage';
+
 export const THEME_STORAGE_KEY = 'dla-milspec-theme-v1';
 
 export type PcbThemeMode = 'light' | 'dark';
@@ -16,9 +18,7 @@ export function getSystemPrefersDark(): boolean {
 
 export function readStoredThemePref(): string {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage.getItem(THEME_STORAGE_KEY) || 'system';
-    }
+    return getDefaultLocalStorage()?.getItem(THEME_STORAGE_KEY) || 'system';
   } catch {
     // ignore storage errors
   }
@@ -43,9 +43,7 @@ export function togglePcbTheme(): PcbThemeMode {
       : resolvePcbThemeMode(readStoredThemePref(), getSystemPrefersDark());
   const nextMode: PcbThemeMode = currentMode === 'dark' ? 'light' : 'dark';
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(THEME_STORAGE_KEY, nextMode);
-    }
+    safeStorageSet(THEME_STORAGE_KEY, nextMode);
   } catch {
     // ignore storage errors
   }

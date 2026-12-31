@@ -20,6 +20,7 @@ function hasIndexedDb(): boolean {
 }
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
+let openDbInstance: IDBDatabase | null = null;
 
 function openDb(): Promise<IDBDatabase | null> {
   if (!hasIndexedDb()) return Promise.resolve(null);
@@ -33,7 +34,15 @@ function openDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(STORE_NAME, { keyPath: 'url' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        openDbInstance = req.result;
+        // Let deleteDatabase (clear-all) proceed instead of blocking.
+        req.result.onversionchange = () => {
+          try { req.result.close(); } catch { /* ignore */ }
+          if (openDbInstance === req.result) { openDbInstance = null; dbPromise = null; }
+        };
+        resolve(req.result);
+      };
       req.onerror = () => resolve(null);
       req.onblocked = () => resolve(null);
     } catch {
@@ -49,6 +58,15 @@ function openDb(): Promise<IDBDatabase | null> {
  * - `{ hit: true, bytes: null }` on fresh negative (404) hit
  * - `{ hit: false }` on miss or expired negative entry
  */
+/** Close the cached connection so clear-all deleteDatabase is not blocked. */
+export async function closeKicadCacheConnection(): Promise<void> {
+  const pending = dbPromise;
+  dbPromise = null;
+  const db = openDbInstance ?? (pending ? await pending.catch(() => null) : null);
+  openDbInstance = null;
+  try { db?.close(); } catch { /* ignore close errors */ }
+}
+
 export async function idbGetKicadModel(
   url: string,
 ): Promise<{ hit: true; bytes: ArrayBuffer | null } | { hit: false }> {

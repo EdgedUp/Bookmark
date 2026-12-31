@@ -1,15 +1,11 @@
-import { safeStorageSet } from '../../utils/safeStorage';
+import { getDefaultLocalStorage, safeStorageSet } from '../../utils/safeStorage';
 
 export const POLARITY_OVERRIDES_STORAGE_KEY = 'dla-milspec-pcb3d-polarity-v1';
 
 export type PolarityOverridesMap = Record<string, boolean>;
 
 function defaultStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : (globalThis.localStorage ?? null);
-  } catch {
-    return null;
-  }
+  return getDefaultLocalStorage();
 }
 
 export function loadPolarityOverrides(

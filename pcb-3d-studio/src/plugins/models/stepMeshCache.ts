@@ -64,7 +64,7 @@ function openCacheDb(): Promise<IDBDatabase | null> {
           db.createObjectStore('meshes', { keyPath: 'key' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => { req.result.onversionchange = () => { try { req.result.close(); } catch { /* ignore */ } }; resolve(req.result); };
       req.onerror = () => resolve(null);
       req.onblocked = () => resolve(null);
     } catch {

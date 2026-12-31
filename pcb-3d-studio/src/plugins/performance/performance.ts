@@ -1,4 +1,5 @@
 import { escapeCsvCell } from '../../utils/activeBomHandoff';
+import { getDefaultLocalStorage, safeStorageSet } from '../../utils/safeStorage';
 import { getDevicePixelRatio } from '../../utils/devicePixelRatio';
 import { packageSpecKey, resolvePackageSpec, type PackageSpec } from '../models/packageSpec';
 import {
@@ -517,11 +518,7 @@ export interface StorageLike {
 }
 
 function defaultStorage(): StorageLike | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
-  } catch {
-    return null; // file:// / privacy modes may throw on access
-  }
+  return getDefaultLocalStorage();
 }
 
 export function parseQualityPreset(value: unknown): ModelQualityPreset | null {
@@ -544,13 +541,8 @@ export function savePersistedQualityPreset(
   preset: ModelQualityPreset,
   storage: StorageLike | null = defaultStorage(),
 ): boolean {
-  try {
-    if (!storage) return false;
-    storage.setItem(QUALITY_PRESET_STORAGE_KEY, preset);
-    return true;
-  } catch {
-    return false;
-  }
+  if (!storage) return false;
+  return safeStorageSet(QUALITY_PRESET_STORAGE_KEY, preset, storage).ok;
 }
 
 /* ------------------------------------------------------------------ */
@@ -898,13 +890,8 @@ export function saveBenchmarkHistory(
   history: readonly BenchmarkResult[],
   storage: StorageLike | null = defaultStorage(),
 ): boolean {
-  try {
-    if (!storage) return false;
-    storage.setItem(BENCHMARK_HISTORY_STORAGE_KEY, benchmarksToJson(history));
-    return true;
-  } catch {
-    return false;
-  }
+  if (!storage) return false;
+  return safeStorageSet(BENCHMARK_HISTORY_STORAGE_KEY, benchmarksToJson(history), storage).ok;
 }
 
 export type RegressionStatus = 'ok' | 'warn' | 'regression' | 'improvement' | 'no-baseline';

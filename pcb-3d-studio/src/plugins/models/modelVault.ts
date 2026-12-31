@@ -2,6 +2,7 @@ import type { ModelComponent, ModelFormat, ModelSource } from '@boardui/viewer';
 import { packageSpecKey, type PackageSpec } from './packageSpec';
 import { isRecord } from './modelVaultBundle';
 import { sha256HexSync } from './sha256Hex';
+import { getDefaultLocalStorage, safeStorageSet } from '../../utils/safeStorage';
 
 /**
  * Local Model Vault core (iteration 2).
@@ -849,11 +850,7 @@ export interface VaultKeyValueStorage {
   removeItem(key: string): void;
 }
 function defaultQueueStorage(): VaultKeyValueStorage | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
-  } catch {
-    return null; // some file:// contexts throw on access
-  }
+  return getDefaultLocalStorage();
 }
 // Session fallback so accept/reject still works when localStorage is unavailable.
 let sessionQueueDecisions: VaultQueueDecisionMap = {};
@@ -871,7 +868,7 @@ export function saveVaultQueueDecisions(
 ): VaultQueueDecisionMap {
   sessionQueueDecisions = { ...decisions };
   try {
-    storage?.setItem(VAULT_QUEUE_DECISIONS_STORAGE_KEY, serializeVaultQueueDecisions(decisions));
+    if (storage) safeStorageSet(VAULT_QUEUE_DECISIONS_STORAGE_KEY, serializeVaultQueueDecisions(decisions), storage);
   } catch { /* session copy above still holds */ }
   return { ...decisions };
 }
@@ -1000,7 +997,7 @@ function openDb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains('modelBlobs')) db.createObjectStore('modelBlobs', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('mappings')) db.createObjectStore('mappings', { keyPath: 'id' });
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => { request.result.onversionchange = () => { try { request.result.close(); } catch { /* ignore */ } }; resolve(request.result); };
       request.onerror = () => resolve(null);
       request.onblocked = () => resolve(null);
     } catch { resolve(null); }

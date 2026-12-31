@@ -1,12 +1,8 @@
 import type { BoardLightingOptions, LightingPreset } from '@boardui/viewer';
-import { safeStorageSet } from './safeStorage';
+import { getDefaultLocalStorage, safeStorageSet } from './safeStorage';
 
 function defaultStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : (globalThis.localStorage ?? null);
-  } catch {
-    return null;
-  }
+  return getDefaultLocalStorage();
 }
 
 export const LIGHTING_STORAGE_KEY = 'dla-milspec-pcb3d-lighting-v1';

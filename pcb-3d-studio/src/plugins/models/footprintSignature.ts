@@ -4,6 +4,7 @@ import {
   type PackageResolveInput,
   type PackageSpec,
 } from './packageSpec';
+import { getDefaultLocalStorage, safeStorageSet } from '../../utils/safeStorage';
 
 /**
  * Iterative footprint-signature learning.
@@ -436,8 +437,7 @@ export function resolvePackageSpecsTwoPass(
 }
 
 export function loadStoredFootprintSignatures(
-  storage: Pick<Storage, 'getItem'> | undefined =
-    typeof localStorage !== 'undefined' ? localStorage : undefined,
+  storage: Pick<Storage, 'getItem'> | undefined = getDefaultLocalStorage() ?? undefined,
 ): FootprintSignature[] {
   if (!storage) return [];
   try {
@@ -465,13 +465,12 @@ export function loadStoredFootprintSignatures(
 
 export function saveStoredFootprintSignatures(
   signatures: readonly FootprintSignature[],
-  storage: Pick<Storage, 'setItem'> | undefined =
-    typeof localStorage !== 'undefined' ? localStorage : undefined,
+  storage: Pick<Storage, 'setItem'> | undefined = getDefaultLocalStorage() ?? undefined,
 ): void {
   if (!storage) return;
   try {
     const learned = signatures.filter((s) => s.source !== 'seed' && s.family !== 'generic' && s.family !== 'testpoint').slice(-200);
-    storage.setItem(FOOTPRINT_SIGNATURES_STORAGE_KEY, JSON.stringify(learned));
+    safeStorageSet(FOOTPRINT_SIGNATURES_STORAGE_KEY, JSON.stringify(learned), storage);
   } catch {
     // Storage full/blocked: signatures remain session-only.
   }

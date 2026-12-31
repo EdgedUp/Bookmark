@@ -5,6 +5,7 @@ import {
   ACTIVE_BOM_SHARED_KEY,
   APP_STORAGE_KEYS,
   clearAppCacheStorage,
+  clearAllAppSavedData,
   clearAppLocalStorage,
   CROSS_PROBE_SHARED_KEY,
   getLocalStorageUsageSummary,
@@ -120,9 +121,9 @@ function createFakeIndexedDb() {
               queueMicrotask(finish);
               return req;
             },
-            put: (value: { key: string }) => {
+            put: (value: { key: string; metaKey?: string }) => {
               pending += 1;
-              map.set(value.key, value);
+              map.set(value.metaKey ?? value.key, value);
               const req = makeRequest(() => value.key);
               queueMicrotask(finish);
               return req;
@@ -287,6 +288,8 @@ describe('appStorage', () => {
       'pcb3d-model-source:R0603': 'procedural',
       'pcb3d-package-verifier-waivers-v1': '[]',
       'dla-milspec-pcb3d-lighting-v1': '{}',
+      'connectivity:deadbeef': '{}',
+      'pcb-3d-drc-waivers-v1:deadbeef': '[]',
       [THEME_SHARED_KEY]: 'dark',
       [ACTIVE_BOM_SHARED_KEY]: '{"version":1}',
       [CROSS_PROBE_SHARED_KEY]: '{"version":1}',
@@ -295,11 +298,11 @@ describe('appStorage', () => {
     });
 
     const summary = getLocalStorageUsageSummary(storage);
-    expect(summary.appKeyCount).toBe(5);
+    expect(summary.appKeyCount).toBe(7);
     expect(summary.sharedKeyCount).toBe(3);
 
     const scoped = clearAppLocalStorage({ storage });
-    expect(scoped.removedKeys).toHaveLength(5);
+    expect(scoped.removedKeys).toHaveLength(7);
     expect(scoped.skippedSharedKeys.sort()).toEqual([
       ACTIVE_BOM_SHARED_KEY,
       CROSS_PROBE_SHARED_KEY,
@@ -325,19 +328,21 @@ describe('appStorage', () => {
       'dla-milspec-finder-abcd1234',
       'pcb-3d-temp-cache',
       'dla-pcb3d-assets-v1',
+      'pcb3d-kicad-alias-v1',
     ]);
     const fakeCaches = {
       keys: async () => [...cacheNames],
       delete: async (name: string) => cacheNames.delete(name),
     };
     const deleted = await clearAppCacheStorage(fakeCaches);
-    expect(deleted.sort()).toEqual(['dla-pcb3d-assets-v1', 'pcb-3d-temp-cache']);
+    expect(deleted.sort()).toEqual(['dla-pcb3d-assets-v1', 'pcb-3d-temp-cache', 'pcb3d-kicad-alias-v1']);
     expect([...cacheNames]).toEqual(['dla-milspec-finder-abcd1234']);
   });
 
-  it('keeps direct localStorage. calls confined to themeSync.ts in source files', () => {
+  it('keeps direct localStorage access confined to the gateway (safeStorage) + parity file', () => {
     const srcRoot = path.resolve(__dirname, '..');
     const hits: string[] = [];
+    const writeHits: string[] = [];
     const walk = (dir: string) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
@@ -345,20 +350,60 @@ describe('appStorage', () => {
           if (entry.name === '__tests__') continue;
           walk(full);
         } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          const rel = path.relative(srcRoot, full).replace(/\\/g, '/');
           const text = fs.readFileSync(full, 'utf8');
-          const lines = text.split(/\r?\n/);
-          lines.forEach((line, idx) => {
+          text.split(/\r?\n/).forEach((line, idx) => {
             const trimmed = line.trim();
             if (trimmed.startsWith('*') || trimmed.startsWith('//')) return;
-            if (/(?:^|[^.\w]|(?:window|globalThis)\.)localStorage\./.test(line)) {
-              hits.push(`${path.relative(srcRoot, full).replace(/\\/g, '/')}:${idx + 1}`);
+            // window/globalThis/bare localStorage as a value or receiver,
+            // but not result.localStorage property access.
+            const code = line.replace(/localStorage\s*:/g, '');
+            if (/(?:window|globalThis)\.localStorage\b/.test(code)
+              || /(?<![\w.])localStorage\b/.test(code)) {
+              hits.push(`${rel}:${idx + 1}`);
             }
+            if (/\.setItem\(/.test(line)) writeHits.push(`${rel}:${idx + 1}`);
           });
         }
       }
     };
     walk(srcRoot);
-    expect(hits.every((h) => h.startsWith('utils/themeSync.ts:'))).toBe(true);
+    // crossProbeHandoff is duplicated verbatim with ecad-studio (parity
+    // test) and owns the shared cross-app format; everything else must
+    // resolve storage through getDefaultLocalStorage().
+    expect(hits.every((h) => h.startsWith('utils/safeStorage.ts:')
+      || h.startsWith('utils/crossProbeHandoff.ts:'))).toBe(true);
+    expect(writeHits.every((h) => h.startsWith('utils/safeStorage.ts:')
+      || h.startsWith('utils/crossProbeHandoff.ts:'))).toBe(true);
+  });
+
+  it('reports blocked/failed database and cache deletions from clear-all', async () => {
+    const storage = createMemoryStorage({ 'dla-pcb3d-x-v1': '1', 'other-app': 'keep' });
+    vi.stubGlobal('indexedDB', {
+      deleteDatabase: (name: string) => {
+        const req: Record<string, unknown> = { onsuccess: null, onerror: null, onblocked: null };
+        queueMicrotask(() => {
+          if (name.includes('kicad')) (req.onblocked as () => void)?.();
+          else if (name.includes('vault')) (req.onerror as () => void)?.();
+          else (req.onsuccess as () => void)?.();
+        });
+        return req;
+      },
+    });
+    const result = await clearAllAppSavedData({
+      storage,
+      blockedTimeoutMs: 1,
+      cachesApi: {
+        keys: async () => ['pcb3d-kicad-alias-v1', 'suite-cache'],
+        delete: async () => false,
+      },
+    });
+    expect(result.localStorage.removedKeys).toEqual(['dla-pcb3d-x-v1']);
+    expect(storage.getItem('other-app')).toBe('keep');
+    expect(result.blockedDatabases).toEqual(['pcb-3d-kicad-model-cache-v1']);
+    expect(result.failedDatabases).toEqual(['dla-pcb3d-model-vault-v1']);
+    expect(result.deletedDatabases).toHaveLength(2);
+    expect(result.failedCaches).toEqual(['pcb3d-kicad-alias-v1']);
   });
 });
 
@@ -389,8 +434,22 @@ describe('analysisIdbCache LRU and byte cap', () => {
     expect(stats.totalBytes).toBeGreaterThan(0);
     expect(stats.maxBytes).toBe(ANALYSIS_IDB_MAX_BYTES);
 
+    // Metadata rows drive stats/prune without loading values.
+    expect(fake.stores.get('meta')?.size).toBeGreaterThan(0);
     await idbClearAnalysisCache();
     expect((await getAnalysisCacheStats()).entryCount).toBe(0);
+    expect(fake.stores.get('meta')?.size ?? 0).toBe(0);
+  });
+
+  it('stats with avoidCreate does not recreate a deleted database', async () => {
+    let opens = 0;
+    vi.stubGlobal('indexedDB', {
+      databases: async () => [],
+      open: () => { opens += 1; throw new Error('must not open'); },
+    });
+    const stats = await getAnalysisCacheStats({ avoidCreate: true });
+    expect(stats).toMatchObject({ available: true, entryCount: 0, totalBytes: 0 });
+    expect(opens).toBe(0);
   });
 
   it('evicts older entries when combined cache exceeds ANALYSIS_IDB_MAX_BYTES', async () => {
@@ -451,6 +510,33 @@ describe('ExportGateway opaque guard & ImportReport redaction drift audit', () =
         '{broken json',
       ).ok,
     ).toBe(false);
+    // Wrapped base64 (76-char lines) and parameterized data URLs.
+    const wrapped = ('QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3ODk='.repeat(8))
+      .replace(/(.{76})/g, '$1\n');
+    expect(
+      prepareTextExport({ format: 'txt', label: 'wrapped', policy: redactedPolicy, boardIdentity: identity }, wrapped).ok,
+    ).toBe(false);
+    expect(
+      prepareTextExport(
+        { format: 'txt', label: 'dataurl', policy: redactedPolicy, boardIdentity: identity },
+        'data:text/plain;charset=utf-8;base64,SGVsbG8=',
+      ).ok,
+    ).toBe(false);
+  });
+
+  it('allows long slugs, hash lists, and SVG path data in redacted exports', () => {
+    const slug = Array.from({ length: 80 }, () => 'some-long-url-slug-segment').join('-');
+    expect(
+      prepareTextExport({ format: 'txt', label: 'slug', policy: redactedPolicy, boardIdentity: identity }, slug).ok,
+    ).toBe(true);
+    const hashes = Array.from({ length: 12 }, (_, i) => (i + 10).toString(16).padStart(64, 'a')).join('\n');
+    expect(
+      prepareTextExport({ format: 'txt', label: 'hashes', policy: redactedPolicy, boardIdentity: identity }, hashes).ok,
+    ).toBe(true);
+    const svgPath = 'M 10.5,20.25 L 300.75,400.5 '.repeat(40);
+    expect(
+      prepareTextExport({ format: 'txt', label: 'svg', policy: redactedPolicy, boardIdentity: identity }, svgPath).ok,
+    ).toBe(true);
   });
 
   it('matches ImportReport top-level keys to IMPORT_REPORT_REDACTION_DECISIONS (drift guard)', () => {

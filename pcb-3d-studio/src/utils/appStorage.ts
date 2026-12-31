@@ -11,7 +11,9 @@
  *   `dla-milspec-cross-probe-v1`) keep their exact names and are never cleared
  *   unless the user explicitly opts in.
  */
-import { safeStorageSet, type SafeStorageResult } from './safeStorage';
+import { getDefaultLocalStorage, safeStorageSet, type SafeStorageResult } from './safeStorage';
+
+export { getDefaultLocalStorage };
 
 export const THEME_SHARED_KEY = 'dla-milspec-theme-v1';
 export const ACTIVE_BOM_SHARED_KEY = 'dla-milspec-active-bom-v1';
@@ -35,6 +37,9 @@ export const APP_STORAGE_PREFIXES: readonly string[] = Object.freeze([
   'dla-pcb3d-',
   'dla-pcb3d::',
   'pcb3d-model-source:',
+  // Legacy per-board keys written before the boardStorage gateway.
+  'connectivity:',
+  'pcb-3d-drc-waivers-v1:',
 ]);
 
 /** Legacy exact keys owned exclusively by this viewer (included in scoped clear). */
@@ -58,6 +63,12 @@ export const APP_IDB_DATABASES: readonly string[] = Object.freeze([
 export const APP_CACHE_STORAGE_PREFIXES: readonly string[] = Object.freeze([
   'pcb-3d-',
   'dla-pcb3d-',
+  'pcb3d-kicad-',
+]);
+
+/** Exact Cache Storage bucket names owned by this viewer. */
+export const APP_CACHE_STORAGE_NAMES: readonly string[] = Object.freeze([
+  'pcb3d-kicad-alias-v1',
 ]);
 
 const SHARED_KEY_SET = new Set<string>(SHARED_CROSS_APP_STORAGE_KEYS);
@@ -80,16 +91,6 @@ export interface AppStorageSpec<T> {
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 
-export function getDefaultLocalStorage(): StorageLike | null {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
-    if (typeof globalThis !== 'undefined' && globalThis.localStorage) return globalThis.localStorage;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 export function isSharedCrossAppKey(key: string): boolean {
   return SHARED_KEY_SET.has(key);
 }
@@ -101,7 +102,8 @@ export function isAppOwnedStorageKey(key: string): boolean {
 }
 
 export function isAppOwnedCacheName(name: string): boolean {
-  return APP_CACHE_STORAGE_PREFIXES.some((prefix) => name.startsWith(prefix));
+  return APP_CACHE_STORAGE_NAMES.includes(name)
+    || APP_CACHE_STORAGE_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
 function isEnvelope(value: unknown): value is StorageEnvelope<unknown> {
@@ -181,6 +183,15 @@ export function writeAppStorage<T>(
     };
   }
   return safeStorageSet(key, serialized, storage);
+}
+
+/** Write a raw string value through the gateway (own-format/shared keys). */
+export function writeRawAppStorage(
+  key: string,
+  value: string,
+  storage: Pick<Storage, 'setItem'> | null = getDefaultLocalStorage(),
+): SafeStorageResult {
+  return safeStorageSet(key, value, storage);
 }
 
 export function removeAppStorage(
@@ -347,77 +358,150 @@ export function clearAppLocalStorage(opts?: {
   return { removedKeys, skippedSharedKeys };
 }
 
+export interface ClearCacheStorageResult {
+  deletedCaches: string[];
+  failedCaches: string[];
+}
+
+export async function clearAppCacheStorageDetailed(
+  cachesApi: Pick<CacheStorage, 'keys' | 'delete'> | null | undefined = typeof caches !== 'undefined'
+    ? caches
+    : null,
+): Promise<ClearCacheStorageResult> {
+  const deletedCaches: string[] = [];
+  const failedCaches: string[] = [];
+  if (!cachesApi) return { deletedCaches, failedCaches };
+  let names: string[] = [];
+  try {
+    names = await cachesApi.keys();
+  } catch {
+    return { deletedCaches, failedCaches: ['<cache-storage-unavailable>'] };
+  }
+  for (const name of names) {
+    if (!isAppOwnedCacheName(name)) continue;
+    try {
+      const ok = await cachesApi.delete(name);
+      if (ok) deletedCaches.push(name);
+      else failedCaches.push(name);
+    } catch {
+      failedCaches.push(name);
+    }
+  }
+  return { deletedCaches, failedCaches };
+}
+
 export async function clearAppCacheStorage(
   cachesApi: Pick<CacheStorage, 'keys' | 'delete'> | null | undefined = typeof caches !== 'undefined'
     ? caches
     : null,
 ): Promise<string[]> {
-  if (!cachesApi) return [];
-  const deleted: string[] = [];
+  return (await clearAppCacheStorageDetailed(cachesApi)).deletedCaches;
+}
+
+export type DeleteIndexedDbStatus = 'deleted' | 'blocked' | 'error' | 'unavailable';
+
+export interface DeleteIndexedDbResult {
+  name: string;
+  status: DeleteIndexedDbStatus;
+}
+
+/**
+ * Delete one app-owned database, reporting blocked deletions instead of
+ * silently resolving false. A blocked request can still succeed once the
+ * holding connection closes (versionchange), so wait briefly after
+ * `onblocked` before reporting it.
+ */
+export async function deleteAppIndexedDbDetailed(
+  dbName: string,
+  blockedTimeoutMs = 2000,
+): Promise<DeleteIndexedDbResult> {
   try {
-    const names = await cachesApi.keys();
-    for (const name of names) {
-      if (isAppOwnedCacheName(name)) {
-        const ok = await cachesApi.delete(name);
-        if (ok) deleted.push(name);
-      }
+    if (typeof indexedDB === 'undefined' || !indexedDB) {
+      return { name: dbName, status: 'unavailable' };
     }
   } catch {
-    // ignore cache storage errors (e.g. file://)
+    return { name: dbName, status: 'unavailable' };
   }
-  return deleted;
+  return new Promise<DeleteIndexedDbResult>((resolve) => {
+    let settled = false;
+    let blockedTimer: ReturnType<typeof setTimeout> | null = null;
+    const settle = (status: DeleteIndexedDbStatus) => {
+      if (settled) return;
+      settled = true;
+      if (blockedTimer) clearTimeout(blockedTimer);
+      resolve({ name: dbName, status });
+    };
+    try {
+      const req = indexedDB.deleteDatabase(dbName);
+      req.onsuccess = () => settle('deleted');
+      req.onerror = () => settle('error');
+      req.onblocked = () => {
+        if (!blockedTimer) {
+          blockedTimer = setTimeout(() => settle('blocked'), Math.max(0, blockedTimeoutMs));
+        }
+      };
+    } catch {
+      settle('error');
+    }
+  });
 }
 
 export async function deleteAppIndexedDb(dbName: string): Promise<boolean> {
-  try {
-    if (typeof indexedDB === 'undefined' || !indexedDB) return false;
-  } catch {
-    return false;
-  }
-  return new Promise<boolean>((resolve) => {
-    try {
-      const req = indexedDB.deleteDatabase(dbName);
-      req.onsuccess = () => resolve(true);
-      req.onerror = () => resolve(false);
-      req.onblocked = () => resolve(false);
-    } catch {
-      resolve(false);
-    }
-  });
+  return (await deleteAppIndexedDbDetailed(dbName)).status === 'deleted';
 }
 
 export interface ClearAllAppDataResult {
   localStorage: ClearLocalStorageResult;
   deletedDatabases: string[];
+  /** Databases whose deletion was blocked by an open connection. */
+  blockedDatabases: string[];
+  /** Databases that errored or were unavailable. */
+  failedDatabases: string[];
   deletedCaches: string[];
+  failedCaches: string[];
 }
 
 /**
  * Clears all local data owned by 3D IPC-2581 PCB Viewer while leaving other
  * apps' keys and suite-wide caches untouched. Shared cross-app keys are only
- * removed when `includeSharedKeys` is explicitly true.
+ * removed when `includeSharedKeys` is explicitly true. Callers must close
+ * cached IDB connections in `beforeDeleteDatabases` and reload/reset
+ * in-memory state afterwards, or live state will resurrect cleared data.
  */
 export async function clearAllAppSavedData(opts?: {
   includeSharedKeys?: boolean;
   beforeDeleteDatabases?: () => Promise<void> | void;
+  storage?: StorageLike | null;
+  cachesApi?: Pick<CacheStorage, 'keys' | 'delete'> | null;
+  blockedTimeoutMs?: number;
 }): Promise<ClearAllAppDataResult> {
-  const localStorageResult = clearAppLocalStorage({ includeSharedKeys: opts?.includeSharedKeys });
+  const localStorageResult = clearAppLocalStorage({
+    includeSharedKeys: opts?.includeSharedKeys,
+    storage: opts?.storage,
+  });
   if (opts?.beforeDeleteDatabases) {
     try {
       await opts.beforeDeleteDatabases();
     } catch {
-      // proceed with database deletion
+      // proceed with database deletion; failures are reported per database
     }
   }
   const deletedDatabases: string[] = [];
+  const blockedDatabases: string[] = [];
+  const failedDatabases: string[] = [];
   for (const dbName of APP_IDB_DATABASES) {
-    const ok = await deleteAppIndexedDb(dbName);
-    if (ok) deletedDatabases.push(dbName);
+    const result = await deleteAppIndexedDbDetailed(dbName, opts?.blockedTimeoutMs);
+    if (result.status === 'deleted') deletedDatabases.push(dbName);
+    else if (result.status === 'blocked') blockedDatabases.push(dbName);
+    else failedDatabases.push(dbName);
   }
-  const deletedCaches = await clearAppCacheStorage();
+  const cacheResult = await clearAppCacheStorageDetailed(opts?.cachesApi);
   return {
     localStorage: localStorageResult,
     deletedDatabases,
-    deletedCaches,
+    blockedDatabases,
+    failedDatabases,
+    deletedCaches: cacheResult.deletedCaches,
+    failedCaches: cacheResult.failedCaches,
   };
 }

@@ -225,7 +225,7 @@ export function BomCrossProbePanel({
   const handlePullActiveBom = async () => {
     const active = loadActiveProjectBom();
     if (!active) {
-      onToast('No Active Project BOM found in localStorage (send one from DLA Finder or ECAD Studio first).');
+      onToast('No Active Project BOM found in browser storage (send one from DLA Finder or ECAD Studio first).');
       return;
     }
     const { mergeExternalBomTable, parseDelimitedText } = await import('./bomExtractor');

@@ -4,6 +4,7 @@
  * private-browsing failures never break navigation.
  */
 import type { PluginTabId } from '../core/pluginTypes';
+import { getDefaultLocalStorage, safeStorageSet } from './safeStorage';
 import {
   ALL_WORKSPACE_TOOLS,
   type WorkspaceTool,
@@ -57,8 +58,7 @@ export function loadToolPrefs(
   storage?: ToolPrefsStorage | null,
 ): ToolPrefs {
   try {
-    const store = storage
-      ?? (typeof window !== 'undefined' ? window.localStorage : null);
+    const store = storage ?? getDefaultLocalStorage();
     return parseToolPrefs(store?.getItem(TOOL_PREFS_KEY));
   } catch {
     return { recent: [], pinned: [] };
@@ -70,9 +70,8 @@ export function saveToolPrefs(
   storage?: ToolPrefsStorage | null,
 ): void {
   try {
-    const store = storage
-      ?? (typeof window !== 'undefined' ? window.localStorage : null);
-    store?.setItem(TOOL_PREFS_KEY, JSON.stringify(prefs));
+    const store = storage ?? getDefaultLocalStorage();
+    if (store) safeStorageSet(TOOL_PREFS_KEY, JSON.stringify(prefs), store);
   } catch {
     /* file:// or private browsing: prefs are best-effort */
   }

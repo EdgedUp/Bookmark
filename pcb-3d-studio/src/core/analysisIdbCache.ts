@@ -40,9 +40,10 @@ import type { ConnectivityGraph } from '../plugins/connectivity/connectivity';
 export const ANALYSIS_IDB_SCHEMA_VERSION = 7;
 
 const DB_NAME = 'pcb-3d-analysis-cache-v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_CONN = 'connectivity';
 const STORE_CONF = 'conformance';
+const STORE_META = 'meta';
 export const ANALYSIS_IDB_MAX_ENTRIES = 6;
 /** Combined soft byte cap across connectivity + conformance stores (32 MiB). */
 export const ANALYSIS_IDB_MAX_BYTES = 32 * 1024 * 1024;
@@ -67,6 +68,35 @@ interface StoredEnvelope<T> {
   lastAccessedAt?: number;
   sizeBytes?: number;
   value: T;
+}
+
+/** Lightweight LRU metadata row; prune/stats read only these, never values. */
+interface StoredMeta {
+  metaKey: string;
+  storeName: string;
+  key: string;
+  contentHash: string;
+  schemaVersion: number;
+  updatedAt: number;
+  lastAccessedAt: number;
+  sizeBytes: number;
+}
+
+function metaKeyOf(storeName: string, key: string): string {
+  return `${storeName}:${key}`;
+}
+
+function metaOf(storeName: string, env: StoredEnvelope<unknown>): StoredMeta {
+  return {
+    metaKey: metaKeyOf(storeName, env.key),
+    storeName,
+    key: env.key,
+    contentHash: env.contentHash,
+    schemaVersion: env.schemaVersion,
+    updatedAt: env.updatedAt,
+    lastAccessedAt: entryAccessTime(env),
+    sizeBytes: entrySizeOf(env),
+  };
 }
 
 function estimateSerializedBytes(value: unknown): number {
@@ -114,9 +144,32 @@ function openDb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(STORE_CONF)) {
           db.createObjectStore(STORE_CONF, { keyPath: 'key' });
         }
+        if (!db.objectStoreNames.contains(STORE_META)) {
+          db.createObjectStore(STORE_META, { keyPath: 'metaKey' });
+          // Backfill metadata for pre-v2 entries inside the upgrade
+          // transaction so prune/stats never need to load values.
+          const tx = req.transaction;
+          if (tx) {
+            const metaStore = tx.objectStore(STORE_META);
+            for (const storeName of [STORE_CONN, STORE_CONF]) {
+              const cursorReq = tx.objectStore(storeName).openCursor();
+              cursorReq.onsuccess = () => {
+                const cursor = cursorReq.result;
+                if (!cursor) return;
+                const env = cursor.value as StoredEnvelope<unknown>;
+                if (env && typeof env.key === 'string') metaStore.put(metaOf(storeName, env));
+                cursor.continue();
+              };
+            }
+          }
+        }
       };
       req.onsuccess = () => {
         openDbInstance = req.result;
+        req.result.onversionchange = () => {
+          try { req.result.close(); } catch { /* ignore */ }
+          if (openDbInstance === req.result) { openDbInstance = null; dbPromise = null; }
+        };
         resolve(req.result);
       };
       req.onerror = () => resolve(null);
@@ -129,25 +182,32 @@ function openDb(): Promise<IDBDatabase | null> {
 }
 
 /** Close the cached IDB connection so `indexedDB.deleteDatabase` is not blocked. */
-export function closeAnalysisCacheConnection(): void {
+export async function closeAnalysisCacheConnection(): Promise<void> {
+  const pending = dbPromise;
+  dbPromise = null;
+  const db = openDbInstance ?? (pending ? await pending.catch(() => null) : null);
+  openDbInstance = null;
   try {
-    if (openDbInstance && typeof openDbInstance.close === 'function') {
-      openDbInstance.close();
-    }
+    db?.close();
   } catch {
     // ignore close errors
   }
-  openDbInstance = null;
-  dbPromise = null;
 }
 
 function touchEntryLru<T>(db: IDBDatabase, storeName: string, env: StoredEnvelope<T>): void {
   try {
-    const tx = db.transaction(storeName, 'readwrite');
-    tx.objectStore(storeName).put({
-      ...env,
-      lastAccessedAt: Date.now(),
-    });
+    // Re-read inside the write transaction: a concurrent newer put wins,
+    // and a pruned entry is never resurrected by a stale touch.
+    const tx = db.transaction([storeName, STORE_META], 'readwrite');
+    const store = tx.objectStore(storeName);
+    const req = store.get(env.key);
+    req.onsuccess = () => {
+      const current = req.result as StoredEnvelope<T> | undefined;
+      if (!current || current.updatedAt !== env.updatedAt || current.contentHash !== env.contentHash) return;
+      const touched = { ...current, lastAccessedAt: Date.now() };
+      store.put(touched);
+      tx.objectStore(STORE_META).put(metaOf(storeName, touched));
+    };
   } catch {
     // non-fatal: read already succeeded
   }
@@ -194,11 +254,11 @@ function entryAccessTime(env: StoredEnvelope<unknown>): number {
     : env.updatedAt;
 }
 
-function readAllFromStore(store: IDBObjectStore): Promise<StoredEnvelope<unknown>[]> {
-  return new Promise<StoredEnvelope<unknown>[]>((resolve) => {
+function readAllMeta(store: IDBObjectStore): Promise<StoredMeta[]> {
+  return new Promise<StoredMeta[]>((resolve) => {
     try {
       const req = store.getAll();
-      req.onsuccess = () => resolve((req.result as StoredEnvelope<unknown>[]) ?? []);
+      req.onsuccess = () => resolve((req.result as StoredMeta[]) ?? []);
       req.onerror = () => resolve([]);
     } catch {
       resolve([]);
@@ -206,6 +266,11 @@ function readAllFromStore(store: IDBObjectStore): Promise<StoredEnvelope<unknown
   });
 }
 
+/**
+ * Prune from metadata rows only (values are never loaded). The byte cap
+ * is soft for the protected newest entry: a single entry larger than
+ * the cap is kept rather than evicting the board just analyzed.
+ */
 function pruneOldEntries(
   db: IDBDatabase,
   activeStoreName: string,
@@ -213,83 +278,46 @@ function pruneOldEntries(
 ): Promise<void> {
   return new Promise<void>((resolve) => {
     try {
-      const tx = db.transaction([STORE_CONN, STORE_CONF], 'readwrite');
-      const connStore = tx.objectStore(STORE_CONN);
-      const confStore = tx.objectStore(STORE_CONF);
+      const tx = db.transaction([STORE_CONN, STORE_CONF, STORE_META], 'readwrite');
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
-
-      let connRows: StoredEnvelope<unknown>[] | null = null;
-      let confRows: StoredEnvelope<unknown>[] | null = null;
-      const runPrune = () => {
-        if (!connRows || !confRows) return;
+      const metaStore = tx.objectStore(STORE_META);
+      const req = metaStore.getAll();
+      req.onsuccess = () => {
+        const rows = ((req.result as StoredMeta[]) ?? [])
+          .filter((r) => r && typeof r.key === 'string' && typeof r.storeName === 'string');
         const deleted = new Set<string>();
-        const prunePerStore = (storeName: string, store: IDBObjectStore, rows: StoredEnvelope<unknown>[]) => {
-          if (rows.length <= MAX_STORED_ENTRIES) return;
-          const sorted = [...rows].sort((a, b) => entryAccessTime(a) - entryAccessTime(b));
-          let remaining = sorted.length;
-          for (const row of sorted) {
+        const deleteRow = (row: StoredMeta) => {
+          tx.objectStore(row.storeName).delete(row.key);
+          metaStore.delete(row.metaKey);
+          deleted.add(row.metaKey);
+        };
+        for (const storeName of [STORE_CONN, STORE_CONF]) {
+          const inStore = rows
+            .filter((r) => r.storeName === storeName)
+            .sort((a, b) => a.lastAccessedAt - b.lastAccessedAt);
+          let remaining = inStore.length;
+          for (const row of inStore) {
             if (remaining <= MAX_STORED_ENTRIES) break;
             if (storeName === activeStoreName && row.key === protectedKey) continue;
-            store.delete(row.key);
-            deleted.add(`${storeName}:${row.key}`);
+            deleteRow(row);
             remaining -= 1;
           }
-        };
-        prunePerStore(STORE_CONN, connStore, connRows);
-        prunePerStore(STORE_CONF, confStore, confRows);
-
-        const survivors: Array<{
-          storeName: string;
-          store: IDBObjectStore;
-          row: StoredEnvelope<unknown>;
-          bytes: number;
-          atime: number;
-        }> = [];
-        let totalBytes = 0;
-        for (const row of connRows) {
-          if (deleted.has(`${STORE_CONN}:${row.key}`)) continue;
-          const bytes = entrySizeOf(row);
-          totalBytes += bytes;
-          survivors.push({ storeName: STORE_CONN, store: connStore, row, bytes, atime: entryAccessTime(row) });
         }
-        for (const row of confRows) {
-          if (deleted.has(`${STORE_CONF}:${row.key}`)) continue;
-          const bytes = entrySizeOf(row);
-          totalBytes += bytes;
-          survivors.push({ storeName: STORE_CONF, store: confStore, row, bytes, atime: entryAccessTime(row) });
-        }
+        const survivors = rows.filter((r) => !deleted.has(r.metaKey));
+        let totalBytes = survivors.reduce((sum, r) => sum + Math.max(0, r.sizeBytes || 0), 0);
         if (totalBytes > ANALYSIS_IDB_MAX_BYTES) {
-          survivors.sort((a, b) => a.atime - b.atime);
-          for (const item of survivors) {
+          survivors.sort((a, b) => a.lastAccessedAt - b.lastAccessedAt);
+          for (const row of survivors) {
             if (totalBytes <= ANALYSIS_IDB_MAX_BYTES) break;
-            if (item.storeName === activeStoreName && item.row.key === protectedKey) continue;
-            item.store.delete(item.row.key);
-            totalBytes -= item.bytes;
+            if (row.storeName === activeStoreName && row.key === protectedKey) continue;
+            deleteRow(row);
+            totalBytes -= Math.max(0, row.sizeBytes || 0);
           }
         }
       };
-
-      const reqConn = connStore.getAll();
-      reqConn.onsuccess = () => {
-        connRows = (reqConn.result as StoredEnvelope<unknown>[]) ?? [];
-        runPrune();
-      };
-      reqConn.onerror = () => {
-        connRows = [];
-        runPrune();
-      };
-
-      const reqConf = confStore.getAll();
-      reqConf.onsuccess = () => {
-        confRows = (reqConf.result as StoredEnvelope<unknown>[]) ?? [];
-        runPrune();
-      };
-      reqConf.onerror = () => {
-        confRows = [];
-        runPrune();
-      };
+      req.onerror = () => resolve();
     } catch {
       resolve();
     }
@@ -309,13 +337,15 @@ async function idbPut<T>(storeName: string, boardKey: string, value: T): Promise
     schemaVersion: ANALYSIS_IDB_SCHEMA_VERSION,
     updatedAt: now,
     lastAccessedAt: now,
-    sizeBytes: estimateSerializedBytes(value),
+    // Value JSON plus envelope/key overhead estimate.
+    sizeBytes: estimateSerializedBytes(value) + key.length + 128,
     value,
   };
   await new Promise<void>((resolve) => {
     try {
-      const tx = db.transaction(storeName, 'readwrite');
+      const tx = db.transaction([storeName, STORE_META], 'readwrite');
       tx.objectStore(storeName).put(env);
+      tx.objectStore(STORE_META).put(metaOf(storeName, env));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
@@ -326,7 +356,9 @@ async function idbPut<T>(storeName: string, boardKey: string, value: T): Promise
   await pruneOldEntries(db, storeName, key);
 }
 
-export async function getAnalysisCacheStats(): Promise<AnalysisCacheStats> {
+export async function getAnalysisCacheStats(
+  opts?: { avoidCreate?: boolean },
+): Promise<AnalysisCacheStats> {
   const empty: AnalysisCacheStats = {
     available: false,
     entryCount: 0,
@@ -336,22 +368,40 @@ export async function getAnalysisCacheStats(): Promise<AnalysisCacheStats> {
     maxBytes: ANALYSIS_IDB_MAX_BYTES,
     maxEntriesPerStore: ANALYSIS_IDB_MAX_ENTRIES,
   };
+  if (opts?.avoidCreate && !dbPromise && !openDbInstance) {
+    // Do not recreate a just-deleted database merely to report stats.
+    try {
+      const idb = indexedDB as IDBFactory & {
+        databases?: () => Promise<Array<{ name?: string }>>;
+      };
+      if (typeof idb.databases === 'function') {
+        const names = (await idb.databases()).map((d) => d.name);
+        if (!names.includes(DB_NAME)) return { ...empty, available: true };
+      } else {
+        return empty;
+      }
+    } catch {
+      return empty;
+    }
+  }
   const db = await openDb();
   if (!db) return empty;
   try {
-    const tx = db.transaction([STORE_CONN, STORE_CONF], 'readonly');
-    const [connRows, confRows] = await Promise.all([
-      readAllFromStore(tx.objectStore(STORE_CONN)),
-      readAllFromStore(tx.objectStore(STORE_CONF)),
-    ]);
+    const tx = db.transaction([STORE_META], 'readonly');
+    const rows = await readAllMeta(tx.objectStore(STORE_META));
     let totalBytes = 0;
-    for (const r of connRows) totalBytes += entrySizeOf(r);
-    for (const r of confRows) totalBytes += entrySizeOf(r);
+    let connectivityEntries = 0;
+    let conformanceEntries = 0;
+    for (const r of rows) {
+      totalBytes += Math.max(0, r.sizeBytes || 0);
+      if (r.storeName === STORE_CONN) connectivityEntries += 1;
+      else if (r.storeName === STORE_CONF) conformanceEntries += 1;
+    }
     return {
       available: true,
-      entryCount: connRows.length + confRows.length,
-      connectivityEntries: connRows.length,
-      conformanceEntries: confRows.length,
+      entryCount: connectivityEntries + conformanceEntries,
+      connectivityEntries,
+      conformanceEntries,
       totalBytes,
       maxBytes: ANALYSIS_IDB_MAX_BYTES,
       maxEntriesPerStore: ANALYSIS_IDB_MAX_ENTRIES,
@@ -366,9 +416,10 @@ export async function idbClearAnalysisCache(): Promise<void> {
   if (!db) return;
   await new Promise<void>((resolve) => {
     try {
-      const tx = db.transaction([STORE_CONN, STORE_CONF], 'readwrite');
+      const tx = db.transaction([STORE_CONN, STORE_CONF, STORE_META], 'readwrite');
       tx.objectStore(STORE_CONN).clear();
       tx.objectStore(STORE_CONF).clear();
+      tx.objectStore(STORE_META).clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();

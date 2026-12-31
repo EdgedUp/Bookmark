@@ -377,8 +377,25 @@ export function scrubExportTokens(
 }
 
 const BINARY_EXPORT_FORMATS = new Set<ExportFormat>(['pptx', 'pdf', 'png', 'glb', 'zip']);
-const EMBEDDED_BASE64_DATA_URL_RE = /data:[^;\s,]{1,64};base64,/i;
-const OPAQUE_BASE64_RUN_RE = /[A-Za-z0-9+/=_-]{512,}/;
+// Allow MIME parameters (data:text/plain;charset=utf-8;base64,...).
+const EMBEDDED_BASE64_DATA_URL_RE = /data:[^,\s]{0,128};base64\s*,/i;
+// Candidate opaque runs: one long token, or wrapped base64 lines
+// (whitespace / literal \n separators between >=32-char segments).
+const OPAQUE_CANDIDATE_RE = /[A-Za-z0-9+/=_-]{32,}(?:(?:\s|\\[nrt])+[A-Za-z0-9+/=_-]{32,})*/g;
+
+function hasOpaqueBase64Blob(content: string): boolean {
+  for (const match of content.matchAll(OPAQUE_CANDIDATE_RE)) {
+    const segments = match[0].split(/(?:\s|\\[nrt])+/).filter(Boolean);
+    const joined = segments.join('');
+    if (joined.length < 512) continue;
+    // Hash lists: every segment is a <=64-char hex digest.
+    if (segments.every((s) => s.length <= 64 && /^[0-9a-f]+$/i.test(s))) continue;
+    // Lowercase hyphen/underscore slugs (long URLs/identifiers).
+    if (segments.length === 1 && /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/.test(joined)) continue;
+    return true;
+  }
+  return false;
+}
 
 /**
  * Returns a blocking reason when a redacted text export actually carries a
@@ -395,7 +412,7 @@ export function detectOpaqueOrBinaryPayload(format: ExportFormat, content: strin
   if (EMBEDDED_BASE64_DATA_URL_RE.test(content)) {
     return 'opaque-data-url-base64';
   }
-  if (OPAQUE_BASE64_RUN_RE.test(content)) {
+  if (hasOpaqueBase64Blob(content)) {
     return 'opaque-base64-blob';
   }
   if (format === 'json') {

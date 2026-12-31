@@ -20,7 +20,7 @@ function installFakeIndexedDb(seed: Record<string, Map<string, unknown>> = {}) {
     };
     return {
       get: (key: string) => request(rows.get(key)),
-      put: (value: { key: string }) => { rows.set(value.key, value); return request(value.key); },
+      put: (value: { key: string; metaKey?: string }) => { rows.set(value.metaKey ?? value.key, value); return request(value.metaKey ?? value.key); },
       getAll: () => request([...rows.values()]),
       delete: (key: string) => { rows.delete(key); return request(undefined); },
       clear: () => { rows.clear(); return request(undefined); },

@@ -1,4 +1,5 @@
 import { downloadTextFile, type DownloadTextOptions } from '../../utils/exportPipeline';
+import { getDefaultLocalStorage } from '../../utils/safeStorage';
 import {
   createReviewSession,
   loadReviewSession,
@@ -55,7 +56,8 @@ export function loadOrCreateReviewSession(
   boardKey: string,
 ): { session: ReviewSession; note: string | null } {
   try {
-    const loaded = loadReviewSession(window.localStorage, boardKey);
+    const storage = getDefaultLocalStorage();
+    const loaded = storage ? loadReviewSession(storage, boardKey) : { session: null, recovered: false, error: null, rejected: 0 };
     if (loaded.session) {
       // Keep board identity fresh if the same key now holds a renamed board.
       const session = loaded.session.metadata.boardName === boardName

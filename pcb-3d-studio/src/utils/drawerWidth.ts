@@ -8,6 +8,8 @@
  * stored preference — widening the window restores 540. The pure
  * helpers here encode that contract for tests.
  */
+import { getDefaultLocalStorage, safeStorageSet } from './safeStorage';
+
 export const DRAWER_WIDTH_KEY = 'dla-pcb3d-drawer-width-v1';
 export const DRAWER_COMPACT_WIDTH = 392;
 export const DRAWER_EXPANDED_WIDTH = 540;
@@ -42,11 +44,7 @@ export function effectiveDrawerWidth(stored: number, viewportWidth: number): num
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
 function defaultStorage(): StorageLike | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : null;
-  } catch {
-    return null;
-  }
+  return getDefaultLocalStorage();
 }
 
 export function loadDrawerWidth(storage: StorageLike | null = defaultStorage()): number {
@@ -65,6 +63,6 @@ export function saveDrawerWidth(
   storage: StorageLike | null = defaultStorage(),
 ): void {
   try {
-    storage?.setItem(DRAWER_WIDTH_KEY, String(clampDrawerWidth(w)));
+    if (storage) safeStorageSet(DRAWER_WIDTH_KEY, String(clampDrawerWidth(w)), storage);
   } catch { /* file:// or private browsing */ }
 }

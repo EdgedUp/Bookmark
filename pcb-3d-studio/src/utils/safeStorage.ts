@@ -10,12 +10,21 @@ export interface SafeStorageResult {
   error?: string;
 }
 
+/** Single default-storage resolver for the whole viewer (gateway). */
+export function getDefaultLocalStorage(): Storage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) return globalThis.localStorage;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function safeStorageSet(
   key: string,
   value: string,
-  storage: Pick<Storage, 'setItem'> | undefined | null = typeof window !== 'undefined'
-    ? window.localStorage
-    : globalThis.localStorage,
+  storage: Pick<Storage, 'setItem'> | undefined | null = getDefaultLocalStorage(),
 ): SafeStorageResult {
   if (!storage) {
     return { ok: false, quotaExceeded: false, error: 'Storage unavailable' };

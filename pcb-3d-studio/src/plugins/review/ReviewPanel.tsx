@@ -1,4 +1,5 @@
 import { recordRender } from '../../utils/renderPerf';
+import { getDefaultLocalStorage } from '../../utils/safeStorage';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, ClipboardCheck, Download, FileText, GitBranch,
@@ -152,7 +153,9 @@ export function ReviewPanel(props: ReviewPanelProps) {
 
   useEffect(() => {
     try {
-      const res = saveReviewSession(window.localStorage, session);
+      const storage = getDefaultLocalStorage();
+      if (!storage) return;
+      const res = saveReviewSession(storage, session);
       if (!res.ok) setLoadNote(`Autosave failed: ${res.error}`);
     } catch {
       /* storage unavailable (e.g. blocked) — session still works in-memory */

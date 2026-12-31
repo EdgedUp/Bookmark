@@ -14,6 +14,7 @@ import { evaluateReworkCompliance, loadReworkMods, type ReworkMod } from '../rew
 import { buildRouteSvgMarkup } from '../rework/reworkRouting';
 import type { PresentationInput } from './data';
 import { PresentationPanel } from './PresentationPanel';
+import { getDefaultLocalStorage } from '../../utils/safeStorage';
 
 export interface PresentationTabViewProps {
   boardName: string;
@@ -64,7 +65,8 @@ export default function PresentationTabView(props: PresentationTabViewProps) {
     if (!props.boardName) return null;
     let reviewSummary: PresentationInput['reviewSummary'] = null;
     try {
-      const { session } = loadReviewSession(window.localStorage, boardKey);
+      const storage = getDefaultLocalStorage();
+      const { session } = storage ? loadReviewSession(storage, boardKey) : { session: null };
       if (session) {
         const openBySeverity = (['critical', 'major', 'minor', 'info'] as const).map((severity) => ({
           severity,

@@ -7,7 +7,7 @@
  * - Uses `safeStorageSet` to report quota/privacy-mode errors cleanly.
  * - Supports one-release legacy read fallback without migrating weak keys.
  */
-import { safeStorageSet, type SafeStorageResult } from './safeStorage';
+import { getDefaultLocalStorage, safeStorageSet, type SafeStorageResult } from './safeStorage';
 
 export const BOARD_STORAGE_SCHEMA_VERSION = 1;
 const GATEWAY_PREFIX = 'dla-pcb3d::v1::';
@@ -34,11 +34,7 @@ export function buildBoardStorageKey(namespace: string, boardKey: string): strin
 }
 
 function defaultStorage(): Storage | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : (globalThis.localStorage ?? null);
-  } catch {
-    return null;
-  }
+  return getDefaultLocalStorage();
 }
 
 export interface BoardStorageReadOptions {
