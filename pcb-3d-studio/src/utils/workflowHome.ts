@@ -20,6 +20,7 @@ export interface WorkflowStatus {
   drcRun: boolean;
   highlightedNets: number;
   openPins: number;
+  diffChanges: number | null;
   snapshot: boolean;
   redacted: boolean;
 }
@@ -92,7 +93,9 @@ export const WORKFLOW_TASKS: WorkflowTask[] = [
     keywords: 'diff compare revision rev delta eco',
     tab: 'diff',
     tone: 'slate',
-    status: () => 'Load a second revision to compare',
+    status: (s) => (s.diffChanges === null
+      ? 'Load a second revision to compare'
+      : `${s.diffChanges} BOM/net/stackup change(s)`),
   },
   {
     id: 'review-findings',

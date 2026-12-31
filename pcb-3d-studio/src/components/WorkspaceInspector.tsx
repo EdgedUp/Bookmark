@@ -236,6 +236,15 @@ export function WorkspaceInspector({
   const highlightedNetCount = useViewerStore((st) => st.highlightedNets.length);
   const workflowHomeOpen = useViewerStore((st) => st.workflowHomeOpen);
   const drcRun = useViewerStore((st) => st.drcReport !== null);
+  // layers/diffReport are excluded from App root (render isolation),
+  // so Home status subscribes to their counts here, numbers only.
+  const layerCount = useViewerStore((st) => st.layers.length);
+  const diffChanges = useViewerStore((st) => (st.diffReport
+    ? st.diffReport.summary.bomAdded + st.diffReport.summary.bomRemoved
+      + st.diffReport.summary.bomModified + st.diffReport.summary.netsAdded
+      + st.diffReport.summary.netsRemoved + st.diffReport.summary.netsModified
+      + st.diffReport.summary.stackupChanged
+    : null));
   const openPinCount = useViewerStore(
     (st) => st.annotations.filter((a) => a.status === 'open').length,
   );
@@ -836,6 +845,14 @@ export function WorkspaceInspector({
 
           {/* Active Tool Body (stays mounted beneath Workflow Home) */}
           <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* inert+aria-hidden while Home overlays it: panel controls
+              must not stay tabbable/readable beneath the overlay. */}
+          <div
+            className="flex min-h-0 flex-1 flex-col"
+            {...(workflowHomeOpen
+              ? { inert: true, 'aria-hidden': true } as Record<string, unknown>
+              : {})}
+          >
           <TabPanel
             id="pcbInspectorTabPanel"
             labelledBy={activeWorkspace.tools.length > 1 ? `pcbTab-${activeTab}` : undefined}
@@ -843,6 +860,7 @@ export function WorkspaceInspector({
           >
             {children}
           </TabPanel>
+          </div>
           {workflowHomeOpen && workflowStatus && (
             <Suspense fallback={(
               <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950 text-xs text-slate-400" role="status">
@@ -850,7 +868,7 @@ export function WorkspaceInspector({
               </div>
             )}>
               <WorkflowHome
-                status={{ ...workflowStatus, drcErrors, drcWarnings, drcRun, highlightedNets: highlightedNetCount, openPins: openPinCount }}
+                status={{ ...workflowStatus, drcErrors, drcWarnings, drcRun, highlightedNets: highlightedNetCount, openPins: openPinCount, layerCount, diffChanges }}
                 toolPrefs={toolPrefs}
                 activeTab={activeTab}
                 onNavigate={(tab, subTab) => {

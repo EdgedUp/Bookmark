@@ -24,6 +24,7 @@ const STATUS: WorkflowStatus = {
   drcRun: true,
   highlightedNets: 1,
   openPins: 2,
+  diffChanges: null,
   snapshot: false,
   redacted: false,
 };
@@ -44,6 +45,9 @@ describe('Workflow Home tasks', () => {
     const drc = WORKFLOW_TASKS.find((t) => t.id === 'drc-review');
     expect(drc?.status({ ...STATUS, drcRun: false })).toContain('Not run yet');
     expect(drc?.status(STATUS)).toContain('1 error(s)');
+    const compare = WORKFLOW_TASKS.find((t) => t.id === 'compare-boards');
+    expect(compare?.status(STATUS)).toContain('second revision');
+    expect(compare?.status({ ...STATUS, diffChanges: 7 })).toContain('7 BOM/net/stackup');
   });
 
   it('redacts board label', () => {
@@ -78,5 +82,33 @@ describe('Workflow Home tasks', () => {
     expect(hover).toContain('add-accessory');
     // Mobile sheet: full-width bottom card on small screens.
     expect(hover).toContain('left-3 right-3');
+  });
+});
+
+describe('Workflow Home review fixes', () => {
+  it('auto-opens only first desktop load; swap preserves, failure closes', () => {
+    const store = src('../state/viewerStore.ts');
+    expect(store).toContain('workflowHomeOnBoardLoad');
+    expect(store).toContain('drawerOpenOnLoad() && !initialHashHasTab()');
+    expect(store).toContain('if (!firstBoardLoadPending) return currentOpen');
+    expect(store.match(/workflowHomeOpen: false,/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+  it('escape closes home, underlying panel inert, focus moves in', () => {
+    expect(src('../hooks/useBoardKeyboardShortcuts.ts')).toContain('s.workflowHomeOpen && s.sidebarOpen');
+    expect(src('../components/WorkspaceInspector.tsx')).toContain('inert: true');
+    const home = src('../components/WorkflowHome.tsx');
+    expect(home).toContain('searchRef.current?.focus');
+    expect(home).toContain('toolPrefs.recent[0] ?? activeTab');
+    expect(home).toContain('disabled={!status.hasBoard}');
+  });
+  it('inspector: collapse resets per selection, accessory stacks, itinerary gated', () => {
+    const hover = src('../components/HoverIsolatedViews.tsx');
+    expect(hover).toContain("key={`${selection ? 'sel' : 'hov'}");
+    expect(hover).toContain('accessoryCard');
+    expect(hover).toContain("selection.kind === 'component' || selection.kind === 'pin'");
+    expect(hover).toContain('selection && !redacted ? tracePowerLabel : null');
+    const app = src('../App.tsx');
+    expect(app).toContain('Itinerary is full');
+    expect(src('../components/WorkspaceInspector.tsx')).toContain('const diffChanges = useViewerStore');
   });
 });

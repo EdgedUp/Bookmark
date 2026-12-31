@@ -410,6 +410,15 @@ const EMPTY_BOARD_SCOPED_STATE = {
 
 
 let firstBoardLoadPending = true;
+/** Home auto-opens only on the first successful load, only when the
+ *  drawer itself auto-opens (desktop), and never over a #tab= deep
+ *  link. Board swaps preserve the user's open/closed choice instead
+ *  of hijacking the current tool on every load. */
+function workflowHomeOnBoardLoad(currentOpen: boolean): boolean {
+  if (!firstBoardLoadPending) return currentOpen;
+  firstBoardLoadPending = false;
+  return drawerOpenOnLoad() && !initialHashHasTab();
+}
 function initialHashHasTab(): boolean {
   try {
     return typeof window !== 'undefined' && /[#&]tab=/.test(window.location.hash);
@@ -543,8 +552,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     if (token !== cur.id) return false;
     hoverCoalescer.cancel();
     const contentHash = asBoardKey(payload.boardSha256);
-    const openHome = !(firstBoardLoadPending && initialHashHasTab());
-    firstBoardLoadPending = false;
+    const openHome = workflowHomeOnBoardLoad(get().workflowHomeOpen);
     set({
       ...payload,
       workflowHomeOpen: openHome,
@@ -595,6 +603,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     set({
       ...EMPTY_BOARD_SCOPED_STATE,
       ...payload,
+      workflowHomeOpen: false,
       session: {
         id: cur.id,
         contentHash: null,
@@ -698,6 +707,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     set((s) => ({
       ...EMPTY_BOARD_SCOPED_STATE,
       ...payload,
+      workflowHomeOpen: false,
       session: {
         id: s.session.id,
         contentHash: null,
@@ -725,8 +735,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   )),
   setBoardLoadedData: (payload) => {
     hoverCoalescer.cancel();
-    const openHome = !(firstBoardLoadPending && initialHashHasTab());
-    firstBoardLoadPending = false;
+    const openHome = workflowHomeOnBoardLoad(get().workflowHomeOpen);
     set({
       ...payload,
       workflowHomeOpen: openHome,
@@ -809,9 +818,16 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
         }
       : { commandPaletteOpen }
   )),
-  setWorkflowHomeOpen: (workflowHomeOpen) => set(workflowHomeOpen
-    ? { workflowHomeOpen, sidebarOpen: true }
-    : { workflowHomeOpen }),
+  setWorkflowHomeOpen: (workflowHomeOpen) => set((state) => (workflowHomeOpen
+    ? {
+        workflowHomeOpen,
+        sidebarOpen: true,
+        commandPaletteOpen: false,
+        aboutOpen: false,
+        warningsPanelOpen: false,
+        tutorialsOpen: state.tutorialsDocked ? state.tutorialsOpen : false,
+      }
+    : { workflowHomeOpen })),
   setAboutOpen: (aboutOpen) => set((state) => (
     aboutOpen
       ? {

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Cable, ClipboardCheck, Cpu, GitCompare, GraduationCap, Home,
   Network, Pin, PinOff, Presentation, Search, ShieldCheck, Table2, X,
@@ -71,7 +71,16 @@ export function WorkflowHome({
   }, []);
   const recent = toolPrefs.recent.filter((id) => id !== activeTab).slice(0, 4);
   const favorites = toolPrefs.pinned.slice(0, 6);
-  const continueTool = recent[0] ?? null;
+  // Continue = the tool the user was last in (recent[0], normally the
+  // active panel beneath Home), not the previous-previous tool.
+  const continueTool = toolPrefs.recent[0] ?? activeTab;
+  // Move focus into Home on open (desktop only: autofocus on mobile
+  // would pop the software keyboard over the bottom sheet).
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth > 640) {
+      searchRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -162,8 +171,9 @@ export function WorkflowHome({
               type="button"
               data-workflow-item
               data-testid="workflow-continue-tool"
+              disabled={!status.hasBoard}
               onClick={() => onNavigate(continueTool)}
-              className="rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-2 text-left hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+              className="rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-2 text-left hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-45"
             >
               <span className="block text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
                 Continue last task
@@ -239,6 +249,7 @@ export function WorkflowHome({
                 </button>
                 <button
                   type="button"
+                  data-workflow-item
                   data-testid={`workflow-pin-${task.id}`}
                   aria-pressed={pinned}
                   aria-label={pinned ? `Unfavorite ${task.title}` : `Favorite ${task.title}`}
@@ -269,6 +280,7 @@ export function WorkflowHome({
                     key={id}
                     type="button"
                     data-workflow-item
+                    disabled={!status.hasBoard}
                     onClick={() => onNavigate(id)}
                     className="min-h-[28px] rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-200 hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                   >
@@ -289,6 +301,7 @@ export function WorkflowHome({
                     key={id}
                     type="button"
                     data-workflow-item
+                    disabled={!status.hasBoard}
                     onClick={() => onNavigate(id)}
                     className="min-h-[28px] rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-200 hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                   >

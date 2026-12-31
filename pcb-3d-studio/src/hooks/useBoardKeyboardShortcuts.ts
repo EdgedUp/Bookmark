@@ -57,6 +57,7 @@ export function useBoardKeyboardShortcuts({
         else if (s.appearanceOpen) s.setAppearanceOpen(false);
         else if (s.tutorialsOpen) s.setTutorialsOpen(false);
         else if (s.aboutOpen) s.setAboutOpen(false);
+        else if (s.workflowHomeOpen && s.sidebarOpen) s.setWorkflowHomeOpen(false);
         else if (s.measureMode) s.setMeasureMode(false);
         else if (s.pinMode) s.setPinMode(false);
         else if (!inField) onClearSelection();

@@ -3210,29 +3210,47 @@ export default function App() {
             onClearAccessory={() => userAccessories.setSelectedAccessoryId(null)}
             onFocusAccessory={(id) => userAccessories.focusAccessory(id)}
             onAddItineraryStop={(info) => {
-              const kind = info.kind === 'net' ? 'net'
-                : info.kind === 'pin' ? 'pin' : 'component';
+              // Only component/pin/net stops resolve; other kinds
+              // (via/feature/layer) would create a dead stop.
+              if (info.kind !== 'component' && info.kind !== 'pin' && info.kind !== 'net') {
+                showToast('Itinerary stops need a component, pin, or net selection.');
+                return;
+              }
+              const kind = info.kind;
               const row = state.bomRows.find((r) => r.id === info.id);
               const spec = kind === 'component' ? (row?.refDes ?? info.id)
                 : kind === 'net' ? info.id.replace(/^net\//, '') : info.id;
-              setVerificationItinerary((prev) => appendItineraryStops(prev, [
-                createItineraryStop({
-                  id: nextItineraryStopId(prev),
-                  kind,
-                  spec,
-                  label: spec,
-                }),
-              ]).itinerary);
+              let added = 0;
+              setVerificationItinerary((prev) => {
+                const result = appendItineraryStops(prev, [
+                  createItineraryStop({
+                    id: nextItineraryStopId(prev),
+                    kind,
+                    spec,
+                    label: spec,
+                  }),
+                ]);
+                added = result.added;
+                return result.itinerary;
+              });
+              if (!added) {
+                showToast('Itinerary is full — remove a stop before adding another.');
+                return;
+              }
               setConnectivitySubTab('verify');
               state.setActiveTab('connectivity');
-              showToast(`Added itinerary stop ${spec}.`);
+              showToast(state.redactionEnabled
+                ? 'Added itinerary stop.'
+                : `Added itinerary stop ${spec}.`);
             }}
             onAddAccessoryAnchored={(refDes) => {
               const row = state.bomRows.find((r) => r.refDes === refDes);
               const side = row?.side?.toUpperCase().includes('BOT') ? 'BOTTOM' : 'TOP';
               userAccessories.setPendingAccessoryAnchor(refDes, side);
               state.setActiveTab('models');
-              showToast(`Next accessory will anchor to ${refDes} (${side}).`);
+              showToast(state.redactionEnabled
+                ? `Next accessory will anchor to the selected component (${side}).`
+                : `Next accessory will anchor to ${refDes} (${side}).`);
             }}
             onSelectRelated={(id, kind) => {
               if (kind === 'net') {
@@ -3890,7 +3908,7 @@ export default function App() {
             boardLabel: workflowBoardLabel(state.boardName, state.redactionEnabled),
             partCount: state.bomRows.length,
             netCount: state.nets.length,
-            layerCount: useViewerStore.getState().layers.length,
+            layerCount: 0, // live count subscribed in WorkspaceInspector
             reworkMods: reworkMods.length,
             removals: effectiveRemovedIds.size,
             accessories: userAccessories.accessories.length,
@@ -3900,6 +3918,7 @@ export default function App() {
             drcRun: false,
             highlightedNets: 0,
             openPins: 0,
+            diffChanges: null, // live count subscribed in WorkspaceInspector
             snapshot: Boolean(state.snapshotSource),
             redacted: state.redactionEnabled,
           }}

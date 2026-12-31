@@ -300,6 +300,11 @@ export function ElementDetailsCard({
                 {redacted ? item.kind : item.label}
               </button>
             ))}
+            {related.length > 12 && (
+              <span className="inline-flex min-h-[28px] items-center px-1 text-[11px] text-slate-400">
+                +{related.length - 12} more
+              </span>
+            )}
           </div>
         </div>
       )}

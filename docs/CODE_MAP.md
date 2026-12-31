@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (4854 lines)
+### pcb-3d-studio/src/App.tsx (4873 lines)
 - L347:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
@@ -421,7 +421,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17:ConfirmDialogHost
 ### pcb-3d-studio/src/components/ConformancePanel.tsx (455 lines)
 - L152:ConformancePanel
-### pcb-3d-studio/src/components/ElementDetailsCard.tsx (321 lines)
+### pcb-3d-studio/src/components/ElementDetailsCard.tsx (326 lines)
 - L43:ElementDetailsCard
 ### pcb-3d-studio/src/components/ErrorBoundary.tsx (184 lines)
 - L8:isChunkLoadError, L24:scrubErrorMessage, L51:ErrorBoundary
@@ -429,8 +429,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:FeaturesPanel
 ### pcb-3d-studio/src/components/FileProtocolNotice.tsx (31 lines)
 - L3:FileProtocolNotice
-### pcb-3d-studio/src/components/HoverIsolatedViews.tsx (328 lines)
-- L17:PanelFallback, L26:OverlayLoadingFallback, L48:MeasurePinBanner, L92:HoverSelectionCard, L324:MeasurePanelWithHover
+### pcb-3d-studio/src/components/HoverIsolatedViews.tsx (336 lines)
+- L17:PanelFallback, L26:OverlayLoadingFallback, L48:MeasurePinBanner, L92:HoverSelectionCard, L332:MeasurePanelWithHover
 ### pcb-3d-studio/src/components/LayerVisibilityPanel.tsx (151 lines)
 - L23:LayerVisibilityPanel
 ### pcb-3d-studio/src/components/SectionPanel.tsx (300 lines)
@@ -455,9 +455,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L48:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
-### pcb-3d-studio/src/components/WorkflowHome.tsx (306 lines)
+### pcb-3d-studio/src/components/WorkflowHome.tsx (319 lines)
 - L55:WorkflowHome
-### pcb-3d-studio/src/components/WorkspaceInspector.tsx (978 lines)
+### pcb-3d-studio/src/components/WorkspaceInspector.tsx (996 lines)
 - L138:WorkspaceInspector
 ### pcb-3d-studio/src/config/shortcuts.ts (66 lines)
 - L15:KEYBOARD_SHORTCUTS, L30:DOCK_SHORTCUT_ROWS, L35:TOOL_SHORTCUT_BADGES, L46:TUTORIAL_TARGET_BY_TAB
@@ -537,7 +537,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L15:DRC_WORKER_IDLE_RELEASE_MS, L32:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (87 lines)
 - L8:useBareBoardView
-### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (102 lines)
+### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (103 lines)
 - L26:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
@@ -1013,8 +1013,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
 ### pcb-3d-studio/src/state/storeSlices.ts (134 lines)
 - L14:useAppStoreSelector, L18:useAppStoreShallow, L23:useSelectionState, L37:useLayerState, L42:useLoadProgressState, L58:pickAppRootState
-### pcb-3d-studio/src/state/viewerStore.ts (925 lines)
-- L39:asBoardKey, L46:computeSha256Hex, L333:DEFAULT_APPEARANCE, L344:drawerOpenOnLoad, L419:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (941 lines)
+- L39:asBoardKey, L46:computeSha256Hex, L333:DEFAULT_APPEARANCE, L344:drawerOpenOnLoad, L428:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (107 lines)
 - L4:ACTIVE_BOM_STORAGE_KEY, L33:escapeCsvCell, L51:serializePcbBomToCsv, L70:saveActiveProjectBom, L89:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/appStorage.ts (509 lines)
@@ -1087,8 +1087,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L35:parseRailVoltage, L52:isGroundNetName, L56:isPowerNetName, L64:pickTracePowerTarget
 ### pcb-3d-studio/src/utils/urlState.ts (290 lines)
 - L77:encodeViewStateHash, L136:decodeViewStateHash, L260:replaceNavHash, L275:buildShareableUrl
-### pcb-3d-studio/src/utils/workflowHome.ts (140 lines)
-- L38:WORKFLOW_TASKS, L121:filterWorkflowTasks, L136:workflowBoardLabel
+### pcb-3d-studio/src/utils/workflowHome.ts (143 lines)
+- L39:WORKFLOW_TASKS, L124:filterWorkflowTasks, L139:workflowBoardLabel
 
 ## CSS Section Map
 
@@ -1231,10 +1231,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L1522: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
 - L1533: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
 - L1568: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
-### tests/pcb-3d-ui-smoke-e2e.test.js (469 lines, 3 cases)
+### tests/pcb-3d-ui-smoke-e2e.test.js (477 lines, 3 cases)
 - L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
-- L319: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
-- L386: Headless Chrome UI Smoke: confirm dialog is modal (danger focus, shortcuts/dr…
+- L327: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
+- L394: Headless Chrome UI Smoke: confirm dialog is modal (danger focus, shortcuts/dr…
 ### tests/precap-3d-e2e.test.js (274 lines, 1 cases)
 - L11: Headless Chrome E2E: Live 3D Pre-Cap Microscope Lab (4 Commodities, 22 Defect…
 ### tests/rework-e2e.test.js (282 lines, 1 cases)
@@ -3112,13 +3112,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L356: BOM panel export threads jumperCount, never hardcoded 0
 - L363: active scenario clears when either sync toggle flips
 - L369: scenario controls sync note (incl. empty) on load
-### pcb-3d-studio/src/__tests__/workflowHome.test.ts (83 lines, 6 cases)
-- L31: Workflow Home tasks
-- L32: deep-links verify/trace to connectivity sub-tabs
-- L40: filters multi-term and reports DRC not-run honestly
-- L49: redacts board label
-- L55: wires home into inspector, store exclusivity, and Ctrl+K
-- L69: selection inspector: related, collapse, accessory, redaction
+### pcb-3d-studio/src/__tests__/workflowHome.test.ts (115 lines, 10 cases)
+- L32: Workflow Home tasks
+- L33: deep-links verify/trace to connectivity sub-tabs
+- L41: filters multi-term and reports DRC not-run honestly
+- L53: redacts board label
+- L59: wires home into inspector, store exclusivity, and Ctrl+K
+- L73: selection inspector: related, collapse, accessory, redaction
+- L88: Workflow Home review fixes
+- L89: auto-opens only first desktop load; swap preserves, failure closes
+- L96: escape closes home, underlying panel inert, focus moves in
+- L104: inspector: collapse resets per selection, accessory stacks, itinerary gated
 ### pcb-3d-studio/src/__tests__/workspaces.test.ts (56 lines, 3 cases)
 - L31: workspace navigation taxonomy
 - L32: groups all 18 PluginTabId tools exactly once across 6 workspaces

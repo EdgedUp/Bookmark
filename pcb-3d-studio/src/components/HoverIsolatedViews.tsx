@@ -208,9 +208,9 @@ export function HoverSelectionCard({
   }, [selection, bomRows, pins, nets, selectedManuallyRemoved, selectedInRework]);
 
   if (!hasBoard) return null;
-  if (!cardInfo && accessory) {
-    return (
-      <div className="pointer-events-none absolute bottom-16 left-3 right-3 z-10 sm:right-auto">
+  // Accessory inspector stacks with (never hides behind) the
+  // selection/hover card: accessory selection is independent state.
+  const accessoryCard = accessory ? (
         <div
           data-testid="accessory-inspector"
           aria-label="Accessory inspector"
@@ -249,13 +249,19 @@ export function HoverSelectionCard({
             </button>
           </div>
         </div>
+  ) : null;
+  if (!cardInfo) {
+    return accessoryCard ? (
+      <div className="pointer-events-none absolute bottom-16 left-3 right-3 z-10 sm:right-auto">
+        {accessoryCard}
       </div>
-    );
+    ) : null;
   }
-  if (!cardInfo) return null;
   return (
-    <div className="pointer-events-none absolute bottom-16 left-3 right-3 z-10 sm:right-auto">
+    <div className="pointer-events-none absolute bottom-16 left-3 right-3 z-10 flex max-h-[70vh] flex-col gap-1.5 overflow-y-auto sm:right-auto">
+      {accessoryCard}
       <ElementDetailsCard
+        key={`${selection ? 'sel' : 'hov'}-${cardInfo.kind}-${cardInfo.id}`}
         info={cardInfo}
         isHovered={!selection && Boolean(hovered)}
         coords={cardCoords}
@@ -282,7 +288,7 @@ export function HoverSelectionCard({
         onPromoteToRework={selection ? onPromoteSelectedToRework : undefined}
         crossProbeLabel={selection ? crossProbeLabel : null}
         onOpenCrossProbe={selection ? onOpenCrossProbe : undefined}
-        tracePowerLabel={selection ? tracePowerLabel : null}
+        tracePowerLabel={selection && !redacted ? tracePowerLabel : null}
         onTracePower={selection ? onTracePower : undefined}
         onRouteSnapshot={selection && hasRouteSnapshot ? onRouteSnapshot : undefined}
         redacted={redacted}
@@ -290,7 +296,9 @@ export function HoverSelectionCard({
         related={selection ? related : []}
         onSelectRelated={onSelectRelated}
         extraActions={selection ? [
-          ...(onAddItineraryStop ? [{
+          ...(onAddItineraryStop
+            && (selection.kind === 'component' || selection.kind === 'pin' || selection.kind === 'net')
+            ? [{
             id: 'itinerary-stop',
             label: 'Add itinerary stop',
             title: 'Append this selection to the Rework Verification Itinerary',

@@ -146,6 +146,9 @@ test('Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Chang
 
     // Workflow Home auto-opens on board load: search + task deep link.
     await waitFor(`Boolean(document.querySelector('[data-testid="workflow-home"]'))`, 8000);
+    // Focus moves into Home; underlying panel is inert beneath it.
+    await waitFor(`document.activeElement?.dataset?.testid === 'workflow-home-search'`, 3000);
+    await waitFor(`document.querySelector('#pcbInspectorTabPanel')?.closest('[inert]') !== null`, 3000);
     await evalJs(`(() => {
       const input = document.querySelector('[data-testid="workflow-home-search"]');
       input.focus();
@@ -157,6 +160,11 @@ test('Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Chang
     await pressKey(session, 'Escape', 'Escape', 27);
     await waitFor(`document.querySelector('[data-testid="workflow-home-search"]')?.value === ''`, 3000);
     await realClickSelector(session, '[data-testid="workflow-task-explore-parts"]');
+    await waitFor(`!document.querySelector('[data-testid="workflow-home"]')`, 3000);
+    // Rail reopens Home; Escape (empty search) closes it again.
+    await realClickSelector(session, '[data-testid="rail-workflow-home-btn"]');
+    await waitFor(`Boolean(document.querySelector('[data-testid="workflow-home"]'))`, 3000);
+    await pressKey(session, 'Escape', 'Escape', 27);
     await waitFor(`!document.querySelector('[data-testid="workflow-home"]')`, 3000);
 
     // Selection Inspector: related chips + collapse from a BOM pick.
