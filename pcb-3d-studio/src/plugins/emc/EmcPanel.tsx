@@ -19,9 +19,15 @@ export interface EmcPanelProps {
   boardSha256: string | null;
   redactionEnabled: boolean;
   removedRefDes: ReadonlySet<string>;
+  /** What-if ground jumpers (endpoint where ground is tied in). */
+  jumpers?: ReadonlyArray<{ xMm: number; yMm: number; netName: string }>;
+  /** Controlled result: lives in App so tab switches don't orphan
+   *  the 3D pins from the panel (or vice versa). */
+  result: EmcAuditResult | null;
+  runSignature: string;
   activeFindingId: string | null;
   onSelectFinding: (f: EmcFinding | null) => void;
-  onResultChange: (r: EmcAuditResult | null) => void;
+  onResultChange: (r: EmcAuditResult | null, signature: string) => void;
   onFocusFinding: (f: EmcFinding) => void;
   onPeekFinding: (f: EmcFinding) => void;
   onCreateFinding: (f: EmcFinding) => void;
@@ -88,26 +94,25 @@ export function drawEmcHeatmap(
 export function EmcPanel(props: EmcPanelProps) {
   const [thresholds, setThresholds] = useState<EmcThresholds>(EMC_DEFAULT_THRESHOLDS);
   const [hsTags, setHsTags] = useState('');
-  const [result, setResult] = useState<EmcAuditResult | null>(null);
+  const result = props.result;
   const [category, setCategory] = useState<EmcCategory | 'all'>('all');
   const [severity, setSeverity] = useState<EmcSeverity | 'all'>('all');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sigRef = useRef('');
-  const [runSignature, setRunSignature] = useState('');
+  const runSignature = props.runSignature;
 
   const signature = useMemo(
     () => JSON.stringify({
       board: props.boardSha256, thresholds, hsTags,
       removed: [...props.removedRefDes].sort(),
+      jumpers: (props.jumpers ?? []).map((j) => `${j.netName}@${j.xMm},${j.yMm}`).sort(),
     }),
-    [props.boardSha256, thresholds, hsTags, props.removedRefDes],
+    [props.boardSha256, thresholds, hsTags, props.removedRefDes, props.jumpers],
   );
   const stale = Boolean(result) && runSignature !== signature;
   sigRef.current = signature;
 
-  useEffect(() => { setResult(null); props.onResultChange(null); props.onSelectFinding(null); },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [props.boardSha256]);
+  // Board-change clearing is owned by App (result is controlled).
   useEffect(() => {
     if (canvasRef.current) drawEmcHeatmap(canvasRef.current, props.geometry, result);
   }, [props.geometry, result]);
@@ -117,10 +122,12 @@ export function EmcPanel(props: EmcPanelProps) {
       thresholds,
       highSpeedNets: hsTags.split(/[,\s]+/).filter(Boolean),
       removedRefDes: props.removedRefDes,
+      jumpers: props.jumpers,
     });
-    setResult(r);
-    setRunSignature(signature);
-    props.onResultChange(r);
+    // Finding ids are positional: a stale active id would point at a
+    // different finding in the new result.
+    props.onSelectFinding(null);
+    props.onResultChange(r, signature);
     props.onToast(
       `EMC stitching audit: score ${r.score}/100, ${r.counts.severe} severe, ${r.counts.warning} warning.`);
   };
@@ -229,7 +236,7 @@ export function EmcPanel(props: EmcPanelProps) {
                 <option key={s} value={s}>{s}</option>))}
             </select>
             <span className="text-[11px] text-slate-400">
-              {shown.length} shown · {result.stats.signalVias} signal vias · {result.stats.groundVias} ground vias
+              {shown.length} shown{shown.length > 100 ? ' (first 100 listed)' : ''} · {result.stats.signalVias} signal vias · {result.stats.groundVias} ground vias
               {result.stats.truncated ? ' · truncated' : ''}
             </span>
           </div>
@@ -241,9 +248,11 @@ export function EmcPanel(props: EmcPanelProps) {
                   className={`w-full rounded-lg border px-2 py-1.5 text-left text-[11px] ${SEV_CLS[f.severity]} ${f.id === props.activeFindingId ? 'ring-2 ring-cyan-400' : ''}`}>
                   <span className="font-semibold">{f.severity.toUpperCase()} {f.category}</span>
                   {' '}{props.redactionEnabled ? 'NET' : f.netName}
-                  {f.measuredMm !== null && ` · ${f.measuredMm.toFixed(2)} mm`}
+                  {!props.redactionEnabled && f.measuredMm !== null && ` · ${f.measuredMm.toFixed(2)} mm`}
                   {` · risk ${f.risk}`}
-                  <span className="block opacity-80">{f.evidence}</span>
+                  <span className="block opacity-80">
+                    {props.redactionEnabled ? 'Finding detail withheld (redaction on).' : f.evidence}
+                  </span>
                 </button>
               </li>
             ))}
@@ -252,12 +261,16 @@ export function EmcPanel(props: EmcPanelProps) {
           {active && (
             <div className="mt-2 rounded-lg border border-slate-600 p-2 text-[11px] text-slate-200">
               <div className="font-semibold">{active.category} — {props.redactionEnabled ? 'NET' : active.netName}</div>
-              <div>{active.evidence}</div>
-              <div className="text-slate-400">{active.suggestion}</div>
-              <div className="text-slate-400">
-                Detour est. {active.detourMm.toFixed(2)} mm · confidence {active.confidence}
-                {active.suggestedStitch && ` · suggested stitch (${active.suggestedStitch.xMm.toFixed(1)}, ${active.suggestedStitch.yMm.toFixed(1)}) mm`}
-              </div>
+              <div>{props.redactionEnabled ? 'Finding detail withheld (redaction on).' : active.evidence}</div>
+              {!props.redactionEnabled && (
+                <>
+                  <div className="text-slate-400">{active.suggestion}</div>
+                  <div className="text-slate-400">
+                    Detour est. {active.detourMm.toFixed(2)} mm · confidence {active.confidence}
+                    {active.suggestedStitch && ` · suggested stitch (${active.suggestedStitch.xMm.toFixed(1)}, ${active.suggestedStitch.yMm.toFixed(1)}) mm`}
+                  </div>
+                </>
+              )}
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 <button type="button" onClick={() => props.onFocusFinding(active)}
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">

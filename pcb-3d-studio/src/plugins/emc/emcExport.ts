@@ -26,6 +26,8 @@ export function redactEmcModel(model: EmcExportModel): EmcExportModel {
     ...f,
     netName: `NET-${i + 1}`, layerName: f.layerName ? 'LAYER' : null,
     xMm: 0, yMm: 0, refDes: undefined, suggestedStitch: undefined,
+    // Measured/detour distances are derived board geometry: withhold.
+    measuredMm: null, limitMm: null, detourMm: 0,
     evidence: 'Redacted finding detail withheld.',
     suggestion: 'See unredacted audit for suggested action.',
   });

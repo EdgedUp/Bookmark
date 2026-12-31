@@ -468,6 +468,7 @@ export default function App() {
   }, [overlaySlotKind]);
   const [drcPinsHidden, setDrcPinsHidden] = useState(false);
   const [emcResult, setEmcResult] = useState<EmcAuditResult | null>(null);
+  const [emcRunSignature, setEmcRunSignature] = useState('');
   const [emcActiveFinding, setEmcActiveFinding] = useState<EmcFinding | null>(null);
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
@@ -1353,6 +1354,50 @@ export default function App() {
   const emcRemovedRefDes = useMemo(
     () => new Set(depopRemovedRefDes), [depopRemovedRefDes],
   );
+  // EMC result is board-scoped: a swap must not leave pins/panel
+  // showing the previous board's findings (sha can be null for
+  // samples, so key on geometry identity too).
+  const emcBoardKeyRef = useRef<{ sha: string; geo: unknown } | null>(null);
+  useEffect(() => {
+    const key = { sha: state.boardSha256, geo: state.ipcGeometry };
+    const prev = emcBoardKeyRef.current;
+    emcBoardKeyRef.current = key;
+    if (prev && (prev.sha !== key.sha || prev.geo !== key.geo)) {
+      setEmcResult(null);
+      setEmcRunSignature('');
+      setEmcActiveFinding(null);
+    }
+  }, [state.boardSha256, state.ipcGeometry]);
+  // What-if jumpers for EMC: a wire tying a pad to a ground net
+  // brings ground to that pad — emit the non-ground endpoint with
+  // the ground net name (engine counts it as an estimated stitch).
+  const emcJumpers = useMemo(() => {
+    if (!virtualJumpers.length || !state.ipcGeometry) return [];
+    const pinById = new Map(state.pins.map((pin) => [pin.id, pin]));
+    const padByKey = new Map<string, { x: number; y: number }>();
+    for (const pad of state.ipcGeometry.pads) {
+      if (pad.componentRef && pad.pin) {
+        const k = `${pad.componentRef}.${pad.pin}`;
+        if (!padByKey.has(k)) padByKey.set(k, { x: pad.x, y: pad.y });
+      }
+    }
+    const out: Array<{ xMm: number; yMm: number; netName: string }> = [];
+    for (const j of virtualJumpers) {
+      const ends = [j.fromPinId, j.toPinId].map((id) => {
+        const pin = pinById.get(id);
+        if (!pin?.netName) return null;
+        const pad = padByKey.get(`${pin.refDes}.${pin.number}`);
+        return pad ? { ...pad, netName: pin.netName } : null;
+      });
+      const [a, b] = ends;
+      if (!a || !b) continue;
+      const aGnd = /gnd|vss|earth|chassis/i.test(a.netName);
+      const bGnd = /gnd|vss|earth|chassis/i.test(b.netName);
+      if (aGnd && !bGnd) out.push({ xMm: b.x, yMm: b.y, netName: a.netName });
+      else if (bGnd && !aGnd) out.push({ xMm: a.x, yMm: a.y, netName: b.netName });
+    }
+    return out;
+  }, [virtualJumpers, state.pins, state.ipcGeometry]);
   // Ghost boxes captured BEFORE hiding (bounds of a hidden element
   // are unverified); refreshed whenever a part is newly removed.
   const [depopGhosts, setDepopGhosts] = useState<DepopGhost[]>([]);
@@ -2633,6 +2678,7 @@ export default function App() {
                 emcFindings={emcResult?.findings ?? []}
                 showEmcPins={state.activeTab === 'drc' && Boolean(emcResult)}
                 activeEmcFindingId={emcActiveFinding?.id ?? null}
+                emcRedactionEnabled={state.redactionEnabled}
                 onSelectEmcFinding={(f) => setEmcActiveFinding(f)}
                 reworkMods={reworkMods}
                 showReworkPins={state.activeTab === 'rework'}
@@ -4513,9 +4559,12 @@ export default function App() {
                       boardSha256={state.boardSha256 || null}
                       redactionEnabled={state.redactionEnabled}
                       removedRefDes={emcRemovedRefDes}
+                      jumpers={emcJumpers}
+                      result={emcResult}
+                      runSignature={emcRunSignature}
                       activeFindingId={emcActiveFinding?.id ?? null}
                       onSelectFinding={setEmcActiveFinding}
-                      onResultChange={setEmcResult}
+                      onResultChange={(r, sig) => { setEmcResult(r); setEmcRunSignature(sig); }}
                       onFocusFinding={(f) => {
                         highlightNet(`net/${f.netName}`, f.netName, '#f59e0b');
                         const viewer = viewerRef.current;

@@ -42,6 +42,8 @@ describe('EMC export', () => {
     expect(md).not.toContain('SecretBoard');
     expect(md).not.toContain('12.34');
     expect(md).not.toContain('J9');
+    expect(md).not.toContain('9.50'); // measured distance withheld
+    expect(md).not.toContain('19.00'); // detour withheld
   });
 
   it('redacted export downloads MD only; stale signature downloads nothing', async () => {

@@ -47,6 +47,7 @@ export interface ViewportOverlaysProps {
   emcFindings?: readonly EmcFinding[];
   showEmcPins?: boolean;
   activeEmcFindingId?: string | null;
+  emcRedactionEnabled?: boolean;
   onSelectEmcFinding?: (f: EmcFinding) => void;
 }
 
@@ -78,6 +79,7 @@ export function ViewportOverlays({
   emcFindings = [],
   showEmcPins = false,
   activeEmcFindingId = null,
+  emcRedactionEnabled = false,
   onSelectEmcFinding,
 }: ViewportOverlaysProps) {
   return (
@@ -126,7 +128,7 @@ export function ViewportOverlays({
       {showEmcPins && emcFindings.length > 0 && onSelectEmcFinding && (
         <ErrorBoundary label="EMC overlay pins" variant="overlay" noticeClassName="bottom-60" resetKey={`${emcFindings.length}-${emcFindings[0]?.id ?? ''}`}>
           <Suspense fallback={null}>
-            <EmcWidgets findings={emcFindings} visible activeFindingId={activeEmcFindingId} onSelectFinding={onSelectEmcFinding} />
+            <EmcWidgets findings={emcFindings} visible activeFindingId={activeEmcFindingId} redactionEnabled={emcRedactionEnabled} onSelectFinding={onSelectEmcFinding} />
           </Suspense>
         </ErrorBoundary>
       )}

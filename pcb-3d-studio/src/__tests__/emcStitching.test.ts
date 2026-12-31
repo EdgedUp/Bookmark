@@ -147,3 +147,75 @@ describe('edge gap wrap', () => {
     expect(edge.every((f) => (f.measuredMm ?? 0) <= 360)).toBe(true);
   });
 });
+
+describe('EMC review fixes', () => {
+  it('classifies real-world ground/power names, no HS false positives', () => {
+    for (const n of ['AGND1', 'DGND_1', 'GND_PLANE', 'GNDA', 'VSSA1', 'PWR_GND']) {
+      expect(classifyEmcNet(n), n).toBe('ground');
+    }
+    for (const n of ['P3V3', '3.3V', '1.8V_VDDA', 'VBAT', 'VCORE', '+5V0']) {
+      expect(classifyEmcNet(n), n).toBe('power');
+    }
+    for (const n of ['PERF_MON', 'GRANT_REQ', 'CONSTANT', 'SURFACE']) {
+      expect(classifyEmcNet(n), n).toBe('signal');
+    }
+    expect(classifyEmcNet('TX1')).toBe('high-speed');
+    expect(classifyEmcNet('ETH0_TX')).toBe('high-speed');
+    expect(classifyEmcNet('ANT1')).toBe('high-speed');
+  });
+
+  it('sanitizes zero/inverted thresholds instead of flagging everything', () => {
+    const r = runEmcStitchingAudit(board({
+      holes: [hole(10, 10, 'GND'), hole(11, 10, 'SIG_A')],
+    }), null, { thresholds: { stitchWarnMm: 0, stitchSevereMm: -1, edgeGapWarnMm: NaN } });
+    expect(r.thresholds.stitchWarnMm).toBeGreaterThan(0);
+    expect(r.thresholds.stitchSevereMm).toBeGreaterThanOrEqual(r.thresholds.stitchWarnMm);
+    expect(r.findings.filter((f) => f.category === 'via-stitch')).toHaveLength(0);
+    expect(Number.isFinite(r.score)).toBe(true);
+  });
+
+  it('counts/score cover truncated findings', () => {
+    const holes = [hole(0, 0, 'GND')];
+    for (let i = 0; i < 20; i++) holes.push(hole(50 + i, 60, `SIG_${i}`));
+    const r = runEmcStitchingAudit(board({ holes }), null, { maxFindings: 5 });
+    expect(r.findings).toHaveLength(5);
+    expect(r.stats.truncated).toBe(true);
+    const total = r.counts.severe + r.counts.warning + r.counts.info;
+    expect(total).toBeGreaterThan(5);
+  });
+
+  it('stacked blind vias with different spans are not merged', () => {
+    const r = runEmcStitchingAudit(board({
+      holes: [
+        hole(10, 10, 'GND'),
+        hole(50, 50, 'SIG_S', 'TOP', 'GND_PLANE'),
+        hole(50, 50, 'SIG_S', 'PWR_PLANE', 'BOTTOM'),
+      ],
+      polygons: [plane('GND_PLANE', 'GND'), plane('PWR_PLANE', '+3V3')],
+    }), null);
+    expect(r.stats.signalVias).toBe(2);
+  });
+
+  it('ground island tie respects via span; concave centroid stays inside', () => {
+    const r = runEmcStitchingAudit(board({
+      // Ground via only spans TOP->GND_PLANE; island is on BOTTOM.
+      holes: [hole(80, 60, 'GND', 'TOP', 'GND_PLANE')],
+      polygons: [{ layerName: 'BOTTOM', net: 'GND', points: [
+        { x: 70, y: 50 }, { x: 95, y: 50 }, { x: 95, y: 58 }, { x: 78, y: 58 },
+        { x: 78, y: 75 }, { x: 70, y: 75 }] }],
+    }), null);
+    const island = r.findings.find((f) => f.category === 'ground-island');
+    expect(island).toBeDefined();
+    // Suggested stitch must be inside the L (not in the notch x>78,y>58).
+    expect(island!.suggestedStitch!.xMm <= 78 || island!.suggestedStitch!.yMm <= 58).toBe(true);
+  });
+
+  it('sparse far ground via does not explode nearest search', () => {
+    const holes = [hole(0, 0, 'GND')];
+    for (let i = 0; i < 500; i++) holes.push(hole(90, 70, `SIG_${i}`, 'TOP', 'BOTTOM'));
+    const t0 = performance.now();
+    const r = runEmcStitchingAudit(board({ holes }), null);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(r.stats.signalVias).toBe(500);
+  });
+});
