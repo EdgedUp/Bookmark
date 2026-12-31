@@ -871,7 +871,7 @@ export function redactDiagnosticBundle(
   bundle: ConversionDiagnosticBundle,
 ): ConversionDiagnosticBundle {
   if (bundle.redacted) return bundle;
-  const clone = JSON.parse(JSON.stringify(bundle)) as ConversionDiagnosticBundle;
+  const clone = structuredClone(bundle);
   const replacements = new Map<string, string>();
   let counter = 0;
   const replacementFor = (value: string): string => {

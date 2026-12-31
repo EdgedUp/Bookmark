@@ -93,8 +93,9 @@ describe('accessories findings fixes', () => {
     expect(toolbar).toContain('pcb-badge-special');
     expect(toolbar).toContain('file name hidden while redaction is active');
     const app = src('../App.tsx');
-    expect(app).toContain('state.redactionEnabled');
-    expect(app).toContain('(file name hidden while redaction is active)');
+    expect(app).toContain('redactionEnabled={state.redactionEnabled}');
+    const snapshotSection = src('../components/BoardSnapshotSection.tsx');
+    expect(snapshotSection).toContain('(file name hidden while redaction is active)');
   });
 
   it('undo scope + locked-delete notes and snap filter are wired', () => {

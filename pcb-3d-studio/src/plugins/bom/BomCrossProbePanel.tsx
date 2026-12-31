@@ -41,6 +41,15 @@ export interface BomCrossProbePanelProps {
 
 type SortKey = 'refDes' | 'partNumber' | 'packageName' | 'side' | 'pinCount' | string;
 
+function cloneBomRows(rows: readonly BomRow[]): BomRow[] {
+  return rows.map((r) => ({
+    ...r,
+    nets: [...r.nets],
+    attributes: { ...r.attributes },
+    extras: { ...r.extras },
+  }));
+}
+
 export function BomCrossProbePanel({
   boardName,
   bomRows,
@@ -179,7 +188,7 @@ export function BomCrossProbePanel({
         return;
       }
       if (boardChanged()) { onToast('Board changed while confirming — BOM import cancelled.'); return; }
-      const deepRows = JSON.parse(JSON.stringify(boardOnlyRows)) as BomRow[];
+      const deepRows = cloneBomRows(boardOnlyRows);
       setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
       onMergeResult(result.rows, result.extraColumns, file.name);
       onToast(
@@ -222,7 +231,7 @@ export function BomCrossProbePanel({
         }
       }
       for (const col of externalColumns) tcColumns.add(col);
-      const deepRows = JSON.parse(JSON.stringify(boardOnlyRows)) as BomRow[];
+      const deepRows = cloneBomRows(boardOnlyRows);
       setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
       setTcResult(result);
       onMergeResult(result.rows, [...tcColumns], `Teamcenter: ${file.name}`);
@@ -258,7 +267,7 @@ export function BomCrossProbePanel({
       return;
     }
     if (boardChanged()) { onToast('Board changed while confirming — Active BOM pull cancelled.'); return; }
-    const deepRows = JSON.parse(JSON.stringify(boardOnlyRows)) as BomRow[];
+    const deepRows = cloneBomRows(boardOnlyRows);
     setLastBomUndo({ rows: deepRows, extraColumns: [...externalColumns], fileName: externalFileName });
     onMergeResult(result.rows, result.extraColumns, `${active.fileName} (${active.source})`);
     onToast(`Pulled Active BOM: matched ${result.matchedCount}/${boardOnlyRows.length} components.`);

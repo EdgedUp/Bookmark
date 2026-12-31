@@ -26,12 +26,7 @@ export interface ImportTransaction<T> {
 }
 
 function deepCloneArray<T>(items: readonly T[]): T[] {
-  try {
-    if (typeof structuredClone === 'function') return structuredClone(items.slice());
-  } catch {
-    /* fallback below */
-  }
-  return JSON.parse(JSON.stringify(items)) as T[];
+  return structuredClone(items.slice());
 }
 
 export function prepareImportTransaction<T>(params: {

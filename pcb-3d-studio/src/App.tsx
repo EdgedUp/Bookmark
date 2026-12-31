@@ -42,8 +42,6 @@ import {
   type PolarityOverridesMap,
 } from './plugins/models/polarityOverrides';
 import {
-  Box,
-  FolderOpen,
   Upload,
   X,
 } from 'lucide-react';
@@ -63,10 +61,10 @@ import {
 } from './plugins/rework/verificationItinerary';
 import type { PlaneSplitCrossing } from './plugins/signals/signalAnalyzer';
 import { BoardMiniMapHud } from './components/BoardMiniMapHud';
+import { BoardEmptyStateOverlay, ImportErrorBanner } from './components/BoardLandingOverlays';
+import { BoardSnapshotSection } from './components/BoardSnapshotSection';
 import {
-  SHARED_OVERLAY_CAPTURE_EVENT,
   SharedOverlayHost,
-  type SharedOverlayCaptureRequest,
   type SharedOverlayHostApi,
 } from './components/SharedOverlayHost';
 import {
@@ -85,11 +83,14 @@ import {
   createDefaultReworkMod,
   evaluateReworkCompliance,
   isExactPadOrViaTarget,
-  isModPlaced,
   loadReworkMods,
   saveReworkMods,
   type ReworkMod,
 } from './plugins/rework/reworkData';
+import {
+  autoCaptureReworkMods,
+  captureRework3DView,
+} from './plugins/rework/reworkSnapshotCapture';
 import {
   emptyReworkDnpSync, findActiveRemoveComponentMod, isReworkDnpSyncOn,
   isReworkSyncOnlyRemoved, promoteToReworkDnp, reworkDnpComponentIds,
@@ -139,7 +140,7 @@ import {
   bondPointFromProjection,
   reprojectBondPoints,
 } from './plugins/rework/reworkBondPoints';
-import type { ReworkObstacle, ReworkTravelerSnapshot } from './plugins/rework/reworkRouting';
+import type { ReworkObstacle } from './plugins/rework/reworkRouting';
 import { WorkspaceInspector } from './components/WorkspaceInspector';
 import {
   appendToastHistory, dismissToast, enqueueToast, makeToast,
@@ -176,7 +177,6 @@ import {
   WHATIF_SCENARIO_MAX_BYTES,
 } from './plugins/bom/whatIfScenario';
 import { useViewportNavigation, type ContextMenuPayload } from './hooks/useViewportNavigation';
-import { BUNDLED_SAMPLES } from './core/samples';
 import {
   saveAnnotationsToStorage,
   validateAnnotationsList,
@@ -2990,140 +2990,23 @@ export default function App() {
 
           {/* Specific import failure banner (never blocks a preserved board) */}
           {!state.loading && state.lastImportError && (
-            <div
-              id="importErrorBanner"
-              data-testid="import-error-banner"
-              data-error-kind={state.lastImportError.kind}
-              role="alert"
-              className="pointer-events-auto absolute left-1/2 top-3 z-30 w-[min(560px,calc(100%-1.5rem))] -translate-x-1/2 rounded-lg border border-rose-500/70 bg-rose-950/95 p-3 text-xs text-rose-100 shadow-2xl backdrop-blur"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="font-semibold text-rose-100">
-                    {state.lastImportError.title}
-                    {state.lastImportFileName ? ` — ${state.redactionEnabled ? 'REDACTED' : state.lastImportFileName}` : ''}
-                  </div>
-                  <div className="text-[11px] leading-relaxed text-rose-200">
-                    {scrubImportBannerText(state.lastImportError.message)}
-                  </div>
-                  <div className="text-[11px] leading-relaxed text-rose-200/80">
-                    {scrubImportBannerText(state.lastImportError.detail)}
-                  </div>
-                  {hasBoard && (
-                    <div className="font-mono text-[10px] text-emerald-300">
-                      Previous board preserved: {state.redactionEnabled ? 'REDACTED' : state.boardName}
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  aria-label="Dismiss import error"
-                  className="shrink-0 rounded px-1.5 py-0.5 text-rose-200 hover:bg-rose-900/70"
-                  onClick={dismissImportError}
-                >
-                  ✕
-                </button>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {state.lastImportError.retryable && (
-                  <button
-                    id="retryImportBtn"
-                    data-testid="retry-import-btn"
-                    type="button"
-                    className="rounded border border-rose-300/60 bg-rose-800/80 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
-                    onClick={() => void retryLastImport()}
-                  >
-                    Retry
-                  </button>
-                )}
-                {(state.lastImportErrorDiagnostics || state.conversionDiagnostics) && (
-                  <button
-                    type="button"
-                    className="rounded border border-rose-400/40 bg-rose-950/70 px-2.5 py-1 text-[11px] text-rose-100 hover:bg-rose-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
-                    onClick={() => state.setWarningsPanelOpen(true)}
-                  >
-                    Open diagnostics
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="rounded border border-rose-400/30 px-2.5 py-1 text-[11px] text-rose-200 hover:bg-rose-900/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
-                  onClick={dismissImportError}
-                >
-                  Dismiss
-                </button>
-              </div>
-            </div>
+            <ImportErrorBanner
+              error={state.lastImportError}
+              lastImportFileName={state.lastImportFileName}
+              redactionEnabled={state.redactionEnabled}
+              hasBoard={hasBoard}
+              boardName={state.boardName}
+              hasDiagnostics={Boolean(state.lastImportErrorDiagnostics || state.conversionDiagnostics)}
+              scrubText={scrubImportBannerText}
+              onDismiss={dismissImportError}
+              onRetry={() => void retryLastImport()}
+              onOpenDiagnostics={() => state.setWarningsPanelOpen(true)}
+            />
           )}
 
           {/* Landing overlay before a board is loaded */}
           {!isFileProtocol && !hasBoard && !state.loading && (
-            <div
-              id="pcbEmptyState"
-              className="pointer-events-none absolute inset-0 flex items-center justify-center p-6"
-            >
-              <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-slate-700/80 bg-slate-900/95 p-6 text-center shadow-2xl backdrop-blur">
-                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-cyan-950/70 text-cyan-400">
-                  <Box className="h-7 w-7" />
-                </div>
-                <h1 className="text-lg font-semibold tracking-tight text-slate-100">
-                  3D IPC-2581 PCB Inspection Studio
-                </h1>
-                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
-                  Open an IPC-2581 <code>.xml</code>, <code>.cvg</code>, or <code>.glb</code> board
-                  or drop it anywhere here. Parsing and 3D conversion run 100% locally in WebAssembly.
-                </p>
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => document.getElementById('pcbFileInput')?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500 transition-colors"
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                    <span>Open Local File</span>
-                  </button>
-                  {BUNDLED_SAMPLES.map((sample) => (
-                    <button
-                      key={sample.id}
-                      type="button"
-                      data-sample-btn={sample.id}
-                      onClick={() => void loadSampleBoard(sample)}
-                      className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-100 hover:border-cyan-500 hover:bg-slate-700 transition-colors"
-                      title={sample.description}
-                    >
-                      {sample.name}{' '}
-                      <span className="font-mono text-[11px] text-cyan-400">{sample.format}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-5 grid grid-cols-2 gap-2 border-t border-slate-800 pt-4 text-left sm:grid-cols-4">
-                  <div className="rounded-lg bg-slate-950/60 p-2">
-                    <div className="text-[11px] font-semibold text-cyan-300">Explore</div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                      Parts, layers, stackup &amp; 3D models
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-slate-950/60 p-2">
-                    <div className="text-[11px] font-semibold text-cyan-300">Signals</div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                      Power trees, net paths &amp; impedance
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-slate-950/60 p-2">
-                    <div className="text-[11px] font-semibold text-cyan-300">Verify</div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                      Design Checks, measure &amp; rev diff
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-slate-950/60 p-2">
-                    <div className="text-[11px] font-semibold text-cyan-300">Review</div>
-                    <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                      Sign-off, 3D pins &amp; slide decks
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <BoardEmptyStateOverlay onLoadSample={(sample) => void loadSampleBoard(sample)} />
           )}
 
           {/* Progress overlays isolated so ticks never re-render App */}
@@ -4315,90 +4198,19 @@ export default function App() {
                       />
                     )}
                     snapshotSlot={(
-                      <section
-                        data-testid="board-snapshot-bundle-section"
-                        className="pcb-surface space-y-2 rounded border p-2.5 text-[11px]"
-                      >
-                        <div>
-                          <div className="font-semibold pcb-text-primary">Reusable Board Snapshot (.zip)</div>
-                          {state.snapshotSource && (
-                            <div data-testid="snapshot-source-indicator-explore" className="pcb-badge-info rounded px-2 py-1">
-                              Current board opened from snapshot {state.redactionEnabled
-                                ? '(file name hidden while redaction is active)'
-                                : state.snapshotSource.fileName}
-                              {state.snapshotSource.includesRawXml
-                                ? ' (includes source.xml)'
-                                : ' — no source.xml in bundle (parsed data only; raw-XML exports unavailable)'}
-                            </div>
-                          )}
-                          <div className="pcb-text-muted">
-                            Saves parsed board data, 3D GLB, cached graphs, and positioned accessories. Source XML stays untouched and is omitted unless checked.
-                          </div>
-                        </div>
-                        <label className="flex cursor-pointer items-center gap-1.5 pcb-text-secondary">
-                          <input
-                            type="checkbox"
-                            data-testid="snapshot-include-xml-toggle"
-                            className="h-3.5 w-3.5 accent-cyan-500"
-                            checked={userAccessories.includeRawXmlInSnapshot}
-                            onChange={(e) => userAccessories.setIncludeRawXmlInSnapshot(e.target.checked)}
-                          />
-                          <span>Include raw source IPC-2581 XML (off by default)</span>
-                        </label>
-                        <fieldset className="space-y-1 rounded border border-[var(--pcb-border)] p-1.5" data-testid="snapshot-workspace-opts">
-                          <legend className="px-1 text-[11px] pcb-text-muted">Optional workspace state (all off by default; blocked if redacted). Enclosure Max Z is saved in the snapshot manifest, not workspace data.</legend>
-                          {([
-                            ['externalBom', 'External merged BOM columns', 'snapshot-opt-external-bom'],
-                            ['annotations', 'Review annotations', 'snapshot-opt-annotations'],
-                            ['reworkMods', 'Rework mods', 'snapshot-opt-rework'],
-                            ['measurements', 'Saved measurements', 'snapshot-opt-measurements'],
-                          ] as const).map(([key, label, testId]) => (
-                            <label key={key} className="flex cursor-pointer items-center gap-1.5 pcb-text-secondary">
-                              <input
-                                type="checkbox"
-                                data-testid={testId}
-                                className="h-3.5 w-3.5 accent-cyan-500"
-                                checked={userAccessories.workspaceExportOpts[key]}
-                                onChange={(e) => userAccessories.setWorkspaceExportOpts((prev) => ({
-                                  ...prev,
-                                  [key]: e.target.checked,
-                                }))}
-                              />
-                              <span>{label}</span>
-                            </label>
-                          ))}
-                        </fieldset>
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            data-testid="snapshot-save-btn"
-                            disabled={!hasBoard || !state.boardSha256}
-                            className="pcb-control inline-flex min-h-[28px] items-center gap-1 rounded px-2 py-1 text-[11px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-40"
-                            onClick={() => void userAccessories.handleExportBoardSnapshot()}
-                          >
-                            Save Snapshot (.zip)
-                          </button>
-                          <input
-                            ref={snapshotFileInputRef}
-                            type="file"
-                            accept=".zip,application/zip"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) void userAccessories.handleOpenBoardSnapshotZip(file);
-                              e.target.value = '';
-                            }}
-                          />
-                          <button
-                            type="button"
-                            data-testid="snapshot-open-btn"
-                            className="pcb-control inline-flex min-h-[28px] items-center gap-1 rounded px-2 py-1 text-[11px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-                            onClick={() => snapshotFileInputRef.current?.click()}
-                          >
-                            Open Snapshot (.zip)
-                          </button>
-                        </div>
-                      </section>
+                      <BoardSnapshotSection
+                        hasBoard={hasBoard}
+                        boardSha256={state.boardSha256}
+                        redactionEnabled={state.redactionEnabled}
+                        snapshotSource={state.snapshotSource}
+                        includeRawXmlInSnapshot={userAccessories.includeRawXmlInSnapshot}
+                        onChangeIncludeRawXml={userAccessories.setIncludeRawXmlInSnapshot}
+                        workspaceExportOpts={userAccessories.workspaceExportOpts}
+                        onChangeWorkspaceExportOpts={userAccessories.setWorkspaceExportOpts}
+                        snapshotFileInputRef={snapshotFileInputRef}
+                        onExportSnapshot={() => void userAccessories.handleExportBoardSnapshot()}
+                        onOpenSnapshotFile={(file) => void userAccessories.handleOpenBoardSnapshotZip(file)}
+                      />
                     )}
                   />
                     )}
@@ -4767,134 +4579,12 @@ export default function App() {
                       }));
                       state.setActiveTab('connectivity');
                     }}
-                    onCapture3DView={async () => {
-                      const viewer = viewerRef.current;
-                      if (!viewer?.loaded) return null;
-                      // Rework snapshot composites its own canvas below; copper/route overlays excluded.
-                      const boardDataUrl = await viewer.capturePng({ includeOverlays: false });
-                      if (!boardDataUrl) return null;
-                      try {
-                        const img = new Image();
-                        await new Promise<void>((resolve, reject) => {
-                          img.onload = () => resolve();
-                          img.onerror = () => reject(new Error('load failed'));
-                          img.src = boardDataUrl;
-                        });
-                        const out = document.createElement('canvas');
-                        out.width = img.naturalWidth;
-                        out.height = img.naturalHeight;
-                        const ctx = out.getContext('2d');
-                        if (!ctx) return null;
-                        ctx.drawImage(img, 0, 0, out.width, out.height);
-                        const rwDetail: SharedOverlayCaptureRequest = {
-                          layerIds: ['rework'],
-                          targetWidth: out.width,
-                          targetHeight: out.height,
-                          result: null,
-                        };
-                        window.dispatchEvent(new CustomEvent<SharedOverlayCaptureRequest>(SHARED_OVERLAY_CAPTURE_EVENT, { detail: rwDetail }));
-                        const rwCanvas = rwDetail.result;
-                        if (rwCanvas && rwCanvas.width > 0 && rwCanvas.height > 0) {
-                          ctx.drawImage(rwCanvas, 0, 0, out.width, out.height);
-                        }
-                        return out.toDataURL('image/png');
-                      } catch {
-                        return null;
-                      }
-                    }}
-                    onAutoCaptureAllMods={async () => {
-                      const viewer = viewerRef.current;
-                      if (!viewer?.loaded) return [];
-                      const savedPose = viewer.getCameraState();
-                      const bounds = viewer.getBoardBounds();
-                      const yMid = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
-                      const targets = reworkMods.filter((m) => m.visible && isModPlaced(m));
-                      const results: ReworkTravelerSnapshot[] = [];
-                      const waitFrames = () =>
-                        new Promise<void>((resolve) =>
-                          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-                        );
-                      try {
-                        for (const m of targets) {
-                          const pts = [m.fromPt, ...m.waypoints, ...(m.kind === 'remove-component' ? [] : [m.toPt])];
-                          let minX = Infinity;
-                          let maxX = -Infinity;
-                          let minY = Infinity;
-                          let maxY = -Infinity;
-                          for (const p of pts) {
-                            if (p.xMm < minX) minX = p.xMm;
-                            if (p.xMm > maxX) maxX = p.xMm;
-                            if (p.yMm < minY) minY = p.yMm;
-                            if (p.yMm > maxY) maxY = p.yMm;
-                          }
-                          const cx = (minX + maxX) / 2000;
-                          const cz = -(minY + maxY) / 2000;
-                          const spanM = Math.max(0.012, Math.hypot(maxX - minX, maxY - minY) / 1000);
-                          const sidesToCapture: Array<'TOP' | 'BOT'> =
-                            m.toSide && m.toSide !== m.side ? [m.side, m.toSide] : [m.side];
-                          for (const capSide of sidesToCapture) {
-                            const sideSign = capSide === 'BOT' ? -1 : 1;
-                            const dist = spanM * 1.55;
-                            viewer.setCameraState(
-                              {
-                                target: [cx, yMid, cz],
-                                position: [cx + dist * 0.2, yMid + sideSign * dist * 0.95, cz + dist * 0.62],
-                              },
-                              false,
-                            );
-                            await waitFrames();
-                            reworkRenderNowRef.current?.();
-                            // Rework traveler snapshot composites its own canvas; overlays excluded.
-                            const boardDataUrl = await viewer.capturePng({ includeOverlays: false });
-                            if (!boardDataUrl) continue;
-                            try {
-                              const img = new Image();
-                              await new Promise<void>((resolve, reject) => {
-                                img.onload = () => resolve();
-                                img.onerror = () => reject(new Error('load failed'));
-                                img.src = boardDataUrl;
-                              });
-                              const out = document.createElement('canvas');
-                              out.width = img.naturalWidth;
-                              out.height = img.naturalHeight;
-                              const ctx = out.getContext('2d');
-                              if (!ctx) continue;
-                              ctx.drawImage(img, 0, 0, out.width, out.height);
-                              reworkRenderNowRef.current?.();
-                              const rwDetail: SharedOverlayCaptureRequest = {
-                                layerIds: ['rework'],
-                                targetWidth: out.width,
-                                targetHeight: out.height,
-                                result: null,
-                              };
-                              window.dispatchEvent(new CustomEvent<SharedOverlayCaptureRequest>(SHARED_OVERLAY_CAPTURE_EVENT, { detail: rwDetail }));
-                              const rwCanvas = rwDetail.result;
-                              if (rwCanvas && rwCanvas.width > 0 && rwCanvas.height > 0) {
-                                ctx.drawImage(rwCanvas, 0, 0, out.width, out.height);
-                              }
-                              const fromLbl = m.fromDisplayLabel || m.fromTarget || `${m.fromPt.xMm.toFixed(1)},${m.fromPt.yMm.toFixed(1)}mm`;
-                              const toLbl = m.toDisplayLabel || m.toTarget || `${m.toPt.xMm.toFixed(1)},${m.toPt.yMm.toFixed(1)}mm`;
-                              results.push({
-                                label: sidesToCapture.length > 1 ? `${m.label} (${capSide})` : m.label,
-                                caption: m.kind === 'remove-component'
-                                  ? `Remove/DNP ${fromLbl} (${capSide})`
-                                  : `${fromLbl} → ${toLbl} (${capSide}${sidesToCapture.length > 1 ? ' of TOP↔BOT' : ''})`,
-                                dataUrl: out.toDataURL('image/png'),
-                              });
-                            } catch {
-                              // skip failed capture
-                            }
-                          }
-                        }
-                      } finally {
-                        if (savedPose) {
-                          viewer.setCameraState(savedPose, false);
-                          await waitFrames();
-                          reworkRenderNowRef.current?.();
-                        }
-                      }
-                      return results;
-                    }}
+                    onCapture3DView={() => captureRework3DView(viewerRef.current)}
+                    onAutoCaptureAllMods={() => autoCaptureReworkMods(
+                      viewerRef.current,
+                      reworkMods,
+                      reworkRenderNowRef.current,
+                    )}
                     selectedTargetId={selection?.id ?? null}
                     selectedTargetPtMm={
                       selTgt

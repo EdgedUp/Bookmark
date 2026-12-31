@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5019 lines)
+### pcb-3d-studio/src/App.tsx (4709 lines)
 - L340:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (318 lines)
 - L31:AboutModal
@@ -409,8 +409,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L53:AppGlobalOverlays
 ### pcb-3d-studio/src/components/AppStoreSlices.tsx (184 lines)
 - L24:StoreSlice, L35:StoreShallowSlice, L50:LoadingProgressOverlay, L77:ModelProgressOverlay, L126:ConnectedTopToolbar, L163:ConnectedGlobalOverlays
+### pcb-3d-studio/src/components/BoardLandingOverlays.tsx (161 lines)
+- L18:ImportErrorBanner, L105:BoardEmptyStateOverlay
 ### pcb-3d-studio/src/components/BoardMiniMapHud.tsx (432 lines)
 - L24:selectTopFootprints, L129:BoardMiniMapHud
+### pcb-3d-studio/src/components/BoardSnapshotSection.tsx (123 lines)
+- L26:BoardSnapshotSection
 ### pcb-3d-studio/src/components/BoardStatsPanel.tsx (164 lines)
 - L39:BoardStatsPanel
 ### pcb-3d-studio/src/components/ConfirmDialogHost.tsx (204 lines)
@@ -581,8 +585,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:AssemblyGuidePanel
 ### pcb-3d-studio/src/plugins/assembly/assemblyStorage.ts (136 lines)
 - L30:buildAssemblyGroups, L95:loadAssemblyState, L108:saveAssemblyState, L117:serializeAssemblyChecklistCsv
-### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (724 lines)
-- L44:BomCrossProbePanel
+### pcb-3d-studio/src/plugins/bom/BomCrossProbePanel.tsx (733 lines)
+- L53:BomCrossProbePanel
 ### pcb-3d-studio/src/plugins/bom/bomExport.ts (171 lines)
 - L29:withAccessoryBomColumns, L38:countBomRowsBreakdown, L50:formatBomExportSummary, L56:serializeBomCsv, L80:exportBomCsv, L87:buildExcelSpreadsheetXml, L131:exportBomExcel
 - L137:serializeMeasurementsCsv
@@ -931,6 +935,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L33:REWORK_STATUSES, L48:generateTechnicianSteps, L216:recommendWireSpec, L311:checkRouteObstacles, L391:autoRouteAvoidingObstacles, L581:autoRouteWithStatus, L627:computeRouteCorners
 - L648:buildFilletedSvgPath, L707:summarizeReworkCutList, L745:duplicateReworkMod, L770:computeAutoClearLiftMm, L798:buildContinuityMatrix, L881:buildRouteSvgMarkup, L1074:exportReworkHtml
 - L1194:exportReworkMarkdownWithSteps, L1258:computeWireStackOffsets, L1316:exportReworkEcoSummary, L1371:analyzeAffectedNets, L1424:classifyHolePlating, L1432:classifyHoleSpan, L1463:findNearestClearVia
+### pcb-3d-studio/src/plugins/rework/reworkSnapshotCapture.ts (134 lines)
+- L43:captureRework3DView, L59:autoCaptureReworkMods
 ### pcb-3d-studio/src/plugins/rework/ReworkWidgets.tsx (94 lines)
 - L16:ReworkWidgets
 ### pcb-3d-studio/src/plugins/rework/ReworkWireSection.tsx (95 lines)
@@ -1040,8 +1046,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/utils/importErrors.ts (361 lines)
 - L10:LARGE_XML_WARN_BYTES, L12:HARD_MAX_XML_BYTES, L14:PREFLIGHT_HEAD_BYTES, L15:PREFLIGHT_TAIL_BYTES, L17:PREFLIGHT_MAX_SLICE_BYTES, L19:SUPPORTED_IPC2581_REVISIONS, L40:BoardImportError
 - L83:preflightValidateIpc2581, L219:readPreflightSlices, L253:isWorkerCrashError, L258:isOutOfMemoryError, L266:classifyImportError
-### pcb-3d-studio/src/utils/importTransaction.ts (156 lines)
-- L37:prepareImportTransaction, L115:resolveBoardImportFailure, L143:restorePreviousBoardScene
+### pcb-3d-studio/src/utils/importTransaction.ts (151 lines)
+- L32:prepareImportTransaction, L110:resolveBoardImportFailure, L138:restorePreviousBoardScene
 ### pcb-3d-studio/src/utils/lightingConfig.ts (96 lines)
 - L8:LIGHTING_STORAGE_KEY, L12:LIGHTING_PRESETS, L43:DEFAULT_LIGHTING, L55:normalizeLighting, L70:presetLighting, L77:loadPersistedLighting, L90:savePersistedLighting
 ### pcb-3d-studio/src/utils/managedWorker.ts (278 lines)
@@ -1323,7 +1329,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L5: maps Finder light and parchment presets to light mode
 - L10: maps Finder dark presets to dark mode
 - L17: falls back to system preference when unset or system
-### pcb-3d-studio/src/__tests__/accessoriesFindings.test.ts (108 lines, 8 cases)
+### pcb-3d-studio/src/__tests__/accessoriesFindings.test.ts (109 lines, 8 cases)
 - L17: accessories findings fixes
 - L18: sha256HexSync matches the known SHA-256 test vector
 - L25: multi-file upload batch builds every accessory with distinct RefDes
@@ -1331,7 +1337,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L64: snapshot open persists only after viewer load + commit, with session checks
 - L83: fit index is hoisted in the hook (built per geometry, not per accessory)
 - L90: snapshot chip uses semantic token; filename scrubbed under redaction
-- L100: undo scope + locked-delete notes and snap filter are wired
+- L101: undo scope + locked-delete notes and snap filter are wired
 ### pcb-3d-studio/src/__tests__/accessoriesMilestone2.test.ts (258 lines, 8 cases)
 - L72: Accessories Milestone 2
 - L73: capture compositing guard excludes hidden, zero-size, opacity-0, and accessor…
