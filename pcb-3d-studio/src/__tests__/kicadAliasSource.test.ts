@@ -109,6 +109,43 @@ describe('KiCad alias matching', () => {
     expect(outcomes).toContain('kicad-alias');
   });
 
+  it('offsets centered KiCad models when the package origin is at pin 1 (testcase10 SMC0402)', async () => {
+    // testcase10 SMC0402: pin 1 at the package origin (0,0), pin 2 at
+    // y -0.889 mm, so the pin centroid is y -0.4445 mm. The centered
+    // KiCad model must shift by that centroid or it sits on pin 1 and
+    // leaves the pin-2 pad exposed.
+    const spec = resolvePackageSpec({
+      packageName: 'SMC0402',
+      partName: 'CAPACITORS_MASTER-10NF',
+      refDes: 'C33',
+      pinCount: 2,
+      packageDefinition: {
+        name: 'SMC0402',
+        heightMm: 0.6096,
+        pinOne: '1',
+        outlineBoundsMm: { minX: -0.508, minY: -1.397, maxX: 0.508, maxY: 0.508 },
+        assemblyBoundsMm: null,
+        pins: [
+          { number: '1', x: 0, y: 0, widthMm: 0.508, heightMm: 0.508 },
+          { number: '2', x: 0, y: -0.889, widthMm: 0.508, heightMm: 0.508 },
+        ],
+      },
+    });
+    expect(spec.originOffsetMm?.x).toBeCloseTo(0, 6);
+    expect(spec.originOffsetMm?.y).toBeCloseTo(-0.4445, 6);
+    const comp = component('SMC0402', 'C33');
+    const source = createKicadAliasSource({
+      specById: new Map([[comp.id, spec]]),
+      cache: null,
+    });
+    const ref = await source.resolve(comp, board, new AbortController().signal);
+    expect(ref?.key).toContain('C_0402_1005Metric.step');
+    // Package-frame translation (x, up, -y): centroid y -0.4445 -> z +0.4445.
+    expect(ref?.transform?.offsetMm?.[0]).toBeCloseTo(0, 6);
+    expect(ref?.transform?.offsetMm?.[1]).toBe(0);
+    expect(ref?.transform?.offsetMm?.[2]).toBeCloseTo(0.4445, 6);
+  });
+
   it('stops alias requests after HTTP 429', async () => {
     const spec = resolvePackageSpec({
       packageName: 'LQFP-64_10x10mm_P0.5mm',

@@ -785,7 +785,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/footprintSignature.ts (478 lines)
 - L59:FOOTPRINT_SIGNATURES_STORAGE_KEY, L61:SEED_FOOTPRINT_SIGNATURES, L112:signatureFromSpec, L164:matchFootprintSignature, L214:applySignatureMatch, L259:learnFootprintSignatures, L320:packageResolveInputKey
 - L372:resolvePackageSpecsTwoPass, L439:loadStoredFootprintSignatures, L466:saveStoredFootprintSignatures
-### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (1039 lines)
+### pcb-3d-studio/src/plugins/models/kicadAliasSource.ts (1055 lines)
 - L481:KICAD_ALIAS_INDEX, L651:matchKicadAlias, L831:createKicadAliasSource
 ### pcb-3d-studio/src/plugins/models/kicadIdbCache.ts (203 lines)
 - L62:closeKicadCacheConnection, L70:idbGetKicadModel, L127:idbPutKicadModel, L157:idbGetKicadCacheStats, L187:idbClearKicadModelCache
@@ -801,13 +801,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L347:wrapModelRef
 ### pcb-3d-studio/src/plugins/models/modelImprovement.ts (475 lines)
 - L94:buildModelCorpusFixtures, L209:explainResolverConfidence, L289:buildAlignmentPreview, L372:planModelInstancing, L420:VISUAL_REGRESSION_VIEWS, L440:compareRgbaFrames
-### pcb-3d-studio/src/plugins/models/modelVault.ts (1791 lines)
+### pcb-3d-studio/src/plugins/models/modelVault.ts (1806 lines)
 - L225:validateVaultImport, L323:validateVaultModelBytes, L329:hashModelBytes, L339:resolveVaultMapping, L378:vaultTeachingConfirmedIndexes, L444:filterVaultModels, L467:searchVaultModels
 - L472:sortVaultModels, L488:collectVaultTags, L500:filterVaultMappings, L514:searchVaultMappings, L517:sortVaultMappings, L538:createVaultMappingId, L548:cloneVaultMapping
-- L563:getVaultStorageEstimate, L659:suggestVaultTransform, L712:groupUnresolvedQueue, L783:filterUnresolvedQueue, L797:searchUnresolvedQueue, L802:applyQueueDecision, L807:clearQueueDecision
-- L812:applyQueueDecisionsToGroups, L822:serializeVaultQueueDecisions, L826:parseVaultQueueDecisions, L857:loadVaultQueueDecisions, L866:saveVaultQueueDecisions, L876:recordVaultQueueDecision, L881:forgetVaultQueueDecision
-- L888:createSuggestedVaultMapping, L908:acceptUnresolvedGroup, L922:rejectUnresolvedGroup, L933:createPackageMappingFromMapping, L955:applyVaultMappingToSamePackage, L1083:loadVaultSnapshot, L1127:listVaultBlobIds
-- L1139:loadVaultModelBytes, L1157:checkVaultHealthWithBlobs, L1167:importVaultFiles, L1267:replaceVaultMappings, L1308:saveVaultMapping
+- L563:getVaultStorageEstimate, L662:suggestVaultTransform, L727:groupUnresolvedQueue, L798:filterUnresolvedQueue, L812:searchUnresolvedQueue, L817:applyQueueDecision, L822:clearQueueDecision
+- L827:applyQueueDecisionsToGroups, L837:serializeVaultQueueDecisions, L841:parseVaultQueueDecisions, L872:loadVaultQueueDecisions, L881:saveVaultQueueDecisions, L891:recordVaultQueueDecision, L896:forgetVaultQueueDecision
+- L903:createSuggestedVaultMapping, L923:acceptUnresolvedGroup, L937:rejectUnresolvedGroup, L948:createPackageMappingFromMapping, L970:applyVaultMappingToSamePackage, L1098:loadVaultSnapshot, L1142:listVaultBlobIds
+- L1154:loadVaultModelBytes, L1172:checkVaultHealthWithBlobs, L1182:importVaultFiles, L1282:replaceVaultMappings, L1323:saveVaultMapping
 ### pcb-3d-studio/src/plugins/models/modelVaultBundle.ts (337 lines)
 - L53:estimateVaultStorage, L103:estimateVaultBundleSize, L141:isRecord, L151:validateVaultBundle, L299:serializeVaultBundle, L312:serializeSelectedVaultBundle, L316:parseVaultBundle
 - L331:extractVaultBundleBinaries
@@ -2293,23 +2293,24 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L404: matches the legacy implementation on adversarial inputs
 - L413: matches the legacy implementation on seeded fragment fuzz
 - L434: matches the legacy implementation on corpus samples and the 21 MB sample
-### pcb-3d-studio/src/__tests__/kicadAliasSource.test.ts (269 lines, 16 cases)
+### pcb-3d-studio/src/__tests__/kicadAliasSource.test.ts (306 lines, 17 cases)
 - L26: KiCad alias matching
 - L27: strictly matches a standard chip but rejects the nearest model for exact CAPC…
 - L43: does not substitute plastic LQFP for ceramic CQFP unless proxy mode is enabled
 - L62: strictly matches QFP and QFN dimensional aliases
 - L80: fetches once, caches the STEP bytes, and reports alias outcome
-- L112: stops alias requests after HTTP 429
-- L136: matches tantalum EIA equivalents and rejects large LGA / ceramic flatpack sub…
-- L172: matches small LGA and DFN equivalents without substituting BGA balls
-- L193: KiCad chip utilization (801-part board examples)
-- L200: matches RESC1106 as close equivalent R_0402, not nearest 0603
-- L210: matches CAPC1005 and RESC2013 as equivalents despite pad spacing
-- L226: keeps CAPC185 generated exact; proxy only when enabled
-- L235: uses nearest KiCad EIA tantalum for narrow CWR19 cases as close equivalent
-- L243: KiCad tantalum and MELF nearest-case matching
-- L244: maps CWR cases to nearest Capacitor_Tantalum_SMD models as close equivalents
-- L261: uses KiCad MELF models by size for square-MELF specs
+- L112: offsets centered KiCad models when the package origin is at pin 1 (testcase10…
+- L149: stops alias requests after HTTP 429
+- L173: matches tantalum EIA equivalents and rejects large LGA / ceramic flatpack sub…
+- L209: matches small LGA and DFN equivalents without substituting BGA balls
+- L230: KiCad chip utilization (801-part board examples)
+- L237: matches RESC1106 as close equivalent R_0402, not nearest 0603
+- L247: matches CAPC1005 and RESC2013 as equivalents despite pad spacing
+- L263: keeps CAPC185 generated exact; proxy only when enabled
+- L272: uses nearest KiCad EIA tantalum for narrow CWR19 cases as close equivalent
+- L280: KiCad tantalum and MELF nearest-case matching
+- L281: maps CWR cases to nearest Capacitor_Tantalum_SMD models as close equivalents
+- L298: uses KiCad MELF models by size for square-MELF specs
 ### pcb-3d-studio/src/__tests__/lightingConfig.test.ts (62 lines, 4 cases)
 - L25: lightingConfig
 - L26: defaults to low-glare studio-soft preset

@@ -1020,11 +1020,27 @@ export function createKicadAliasSource(options: KicadAliasSourceOptions): KicadA
         candidatePath: match.candidate.path,
         score: match.score,
       });
+      // KiCad library models are centered on the footprint centroid, but the
+      // IPC component Location is the package origin, which is not always
+      // the centroid (testcase10 SMC0402: origin at pin 1, pins at
+      // y 0 / -0.889 mm). Without this offset the centered model sits on
+      // pin 1 and leaves the far pad exposed. originOffsetMm is the pin
+      // centroid in package coordinates; transform translation is applied
+      // after rotation, in the package frame (x, up, -y).
+      const origin = spec.originOffsetMm;
+      const offsetMm = origin && (Math.abs(origin.x) > 0.01 || Math.abs(origin.y) > 0.01)
+        ? [origin.x, 0, -origin.y] as const
+        : undefined;
       const ref = {
         key: `kicad-alias/${tag}/${match.candidate.path}`,
         format: 'step',
         load: (loadSignal: AbortSignal) => fetchBytes(fileUrl(match.candidate!.path, tag), loadSignal),
-        transform: match.rotated ? { rotationDeg: [0, 90, 0] as const } : undefined,
+        transform: match.rotated || offsetMm
+          ? {
+              ...(match.rotated ? { rotationDeg: [0, 90, 0] as const } : {}),
+              ...(offsetMm ? { offsetMm } : {}),
+            }
+          : undefined,
         immutable: true,
         attribution: KICAD_ATTRIBUTION,
       };

@@ -595,6 +595,9 @@ export interface VaultSpecLike {
   columnHeightMm?: number;
   polarized?: boolean;
   pinOne?: { x: number; y: number };
+  /** Pin centroid in package coordinates; nonzero when the IPC package
+   * origin is not the centroid (e.g. origin at pin 1). */
+  originOffsetMm?: { x: number; y: number };
 }
 /** Accepts PackageDiagnosticGroup-shaped objects as well as loose rows. */
 export interface VaultUnresolvedInput {
@@ -667,6 +670,18 @@ export function suggestVaultTransform(
   const transform: VaultTransform = {
     offsetMm: [0, 0, 0], rotationDeg: [0, 0, 0], scale: 1, pinOneCorner: 'nw',
   };
+  // Centered vendor models must shift by the pin centroid when the IPC
+  // package origin is not the centroid (origin at pin 1), or the body
+  // sits on one pad and leaves the far pad exposed.
+  const origin = spec.originOffsetMm;
+  if (origin && Number.isFinite(origin.x) && Number.isFinite(origin.y) &&
+      (Math.abs(origin.x) > 0.01 || Math.abs(origin.y) > 0.01)) {
+    transform.offsetMm = [origin.x, 0, -origin.y];
+    rationale.push(
+      `Package origin is offset from the pin centroid by (${origin.x.toFixed(2)}, ${origin.y.toFixed(2)}) mm; ` +
+      'offset pre-applied so a centered model aligns with the pads.',
+    );
+  }
   if (spec.pinOne && Number.isFinite(spec.pinOne.x) && Number.isFinite(spec.pinOne.y)) {
     const { x, y } = spec.pinOne;
     if (Math.abs(x) < 0.01 && Math.abs(y) < 0.01) transform.pinOneCorner = 'center';
