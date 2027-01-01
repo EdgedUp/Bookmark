@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5319 lines)
+### pcb-3d-studio/src/App.tsx (5343 lines)
 - L363:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
@@ -612,7 +612,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L291:classifyScenarioBoard, L304:attemptScenarioExport, L322:resolveScenarioImportGate, L349:scenarioLoadedSummary
 ### pcb-3d-studio/src/plugins/bom/WhatIfScenarioControls.tsx (137 lines)
 - L13:WhatIfScenarioControls
-### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (49 lines)
+### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (62 lines)
 - L22:inferComponentKind, L43:isCapacitorComponent
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2596 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
@@ -871,17 +871,17 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
 ### pcb-3d-studio/src/plugins/pdn/pdn.worker.ts (34 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/pdn/pdnDecoupling.ts (1070 lines)
-- L37:PDN_CATEGORIES, L115:parseCapacitanceF, L161:classifyCap, L223:runPdnDecouplingAudit
+### pcb-3d-studio/src/plugins/pdn/pdnDecoupling.ts (1161 lines)
+- L37:PDN_CATEGORIES, L115:parseCapacitanceF, L161:classifyCap, L225:runPdnDecouplingAudit
 ### pcb-3d-studio/src/plugins/pdn/pdnExport.ts (248 lines)
 - L38:redactPdnModel, L74:serializePdnMarkdown, L122:buildPdnPdfDeck, L185:exportPdnAudit
-### pcb-3d-studio/src/plugins/pdn/PdnPanel.tsx (610 lines)
-- L69:drawPdnHeatmap, L190:PdnPanel
-### pcb-3d-studio/src/plugins/pdn/pdnSettings.ts (84 lines)
-- L20:PDN_DEFAULT_THRESHOLDS, L29:PDN_THRESHOLD_CAPS, L42:PDN_DEFAULT_SETTINGS, L49:normalizePdnSettings, L74:normalizePdnSettingsRecord
+### pcb-3d-studio/src/plugins/pdn/PdnPanel.tsx (605 lines)
+- L61:drawPdnHeatmap, L182:PdnPanel
+### pcb-3d-studio/src/plugins/pdn/pdnSettings.ts (108 lines)
+- L20:PDN_DEFAULT_THRESHOLDS, L29:PDN_THRESHOLD_CAPS, L42:PDN_DEFAULT_SETTINGS, L49:normalizePdnSettings, L74:normalizePdnSettingsRecord, L87:pdnStableGeoId, L94:pdnRunSignature
 ### pcb-3d-studio/src/plugins/pdn/PdnWidgets.tsx (73 lines)
 - L20:PdnWidgets
-### pcb-3d-studio/src/plugins/pdn/pdnWorkerClient.ts (117 lines)
+### pcb-3d-studio/src/plugins/pdn/pdnWorkerClient.ts (124 lines)
 - L36:createPdnWorkerClient
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
 - L34:LruCache, L178:estimateGeometryBytes, L197:GPU_BYTES_PER_VERTEX, L199:GPU_BYTES_PER_PART, L201:estimateGpuMemoryBytes, L205:formatBytes
@@ -2522,7 +2522,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L462: does not flag a matching KiCad tantalum candidate
 - L476: modelDiagnostics integration
 - L477: passes candidate paths, applies waivers, filters, and exports
-### pcb-3d-studio/src/__tests__/pdnDecoupling.test.ts (484 lines, 29 cases)
+### pcb-3d-studio/src/__tests__/pdnDecoupling.test.ts (575 lines, 37 cases)
 - L50: parseCapacitanceF / classifyCap
 - L51: parses common value strings, rejects ambiguous
 - L77: runPdnDecouplingAudit
@@ -2543,15 +2543,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L284: multi-cluster load: far pin cluster flags despite near cap
 - L301: common rail names AVDD/DVSS are audited, not invisible
 - L316: return stub: neighbor cap pad, NPTH, removed part do not mask; pour does
-- L347: blind via not reaching cap layer does not count as return
-- L360: panel instances isolated; loads counted per instance
-- L388: same-net cap flagged; multi-terminal cap decomposes
-- L408: bulk-only and pF-only caps do not satisfy a load
-- L417: ferrite-split rail aliases to the decap rail
-- L435: plane-pair: corner fragment does not reference the rail pour
-- L446: depop crossing warn (not only severe) and class loss flag
-- L464: score null with no loads; single no-cap load capped at 49
-- L472: threshold caps: absurd warn distance cannot disable audit
+- L348: blind via not reaching cap layer does not count as return
+- L361: panel instances isolated; loads counted per instance
+- L389: same-net cap flagged; multi-terminal cap decomposes
+- L409: bulk-only and pF-only caps do not satisfy a load
+- L418: ferrite-split rail aliases to the decap rail
+- L436: plane-pair: corner fragment does not reference the rail pour
+- L447: depop crossing warn (not only severe) and class loss flag
+- L465: score null with no loads; single no-cap load capped at 49
+- L473: threshold caps: absurd warn distance cannot disable audit
+- L486: PDN review regressions (alias order / instance / adequacy)
+- L487: .1uF parses as 100 nF HF, not 1 uF bulk
+- L492: alias canonical name independent of which side is seen first
+- L509: identity panel instance cannot borrow another instance decap
+- L518: unknown large-package cap is not adequate HF; charger IC is not a decap
+- L532: isolated ground pour island is not a perfect return
+- (+2 more)
 ### pcb-3d-studio/src/__tests__/pdnExport.test.ts (123 lines, 7 cases)
 - L36: PDN export
 - L37: markdown carries rails, method, findings

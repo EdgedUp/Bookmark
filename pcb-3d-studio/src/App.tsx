@@ -34,7 +34,7 @@ import {
 } from './plugins/emc/emcSettings';
 import type { PdnAuditResult, PdnFinding } from './plugins/pdn/pdnDecoupling';
 import {
-  PDN_DEFAULT_SETTINGS, normalizePdnSettingsRecord,
+  PDN_DEFAULT_SETTINGS, normalizePdnSettingsRecord, pdnRunSignature as computePdnSignature,
   type PdnPanelSettings,
 } from './plugins/pdn/pdnSettings';
 import { useVirtualDepop } from './hooks/useVirtualDepop';
@@ -500,7 +500,6 @@ export default function App() {
     result: PdnAuditResult; signature: string;
     geo: unknown; sha: string;
   } | null>(null);
-  const [pdnStale, setPdnStale] = useState(false);
   const [pdnActiveFinding, setPdnActiveFinding] = useState<PdnFinding | null>(null);
   const [pdnSettingsByBoard, setPdnSettingsByBoard] = useState<
     Record<string, PdnPanelSettings>>(() => normalizePdnSettingsRecord(
@@ -1445,10 +1444,37 @@ export default function App() {
   const pdnRunSignature = pdnResult ? pdnResultState!.signature : '';
   // PDN settings: keyed by board SHA only (board names collide and
   // leak into storage); pre-load/name-keyed entries migrate once.
+  // Weak fallback IDs (fnv- title+refDes hash) collide across
+  // board revisions; key settings on a geometry fingerprint then.
+  const pdnGeoFingerprint = useMemo(() => {
+    const g = state.ipcGeometry;
+    if (!g) return '';
+    let h = 2166136261;
+    const mix = (n: number) => { h ^= n | 0; h = Math.imul(h, 16777619); };
+    mix(g.pads.length); mix(g.components.length); mix(g.holes.length);
+    for (const pad of g.pads) {
+      mix(Math.round(pad.x * 100)); mix(Math.round(pad.y * 100));
+      const net = pad.net ?? '';
+      for (let i = 0; i < net.length; i++) mix(net.charCodeAt(i));
+    }
+    return (h >>> 0).toString(16);
+  }, [state.ipcGeometry]);
   const pdnBoardSettingsKey = state.boardSha256
-    ? `b:${state.boardSha256}` : 'b:unsaved';
+    && !state.boardSha256.startsWith('fnv-')
+    ? `b:${state.boardSha256}`
+    : state.ipcGeometry ? `g:${pdnGeoFingerprint}` : 'b:unsaved';
   const pdnSettings = pdnSettingsByBoard[pdnBoardSettingsKey]
     ?? PDN_DEFAULT_SETTINGS;
+  // Staleness derived in App (not via panel effect) so 3D pins
+  // never flash stale when returning to the Design Checks tab.
+  const pdnCurrentSignature = computePdnSignature({
+    boardSha256: state.boardSha256 || null,
+    geometry: state.ipcGeometry,
+    settings: pdnSettings,
+    removedRefDes: emcRemovedRefDes,
+  });
+  const pdnStale = Boolean(pdnResult)
+    && pdnRunSignature !== pdnCurrentSignature;
   useEffect(() => {
     if (!state.boardSha256) return;
     setPdnSettingsByBoard((prev) => {
@@ -1463,7 +1489,7 @@ export default function App() {
       return merged;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pdnBoardSettingsKey, state.boardSha256]);
+  }, [pdnBoardSettingsKey, state.boardSha256, state.boardName]);
   const setPdnSettings = (next: PdnPanelSettings) => {
     setPdnSettingsByBoard((prev) => {
       const { [pdnBoardSettingsKey]: _drop, ...rest } = prev;
@@ -1490,7 +1516,6 @@ export default function App() {
       setEmcRunSignature('');
       setEmcActiveFinding(null);
       setPdnResultState(null);
-      setPdnStale(false);
       setPdnActiveFinding(null);
     }
   }, [state.boardSha256, state.ipcGeometry]);
@@ -4825,7 +4850,6 @@ export default function App() {
                         result: r, signature: sig,
                         geo: state.ipcGeometry, sha: state.boardSha256,
                       } : null)}
-                      onStaleChange={setPdnStale}
                       boardKey={pdnBoardSettingsKey}
                       onFocusFinding={(f) => {
                         if (state.redactionEnabled) {

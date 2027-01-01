@@ -81,3 +81,27 @@ export function normalizePdnSettingsRecord(
   for (const [k, v] of entries.slice(-24)) out[k] = normalizePdnSettings(v);
   return out;
 }
+
+let geoSeq = 0;
+const geoIds = new WeakMap<object, number>();
+export function pdnStableGeoId(obj: object | null): number {
+  if (!obj) return 0;
+  let id = geoIds.get(obj);
+  if (!id) { geoSeq += 1; id = geoSeq; geoIds.set(obj, id); }
+  return id;
+}
+/** Single source for run/stale signature (App + panel). */
+export function pdnRunSignature(args: {
+  boardSha256: string | null;
+  geometry: object | null;
+  settings: PdnPanelSettings;
+  removedRefDes: ReadonlySet<string>;
+}): string {
+  const s = normalizePdnSettings(args.settings);
+  return JSON.stringify({
+    board: args.boardSha256, geoId: pdnStableGeoId(args.geometry),
+    thresholds: s.thresholds, groundTags: s.groundTags,
+    powerTags: s.powerTags, signalTags: s.signalTags,
+    removed: [...args.removedRefDes].sort(),
+  });
+}

@@ -79,7 +79,7 @@ export function normalizeEmcSettingsRecord(
 export type EmcNetClass = 'ground' | 'power' | 'high-speed' | 'signal';
 
 const GROUND_RE = /^([a-z]?gnd[a-z]?\d*([_-][a-z0-9]+)*|[a-z]{0,3}vss[a-z0-9]*([_-][a-z0-9]+)*|(earth|chassis|shield)([_-][a-z0-9]+)*|.*[_-]gnd([_-][a-z0-9]+)*|gndref|refgnd|gnd(plane|pwr|power|net|rail)|(?:earth|chassis|shield)gnd|pe([_-]\d+)?|rtn([_-][a-z0-9]+)*|.*[_-](rtn|common)([_-][a-z0-9]+)*|common|0v([_-][a-z0-9]+)*)$/i;
-const POWER_RE = /^([+-]?(\d+(\.\d+)?v\d*[a-z]{0,3}|p\d+v\d*|pp\d+v\d*|v\d+v\d*|v\d+p\d+|\d+p\d+v)([_-].*)?|.*[_-][+-]?(\d+(\.\d+)?v\d*[a-z]{0,3}|\d+p\d+v)([_-].*)?|[a-z]{0,4}v(cc|dd|dda|ddd|ddio|ddcore)[a-z0-9]*([_-][a-z0-9]+)*|v(in|out|bus|bat|core|pll|ref|aux|ana|dig|io|reg|sys|tt|ttl|ee|pp|motor|led|fan|drv|gate|boot|heat|pump)[a-z0-9]*([_-][a-z0-9]+)*|(vreg|ldo)([_-][a-z0-9]+)*|.*[_-](vcc|vdd|vbus|vtt|pwr|vreg|ldo)([_-][a-z0-9]+)*|pwr|power)$/i;
+const POWER_RE = /^([+-]?(\d+(\.\d+)?v\d*[a-z]{0,3}|p\d+v\d*|pp\d+v\d*|v\d+v\d*|v\d+p\d+|\d+p\d+v)([_-].*)?|.*[_-][+-]?(\d+(\.\d+)?v\d*[a-z]{0,3}|\d+p\d+v)([_-].*)?|[a-z]{0,4}v(cc|dd|dda|ddd|ddio|ddcore)[a-z0-9]*([_-][a-z0-9]+)*|v(in|out|bus|bat|core|pll|ref|aux|ana|dig|io|reg|sys|tt|ttl|ee|pp|motor|led|fan|drv|gate|boot|heat|pump|pwr|ext|mot|boost)[a-z0-9]*([_-][a-z0-9]+)*|(vreg|ldo)([_-][a-z0-9]+)*|.*[_-](vcc|vdd|vbus|vtt|pwr|vreg|ldo)([_-][a-z0-9]+)*|pwr\d*|power|dcin|dc_in|batt|hvdc|reg_out)$/i;
 // clk only as a delimited token (CLK_OUT, SYS_CLK): SCLK/SWCLK are
 // not automatically high-speed. rf/ant/eth likewise token-delimited.
 // Bare _P/_N is NOT high-speed (RESET_P); diff pairs need a partner.

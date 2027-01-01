@@ -70,9 +70,11 @@ export function createPdnWorkerClient(
         // Yield so the running state paints before the synchronous run.
         await new Promise((r) => setTimeout(r, 0));
         if (token.cancelled || disposed) throw cancelError();
-        return runLocal(geometry, options);
+        const r = runLocal(geometry, options);
+        if (token.cancelled || disposed) throw cancelError();
+        return r;
       };
-      if (fileProtocol) return runLocalCancellable('running (main thread)');
+      if (fileProtocol) return runLocalCancellable('running (main thread — cancel unavailable)');
       onStage?.('running');
       let workerStarted = false;
       try {
@@ -103,8 +105,13 @@ export function createPdnWorkerClient(
         // error or crash mid-run is surfaced — re-running the same
         // audit synchronously would freeze the UI and likely throw
         // again. The next run retries a fresh worker.
-        if (workerStarted) throw err;
-        return runLocalCancellable('running (main thread fallback)');
+        if (workerStarted) {
+          // Engine error/crash: terminate so the next run gets a
+          // fresh worker instead of a possibly wedged one.
+          client.cancelAll('PDN worker reset after error');
+          throw err;
+        }
+        return runLocalCancellable('running (main thread fallback — cancel unavailable)');
       }
     },
     cancel() {

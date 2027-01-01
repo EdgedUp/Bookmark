@@ -242,12 +242,12 @@ describe('runPdnDecouplingAudit', () => {
       ({ ...pad(ref, pin, net, x, y), stepInstance: inst });
     const g = board({
       components: [
-        comp('U1', 10, 10),
+        { ...comp('U1', 10, 10), stepInstance: 'A' },
         { ...comp('C1', 12, 10, '100nF', '0603'), stepInstance: 'A' },
         { ...comp('C1', 60, 10, '100nF', '0603'), stepInstance: 'B' },
       ],
       pads: [
-        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        instPad('U1', '1', '+3V3', 10, 10, 'A'), instPad('U1', '2', 'GND', 10, 12, 'A'),
         instPad('C1', '1', '+3V3', 12, 10, 'A'), instPad('C1', '2', 'GND', 13, 10, 'A'),
         instPad('C1', '1', '+3V3', 60, 10, 'B'), instPad('C1', '2', 'GND', 61, 10, 'B'),
       ],
@@ -334,8 +334,9 @@ describe('PDN review regressions', () => {
       holes: [{ ...hole(13, 10, 'GND'), platingStatus: 'NON_PLATED' }],
     });
     expect(runPdnDecouplingAudit(npth).byCategory['cap-return']).toBe(2);
-    // Ground pour containing the pads is a direct return.
+    // Ground pour containing the pads AND a tied via is a return.
     const pour = base({
+      holes: [hole(15, 10, 'GND')],
       polygons: [{
         layerName: 'TOP', net: 'GND',
         points: [{ x: 11, y: 8 }, { x: 16, y: 8 }, { x: 16, y: 12 }, { x: 11, y: 12 }],
@@ -479,5 +480,95 @@ describe('PDN review regressions', () => {
       thresholds: { capWarnMm: 1e9 },
     });
     expect(r2.thresholds.capSevereMm).toBeGreaterThanOrEqual(r2.thresholds.capWarnMm);
+  });
+});
+
+describe('PDN review regressions (alias order / instance / adequacy)', () => {
+  it('.1uF parses as 100 nF HF, not 1 uF bulk', () => {
+    expect(parseCapacitanceF('.1uF')).toBeCloseTo(1e-7);
+    expect(parseCapacitanceF('.01uF')).toBeCloseTo(1e-8);
+    expect(classifyCap('.1uF', '0603').capClass).toBe('hf');
+  });
+  it('alias canonical name independent of which side is seen first', () => {
+    const g = board({
+      components: [
+        comp('FB1', 20, 10, 'ferrite bead', '0603'),
+        comp('C1', 12, 10, '100nF', '0603'), comp('U1', 10, 10),
+      ],
+      pads: [
+        pad('FB1', '1', '+3V3', 20, 10), pad('FB1', '2', 'FILT_3V3', 21, 10),
+        pad('C1', '1', 'FILT_3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    const r = runPdnDecouplingAudit(g);
+    expect(r.byCategory['load-distance']).toBe(0);
+    expect(r.rails).toHaveLength(1);
+  });
+  it('identity panel instance cannot borrow another instance decap', () => {
+    const g = loadBoard(12);
+    g.components = g.components.map((c) => (c.refDes === 'C1'
+      ? { ...c, stepInstance: 'board[1,0]' } : c));
+    g.pads = g.pads.map((p) => (p.componentRef === 'C1'
+      ? { ...p, stepInstance: 'board[1,0]' } : p));
+    const r = runPdnDecouplingAudit(g);
+    expect(r.byCategory['load-distance']).toBe(1);
+  });
+  it('unknown large-package cap is not adequate HF; charger IC is not a decap', () => {
+    const big = runPdnDecouplingAudit(loadBoard(12, 'GRM32ER71A476KE15', {
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, 'GRM32ER71A476KE15', '1210')],
+    }));
+    expect(big.byCategory['load-distance']).toBe(1);
+    const charger = board({
+      components: [comp('U1', 10, 10, 'capacitor charger IC')],
+      pads: [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)],
+      holes: [hole(11, 10, 'GND')],
+    });
+    const r = runPdnDecouplingAudit(charger);
+    expect(r.stats.decaps).toBe(0);
+    expect(r.byCategory['load-distance']).toBe(1);
+  });
+  it('isolated ground pour island is not a perfect return', () => {
+    const g = loadBoard(12, '100nF', {
+      holes: [hole(90, 70, 'GND')],
+      polygons: [{
+        layerName: 'TOP', net: 'GND',
+        points: [{ x: 11, y: 8 }, { x: 16, y: 8 }, { x: 16, y: 12 }, { x: 11, y: 12 }],
+      }],
+    });
+    const r = runPdnDecouplingAudit(g);
+    expect(r.byCategory['cap-return']).toBe(1);
+  });
+  it('loop-aware cap choice: farther cap with via beats near cap with long stub', () => {
+    const g = board({
+      components: [
+        comp('U1', 10, 10), comp('C1', 11, 10, '100nF', '0603'),
+        comp('C2', 12, 14, '100nF', '0603'),
+      ],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 11, 10), pad('C1', '2', 'GND', 11, 20),
+        pad('C2', '1', '+3V3', 12, 14), pad('C2', '2', 'GND', 13, 14),
+      ],
+      holes: [hole(13.5, 14, 'GND')],
+    });
+    const r = runPdnDecouplingAudit(g);
+    expect(r.byCategory['loop-inductance']).toBe(0);
+  });
+  it('all loads warned does not score in the 90s', () => {
+    const components = []; const pads = []; const holes = [];
+    for (let i = 0; i < 40; i++) {
+      const x = 10 + (i % 10) * 20; const y = 10 + Math.floor(i / 10) * 20;
+      components.push(comp(`U${i + 1}`, x, y), comp(`C${i + 1}`, x + 7, y, '100nF', '0603'));
+      pads.push(
+        pad(`U${i + 1}`, '1', '+3V3', x, y), pad(`U${i + 1}`, '2', 'GND', x, y + 2),
+        pad(`C${i + 1}`, '1', '+3V3', x + 7, y), pad(`C${i + 1}`, '2', 'GND', x + 8, y),
+      );
+      holes.push(hole(x + 8.5, y, 'GND'));
+    }
+    const r = runPdnDecouplingAudit(board({ components, pads, holes }));
+    expect(r.counts.warning).toBeGreaterThanOrEqual(40);
+    expect(r.score).toBeLessThan(75);
   });
 });

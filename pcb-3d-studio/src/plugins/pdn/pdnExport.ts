@@ -82,7 +82,7 @@ export function serializePdnMarkdown(
     `Exported: ${model.exportedAtIso}`,
     `Score: ${r.score === null ? 'n/a (no load rails identified)' : `${r.score}/100`} (relative audit score — not PDN impedance simulation)`,
     `Findings: ${r.counts.severe} severe, ${r.counts.warning} warning, ${r.counts.info} info`,
-    `Rails: ${r.stats.rails}, loads: ${r.stats.loads} (${r.stats.loadRails} load-rails), decaps: ${r.stats.decaps} of ${r.stats.capacitors} capacitors`,
+    `Rails: ${r.stats.rails}, loads: ${r.stats.loads} (${r.stats.loadRails} load-rails), decaps: ${r.stats.decaps} of ${r.stats.capacitors} capacitors${r.stats.whatIf ? ' · WHAT-IF removals applied (not as-built)' : ''}`,
     ...(r.stats.truncated
       ? [`Findings list capped at ${r.findings.length} of ${r.stats.totalFindings ?? r.findings.length} total (per-category slots reserved); counts/score cover all findings.`]
       : []),
@@ -138,7 +138,7 @@ export function buildPdnPdfDeck(
           fmt(rail.worstLoadDistanceMm),
         ]),
       },
-      { kind: 'bullets', items: [...r.caveats, ...(r.rails.length > 12 ? [`Rail table truncated to 12 of ${r.rails.length} rails in PDF; Markdown export lists all.`] : [])] },
+      { kind: 'bullets', items: ['PDF findings tables omit location/evidence/suggestion — see Markdown export for full detail.', ...r.caveats, ...(r.rails.length > 12 ? [`Rail table truncated to 12 of ${r.rails.length} rails in PDF; Markdown export lists all.`] : [])] },
     ],
     notes: '',
   }];

@@ -17,7 +17,7 @@ export {
   PDN_DEFAULT_SETTINGS, normalizePdnSettings, normalizePdnSettingsRecord,
 } from './pdnSettings';
 import {
-  normalizePdnSettings, type PdnPanelSettings,
+  normalizePdnSettings, pdnRunSignature, type PdnPanelSettings,
 } from './pdnSettings';
 
 export interface PdnPanelProps {
@@ -46,14 +46,6 @@ export interface PdnPanelProps {
 }
 
 const CATEGORIES: Array<PdnCategory | 'all'> = ['all', ...PDN_CATEGORIES];
-let geoSeq = 0;
-const geoIds = new WeakMap<object, number>();
-function stableGeoId(obj: object | null): number {
-  if (!obj) return 0;
-  let id = geoIds.get(obj);
-  if (!id) { geoSeq += 1; id = geoSeq; geoIds.set(obj, id); }
-  return id;
-}
 const SEV_CLS: Record<PdnSeverity, string> = {
   severe: 'border-rose-400/80 bg-rose-950/60 text-rose-100',
   warning: 'border-amber-400/80 bg-amber-950/60 text-amber-100',
@@ -77,7 +69,7 @@ export function drawPdnHeatmap(
   const W = canvas.width; const H = canvas.height;
   ctx.fillStyle = '#0b1220'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#eef4ff'; ctx.font = 'bold 26px sans-serif';
-  ctx.fillText(`PDN decoupling heatmap — score ${result?.score == null ? 'n/a' : `${result.score}/100`}`, 24, 34);
+  ctx.fillText(`PDN decoupling heatmap — score ${result?.score == null ? 'n/a' : `${result.score}/100`}${result?.stats.whatIf ? ' · WHAT-IF' : ''}${result?.stats.truncated ? ` · capped ${result.stats.shownFindings ?? ''}/${result.stats.totalFindings ?? ''}` : ''}`, 24, 34);
   if (opts.redacted) {
     // Geometry is board data: under redaction show counts only.
     ctx.fillStyle = '#9db2d0'; ctx.font = '24px sans-serif';
@@ -214,23 +206,22 @@ export function PdnPanel(props: PdnPanelProps) {
   const runningRef = useRef<string | null>(null);
   // Geometry-object identity: boardSha256 can be null or a weak
   // fallback hash, so signature must distinguish board loads.
-  const geoId = stableGeoId(props.geometry);
   const runSignature = props.runSignature;
-
   const signature = useMemo(
-    () => JSON.stringify({
-      board: props.boardSha256, geoId,
-      thresholds, groundTags, powerTags, signalTags,
-      removed: [...props.removedRefDes].sort(),
+    () => pdnRunSignature({
+      boardSha256: props.boardSha256, geometry: props.geometry,
+      settings, removedRefDes: props.removedRefDes,
     }),
-    [props.boardSha256, geoId, thresholds, groundTags,
-      powerTags, signalTags, props.removedRefDes],
+    [props.boardSha256, props.geometry, settings, props.removedRefDes],
   );
   const stale = Boolean(result) && runSignature !== signature;
   sigRef.current = signature;
   const onStaleChange = props.onStaleChange;
   useEffect(() => { onStaleChange?.(stale); }, [stale, onStaleChange]);
 
+  useEffect(() => {
+    setCategory('all'); setSeverity('all'); setShowAllFindings(false);
+  }, [props.boardKey]);
   useEffect(() => {
     if (canvasRef.current) {
       transformRef.current = drawPdnHeatmap(
@@ -340,6 +331,7 @@ export function PdnPanel(props: PdnPanelProps) {
     exportingRef.current = true;
     setExporting(true);
     const canvas = canvasRef.current;
+    const startRedact = redactionRef.current;
     try {
       // Capture with live redaction state; if redaction flips on
       // during capture, abort and never redraw unredacted geometry.
@@ -357,8 +349,8 @@ export function PdnPanel(props: PdnPanelProps) {
             .catch(reject);
         }, 'image/png');
       });
-      if (redactionRef.current && !props.redactionEnabled) {
-        props.onToast('PDN export canceled — redaction turned on during capture.');
+      if (redactionRef.current !== startRedact) {
+        props.onToast('PDN export canceled — redaction changed during capture.');
         return;
       }
       await exportPdnAudit({
@@ -367,7 +359,7 @@ export function PdnPanel(props: PdnPanelProps) {
           exportedAtIso: new Date().toISOString(), result,
         },
         signature: runSignature, getLiveSignature: () => sigRef.current,
-        localRedact: redactionRef.current,
+        localRedact: startRedact,
         boardName: props.boardName || 'board',
         sourceSha256: props.boardSha256,
         heatmapPngBytes: pngBytes,
@@ -419,7 +411,7 @@ export function PdnPanel(props: PdnPanelProps) {
       aria-current={f.id === props.activeFindingId || undefined}
       onClick={() => {
         props.onSelectFinding(f);
-        if (!stale) props.onFocusFinding(f);
+        if (!stale && !props.redactionEnabled) props.onFocusFinding(f);
       }}
       className={`w-full rounded-lg border px-2 py-1.5 text-left text-[11px] ${SEV_CLS[f.severity]} ${f.id === props.activeFindingId ? 'ring-2 ring-cyan-400' : ''}`}>
       <span className="font-semibold">{f.severity.toUpperCase()} {f.category}</span>
@@ -445,6 +437,8 @@ export function PdnPanel(props: PdnPanelProps) {
         <span className="ml-auto flex gap-1.5">
           {running ? (
             <button type="button" onClick={cancelRun} data-testid="pdn-cancel"
+              disabled={running.includes('main thread')}
+              title={running.includes('main thread') ? 'Main-thread run cannot be canceled until it finishes' : undefined}
               className="inline-flex items-center gap-1 rounded-lg border border-rose-400 px-2.5 py-1 text-[11px] font-semibold text-rose-100">
               <X className="h-3 w-3" /> Cancel ({running})
             </button>
@@ -458,13 +452,14 @@ export function PdnPanel(props: PdnPanelProps) {
             disabled={!result || stale || exporting} aria-busy={exporting}
             title={stale ? 'Re-run before exporting' : undefined}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-500 px-2.5 py-1 text-[11px] font-semibold text-slate-100 disabled:opacity-40">
-            <Download className="h-3 w-3" /> Export ZIP
+            <Download className="h-3 w-3" /> {props.redactionEnabled ? 'Export MD (redacted)' : 'Export ZIP'}
           </button>
         </span>
       </div>
       <p className="mt-1 text-[11px] text-slate-400">
         Decoupling weaknesses per rail: load-to-decap distance, estimated mounting-loop inductance, cap ground-return stubs, rail coverage (bulk/HF mix), misconnected caps, plane-pair reference, what-if depop impact. Heuristic — not PDN impedance simulation.
-        {props.removedRefDes.size > 0 && ' WHAT-IF removals applied.'}
+        {result?.stats.whatIf && ' WHAT-IF removals applied in this result.'}
+        {!result?.stats.whatIf && props.removedRefDes.size > 0 && ' What-if removals pending — re-run to apply.'}
         {stale && ' Inputs changed since run — re-run before exporting.'}
       </p>
       <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">

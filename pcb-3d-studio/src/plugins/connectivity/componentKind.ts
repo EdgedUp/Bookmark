@@ -41,7 +41,20 @@ export function inferComponentKind(refDes: string, partNumber = '', packageName 
  * classification cannot drift between the two.
  */
 export function isCapacitorComponent(refDes: string, partNumber = '', packageName = ''): boolean {
-  if (['C', 'CP', 'CAP', 'BC', 'EC'].includes(refDesPrefix(refDes))) return true;
+  const prefix = refDesPrefix(refDes);
+  if (['C', 'CP', 'CAP', 'BC', 'EC'].includes(prefix)) return true;
+  // Known non-capacitor refDes wins over description keywords:
+  // U1 "capacitor charger IC" is a load, not its own decap.
+  const hay = descriptionHaystack(partNumber, packageName);
+  // Strong capacitor terms override weak prefixes (X1 MLCC), but
+  // never IC/resistor/connector/discrete refDes.
+  if (/mlcc|tantalum|electrolytic|ceramic cap/.test(hay)
+    && !['U', 'IC', 'R', 'RN', 'J', 'CN', 'CON', 'P', 'Q', 'D'].includes(prefix)) {
+    return true;
+  }
+  if (prefix && inferComponentKind(refDes, partNumber, packageName) !== 'unknown') {
+    return false;
+  }
   return /capacitor|ceramic cap|mlcc|tantalum|electrolytic/.test(
     descriptionHaystack(partNumber, packageName),
   );
