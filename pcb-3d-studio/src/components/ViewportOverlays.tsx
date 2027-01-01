@@ -8,6 +8,7 @@ import type { MeasurementResult, MeasureUnit } from '../plugins/measure/measureM
 import type { ReworkMod } from '../plugins/rework/reworkData';
 import type { PlaneSplitCrossing } from '../plugins/signals/signalAnalyzer';
 import type { EmcFinding } from '../plugins/emc/emcStitching';
+import type { PdnFinding } from '../plugins/pdn/pdnDecoupling';
 
 const DrcWidgets = lazy(() =>
   import('../plugins/drc/DrcWidgets').then((m) => ({ default: m.DrcWidgets })),
@@ -20,6 +21,9 @@ const ReworkWidgets = lazy(() =>
 );
 const EmcWidgets = lazy(() =>
   import('../plugins/emc/EmcWidgets').then((m) => ({ default: m.EmcWidgets })),
+);
+const PdnWidgets = lazy(() =>
+  import('../plugins/pdn/PdnWidgets').then((m) => ({ default: m.PdnWidgets })),
 );
 
 export interface ViewportOverlaysProps {
@@ -49,6 +53,10 @@ export interface ViewportOverlaysProps {
   activeEmcFindingId?: string | null;
   emcRedactionEnabled?: boolean;
   onSelectEmcFinding?: (f: EmcFinding) => void;
+  pdnFindings?: readonly PdnFinding[];
+  showPdnPins?: boolean;
+  activePdnFindingId?: string | null;
+  onSelectPdnFinding?: (f: PdnFinding) => void;
 }
 
 /**
@@ -81,6 +89,10 @@ export function ViewportOverlays({
   activeEmcFindingId = null,
   emcRedactionEnabled = false,
   onSelectEmcFinding,
+  pdnFindings = [],
+  showPdnPins = false,
+  activePdnFindingId = null,
+  onSelectPdnFinding,
 }: ViewportOverlaysProps) {
   return (
     <>
@@ -129,6 +141,13 @@ export function ViewportOverlays({
         <ErrorBoundary label="EMC overlay pins" variant="overlay" noticeClassName="bottom-60" resetKey={`${emcFindings.length}-${emcFindings[0]?.id ?? ''}`}>
           <Suspense fallback={null}>
             <EmcWidgets findings={emcFindings} visible activeFindingId={activeEmcFindingId} redactionEnabled={emcRedactionEnabled} onSelectFinding={onSelectEmcFinding} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {showPdnPins && pdnFindings.length > 0 && onSelectPdnFinding && (
+        <ErrorBoundary label="PDN overlay pins" variant="overlay" noticeClassName="bottom-72" resetKey={`${pdnFindings.length}-${pdnFindings[0]?.id ?? ''}`}>
+          <Suspense fallback={null}>
+            <PdnWidgets findings={pdnFindings} visible activeFindingId={activePdnFindingId} redactionEnabled={emcRedactionEnabled} onSelectFinding={onSelectPdnFinding} />
           </Suspense>
         </ErrorBoundary>
       )}

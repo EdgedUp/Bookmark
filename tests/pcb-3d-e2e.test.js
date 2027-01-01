@@ -996,6 +996,20 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await openTab('drc');
     await waitFor(`document.querySelector('input[aria-label="Ground net overrides"]')?.value === 'MYREF_GND'`, 10000);
 
+    // 20c. PDN decoupling audit: run, score, rail summary, finding focus
+    await waitFor(`Boolean(document.querySelector('[data-testid="pdn-run"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="pdn-run"]').click()`);
+    await waitFor(`(document.querySelector('[aria-label="PDN decoupling audit"]')?.textContent || '').includes('Score')`, 15000);
+    const pdnText = await evalJs(`document.querySelector('[aria-label="PDN decoupling audit"]').textContent`);
+    assert.match(pdnText, /Score \d+\/100/);
+    assert.match(pdnText, /rails/);
+    assert.match(pdnText, /decaps/);
+    const pdnFindingCount = await evalJs(`document.querySelectorAll('[data-pdn-finding]').length`);
+    if (pdnFindingCount > 0) {
+      await evalJs(`document.querySelector('[data-pdn-finding]').click()`);
+      await waitFor(`(document.querySelector('[aria-label="PDN decoupling audit"]')?.textContent || '').includes('confidence')`, 5000);
+    }
+
     // 21. (#5) Dual-Board Visual Diff Web Worker computes Rev A vs Rev B canvas & deltas
     await openTab('diff');
     await waitFor(`Boolean(document.getElementById('diffSimulateRevBBtn')) && !document.getElementById('diffSimulateRevBBtn').disabled`, 10000);

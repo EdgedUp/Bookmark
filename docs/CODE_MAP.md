@@ -318,8 +318,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L853:runBrowserBenchmark, L874:buildMetricsSummary, L910:renderMarkdownTable, L942:readJsonFile, L950:main
 ### scripts/capture-drc-golden.mjs (44 lines)
 - (no top-level named functions/exports)
-### scripts/check-pcb3d-assets.mjs (343 lines)
-- L16:PCB3D_ASSET_BUDGETS, L33:WHITELISTED_LARGE_ASSETS, L43:WHITELISTED_WORKER_PATTERNS, L61:findOrphanedPcb3dAssets, L118:pruneOrphanedPcb3dAssets, L139:measurePcb3dAssetBudgets
+### scripts/check-pcb3d-assets.mjs (344 lines)
+- L16:PCB3D_ASSET_BUDGETS, L33:WHITELISTED_LARGE_ASSETS, L43:WHITELISTED_WORKER_PATTERNS, L62:findOrphanedPcb3dAssets, L119:pruneOrphanedPcb3dAssets, L140:measurePcb3dAssetBudgets
 ### scripts/gen-index.mjs (268 lines)
 - L10:toPosix, L14:readLines, L18:listFiles, L28:listFilesRecursive, L49:wrapItems, L57:truncate, L62:collectHtmlSection
 - L98:extractSymbolsFromModule, L134:collectModulesSection, L165:collectCssSection, L201:collectTestsSection, L233:buildCodeMap
@@ -399,8 +399,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5119 lines)
-- L355:App
+### pcb-3d-studio/src/App.tsx (5287 lines)
+- L363:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -451,8 +451,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:Tabs, L97:TabPanel
 ### pcb-3d-studio/src/components/ViewportDock.tsx (738 lines)
 - L87:ViewportDock
-### pcb-3d-studio/src/components/ViewportOverlays.tsx (150 lines)
-- L57:ViewportOverlays
+### pcb-3d-studio/src/components/ViewportOverlays.tsx (169 lines)
+- L65:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
 ### pcb-3d-studio/src/components/WorkflowHome.tsx (319 lines)
@@ -869,6 +869,20 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L121:buildAccessoriesFromModels, L162:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
+### pcb-3d-studio/src/plugins/pdn/pdn.worker.ts (30 lines)
+- (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/pdn/pdnDecoupling.ts (698 lines)
+- L33:PDN_CATEGORIES, L104:parseCapacitanceF, L124:classifyCap, L178:runPdnDecouplingAudit
+### pcb-3d-studio/src/plugins/pdn/pdnExport.ts (232 lines)
+- L32:redactPdnModel, L58:serializePdnMarkdown, L106:buildPdnPdfDeck, L169:exportPdnAudit
+### pcb-3d-studio/src/plugins/pdn/PdnPanel.tsx (547 lines)
+- L64:drawPdnHeatmap, L185:PdnPanel
+### pcb-3d-studio/src/plugins/pdn/pdnSettings.ts (74 lines)
+- L20:PDN_DEFAULT_THRESHOLDS, L33:PDN_DEFAULT_SETTINGS, L40:normalizePdnSettings, L64:normalizePdnSettingsRecord
+### pcb-3d-studio/src/plugins/pdn/PdnWidgets.tsx (73 lines)
+- L20:PdnWidgets
+### pcb-3d-studio/src/plugins/pdn/pdnWorkerClient.ts (97 lines)
+- L36:createPdnWorkerClient
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
 - L34:LruCache, L178:estimateGeometryBytes, L197:GPU_BYTES_PER_VERTEX, L199:GPU_BYTES_PER_PART, L201:estimateGpuMemoryBytes, L205:formatBytes
 ### pcb-3d-studio/src/plugins/performance/performance.ts (976 lines)
@@ -1034,8 +1048,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (176 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (1218 lines)
-- L81:GLOSSARY_ENTRIES, L102:TUTORIAL_TRACKS, L906:REAL_WORLD_EXAMPLES, L1207:FEATURE_REFERENCE, L1215:findSampleById
+### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (1281 lines)
+- L81:GLOSSARY_ENTRIES, L104:TUTORIAL_TRACKS, L969:REAL_WORLD_EXAMPLES, L1270:FEATURE_REFERENCE, L1278:findSampleById
 ### pcb-3d-studio/src/plugins/tutorials/tutorialsEngine.ts (222 lines)
 - L22:EMPTY_TUTORIAL_PROGRESS, L32:TUTORIAL_PROGRESS_SPEC, L51:sanitizeTutorialProgress, L59:loadTutorialProgress, L65:saveTutorialProgress, L69:toggleStepComplete, L81:markQuizPassed
 - L99:computeTrackProgress, L115:computeOverallStats, L142:queryTerms, L146:matchesAllTerms, L151:filterTracks, L173:findNextTutorialStep, L190:filterExamples
@@ -1050,12 +1064,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L39:asBoardKey, L46:computeSha256Hex, L333:DEFAULT_APPEARANCE, L344:drawerOpenOnLoad, L428:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (107 lines)
 - L4:ACTIVE_BOM_STORAGE_KEY, L33:escapeCsvCell, L51:serializePcbBomToCsv, L70:saveActiveProjectBom, L89:loadActiveProjectBom
-### pcb-3d-studio/src/utils/appStorage.ts (510 lines)
-- L18:THEME_SHARED_KEY, L19:ACTIVE_BOM_SHARED_KEY, L20:CROSS_PROBE_SHARED_KEY, L22:APP_STORAGE_KEYS, L31:SHARED_CROSS_APP_STORAGE_KEYS, L38:APP_STORAGE_PREFIXES, L48:APP_STORAGE_LEGACY_KEYS
-- L57:APP_IDB_DATABASES, L65:APP_CACHE_STORAGE_PREFIXES, L72:APP_CACHE_STORAGE_NAMES, L96:isSharedCrossAppKey, L100:isAppOwnedStorageKey, L106:isAppOwnedCacheName, L123:readRawAppStorage
-- L136:readAppStorage, L170:writeAppStorage, L191:writeRawAppStorage, L199:removeAppStorage, L212:isStringRecord, L232:loadModelSourcePrefs, L254:saveModelSourcePref
-- L266:removeModelSourcePref, L294:getLocalStorageUsageSummary, L329:clearAppLocalStorage, L368:clearAppCacheStorageDetailed, L395:clearAppCacheStorage, L416:deleteAppIndexedDbDetailed, L451:deleteAppIndexedDb
-- L473:clearAllAppSavedData
+### pcb-3d-studio/src/utils/appStorage.ts (511 lines)
+- L18:THEME_SHARED_KEY, L19:ACTIVE_BOM_SHARED_KEY, L20:CROSS_PROBE_SHARED_KEY, L22:APP_STORAGE_KEYS, L32:SHARED_CROSS_APP_STORAGE_KEYS, L39:APP_STORAGE_PREFIXES, L49:APP_STORAGE_LEGACY_KEYS
+- L58:APP_IDB_DATABASES, L66:APP_CACHE_STORAGE_PREFIXES, L73:APP_CACHE_STORAGE_NAMES, L97:isSharedCrossAppKey, L101:isAppOwnedStorageKey, L107:isAppOwnedCacheName, L124:readRawAppStorage
+- L137:readAppStorage, L171:writeAppStorage, L192:writeRawAppStorage, L200:removeAppStorage, L213:isStringRecord, L233:loadModelSourcePrefs, L255:saveModelSourcePref
+- L267:removeModelSourcePref, L295:getLocalStorageUsageSummary, L330:clearAppLocalStorage, L369:clearAppCacheStorageDetailed, L396:clearAppCacheStorage, L417:deleteAppIndexedDbDetailed, L452:deleteAppIndexedDb
+- L474:clearAllAppSavedData
 ### pcb-3d-studio/src/utils/asyncTask.ts (103 lines)
 - L22:isAbortError, L33:createAsyncTaskRunner, L91:yieldToMain
 ### pcb-3d-studio/src/utils/boardStorage.ts (125 lines)
@@ -1258,12 +1272,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
 ### tests/pcb-3d-accessories-e2e.test.js (174 lines, 1 cases)
 - L18: Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reopen …
-### tests/pcb-3d-e2e.test.js (1669 lines, 5 cases)
+### tests/pcb-3d-e2e.test.js (1683 lines, 5 cases)
 - L14: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
-- L1541: Headless Chrome E2E: GPU context loss & restore (E2E-flag build, backend=webg…
-- L1548: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
-- L1559: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
-- L1594: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
+- L1555: Headless Chrome E2E: GPU context loss & restore (E2E-flag build, backend=webg…
+- L1562: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
+- L1573: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
+- L1608: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
 ### tests/pcb-3d-ui-smoke-e2e.test.js (477 lines, 3 cases)
 - L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
 - L327: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
@@ -2508,6 +2522,36 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L462: does not flag a matching KiCad tantalum candidate
 - L476: modelDiagnostics integration
 - L477: passes candidate paths, applies waivers, filters, and exports
+### pcb-3d-studio/src/__tests__/pdnDecoupling.test.ts (263 lines, 16 cases)
+- L50: parseCapacitanceF / classifyCap
+- L51: parses common value strings, rejects ambiguous
+- L66: runPdnDecouplingAudit
+- L67: close decap passes; far decap flags load-distance severe
+- L80: load with no decap on rail is severe, measured null
+- L91: cap ground stub flags cap-return; via-in-pad passes
+- L107: close cap with long ground return flags loop-inductance
+- L120: misconnected cap info; signal-signal AC cap silent
+- L132: rail coverage: ratio, bulk and HF mix
+- L151: plane-pair: power pour without adjacent ground pour
+- L166: what-if depop: removing only decap flags depop-impact severe
+- L177: what-if depop: nearest cap removed, next beyond severe warns
+- L196: null geometry honest; deterministic; thresholds sanitized
+- L211: ground-domain preference: same-domain cap wins at equal distance
+- L229: panel instances: same refDes caps counted per instance
+- L250: testcase10 sample runs within budget
+### pcb-3d-studio/src/__tests__/pdnExport.test.ts (95 lines, 5 cases)
+- L36: PDN export
+- L37: markdown carries rails, method, findings
+- L45: redaction scrubs rail, coords, refDes, board, distances
+- L56: redacted export downloads MD only; stale signature downloads nothing
+- L77: unredacted export bundles MD+PDF+PNG zip
+### pcb-3d-studio/src/__tests__/pdnWorkerClient.test.ts (96 lines, 6 cases)
+- L38: PDN worker client
+- L39: runs through the worker protocol with stage progress
+- L48: worker construction failure falls back to main thread
+- L55: cancel rejects the in-flight run
+- L69: PDN worker failure policy
+- L70: engine error after running stage surfaces, no main-thread rerun
 ### pcb-3d-studio/src/__tests__/performance.test.ts (386 lines, 28 cases)
 - L73: large-board performance
 - L74: auto quality preserves high on normal boards and scales down large boards

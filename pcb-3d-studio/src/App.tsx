@@ -32,6 +32,11 @@ import {
   classifyEmcNet, EMC_DEFAULT_SETTINGS, normalizeEmcSettingsRecord,
   type EmcPanelSettings,
 } from './plugins/emc/emcSettings';
+import type { PdnAuditResult, PdnFinding } from './plugins/pdn/pdnDecoupling';
+import {
+  PDN_DEFAULT_SETTINGS, normalizePdnSettingsRecord,
+  type PdnPanelSettings,
+} from './plugins/pdn/pdnSettings';
 import { useVirtualDepop } from './hooks/useVirtualDepop';
 import { shouldHandleVirtualDepopUndo } from './plugins/bom/virtualDepop';
 import type { DepopGhost } from './plugins/bom/VirtualDepopGhostOverlay';
@@ -310,6 +315,9 @@ const DrcPanel = lazy(() =>
 const EmcPanel = lazy(() =>
   import('./plugins/emc/EmcPanel').then((m) => ({ default: m.EmcPanel })),
 );
+const PdnPanel = lazy(() =>
+  import('./plugins/pdn/PdnPanel').then((m) => ({ default: m.PdnPanel })),
+);
 const BoardDiffPanel = lazy(() =>
   import('./plugins/diff/BoardDiffPanel').then((m) => ({ default: m.BoardDiffPanel })),
 );
@@ -481,6 +489,17 @@ export default function App() {
   const [emcSettingsByBoard, setEmcSettingsByBoard] = useState<
     Record<string, EmcPanelSettings>>(() => normalizeEmcSettingsRecord(
       readAppStorage(APP_STORAGE_KEYS.emcSettings, {
+        version: 1, defaultValue: {},
+        validate: (raw): raw is Record<string, unknown> =>
+          typeof raw === 'object' && raw !== null && !Array.isArray(raw),
+      }),
+    ));
+  const [pdnResult, setPdnResult] = useState<PdnAuditResult | null>(null);
+  const [pdnRunSignature, setPdnRunSignature] = useState('');
+  const [pdnActiveFinding, setPdnActiveFinding] = useState<PdnFinding | null>(null);
+  const [pdnSettingsByBoard, setPdnSettingsByBoard] = useState<
+    Record<string, PdnPanelSettings>>(() => normalizePdnSettingsRecord(
+      readAppStorage(APP_STORAGE_KEYS.pdnSettings, {
         version: 1, defaultValue: {},
         validate: (raw): raw is Record<string, unknown> =>
           typeof raw === 'object' && raw !== null && !Array.isArray(raw),
@@ -1414,6 +1433,37 @@ export default function App() {
       return merged;
     });
   };
+  // PDN settings mirror EMC: App-owned, persisted per board.
+  const pdnSettings = pdnSettingsByBoard[emcBoardSettingsKey]
+    ?? (emcBoardLoaded ? undefined : pdnSettingsByBoard['b:unsaved'])
+    ?? PDN_DEFAULT_SETTINGS;
+  useEffect(() => {
+    if (!emcBoardLoaded) return;
+    setPdnSettingsByBoard((prev) => {
+      const migrated = prev['b:unsaved'];
+      if (!migrated) return prev;
+      const { 'b:unsaved': _u, ...rest } = prev;
+      const merged = normalizePdnSettingsRecord(prev[emcBoardSettingsKey]
+        ? rest
+        : { ...rest, [emcBoardSettingsKey]: migrated });
+      writeAppStorage(APP_STORAGE_KEYS.pdnSettings, merged, 1);
+      return merged;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [emcBoardSettingsKey, emcBoardLoaded]);
+  const setPdnSettings = (next: PdnPanelSettings) => {
+    setPdnSettingsByBoard((prev) => {
+      const { [emcBoardSettingsKey]: _drop, ...rest } = prev;
+      const merged = normalizePdnSettingsRecord(
+        { ...rest, [emcBoardSettingsKey]: next });
+      const written = writeAppStorage(APP_STORAGE_KEYS.pdnSettings, merged, 1);
+      if (!written.ok) {
+        queueMicrotask(() => showToast(
+          'PDN settings could not be saved (storage full/unavailable).'));
+      }
+      return merged;
+    });
+  };
   // EMC result is board-scoped: a swap must not leave pins/panel
   // showing the previous board's findings (sha can be null for
   // samples, so key on geometry identity too).
@@ -1426,6 +1476,9 @@ export default function App() {
       setEmcResult(null);
       setEmcRunSignature('');
       setEmcActiveFinding(null);
+      setPdnResult(null);
+      setPdnRunSignature('');
+      setPdnActiveFinding(null);
     }
   }, [state.boardSha256, state.ipcGeometry]);
   // What-if jumpers for EMC: a wire tying a pad to a ground net
@@ -2748,6 +2801,10 @@ export default function App() {
                 activeEmcFindingId={emcActiveFinding?.id ?? null}
                 emcRedactionEnabled={state.redactionEnabled}
                 onSelectEmcFinding={(f) => setEmcActiveFinding(f)}
+                pdnFindings={pdnResult?.findings ?? []}
+                showPdnPins={state.activeTab === 'drc' && Boolean(pdnResult)}
+                activePdnFindingId={pdnActiveFinding?.id ?? null}
+                onSelectPdnFinding={(f) => setPdnActiveFinding(f)}
                 reworkMods={reworkMods}
                 showReworkPins={state.activeTab === 'rework'}
                 activeReworkModId={activeReworkModId}
@@ -4708,6 +4765,117 @@ export default function App() {
                         });
                         useViewerStore.getState().setActiveTab('review');
                         showToast('Drafted Review finding from EMC audit.');
+                      }}
+                      onAddItinerary={(f) => {
+                        if (state.redactionEnabled) {
+                          showToast('Itinerary stop withheld while redaction is on (stop stores the net name).');
+                          return;
+                        }
+                        let added = 0;
+                        setVerificationItinerary((prev) => {
+                          const result = appendItineraryStops(prev, [
+                            createItineraryStop({
+                              id: nextItineraryStopId(prev),
+                              kind: 'net', spec: f.netName, label: f.netName,
+                            }),
+                          ]);
+                          added = result.added;
+                          return result.itinerary;
+                        });
+                        if (!added) { showToast('Itinerary is full.'); return; }
+                        setConnectivitySubTab('verify');
+                        state.setActiveTab('connectivity');
+                        showToast(`Added itinerary stop ${f.netName}.`);
+                      }}
+                      onToast={showToast}
+                    />
+                  </Suspense>
+                )}
+
+                {state.activeTab === 'drc' && (
+                  <Suspense fallback={null}>
+                    <PdnPanel
+                      settings={pdnSettings}
+                      onSettingsChange={setPdnSettings}
+                      geometry={state.ipcGeometry}
+                      boardName={state.boardName}
+                      boardSha256={state.boardSha256 || null}
+                      redactionEnabled={state.redactionEnabled}
+                      removedRefDes={emcRemovedRefDes}
+                      result={pdnResult}
+                      runSignature={pdnRunSignature}
+                      activeFindingId={pdnActiveFinding?.id ?? null}
+                      onSelectFinding={setPdnActiveFinding}
+                      onResultChange={(r, sig) => { setPdnResult(r); setPdnRunSignature(sig); }}
+                      onFocusFinding={(f) => {
+                        if (state.redactionEnabled) {
+                          showToast('Focus withheld while redaction is on (location is board geometry).');
+                          return;
+                        }
+                        highlightNet(`net/${f.netName}`, f.netName, '#f59e0b');
+                        const viewer = viewerRef.current;
+                        if (viewer?.loaded) {
+                          const bounds = viewer.getBoardBounds();
+                          const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+                          const diag = bounds
+                            ? Math.hypot(bounds.max[0] - bounds.min[0],
+                              bounds.max[2] - bounds.min[2]) : 0.2;
+                          const lift = Math.min(0.12, Math.max(0.012, diag * 0.09));
+                          const tx = f.xMm / 1000;
+                          const tz = -f.yMm / 1000;
+                          viewer.setCameraState(
+                            { target: [tx, yCenter, tz],
+                              position: [tx, yCenter + lift, tz + lift * 0.7] },
+                            true,
+                          );
+                        }
+                      }}
+                      onPeekFinding={(f) => {
+                        if (state.redactionEnabled) {
+                          showToast('Peek withheld while redaction is on (plane/net identity).');
+                          return;
+                        }
+                        if (!f.layerName) { showToast('No plane layer for this PDN finding.'); return; }
+                        let areaMm2 = 0;
+                        let bboxMm = { minX: f.xMm - 10, minY: f.yMm - 10,
+                          maxX: f.xMm + 10, maxY: f.yMm + 10 };
+                        let estimated = true;
+                        for (const poly of state.ipcGeometry?.polygons ?? []) {
+                          if (poly.isHole || poly.layerName !== f.layerName
+                            || poly.net !== f.netName || poly.points.length < 3) continue;
+                          let a = 0;
+                          const bb = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+                          poly.points.forEach((pt, i) => {
+                            const q = poly.points[(i + 1) % poly.points.length];
+                            a += pt.x * q.y - q.x * pt.y;
+                            bb.minX = Math.min(bb.minX, pt.x); bb.maxX = Math.max(bb.maxX, pt.x);
+                            bb.minY = Math.min(bb.minY, pt.y); bb.maxY = Math.max(bb.maxY, pt.y);
+                          });
+                          if (Math.abs(a) / 2 > areaMm2) {
+                            areaMm2 = Math.abs(a) / 2; bboxMm = bb; estimated = false;
+                          }
+                        }
+                        planePeek.toggle({
+                          layerName: f.layerName, netName: f.netName,
+                          areaMm2: areaMm2 || 10000, estimated, bboxMm,
+                        });
+                      }}
+                      onCreateFinding={(f) => {
+                        setPendingFindingDraft(state.redactionEnabled ? {
+                          title: `PDN ${f.category}`,
+                          description: 'PDN finding detail withheld (redaction on). Re-run unredacted for evidence.',
+                          severity: f.severity === 'severe' ? 'major' : 'warning',
+                          category: 'electrical',
+                          evidence: [],
+                        } : {
+                          title: `PDN ${f.category}: ${f.netName}`,
+                          description: `${f.evidence} ${f.suggestion}`,
+                          severity: f.severity === 'severe' ? 'major' : 'warning',
+                          category: 'electrical',
+                          evidence: [{ kind: 'other', label: f.netName, id: `net/${f.netName}` }],
+                        });
+                        useViewerStore.getState().setActiveTab('review');
+                        showToast('Drafted Review finding from PDN audit.');
                       }}
                       onAddItinerary={(f) => {
                         if (state.redactionEnabled) {
