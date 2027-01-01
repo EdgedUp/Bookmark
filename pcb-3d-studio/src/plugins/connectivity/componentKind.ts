@@ -16,18 +16,44 @@ function refDesPrefix(refDes: string): string {
 }
 
 function descriptionHaystack(partNumber: string, packageName: string): string {
-  return `${partNumber} ${packageName}`.toLowerCase();
+  return `${partNumber} ${packageName}`.toLowerCase().replace(/_+/g, ' ');
 }
+
+const CAP_ARRAY_TEXT = /capacitor[\s-]?(array|network)|cap[\s-]?(array|network)|mlcc|tantalum|supercapacitor|\d+\s*x\s*\d+(?:\.\d+)?\s*(?:pf|nf|uf|µf|μf)|\d\s*(?:pf|nf|uf|µf|μf|n|u|µ|μ)\b.*\b(array|network)\b|\b(array|network)\b.*\d\s*(?:pf|nf|uf|µf|μf|n|u|µ|μ)\b/;
+/** Array-grade evidence: explicit non-cap nouns (cable, connector,
+ *  sensor...) are only overridden by this, not a bare value or
+ *  material word ("MLCC connector", "cable assembly 100nF"). */
+const CAP_ARRAY_GRADE = /capacitor[\s-]?(array|network)|cap[\s-]?(array|network)|\d+\s*x\s*\d+(?:\.\d+)?\s*(?:pf|nf|uf|µf|μf)|\d\s*(?:pf|nf|uf|µf|μf|n|u|µ|μ)\b.*\b(array|network)\b|\b(array|network)\b.*\d\s*(?:pf|nf|uf|µf|μf|n|u|µ|μ)\b/;
+const NON_CAP_TEXT = /connector|cable|thermocouple|header|receptacle|sensor|thermistor|screw|switch|crystal|oscillator/;
+/** Strong capacitor evidence beats mount-style words ("capacitor
+ *  array, header mount"); a bare connector/cable description with
+ *  no strong cap text vetoes weak prefixes. */
+const capTextVetoed = (hay0: string, prefix = '') => {
+  const hay = hay0.replace(/_+/g, ' ');
+  const standaloneCap = /\bcapacitor\b/.test(
+    hay.replace(/capacitor([^\w]+\w+){0,2}?[^\w]+(bank|connector|header|cable|sensor|terminal|switch|receptacle|screw|thermistor|thermocouple|crystal|oscillator|socket|plug|jack|port)/g, ''));
+  const formEvidence = /supercapacitor|tantalum|electrolytic/.test(hay)
+    && !/\b(cables?|connectors?|headers?|sensors?|switch(?:es)?|receptacles?|thermocouples?|thermistors?|crystals?|oscillators?|sockets?|plugs?|jacks?|ports?)\b/.test(hay);
+  if (/\b(cables?|connectors?|sensors?|thermistors?|screws?|switch(?:es)?|crystals?|oscillators?|thermocouples?|terminals?|receptacles?|headers?|sockets?|plugs?|jacks?|ports?)\b/.test(hay)
+    && !CAP_ARRAY_GRADE.test(hay) && !standaloneCap && !formEvidence) return true;
+  return NON_CAP_TEXT.test(hay) && !CAP_ARRAY_TEXT.test(hay)
+    && !(prefix === 'CA' && /\d+(?:\.\d+)?\s*(?:pf|nf|uf|µf|μf)\b/.test(hay))
+    && !standaloneCap;
+};
 
 export function inferComponentKind(refDes: string, partNumber = '', packageName = ''): ComponentKind {
   const prefix = refDesPrefix(refDes);
   const hay = descriptionHaystack(partNumber, packageName);
+  // CN capacitor network (value+array text) is passive, not a
+  // connector; bare CN stays connector.
+  if (['CN', 'CA', 'TC', 'SC'].includes(prefix) && CAP_ARRAY_TEXT.test(hay)
+    && !capTextVetoed(hay, prefix)) return 'passive';
   if (prefix === 'TP' || prefix === 'TPT' || /test\s?point/.test(hay)) return 'testpoint';
   // IC/regulator refDes wins over interface keywords in the part
   // description ("U1 USB-C PD controller" is a load, not a connector).
   if (['U', 'IC', 'M', 'VR', 'REG', 'PS'].includes(prefix)) return 'ic';
   if (['J', 'P', 'CN', 'CON', 'X'].includes(prefix) || /connector|header|receptacle|usb|rj45|terminal/.test(hay)) return 'connector';
-  if (['R', 'RN', 'C', 'CP', 'CAP', 'BC', 'EC', 'L', 'FB', 'F', 'RV', 'RT'].includes(prefix)) return 'passive';
+  if (['R', 'RN', 'C', 'CA', 'CP', 'CAP', 'BC', 'EC', 'TC', 'SC', 'L', 'FB', 'F', 'RV', 'RT'].includes(prefix)) return 'passive';
   if (['D', 'Q', 'LED', 'CR'].includes(prefix)) return 'discrete';
   if (['MH', 'H', 'MP', 'FID', 'SP', 'HW'].includes(prefix) || /mounting|fiducial|standoff|spacer|washer|hardware/.test(hay)) return 'mechanical';
   if (['Y', 'X', 'SW', 'S', 'K', 'T'].includes(prefix)) return 'discrete';
@@ -42,7 +68,16 @@ export function inferComponentKind(refDes: string, partNumber = '', packageName 
  */
 export function isCapacitorComponent(refDes: string, partNumber = '', packageName = ''): boolean {
   const prefix = refDesPrefix(refDes);
-  if (['C', 'CP', 'CAP', 'BC', 'EC'].includes(prefix)) return true;
+  const hay0 = descriptionHaystack(partNumber, packageName);
+  // Explicit non-capacitor description vetoes weak prefixes
+  // (CA1 cable assembly, TC1 thermocouple, CN1 connector...).
+  if (!['C', 'CP', 'CAP', 'BC', 'EC'].includes(prefix)
+    && capTextVetoed(hay0, prefix)) return false;
+  if (['C', 'CA', 'CP', 'CAP', 'BC', 'EC', 'TC', 'SC'].includes(prefix)) return true;
+  // CN is a capacitor network only when the part text says so
+  // (including value+array, e.g. "4x100nF array"); bare CN is a
+  // common connector refDes.
+  if (prefix === 'CN' && (CAP_ARRAY_TEXT.test(hay0) || /\bcapacitor\b/.test(hay0))) return true;
   // Known non-capacitor refDes wins over description keywords:
   // U1 "capacitor charger IC" is a load, not its own decap.
   const hay = descriptionHaystack(partNumber, packageName);

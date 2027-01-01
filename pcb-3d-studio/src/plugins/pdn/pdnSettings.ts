@@ -54,7 +54,8 @@ export function normalizePdnSettings(raw: unknown): PdnPanelSettings {
   const thresholds = { ...PDN_DEFAULT_THRESHOLDS };
   for (const k of Object.keys(thresholds) as Array<keyof PdnThresholds>) {
     const v = rawT[k];
-    if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+    if (typeof v === 'number' && Number.isFinite(v)
+      && (v > 0 || (v === 0 && k === 'minCapsPerLoad'))) {
       thresholds[k] = Math.min(v, PDN_THRESHOLD_CAPS[k]);
     }
   }

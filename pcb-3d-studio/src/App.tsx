@@ -4793,13 +4793,13 @@ export default function App() {
                         setPendingFindingDraft(state.redactionEnabled ? {
                           title: `EMC ${f.category}`,
                           description: 'EMC finding detail withheld (redaction on). Re-run unredacted for evidence.',
-                          severity: f.severity === 'severe' ? 'major' : 'warning',
+                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
                           category: 'emc',
                           evidence: [],
                         } : {
                           title: `EMC ${f.category}: ${f.netName}`,
                           description: `${f.evidence} ${f.suggestion}`,
-                          severity: f.severity === 'severe' ? 'major' : 'warning',
+                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
                           category: 'emc',
                           evidence: [{ kind: 'other', label: f.netName, id: `net/${f.netName}` }],
                         });
@@ -4900,7 +4900,22 @@ export default function App() {
                             bb.minY = Math.min(bb.minY, pt.y); bb.maxY = Math.max(bb.maxY, pt.y);
                           });
                           const contains = f.xMm >= bb.minX && f.xMm <= bb.maxX
-                            && f.yMm >= bb.minY && f.yMm <= bb.maxY;
+                            && f.yMm >= bb.minY && f.yMm <= bb.maxY
+                            && (() => {
+                              // Ray-cast containment (inline: importing
+                              // the predicates module bloats entry JS).
+                              let inside = false;
+                              const pts = poly.points;
+                              for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+                                const xi = pts[i].x; const yi = pts[i].y;
+                                const xj = pts[j].x; const yj = pts[j].y;
+                                if ((yi > f.yMm) !== (yj > f.yMm)
+                                  && f.xMm < ((xj - xi) * (f.yMm - yi)) / (yj - yi) + xi) {
+                                  inside = !inside;
+                                }
+                              }
+                              return inside;
+                            })();
                           const centerDist = Math.hypot(
                             (bb.minX + bb.maxX) / 2 - f.xMm,
                             (bb.minY + bb.maxY) / 2 - f.yMm);
@@ -4920,13 +4935,13 @@ export default function App() {
                         setPendingFindingDraft(state.redactionEnabled ? {
                           title: `PDN ${f.category}`,
                           description: 'PDN finding detail withheld (redaction on). Re-run unredacted for evidence.',
-                          severity: f.severity === 'severe' ? 'major' : 'warning',
+                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
                           category: 'electrical',
                           evidence: [],
                         } : {
                           title: `PDN ${f.category}: ${f.netName}`,
                           description: `${f.evidence} ${f.suggestion}`,
-                          severity: f.severity === 'severe' ? 'major' : 'warning',
+                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
                           category: 'electrical',
                           evidence: [{ kind: 'other', label: f.netName, id: `net/${f.netName}` }],
                         });

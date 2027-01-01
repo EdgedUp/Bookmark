@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5343 lines)
+### pcb-3d-studio/src/App.tsx (5358 lines)
 - L363:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
@@ -612,8 +612,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L291:classifyScenarioBoard, L304:attemptScenarioExport, L322:resolveScenarioImportGate, L349:scenarioLoadedSummary
 ### pcb-3d-studio/src/plugins/bom/WhatIfScenarioControls.tsx (137 lines)
 - L13:WhatIfScenarioControls
-### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (62 lines)
-- L22:inferComponentKind, L43:isCapacitorComponent
+### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (97 lines)
+- L44:inferComponentKind, L69:isCapacitorComponent
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2596 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
 - L1694:buildCopperIslandOverlay, L1907:buildConnectivity, L2354:articulationPoints, L2589:buildConnectivityMemo
@@ -871,14 +871,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
 ### pcb-3d-studio/src/plugins/pdn/pdn.worker.ts (34 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/pdn/pdnDecoupling.ts (1161 lines)
-- L37:PDN_CATEGORIES, L115:parseCapacitanceF, L161:classifyCap, L225:runPdnDecouplingAudit
+### pcb-3d-studio/src/plugins/pdn/pdnDecoupling.ts (1562 lines)
+- L37:PDN_CATEGORIES, L115:parseCapacitanceF, L167:classifyCap, L236:runPdnDecouplingAudit
 ### pcb-3d-studio/src/plugins/pdn/pdnExport.ts (248 lines)
 - L38:redactPdnModel, L74:serializePdnMarkdown, L122:buildPdnPdfDeck, L185:exportPdnAudit
 ### pcb-3d-studio/src/plugins/pdn/PdnPanel.tsx (605 lines)
 - L61:drawPdnHeatmap, L182:PdnPanel
-### pcb-3d-studio/src/plugins/pdn/pdnSettings.ts (108 lines)
-- L20:PDN_DEFAULT_THRESHOLDS, L29:PDN_THRESHOLD_CAPS, L42:PDN_DEFAULT_SETTINGS, L49:normalizePdnSettings, L74:normalizePdnSettingsRecord, L87:pdnStableGeoId, L94:pdnRunSignature
+### pcb-3d-studio/src/plugins/pdn/pdnSettings.ts (109 lines)
+- L20:PDN_DEFAULT_THRESHOLDS, L29:PDN_THRESHOLD_CAPS, L42:PDN_DEFAULT_SETTINGS, L49:normalizePdnSettings, L75:normalizePdnSettingsRecord, L88:pdnStableGeoId, L95:pdnRunSignature
 ### pcb-3d-studio/src/plugins/pdn/PdnWidgets.tsx (73 lines)
 - L20:PdnWidgets
 ### pcb-3d-studio/src/plugins/pdn/pdnWorkerClient.ts (124 lines)
@@ -2522,7 +2522,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L462: does not flag a matching KiCad tantalum candidate
 - L476: modelDiagnostics integration
 - L477: passes candidate paths, applies waivers, filters, and exports
-### pcb-3d-studio/src/__tests__/pdnDecoupling.test.ts (575 lines, 37 cases)
+### pcb-3d-studio/src/__tests__/pdnDecoupling.test.ts (1118 lines, 69 cases)
 - L50: parseCapacitanceF / classifyCap
 - L51: parses common value strings, rejects ambiguous
 - L77: runPdnDecouplingAudit
@@ -2558,7 +2558,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L509: identity panel instance cannot borrow another instance decap
 - L518: unknown large-package cap is not adequate HF; charger IC is not a decap
 - L532: isolated ground pour island is not a perfect return
-- (+2 more)
+- (+34 more)
 ### pcb-3d-studio/src/__tests__/pdnExport.test.ts (123 lines, 7 cases)
 - L36: PDN export
 - L37: markdown carries rails, method, findings

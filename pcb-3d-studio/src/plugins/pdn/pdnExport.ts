@@ -84,7 +84,7 @@ export function serializePdnMarkdown(
     `Findings: ${r.counts.severe} severe, ${r.counts.warning} warning, ${r.counts.info} info`,
     `Rails: ${r.stats.rails}, loads: ${r.stats.loads} (${r.stats.loadRails} load-rails), decaps: ${r.stats.decaps} of ${r.stats.capacitors} capacitors${r.stats.whatIf ? ' · WHAT-IF removals applied (not as-built)' : ''}`,
     ...(r.stats.truncated
-      ? [`Findings list capped at ${r.findings.length} of ${r.stats.totalFindings ?? r.findings.length} total (per-category slots reserved); counts/score cover all findings.`]
+      ? [`Findings list capped at ${r.findings.length} of ${r.stats.totalFindings ?? r.findings.length} total (severes first, per-category slots reserved where space allows); counts/score cover all findings.`]
       : []),
     `By category: ${Object.entries(r.byCategory).filter(([, n]) => n > 0)
       .map(([c, n]) => `${c} ${n}`).join(', ') || 'none'}`,

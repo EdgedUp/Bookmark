@@ -572,3 +572,546 @@ describe('PDN review regressions (alias order / instance / adequacy)', () => {
     expect(r.score).toBeLessThan(75);
   });
 });
+
+describe('PDN review round 3 regressions', () => {
+  const aliasBoard = (linkRef: string, linkPart: string) => board({
+    components: [
+      comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'),
+      comp(linkRef, 20, 10, linkPart, '0603'),
+    ],
+    pads: [
+      pad('U1', '1', 'VCC_FILT', 10, 10), pad('U1', '2', 'GND', 10, 12),
+      pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+      pad(linkRef, '1', '+3V3', 20, 10), pad(linkRef, '2', 'VCC_FILT', 21, 10),
+    ],
+    holes: [hole(13.5, 10, 'GND')],
+  });
+  it('ordinary resistor/inductor values do not alias rails; 0-ohm does', () => {
+    for (const [ref, part] of [
+      ['R5', '100 ohm'], ['R5', '10R'], ['R5', '0.1 ohm'],
+      ['L1', '0.47uH'], ['L1', '10uH'],
+    ] as const) {
+      const r = runPdnDecouplingAudit(aliasBoard(ref, part));
+      expect(r.byCategory['load-distance'], `${ref} ${part}`).toBe(1);
+      expect(r.score).toBeLessThanOrEqual(49);
+    }
+    for (const part of ['0 ohm', '0R', '0R0', '0']) {
+      const r = runPdnDecouplingAudit(aliasBoard('R5', part));
+      expect(r.byCategory['load-distance'], part).toBe(0);
+    }
+  });
+
+  it('capacitor array CA1 is a decap, not a load', () => {
+    const pads = [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)];
+    for (let i = 0; i < 4; i++) {
+      pads.push(pad('CA1', `${i * 2 + 1}`, '+3V3', 12 + i, 10));
+      pads.push(pad('CA1', `${i * 2 + 2}`, 'GND', 12 + i, 11));
+    }
+    const r = runPdnDecouplingAudit(board({
+      components: [comp('U1', 10, 10), comp('CA1', 13, 10, '4x100nF array', '1206x4')],
+      pads, holes: [hole(13, 11.5, 'GND')],
+    }));
+    expect(r.stats.decaps).toBe(4);
+    expect(r.stats.loads).toBe(1);
+    expect(r.byCategory['load-distance']).toBe(0);
+  });
+
+  it('small-chip >=1uF ceramic satisfies a load; large bulk does not', () => {
+    expect(runPdnDecouplingAudit(loadBoard(12, '1uF'))
+      .byCategory['load-distance']).toBe(0);
+    expect(runPdnDecouplingAudit(loadBoard(12, '10uF'))
+      .byCategory['load-distance']).toBe(0);
+    const tantalum = board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '10uF tantalum', '7343')],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    expect(runPdnDecouplingAudit(tantalum)
+      .byCategory['load-distance']).toBe(1);
+  });
+
+  it('chassis Y-cap is not circuit decoupling', () => {
+    const g = board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603')],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'DGND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'CHASSIS', 13, 10),
+      ],
+      holes: [hole(13.5, 10, 'CHASSIS')],
+    });
+    const r = runPdnDecouplingAudit(g);
+    expect(r.byCategory['load-distance']).toBe(1);
+    expect(r.stats.decaps).toBe(0);
+    expect(r.findings.some((f) => f.category === 'cap-misconnected'
+      && /Y-cap/.test(f.evidence))).toBe(true);
+  });
+
+  it('capacitance thousands separators and farad scan-continue', () => {
+    expect(parseCapacitanceF('4,700uF')).toBeCloseTo(4.7e-3);
+    expect(parseCapacitanceF('1,000uF')).toBeCloseTo(1e-3);
+    expect(parseCapacitanceF('104F 1F')).toBeCloseTo(1);
+  });
+
+  it('pour-heavy board stays within perf budget', () => {
+    const polygons = [];
+    for (let i = 0; i < 800; i++) {
+      const x = (i % 40) * 10; const y = Math.floor(i / 40) * 10;
+      const rect = (net: string, layerName: string, dx = 0, dy = 0, w = 9) => ({
+        net, layerName,
+        points: [
+          { x: x + dx, y: y + dy }, { x: x + dx + w, y: y + dy },
+          { x: x + dx + w, y: y + dy + w }, { x: x + dx, y: y + dy + w },
+        ],
+      });
+      polygons.push(rect('+3V3', 'PWR_PLANE'));
+      polygons.push(rect('GND', 'GND_PLANE'));
+      polygons.push({ ...rect('GND', 'GND_PLANE', 2, 2, 1), isHole: true });
+    }
+    const components = []; const pads = []; const holes = [];
+    for (let i = 0; i < 200; i++) {
+      const x = 5 + (i % 20) * 18; const y = 5 + Math.floor(i / 20) * 25;
+      components.push(comp(`U${i + 1}`, x, y), comp(`C${i + 1}`, x + 3, y, '100nF', '0603'));
+      pads.push(
+        pad(`U${i + 1}`, '1', '+3V3', x, y), pad(`U${i + 1}`, '2', 'GND', x, y + 2),
+        pad(`C${i + 1}`, '1', '+3V3', x + 3, y), pad(`C${i + 1}`, '2', 'GND', x + 4, y),
+      );
+      holes.push(hole(x + 4.5, y, 'GND'));
+    }
+    const t0 = performance.now();
+    const r = runPdnDecouplingAudit(board({ polygons, components, pads, holes }));
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(r.stats.loads).toBe(200);
+  });
+});
+
+describe('PDN review cycle-3 regressions', () => {
+  it('0R00 / 0.0 ohm alias; chassis GND variants are Y-caps; CN array decaps', () => {
+    const alias = (ref: string, part: string) => board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'), comp(ref, 20, 10, part, '0603')],
+      pads: [
+        pad('U1', '1', 'VCC_FILT', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad(ref, '1', '+3V3', 20, 10), pad(ref, '2', 'VCC_FILT', 21, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    for (const part of ['0R00', '0.0 ohm', '0.00 ohm']) {
+      expect(runPdnDecouplingAudit(alias('R5', part))
+        .byCategory['load-distance'], part).toBe(0);
+    }
+    expect(runPdnDecouplingAudit(alias('LINK1', '0R0'))
+      .byCategory['load-distance']).toBe(0);
+    for (const gnd of ['CHASSISGND', 'EARTHGND', 'FGND', 'FRAME_GND', 'EGND', 'SAFETY_GND']) {
+      const r = runPdnDecouplingAudit(board({
+        components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603')],
+        pads: [
+          pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'DGND', 10, 12),
+          pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', gnd, 13, 10),
+        ],
+        holes: [hole(13.5, 10, gnd)],
+      }));
+      expect(r.byCategory['load-distance'], gnd).toBe(1);
+      expect(r.stats.decaps, gnd).toBe(0);
+    }
+    const pads = [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)];
+    for (let i = 0; i < 4; i++) {
+      pads.push(pad('CN1', `${i * 2 + 1}`, '+3V3', 12 + i, 10));
+      pads.push(pad('CN1', `${i * 2 + 2}`, 'GND', 12 + i, 11));
+    }
+    const cn = runPdnDecouplingAudit(board({
+      components: [comp('U1', 10, 10), comp('CN1', 13, 10, '4x100nF array', '1206x4')],
+      pads, holes: [hole(13, 11.5, 'GND')],
+    }));
+    expect(cn.stats.decaps).toBe(4);
+    expect(cn.byCategory['load-distance']).toBe(0);
+    expect(parseCapacitanceF('0603,100nF')).toBeCloseTo(1e-7, 12);
+    expect(parseCapacitanceF('1,000,000pF')).toBeCloseTo(1e-6, 12);
+  });
+
+  it('isolated island pour with many vias stays within perf budget', () => {
+    const ring = [];
+    for (let i = 0; i < 360; i++) {
+      const a = (i / 360) * Math.PI * 2;
+      ring.push({ x: 50 + Math.cos(a) * 40, y: 40 + Math.sin(a) * 30 });
+    }
+    const components = []; const pads = []; const holes = [];
+    for (let i = 0; i < 200; i++) {
+      const x = 20 + (i % 20) * 3; const y = 20 + Math.floor(i / 20) * 4;
+      components.push(comp(`U${i + 1}`, x, y), comp(`C${i + 1}`, x + 1, y, '100nF', '0603'));
+      pads.push(
+        pad(`U${i + 1}`, '1', '+3V3', x, y), pad(`U${i + 1}`, '2', 'GND', x, y + 1),
+        pad(`C${i + 1}`, '1', '+3V3', x + 1, y), pad(`C${i + 1}`, '2', 'GND', x + 1.5, y),
+      );
+    }
+    for (let i = 0; i < 5000; i++) {
+      holes.push(hole(5 + (i % 100) * 0.9, 5 + Math.floor(i / 100) * 1.5, 'GND'));
+    }
+    const t0 = performance.now();
+    runPdnDecouplingAudit(board({
+      components, pads, holes,
+      polygons: [{ layerName: 'TOP', net: 'GND', points: ring }],
+    }));
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+});
+
+describe('PDN review cycle-4 regressions', () => {
+  it('secondary specs do not alias; header-mount cap array decaps', () => {
+    const alias = (ref: string, part: string) => board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'), comp(ref, 20, 10, part, '0603')],
+      pads: [
+        pad('U1', '1', 'VCC_FILT', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad(ref, '1', '+3V3', 20, 10), pad(ref, '2', 'VCC_FILT', 21, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    for (const [ref, part] of [
+      ['L1', '10uH DCR 0.0 ohm'], ['R5', '0R01'], ['R5', '0R001'],
+    ] as const) {
+      expect(runPdnDecouplingAudit(alias(ref, part))
+        .byCategory['load-distance'], `${ref} ${part}`).toBe(1);
+    }
+    const pads = [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)];
+    for (let i = 0; i < 4; i++) {
+      pads.push(pad('CN1', `${i * 2 + 1}`, '+3V3', 12 + i, 10));
+      pads.push(pad('CN1', `${i * 2 + 2}`, 'GND', 12 + i, 11));
+    }
+    const cn = runPdnDecouplingAudit(board({
+      components: [comp('U1', 10, 10), comp('CN1', 13, 10, 'capacitor array, header mount', '1206x4')],
+      pads, holes: [hole(13, 11.5, 'GND')],
+    }));
+    expect(cn.stats.decaps).toBe(4);
+    expect(cn.byCategory['load-distance']).toBe(0);
+  });
+
+  it('many overlapping board-sized pours stay within perf budget', () => {
+    const polygons = [];
+    for (let i = 0; i < 500; i++) {
+      polygons.push({
+        net: '+3V3', layerName: 'PWR_PLANE',
+        points: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }, { x: 0, y: 500 }],
+      });
+      polygons.push({
+        net: 'GND', layerName: 'GND_PLANE',
+        points: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }, { x: 0, y: 500 }],
+      });
+    }
+    const t0 = performance.now();
+    runPdnDecouplingAudit(board({
+      polygons,
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603')],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    }));
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+});
+
+describe('PDN review cycle-5 regressions', () => {
+  it('jumper footprint with real resistor and DCR specs do not alias', () => {
+    const alias = (ref: string, part: string, pkg = '0603') => board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'), comp(ref, 20, 10, part, pkg)],
+      pads: [
+        pad('U1', '1', 'VCC_FILT', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad(ref, '1', '+3V3', 20, 10), pad(ref, '2', 'VCC_FILT', 21, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    expect(runPdnDecouplingAudit(alias('R5', '100 ohm', 'JUMPER_0603'))
+      .byCategory['load-distance']).toBe(1);
+    expect(runPdnDecouplingAudit(alias('L1', '4u7 DCR 0.0 ohm'))
+      .byCategory['load-distance']).toBe(1);
+    expect(runPdnDecouplingAudit(alias('R5', '0R0J'))
+      .byCategory['load-distance']).toBe(0);
+    expect(parseCapacitanceF('1,000uF16V')).toBeCloseTo(1e-3, 9);
+    const pads = [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)];
+    for (let i = 0; i < 4; i++) {
+      pads.push(pad('CN1', `${i * 2 + 1}`, '+3V3', 12 + i, 10));
+      pads.push(pad('CN1', `${i * 2 + 2}`, 'GND', 12 + i, 11));
+    }
+    const cn = runPdnDecouplingAudit(board({
+      components: [comp('U1', 10, 10), comp('CN1', 13, 10, '4x100nF header mount', '1206x4')],
+      pads, holes: [hole(13, 11.5, 'GND')],
+    }));
+    expect(cn.stats.decaps).toBe(4);
+    expect(cn.byCategory['load-distance']).toBe(0);
+  });
+
+  it('uncovered duplicate big pours stay within perf budget', () => {
+    const polygons = [];
+    for (let i = 0; i < 500; i++) {
+      polygons.push({
+        net: '+3V3', layerName: 'PWR_PLANE',
+        points: [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }, { x: 0, y: 500 }],
+      });
+      polygons.push({
+        net: 'GND', layerName: 'GND_PLANE',
+        points: [{ x: 600, y: 0 }, { x: 1100, y: 0 }, { x: 1100, y: 500 }, { x: 600, y: 500 }],
+      });
+    }
+    const t0 = performance.now();
+    const r = runPdnDecouplingAudit(board({
+      polygons,
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603')],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    }));
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(r.byCategory['plane-pair']).toBe(1);
+  });
+});
+
+describe('PDN review cycle-6 regressions', () => {
+  it('resistor notation and ferrite keyword do not alias real parts', () => {
+    const alias = (ref: string, part: string, pkg = '0603') => board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'), comp(ref, 20, 10, part, pkg)],
+      pads: [
+        pad('U1', '1', 'VCC_FILT', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad(ref, '1', '+3V3', 20, 10), pad(ref, '2', 'VCC_FILT', 21, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    for (const part of ['100R', '4k7', '0R1', '0.1 ohm', '100mohm']) {
+      expect(runPdnDecouplingAudit(alias('R5', part, 'JUMPER_0603'))
+        .byCategory['load-distance']).toBe(1);
+    }
+    expect(runPdnDecouplingAudit(alias('R5', '100 ohm', 'FERRITE_0603'))
+      .byCategory['load-distance']).toBe(1);
+    expect(runPdnDecouplingAudit(alias('L1', '10uH ferrite core'))
+      .byCategory['load-distance']).toBe(1);
+    expect(runPdnDecouplingAudit(alias('FB1', 'ferrite bead 600 ohm'))
+      .byCategory['load-distance']).toBe(0);
+    const pads = [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)];
+    for (let i = 0; i < 4; i++) {
+      pads.push(pad('CA1', `${i * 2 + 1}`, '+3V3', 12 + i, 10));
+      pads.push(pad('CA1', `${i * 2 + 2}`, 'GND', 12 + i, 11));
+    }
+    const ca = runPdnDecouplingAudit(board({
+      components: [comp('U1', 10, 10), comp('CA1', 13, 10, 'cable assembly 100nF', '1206x4')],
+      pads, holes: [hole(13, 11.5, 'GND')],
+    }));
+    expect(ca.stats.decaps).toBe(0);
+  });
+
+  it('near-duplicate big pours stay within perf budget', () => {
+    const polygons = [];
+    for (let i = 0; i < 200; i++) {
+      const o = i * 0.01;
+      polygons.push({
+        net: 'GND', layerName: 'TOP',
+        points: [{ x: o, y: 0 }, { x: 500 + o, y: 0 }, { x: 500 + o, y: 500 }, { x: o, y: 500 }],
+      });
+    }
+    const components = [comp('U1', 10, 10)];
+    const pads = [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)];
+    const holes = [];
+    for (let i = 0; i < 200; i++) {
+      components.push(comp(`C${i + 1}`, 20 + i, 20, '100nF', '0603'));
+      pads.push(pad(`C${i + 1}`, '1', '+3V3', 20 + i, 20));
+      pads.push(pad(`C${i + 1}`, '2', 'GND', 21 + i, 20));
+    }
+    for (let i = 0; i < 5000; i++) holes.push(hole(i % 500, Math.floor(i / 500) * 10, 'GND'));
+    const t0 = performance.now();
+    runPdnDecouplingAudit(board({ polygons, components, pads, holes }));
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+});
+
+describe('PDN review cycle-7 regressions', () => {
+  it('ohm symbol, thousands, FB/JP values, plural non-cap nouns', () => {
+    const alias = (ref: string, part: string, pkg = '0603') => board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'), comp(ref, 20, 10, part, pkg)],
+      pads: [
+        pad('U1', '1', 'VCC_FILT', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad(ref, '1', '+3V3', 20, 10), pad(ref, '2', 'VCC_FILT', 21, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    expect(runPdnDecouplingAudit(alias('R5', '100Ω', 'JUMPER_0603'))
+      .byCategory['load-distance']).toBe(1);
+    expect(runPdnDecouplingAudit(alias('R5', '1,000 ohm', 'JUMPER_0603'))
+      .byCategory['load-distance']).toBe(1);
+    expect(runPdnDecouplingAudit(alias('R5', '0Ω'))
+      .byCategory['load-distance']).toBe(0);
+    expect(runPdnDecouplingAudit(alias('JP1', '100 ohm'))
+      .byCategory['load-distance']).toBe(1);
+    expect(runPdnDecouplingAudit(alias('FB1', '10uH ferrite core'))
+      .byCategory['load-distance']).toBe(1);
+    const pads = [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)];
+    for (let i = 0; i < 4; i++) {
+      pads.push(pad('CN1', `${i * 2 + 1}`, '+3V3', 12 + i, 10));
+      pads.push(pad('CN1', `${i * 2 + 2}`, 'GND', 12 + i, 11));
+    }
+    const cn = runPdnDecouplingAudit(board({
+      components: [comp('U1', 10, 10), comp('CN1', 13, 10, 'MLCC connectors', '1206x4')],
+      pads, holes: [hole(13, 11.5, 'GND')],
+    }));
+    expect(cn.stats.decaps).toBe(0);
+  });
+
+  it('many-vertex near-duplicate pours stay within perf budget', () => {
+    const polygons = [];
+    for (let i = 0; i < 500; i++) {
+      const o = i * 0.01;
+      const points = [];
+      for (let k = 0; k < 360; k++) {
+        const a = (k / 360) * Math.PI * 2;
+        points.push({ x: 250 + o + Math.cos(a) * 240, y: 250 + Math.sin(a) * 240 });
+      }
+      polygons.push({ net: 'GND', layerName: 'TOP', points });
+    }
+    const components = [comp('U1', 10, 10)];
+    const pads = [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)];
+    const holes = [];
+    for (let i = 0; i < 200; i++) {
+      components.push(comp(`C${i + 1}`, 20 + i, 20, '100nF', '0603'));
+      pads.push(pad(`C${i + 1}`, '1', '+3V3', 20 + i, 20));
+      pads.push(pad(`C${i + 1}`, '2', 'GND', 21 + i, 20));
+    }
+    for (let i = 0; i < 5000; i++) holes.push(hole(i % 500, Math.floor(i / 500) * 10, 'GND'));
+    const t0 = performance.now();
+    runPdnDecouplingAudit(board({ polygons, components, pads, holes }));
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+});
+
+describe('PDN review cycle-8 regressions', () => {
+  it('trailing-zero sub-ohm vetoed; bulk array elements adequate', () => {
+    const alias = (ref: string, part: string, pkg = '0603') => board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'), comp(ref, 20, 10, part, pkg)],
+      pads: [
+        pad('U1', '1', 'VCC_FILT', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad(ref, '1', '+3V3', 20, 10), pad(ref, '2', 'VCC_FILT', 21, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    expect(runPdnDecouplingAudit(alias('JP1', '0.10 ohm'))
+      .byCategory['load-distance']).toBe(1);
+    const pads = [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)];
+    for (let i = 0; i < 4; i++) {
+      pads.push(pad('CN1', `${i * 2 + 1}`, '+3V3', 12 + i, 10));
+      pads.push(pad('CN1', `${i * 2 + 2}`, 'GND', 12 + i, 11));
+    }
+    const cn = runPdnDecouplingAudit(board({
+      components: [comp('U1', 10, 10), comp('CN1', 13, 10, '4x10uF array', '1206x4')],
+      pads, holes: [hole(13, 11.5, 'GND')],
+    }));
+    expect(cn.byCategory['load-distance']).toBe(0);
+  });
+});
+
+describe('PDN review cycle-9 regressions', () => {
+  it('milliohm R-notation vetoed; single-pair array not adequate', () => {
+    const alias = (ref: string, part: string, pkg = '0603') => board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'), comp(ref, 20, 10, part, pkg)],
+      pads: [
+        pad('U1', '1', 'VCC_FILT', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad(ref, '1', '+3V3', 20, 10), pad(ref, '2', 'VCC_FILT', 21, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    expect(runPdnDecouplingAudit(alias('JP1', '100mR'))
+      .byCategory['load-distance']).toBe(1);
+    const cn = runPdnDecouplingAudit(board({
+      components: [comp('U1', 10, 10), comp('CN1', 12, 10, '10uF capacitor array', '7343')],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('CN1', '1', '+3V3', 12, 10), pad('CN1', '2', 'GND', 13, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    }));
+    expect(cn.byCategory['load-distance']).toBe(1);
+  });
+});
+
+describe('PDN review cycle-10 regressions', () => {
+  it('underscore header veto, spaced milliohm, multi-rail array', () => {
+    const pads = [pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12)];
+    for (let i = 0; i < 4; i++) {
+      pads.push(pad('CN1', `${i * 2 + 1}`, '+3V3', 12 + i, 10));
+      pads.push(pad('CN1', `${i * 2 + 2}`, 'GND', 12 + i, 11));
+    }
+    const cn = runPdnDecouplingAudit(board({
+      components: [comp('U1', 10, 10), comp('CN1', 13, 10, 'MLCC_header', '1206x4')],
+      pads, holes: [hole(13, 11.5, 'GND')],
+    }));
+    expect(cn.stats.decaps).toBe(0);
+    const alias = board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'), comp('JP1', 20, 10, '100 mR')],
+      pads: [
+        pad('U1', '1', 'VCC_FILT', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad('JP1', '1', '+3V3', 20, 10), pad('JP1', '2', 'VCC_FILT', 21, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    expect(runPdnDecouplingAudit(alias).byCategory['load-distance']).toBe(1);
+    const multi = runPdnDecouplingAudit(board({
+      components: [
+        comp('U1', 10, 10), comp('U2', 30, 10),
+        comp('CN1', 20, 10, '4x10uF array', '1206x4'),
+      ],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('U2', '1', '+5V', 30, 10), pad('U2', '2', 'GND', 30, 12),
+        pad('CN1', '1', '+3V3', 12, 10), pad('CN1', '2', 'GND', 12, 11),
+        pad('CN1', '3', '+5V', 28, 10), pad('CN1', '4', 'GND', 28, 11),
+      ],
+      holes: [hole(12, 11.5, 'GND'), hole(28, 11.5, 'GND')],
+    }));
+    expect(multi.byCategory['load-distance']).toBe(0);
+  });
+});
+
+describe('PDN review cycle-11 regressions', () => {
+  it('spread caps/holes over near-duplicate pours within budget', () => {
+    const polygons = [];
+    for (let i = 0; i < 500; i++) {
+      const o = i * 0.01;
+      const points = [];
+      for (let k = 0; k < 360; k++) {
+        const a = (k / 360) * Math.PI * 2;
+        points.push({ x: 250 + o + Math.cos(a) * 240, y: 250 + Math.sin(a) * 240 });
+      }
+      polygons.push({ net: 'GND', layerName: 'TOP', points });
+    }
+    const components = [comp('U1', 250, 250)];
+    const pads = [pad('U1', '1', '+3V3', 250, 250), pad('U1', '2', 'GND', 250, 252)];
+    const holes = [];
+    for (let i = 0; i < 200; i++) {
+      const x = 50 + (i % 20) * 20; const y = 50 + Math.floor(i / 20) * 40;
+      components.push(comp(`C${i + 1}`, x, y, '100nF', '0603'));
+      pads.push(pad(`C${i + 1}`, '1', '+3V3', x, y));
+      pads.push(pad(`C${i + 1}`, '2', 'GND', x + 1, y));
+    }
+    for (let i = 0; i < 5000; i++) {
+      holes.push(hole(20 + (i % 100) * 4.6, 20 + Math.floor(i / 100) * 9.2, 'GND'));
+    }
+    const t0 = performance.now();
+    runPdnDecouplingAudit(board({ polygons, components, pads, holes }));
+    expect(performance.now() - t0).toBeLessThan(3000);
+  });
+});
+
+describe('PDN review cycle-15 regressions', () => {
+  it('grouped thousands with separator units parse correctly', () => {
+    expect(parseCapacitanceF('4,700_uF')).toBeCloseTo(4.7e-3, 9);
+    expect(parseCapacitanceF('1,000_uF')).toBeCloseTo(1e-3, 9);
+    expect(parseCapacitanceF('0603,100_nF')).toBeCloseTo(1e-7, 12);
+  });
+});
