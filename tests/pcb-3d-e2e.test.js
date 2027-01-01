@@ -1010,6 +1010,20 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       await waitFor(`(document.querySelector('[aria-label="PDN decoupling audit"]')?.textContent || '').includes('confidence')`, 5000);
     }
 
+    // 20d. Test coverage audit: run, score, class summary, finding focus
+    await waitFor(`Boolean(document.querySelector('[data-testid="testcov-run"]'))`, 10000);
+    await evalJs(`document.querySelector('[data-testid="testcov-run"]').click()`);
+    await waitFor(`(document.querySelector('[aria-label="Test coverage audit"]')?.textContent || '').includes('Score')`, 15000);
+    const testcovText = await evalJs(`document.querySelector('[aria-label="Test coverage audit"]').textContent`);
+    assert.match(testcovText, /Score \d+\/100/);
+    assert.match(testcovText, /nets testable/);
+    assert.match(testcovText, /probes/);
+    const testcovFindingCount = await evalJs(`document.querySelectorAll('[data-testcov-finding]').length`);
+    if (testcovFindingCount > 0) {
+      await evalJs(`document.querySelector('[data-testcov-finding]').click()`);
+      await waitFor(`(document.querySelector('[aria-label="Test coverage audit"]')?.textContent || '').includes('confidence')`, 5000);
+    }
+
     // 21. (#5) Dual-Board Visual Diff Web Worker computes Rev A vs Rev B canvas & deltas
     await openTab('diff');
     await waitFor(`Boolean(document.getElementById('diffSimulateRevBBtn')) && !document.getElementById('diffSimulateRevBBtn').disabled`, 10000);

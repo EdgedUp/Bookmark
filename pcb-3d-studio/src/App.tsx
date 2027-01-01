@@ -37,6 +37,12 @@ import {
   PDN_DEFAULT_SETTINGS, normalizePdnSettingsRecord, pdnRunSignature as computePdnSignature,
   type PdnPanelSettings,
 } from './plugins/pdn/pdnSettings';
+import type { TestcovAuditResult, TestcovFinding } from './plugins/testcov/testCoverage';
+import {
+  TESTCOV_DEFAULT_SETTINGS, normalizeTestcovSettingsRecord,
+  testcovRunSignature as computeTestcovSignature,
+  type TestcovPanelSettings,
+} from './plugins/testcov/testcovSettings';
 import { useVirtualDepop } from './hooks/useVirtualDepop';
 import { shouldHandleVirtualDepopUndo } from './plugins/bom/virtualDepop';
 import type { DepopGhost } from './plugins/bom/VirtualDepopGhostOverlay';
@@ -318,6 +324,9 @@ const EmcPanel = lazy(() =>
 const PdnPanel = lazy(() =>
   import('./plugins/pdn/PdnPanel').then((m) => ({ default: m.PdnPanel })),
 );
+const TestcovPanel = lazy(() =>
+  import('./plugins/testcov/TestcovPanel').then((m) => ({ default: m.TestcovPanel })),
+);
 const BoardDiffPanel = lazy(() =>
   import('./plugins/diff/BoardDiffPanel').then((m) => ({ default: m.BoardDiffPanel })),
 );
@@ -504,6 +513,20 @@ export default function App() {
   const [pdnSettingsByBoard, setPdnSettingsByBoard] = useState<
     Record<string, PdnPanelSettings>>(() => normalizePdnSettingsRecord(
       readAppStorage(APP_STORAGE_KEYS.pdnSettings, {
+        version: 1, defaultValue: {},
+        validate: (raw): raw is Record<string, unknown> =>
+          typeof raw === 'object' && raw !== null && !Array.isArray(raw),
+      }),
+    ));
+  const [testcovResultState, setTestcovResultState] = useState<{
+    result: TestcovAuditResult; signature: string;
+    geo: unknown; sha: string;
+  } | null>(null);
+  const [testcovActiveFinding, setTestcovActiveFinding] =
+    useState<TestcovFinding | null>(null);
+  const [testcovSettingsByBoard, setTestcovSettingsByBoard] = useState<
+    Record<string, TestcovPanelSettings>>(() => normalizeTestcovSettingsRecord(
+      readAppStorage(APP_STORAGE_KEYS.testcovSettings, {
         version: 1, defaultValue: {},
         validate: (raw): raw is Record<string, unknown> =>
           typeof raw === 'object' && raw !== null && !Array.isArray(raw),
@@ -1503,6 +1526,36 @@ export default function App() {
       return merged;
     });
   };
+  const testcovResult = testcovResultState
+    && testcovResultState.geo === state.ipcGeometry
+    && testcovResultState.sha === state.boardSha256
+    ? testcovResultState.result : null;
+  const testcovRunSignature = testcovResult
+    ? testcovResultState!.signature : '';
+  const testcovBoardSettingsKey = pdnBoardSettingsKey;
+  const testcovSettings = testcovSettingsByBoard[testcovBoardSettingsKey]
+    ?? TESTCOV_DEFAULT_SETTINGS;
+  const testcovCurrentSignature = computeTestcovSignature({
+    boardSha256: state.boardSha256 || null,
+    geometry: state.ipcGeometry,
+    settings: testcovSettings,
+    removedRefDes: emcRemovedRefDes,
+  });
+  const testcovStale = Boolean(testcovResult)
+    && testcovRunSignature !== testcovCurrentSignature;
+  const setTestcovSettings = (next: TestcovPanelSettings) => {
+    setTestcovSettingsByBoard((prev) => {
+      const { [testcovBoardSettingsKey]: _drop, ...rest } = prev;
+      const merged = normalizeTestcovSettingsRecord(
+        { ...rest, [testcovBoardSettingsKey]: next });
+      const written = writeAppStorage(APP_STORAGE_KEYS.testcovSettings, merged, 1);
+      if (!written.ok) {
+        queueMicrotask(() => showToast(
+          'Test coverage settings could not be saved (storage full/unavailable).'));
+      }
+      return merged;
+    });
+  };
   // EMC result is board-scoped: a swap must not leave pins/panel
   // showing the previous board's findings (sha can be null for
   // samples, so key on geometry identity too).
@@ -1517,6 +1570,8 @@ export default function App() {
       setEmcActiveFinding(null);
       setPdnResultState(null);
       setPdnActiveFinding(null);
+      setTestcovResultState(null);
+      setTestcovActiveFinding(null);
     }
   }, [state.boardSha256, state.ipcGeometry]);
   // What-if jumpers for EMC: a wire tying a pad to a ground net
@@ -2844,6 +2899,11 @@ export default function App() {
                 activePdnFindingId={pdnActiveFinding?.id ?? null}
                 onSelectPdnFinding={(f) => setPdnActiveFinding(f)}
                 pdnResetKey={pdnRunSignature}
+                testcovFindings={testcovResult?.findings ?? []}
+                showTestcovPins={state.activeTab === 'drc' && Boolean(testcovResult) && !testcovStale}
+                activeTestcovFindingId={testcovActiveFinding?.id ?? null}
+                onSelectTestcovFinding={(f) => setTestcovActiveFinding(f)}
+                testcovResetKey={testcovRunSignature}
                 redactionEnabled={state.redactionEnabled}
                 reworkMods={reworkMods}
                 showReworkPins={state.activeTab === 'rework'}
@@ -4951,6 +5011,98 @@ export default function App() {
                       onAddItinerary={(f) => {
                         if (state.redactionEnabled) {
                           showToast('Itinerary stop withheld while redaction is on (stop stores the net name).');
+                          return;
+                        }
+                        let added = 0;
+                        setVerificationItinerary((prev) => {
+                          const result = appendItineraryStops(prev, [
+                            createItineraryStop({
+                              id: nextItineraryStopId(prev),
+                              kind: 'net', spec: f.netName, label: f.netName,
+                            }),
+                          ]);
+                          added = result.added;
+                          return result.itinerary;
+                        });
+                        if (!added) { showToast('Itinerary is full.'); return; }
+                        setConnectivitySubTab('verify');
+                        state.setActiveTab('connectivity');
+                        showToast(`Added itinerary stop ${f.netName}.`);
+                      }}
+                      onToast={showToast}
+                    />
+                  </Suspense>
+                )}
+
+                {state.activeTab === 'drc' && (
+                  <Suspense fallback={null}>
+                    <TestcovPanel
+                      settings={testcovSettings}
+                      onSettingsChange={setTestcovSettings}
+                      geometry={state.ipcGeometry}
+                      boardName={state.boardName}
+                      boardSha256={state.boardSha256 || null}
+                      redactionEnabled={state.redactionEnabled}
+                      removedRefDes={emcRemovedRefDes}
+                      result={testcovResult}
+                      runSignature={testcovRunSignature}
+                      activeFindingId={testcovActiveFinding?.id ?? null}
+                      onSelectFinding={setTestcovActiveFinding}
+                      onResultChange={(r, sig) => setTestcovResultState(r ? {
+                        result: r, signature: sig,
+                        geo: state.ipcGeometry, sha: state.boardSha256,
+                      } : null)}
+                      boardKey={testcovBoardSettingsKey}
+                      onFocusFinding={(f) => {
+                        if (state.redactionEnabled) {
+                          showToast('Focus withheld while redaction is on (location is board geometry).');
+                          return;
+                        }
+                        if (f.netName !== '(board)') {
+                          highlightNet(`net/${f.netName}`, f.netName, '#38bdf8');
+                        }
+                        const viewer = viewerRef.current;
+                        if (viewer?.loaded) {
+                          const bounds = viewer.getBoardBounds();
+                          const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
+                          const diag = bounds
+                            ? Math.hypot(bounds.max[0] - bounds.min[0],
+                              bounds.max[2] - bounds.min[2]) : 0.2;
+                          const lift = Math.min(0.12, Math.max(0.012, diag * 0.09));
+                          const tx = f.xMm / 1000;
+                          const tz = -f.yMm / 1000;
+                          viewer.setCameraState(
+                            { target: [tx, yCenter, tz],
+                              position: [tx, yCenter + lift, tz + lift * 0.7] },
+                            true,
+                          );
+                        }
+                      }}
+                      onCreateFinding={(f) => {
+                        setPendingFindingDraft(state.redactionEnabled ? {
+                          title: `Test coverage ${f.category}`,
+                          description: 'Test coverage finding detail withheld (redaction on). Re-run unredacted for evidence.',
+                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
+                          category: 'electrical',
+                          evidence: [],
+                        } : {
+                          title: `Test coverage ${f.category}: ${f.netName}`,
+                          description: `${f.evidence} ${f.suggestion}`,
+                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
+                          category: 'electrical',
+                          evidence: f.netName === '(board)' ? []
+                            : [{ kind: 'other', label: f.netName, id: `net/${f.netName}` }],
+                        });
+                        useViewerStore.getState().setActiveTab('review');
+                        showToast('Drafted Review finding from test coverage audit.');
+                      }}
+                      onAddItinerary={(f) => {
+                        if (state.redactionEnabled) {
+                          showToast('Itinerary stop withheld while redaction is on (stop stores the net name).');
+                          return;
+                        }
+                        if (f.netName === '(board)') {
+                          showToast('Board-level finding has no net for an itinerary stop.');
                           return;
                         }
                         let added = 0;

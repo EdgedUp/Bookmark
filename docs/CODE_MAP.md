@@ -318,8 +318,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L853:runBrowserBenchmark, L874:buildMetricsSummary, L910:renderMarkdownTable, L942:readJsonFile, L950:main
 ### scripts/capture-drc-golden.mjs (44 lines)
 - (no top-level named functions/exports)
-### scripts/check-pcb3d-assets.mjs (344 lines)
-- L16:PCB3D_ASSET_BUDGETS, L33:WHITELISTED_LARGE_ASSETS, L43:WHITELISTED_WORKER_PATTERNS, L62:findOrphanedPcb3dAssets, L119:pruneOrphanedPcb3dAssets, L140:measurePcb3dAssetBudgets
+### scripts/check-pcb3d-assets.mjs (345 lines)
+- L16:PCB3D_ASSET_BUDGETS, L33:WHITELISTED_LARGE_ASSETS, L43:WHITELISTED_WORKER_PATTERNS, L63:findOrphanedPcb3dAssets, L120:pruneOrphanedPcb3dAssets, L141:measurePcb3dAssetBudgets
 ### scripts/gen-index.mjs (268 lines)
 - L10:toPosix, L14:readLines, L18:listFiles, L28:listFilesRecursive, L49:wrapItems, L57:truncate, L62:collectHtmlSection
 - L98:extractSymbolsFromModule, L134:collectModulesSection, L165:collectCssSection, L201:collectTestsSection, L233:buildCodeMap
@@ -399,8 +399,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5358 lines)
-- L363:App
+### pcb-3d-studio/src/App.tsx (5510 lines)
+- L372:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -451,8 +451,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:Tabs, L97:TabPanel
 ### pcb-3d-studio/src/components/ViewportDock.tsx (738 lines)
 - L87:ViewportDock
-### pcb-3d-studio/src/components/ViewportOverlays.tsx (173 lines)
-- L67:ViewportOverlays
+### pcb-3d-studio/src/components/ViewportOverlays.tsx (194 lines)
+- L76:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
 ### pcb-3d-studio/src/components/WorkflowHome.tsx (319 lines)
@@ -1048,8 +1048,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L21:StackupCrossSection
 ### pcb-3d-studio/src/plugins/stackup/stackupModel.ts (176 lines)
 - L58:buildStackupModel
-### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (1281 lines)
-- L81:GLOSSARY_ENTRIES, L104:TUTORIAL_TRACKS, L969:REAL_WORLD_EXAMPLES, L1270:FEATURE_REFERENCE, L1278:findSampleById
+### pcb-3d-studio/src/plugins/testcov/testcov.worker.ts (34 lines)
+- (no top-level named functions/exports)
+### pcb-3d-studio/src/plugins/testcov/testCoverage.ts (1003 lines)
+- L40:TESTCOV_CATEGORIES, L115:PROBE_FORCE_N, L117:isCriticalNet, L187:runTestCoverageAudit
+### pcb-3d-studio/src/plugins/testcov/testcovExport.ts (243 lines)
+- L34:redactTestcovModel, L66:serializeTestcovMarkdown, L117:buildTestcovPdfDeck, L180:exportTestcovAudit
+### pcb-3d-studio/src/plugins/testcov/TestcovPanel.tsx (604 lines)
+- L60:drawTestcovHeatmap, L181:TestcovPanel
+### pcb-3d-studio/src/plugins/testcov/testcovSettings.ts (129 lines)
+- L29:TESTCOV_DEFAULT_THRESHOLDS, L38:TESTCOV_THRESHOLD_CAPS, L54:TESTCOV_DEFAULT_SETTINGS, L61:normalizeTestcovSettings, L94:normalizeTestcovSettingsRecord, L107:testcovStableGeoId, L114:testcovRunSignature
+### pcb-3d-studio/src/plugins/testcov/TestcovWidgets.tsx (73 lines)
+- L20:TestcovWidgets
+### pcb-3d-studio/src/plugins/testcov/testcovWorkerClient.ts (125 lines)
+- L36:createTestcovWorkerClient
+### pcb-3d-studio/src/plugins/tutorials/tutorialsData.ts (1343 lines)
+- L81:GLOSSARY_ENTRIES, L105:TUTORIAL_TRACKS, L1031:REAL_WORLD_EXAMPLES, L1332:FEATURE_REFERENCE, L1340:findSampleById
 ### pcb-3d-studio/src/plugins/tutorials/tutorialsEngine.ts (222 lines)
 - L22:EMPTY_TUTORIAL_PROGRESS, L32:TUTORIAL_PROGRESS_SPEC, L51:sanitizeTutorialProgress, L59:loadTutorialProgress, L65:saveTutorialProgress, L69:toggleStepComplete, L81:markQuizPassed
 - L99:computeTrackProgress, L115:computeOverallStats, L142:queryTerms, L146:matchesAllTerms, L151:filterTracks, L173:findNextTutorialStep, L190:filterExamples
@@ -1064,12 +1078,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L39:asBoardKey, L46:computeSha256Hex, L333:DEFAULT_APPEARANCE, L344:drawerOpenOnLoad, L428:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (107 lines)
 - L4:ACTIVE_BOM_STORAGE_KEY, L33:escapeCsvCell, L51:serializePcbBomToCsv, L70:saveActiveProjectBom, L89:loadActiveProjectBom
-### pcb-3d-studio/src/utils/appStorage.ts (511 lines)
-- L18:THEME_SHARED_KEY, L19:ACTIVE_BOM_SHARED_KEY, L20:CROSS_PROBE_SHARED_KEY, L22:APP_STORAGE_KEYS, L32:SHARED_CROSS_APP_STORAGE_KEYS, L39:APP_STORAGE_PREFIXES, L49:APP_STORAGE_LEGACY_KEYS
-- L58:APP_IDB_DATABASES, L66:APP_CACHE_STORAGE_PREFIXES, L73:APP_CACHE_STORAGE_NAMES, L97:isSharedCrossAppKey, L101:isAppOwnedStorageKey, L107:isAppOwnedCacheName, L124:readRawAppStorage
-- L137:readAppStorage, L171:writeAppStorage, L192:writeRawAppStorage, L200:removeAppStorage, L213:isStringRecord, L233:loadModelSourcePrefs, L255:saveModelSourcePref
-- L267:removeModelSourcePref, L295:getLocalStorageUsageSummary, L330:clearAppLocalStorage, L369:clearAppCacheStorageDetailed, L396:clearAppCacheStorage, L417:deleteAppIndexedDbDetailed, L452:deleteAppIndexedDb
-- L474:clearAllAppSavedData
+### pcb-3d-studio/src/utils/appStorage.ts (512 lines)
+- L18:THEME_SHARED_KEY, L19:ACTIVE_BOM_SHARED_KEY, L20:CROSS_PROBE_SHARED_KEY, L22:APP_STORAGE_KEYS, L33:SHARED_CROSS_APP_STORAGE_KEYS, L40:APP_STORAGE_PREFIXES, L50:APP_STORAGE_LEGACY_KEYS
+- L59:APP_IDB_DATABASES, L67:APP_CACHE_STORAGE_PREFIXES, L74:APP_CACHE_STORAGE_NAMES, L98:isSharedCrossAppKey, L102:isAppOwnedStorageKey, L108:isAppOwnedCacheName, L125:readRawAppStorage
+- L138:readAppStorage, L172:writeAppStorage, L193:writeRawAppStorage, L201:removeAppStorage, L214:isStringRecord, L234:loadModelSourcePrefs, L256:saveModelSourcePref
+- L268:removeModelSourcePref, L296:getLocalStorageUsageSummary, L331:clearAppLocalStorage, L370:clearAppCacheStorageDetailed, L397:clearAppCacheStorage, L418:deleteAppIndexedDbDetailed, L453:deleteAppIndexedDb
+- L475:clearAllAppSavedData
 ### pcb-3d-studio/src/utils/asyncTask.ts (103 lines)
 - L22:isAbortError, L33:createAsyncTaskRunner, L91:yieldToMain
 ### pcb-3d-studio/src/utils/boardStorage.ts (125 lines)
@@ -1272,12 +1286,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
 ### tests/pcb-3d-accessories-e2e.test.js (174 lines, 1 cases)
 - L18: Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reopen …
-### tests/pcb-3d-e2e.test.js (1683 lines, 5 cases)
+### tests/pcb-3d-e2e.test.js (1697 lines, 5 cases)
 - L14: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
-- L1555: Headless Chrome E2E: GPU context loss & restore (E2E-flag build, backend=webg…
-- L1562: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
-- L1573: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
-- L1608: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
+- L1569: Headless Chrome E2E: GPU context loss & restore (E2E-flag build, backend=webg…
+- L1576: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
+- L1587: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
+- L1622: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
 ### tests/pcb-3d-ui-smoke-e2e.test.js (477 lines, 3 cases)
 - L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
 - L327: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
@@ -3142,6 +3156,40 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L29: column precedence (P1-16)
 - L30: Part Number beats Item No; Find No is not RefDes
 - L38: description/manufacturer headers do not hijack official PN or RefDes
+### pcb-3d-studio/src/__tests__/testCoverage.test.ts (319 lines, 18 cases)
+- L61: isCriticalNet
+- L62: classifies power/ground/HS and debug names critical
+- L74: runTestCoverageAudit
+- L75: fully covered board scores high with no severe/warning
+- L86: net with only inner-layer pads is untestable; critical is severe
+- L106: critical pad-only net warns; signal pad-only only counts in stats
+- L121: small via target and tight spacing/clearance/edge flag
+- L146: via under a large component pad field is obstructed
+- L173: depop of the only test point flags depop-impact
+- L184: redundant test points and top-only critical access are info
+- L192: vendor pad/drill layer aliases resolve to outer sides
+- L218: panel instances need access per instance
+- L241: platingStatus VIA counts as via; UNPLATED does not
+- L258: chosen probe prefers clean alternate via over obstructed one
+- L279: case-variant net names are one net
+- L291: null geometry and empty board score null
+- L296: deterministic and threshold-sanitized
+- L307: testcase10 sample within budget with sane coverage
+### pcb-3d-studio/src/__tests__/testcovExport.test.ts (86 lines, 5 cases)
+- L32: testcov export
+- L33: markdown carries coverage, class table, thresholds
+- L41: redaction aliases nets and withholds geometry
+- L51: stale signature downloads nothing
+- L65: redacted export is markdown only; unredacted is a zip bundle
+### pcb-3d-studio/src/__tests__/testcovWorkerClient.test.ts (116 lines, 8 cases)
+- L46: Test coverage worker client
+- L47: runs through the worker protocol with stage progress
+- L56: worker construction failure falls back to main thread
+- L63: cancel rejects the in-flight run
+- L77: Test coverage worker failure policy
+- L78: engine error after running stage surfaces, no main-thread rerun
+- L105: Test coverage worker cancel token
+- L106: cancel during fallback yield does not resurrect on next run
 ### pcb-3d-studio/src/__tests__/tutorialsModule.test.ts (241 lines, 12 cases)
 - L45: PCB viewer interactive tutorials module
 - L46: covers every workspace tool across the 6 workspaces

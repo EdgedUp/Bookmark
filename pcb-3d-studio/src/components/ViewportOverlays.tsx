@@ -9,6 +9,7 @@ import type { ReworkMod } from '../plugins/rework/reworkData';
 import type { PlaneSplitCrossing } from '../plugins/signals/signalAnalyzer';
 import type { EmcFinding } from '../plugins/emc/emcStitching';
 import type { PdnFinding } from '../plugins/pdn/pdnDecoupling';
+import type { TestcovFinding } from '../plugins/testcov/testCoverage';
 
 const DrcWidgets = lazy(() =>
   import('../plugins/drc/DrcWidgets').then((m) => ({ default: m.DrcWidgets })),
@@ -24,6 +25,9 @@ const EmcWidgets = lazy(() =>
 );
 const PdnWidgets = lazy(() =>
   import('../plugins/pdn/PdnWidgets').then((m) => ({ default: m.PdnWidgets })),
+);
+const TestcovWidgets = lazy(() =>
+  import('../plugins/testcov/TestcovWidgets').then((m) => ({ default: m.TestcovWidgets })),
 );
 
 export interface ViewportOverlaysProps {
@@ -58,6 +62,11 @@ export interface ViewportOverlaysProps {
   activePdnFindingId?: string | null;
   onSelectPdnFinding?: (f: PdnFinding) => void;
   pdnResetKey?: string;
+  testcovFindings?: readonly TestcovFinding[];
+  showTestcovPins?: boolean;
+  activeTestcovFindingId?: string | null;
+  onSelectTestcovFinding?: (f: TestcovFinding) => void;
+  testcovResetKey?: string;
   redactionEnabled?: boolean;
 }
 
@@ -96,6 +105,11 @@ export function ViewportOverlays({
   activePdnFindingId = null,
   onSelectPdnFinding,
   pdnResetKey = '',
+  testcovFindings = [],
+  showTestcovPins = false,
+  activeTestcovFindingId = null,
+  onSelectTestcovFinding,
+  testcovResetKey = '',
   redactionEnabled,
 }: ViewportOverlaysProps) {
   return (
@@ -152,6 +166,13 @@ export function ViewportOverlays({
         <ErrorBoundary label="PDN overlay pins" variant="overlay" noticeClassName="bottom-72" resetKey={`${pdnResetKey}-${pdnFindings.length}-${pdnFindings[0]?.id ?? ''}-${pdnFindings[pdnFindings.length - 1]?.id ?? ''}`}>
           <Suspense fallback={null}>
             <PdnWidgets findings={pdnFindings} visible activeFindingId={activePdnFindingId} redactionEnabled={redactionEnabled ?? emcRedactionEnabled} onSelectFinding={onSelectPdnFinding} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+      {showTestcovPins && testcovFindings.length > 0 && onSelectTestcovFinding && (
+        <ErrorBoundary label="Test coverage overlay pins" variant="overlay" noticeClassName="bottom-80" resetKey={`${testcovResetKey}-${testcovFindings.length}-${testcovFindings[0]?.id ?? ''}-${testcovFindings[testcovFindings.length - 1]?.id ?? ''}`}>
+          <Suspense fallback={null}>
+            <TestcovWidgets findings={testcovFindings} visible activeFindingId={activeTestcovFindingId} redactionEnabled={redactionEnabled ?? emcRedactionEnabled} onSelectFinding={onSelectTestcovFinding} />
           </Suspense>
         </ErrorBoundary>
       )}
