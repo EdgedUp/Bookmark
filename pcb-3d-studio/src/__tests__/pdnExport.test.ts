@@ -22,7 +22,7 @@ const result: PdnAuditResult = {
   },
   rails: [{
     rail: 'SECRET_RAIL', loads: 1, loadPins: 2, decaps: 1, bulkCaps: 0,
-    hfCaps: 1, unknownCaps: 0, knownCapacitanceF: 1e-7,
+    hfCaps: 1, midCaps: 0, unknownCaps: 0, knownCapacitanceF: 1e-7,
     worstLoadDistanceMm: 30.5, medianLoadDistanceMm: 30.5, loadsWithoutCap: 0,
   }],
   stats: {
@@ -90,5 +90,33 @@ describe('PDN export', () => {
     expect(text).toContain('pdn-decoupling-audit.pdf');
     expect(text).toContain('pdn-heatmap.png');
     expect(text).toContain('%PDF');
+  });
+});
+
+describe('PDN export regressions', () => {
+  it('redacted aliases stable per rail; known-C withheld; MD escaped', () => {
+    const multi: PdnAuditResult = {
+      ...result,
+      findings: [
+        result.findings[0],
+        { ...result.findings[0], id: 'pdn-2', category: 'cap-return' },
+        { ...result.findings[0], id: 'pdn-3', netName: 'OTHER|RAIL' },
+      ],
+      rails: [
+        result.rails[0],
+        { ...result.rails[0], rail: 'OTHER|RAIL' },
+      ],
+    };
+    const redacted = redactPdnModel({ ...model, result: multi });
+    expect(redacted.result.findings[0].netName)
+      .toBe(redacted.result.rails[0].rail);
+    expect(redacted.result.findings[1].netName)
+      .toBe(redacted.result.findings[0].netName);
+    expect(redacted.result.findings[2].netName)
+      .toBe(redacted.result.rails[1].rail);
+    expect(redacted.result.rails[0].knownCapacitanceF).toBeNull();
+    const md = serializePdnMarkdown({ ...model, result: multi }, { includeImages: false });
+    expect(md).toContain('OTHER\\|RAIL');
+    expect(md).not.toContain('| OTHER|RAIL |');
   });
 });

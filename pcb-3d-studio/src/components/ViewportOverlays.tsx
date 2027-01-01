@@ -57,6 +57,8 @@ export interface ViewportOverlaysProps {
   showPdnPins?: boolean;
   activePdnFindingId?: string | null;
   onSelectPdnFinding?: (f: PdnFinding) => void;
+  pdnResetKey?: string;
+  redactionEnabled?: boolean;
 }
 
 /**
@@ -93,6 +95,8 @@ export function ViewportOverlays({
   showPdnPins = false,
   activePdnFindingId = null,
   onSelectPdnFinding,
+  pdnResetKey = '',
+  redactionEnabled,
 }: ViewportOverlaysProps) {
   return (
     <>
@@ -145,9 +149,9 @@ export function ViewportOverlays({
         </ErrorBoundary>
       )}
       {showPdnPins && pdnFindings.length > 0 && onSelectPdnFinding && (
-        <ErrorBoundary label="PDN overlay pins" variant="overlay" noticeClassName="bottom-72" resetKey={`${pdnFindings.length}-${pdnFindings[0]?.id ?? ''}`}>
+        <ErrorBoundary label="PDN overlay pins" variant="overlay" noticeClassName="bottom-72" resetKey={`${pdnResetKey}-${pdnFindings.length}-${pdnFindings[0]?.id ?? ''}-${pdnFindings[pdnFindings.length - 1]?.id ?? ''}`}>
           <Suspense fallback={null}>
-            <PdnWidgets findings={pdnFindings} visible activeFindingId={activePdnFindingId} redactionEnabled={emcRedactionEnabled} onSelectFinding={onSelectPdnFinding} />
+            <PdnWidgets findings={pdnFindings} visible activeFindingId={activePdnFindingId} redactionEnabled={redactionEnabled ?? emcRedactionEnabled} onSelectFinding={onSelectPdnFinding} />
           </Suspense>
         </ErrorBoundary>
       )}

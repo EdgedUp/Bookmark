@@ -494,8 +494,13 @@ export default function App() {
           typeof raw === 'object' && raw !== null && !Array.isArray(raw),
       }),
     ));
-  const [pdnResult, setPdnResult] = useState<PdnAuditResult | null>(null);
-  const [pdnRunSignature, setPdnRunSignature] = useState('');
+  // Board-scoped at render time (not cleared in an effect), so a
+  // board swap never flashes the previous board's PDN findings.
+  const [pdnResultState, setPdnResultState] = useState<{
+    result: PdnAuditResult; signature: string;
+    geo: unknown; sha: string;
+  } | null>(null);
+  const [pdnStale, setPdnStale] = useState(false);
   const [pdnActiveFinding, setPdnActiveFinding] = useState<PdnFinding | null>(null);
   const [pdnSettingsByBoard, setPdnSettingsByBoard] = useState<
     Record<string, PdnPanelSettings>>(() => normalizePdnSettingsRecord(
@@ -1433,29 +1438,37 @@ export default function App() {
       return merged;
     });
   };
-  // PDN settings mirror EMC: App-owned, persisted per board.
-  const pdnSettings = pdnSettingsByBoard[emcBoardSettingsKey]
-    ?? (emcBoardLoaded ? undefined : pdnSettingsByBoard['b:unsaved'])
+  const pdnResult = pdnResultState
+    && pdnResultState.geo === state.ipcGeometry
+    && pdnResultState.sha === state.boardSha256
+    ? pdnResultState.result : null;
+  const pdnRunSignature = pdnResult ? pdnResultState!.signature : '';
+  // PDN settings: keyed by board SHA only (board names collide and
+  // leak into storage); pre-load/name-keyed entries migrate once.
+  const pdnBoardSettingsKey = state.boardSha256
+    ? `b:${state.boardSha256}` : 'b:unsaved';
+  const pdnSettings = pdnSettingsByBoard[pdnBoardSettingsKey]
     ?? PDN_DEFAULT_SETTINGS;
   useEffect(() => {
-    if (!emcBoardLoaded) return;
+    if (!state.boardSha256) return;
     setPdnSettingsByBoard((prev) => {
-      const migrated = prev['b:unsaved'];
+      const legacyNameKey = state.boardName ? `b:${state.boardName}` : '';
+      const migrated = prev['b:unsaved'] ?? prev[legacyNameKey];
       if (!migrated) return prev;
-      const { 'b:unsaved': _u, ...rest } = prev;
-      const merged = normalizePdnSettingsRecord(prev[emcBoardSettingsKey]
+      const { 'b:unsaved': _u, [legacyNameKey]: _legacy, ...rest } = prev;
+      const merged = normalizePdnSettingsRecord(prev[pdnBoardSettingsKey]
         ? rest
-        : { ...rest, [emcBoardSettingsKey]: migrated });
+        : { ...rest, [pdnBoardSettingsKey]: migrated });
       writeAppStorage(APP_STORAGE_KEYS.pdnSettings, merged, 1);
       return merged;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [emcBoardSettingsKey, emcBoardLoaded]);
+  }, [pdnBoardSettingsKey, state.boardSha256]);
   const setPdnSettings = (next: PdnPanelSettings) => {
     setPdnSettingsByBoard((prev) => {
-      const { [emcBoardSettingsKey]: _drop, ...rest } = prev;
+      const { [pdnBoardSettingsKey]: _drop, ...rest } = prev;
       const merged = normalizePdnSettingsRecord(
-        { ...rest, [emcBoardSettingsKey]: next });
+        { ...rest, [pdnBoardSettingsKey]: next });
       const written = writeAppStorage(APP_STORAGE_KEYS.pdnSettings, merged, 1);
       if (!written.ok) {
         queueMicrotask(() => showToast(
@@ -1476,8 +1489,8 @@ export default function App() {
       setEmcResult(null);
       setEmcRunSignature('');
       setEmcActiveFinding(null);
-      setPdnResult(null);
-      setPdnRunSignature('');
+      setPdnResultState(null);
+      setPdnStale(false);
       setPdnActiveFinding(null);
     }
   }, [state.boardSha256, state.ipcGeometry]);
@@ -2802,9 +2815,11 @@ export default function App() {
                 emcRedactionEnabled={state.redactionEnabled}
                 onSelectEmcFinding={(f) => setEmcActiveFinding(f)}
                 pdnFindings={pdnResult?.findings ?? []}
-                showPdnPins={state.activeTab === 'drc' && Boolean(pdnResult)}
+                showPdnPins={state.activeTab === 'drc' && Boolean(pdnResult) && !pdnStale}
                 activePdnFindingId={pdnActiveFinding?.id ?? null}
                 onSelectPdnFinding={(f) => setPdnActiveFinding(f)}
+                pdnResetKey={pdnRunSignature}
+                redactionEnabled={state.redactionEnabled}
                 reworkMods={reworkMods}
                 showReworkPins={state.activeTab === 'rework'}
                 activeReworkModId={activeReworkModId}
@@ -4806,7 +4821,12 @@ export default function App() {
                       runSignature={pdnRunSignature}
                       activeFindingId={pdnActiveFinding?.id ?? null}
                       onSelectFinding={setPdnActiveFinding}
-                      onResultChange={(r, sig) => { setPdnResult(r); setPdnRunSignature(sig); }}
+                      onResultChange={(r, sig) => setPdnResultState(r ? {
+                        result: r, signature: sig,
+                        geo: state.ipcGeometry, sha: state.boardSha256,
+                      } : null)}
+                      onStaleChange={setPdnStale}
+                      boardKey={pdnBoardSettingsKey}
                       onFocusFinding={(f) => {
                         if (state.redactionEnabled) {
                           showToast('Focus withheld while redaction is on (location is board geometry).');
@@ -4840,6 +4860,10 @@ export default function App() {
                         let bboxMm = { minX: f.xMm - 10, minY: f.yMm - 10,
                           maxX: f.xMm + 10, maxY: f.yMm + 10 };
                         let estimated = true;
+                        // Prefer the pour containing the finding;
+                        // fall back to the nearest pour (estimated),
+                        // never an unrelated largest pour.
+                        let bestScore = Infinity;
                         for (const poly of state.ipcGeometry?.polygons ?? []) {
                           if (poly.isHole || poly.layerName !== f.layerName
                             || poly.net !== f.netName || poly.points.length < 3) continue;
@@ -4851,8 +4875,16 @@ export default function App() {
                             bb.minX = Math.min(bb.minX, pt.x); bb.maxX = Math.max(bb.maxX, pt.x);
                             bb.minY = Math.min(bb.minY, pt.y); bb.maxY = Math.max(bb.maxY, pt.y);
                           });
-                          if (Math.abs(a) / 2 > areaMm2) {
-                            areaMm2 = Math.abs(a) / 2; bboxMm = bb; estimated = false;
+                          const contains = f.xMm >= bb.minX && f.xMm <= bb.maxX
+                            && f.yMm >= bb.minY && f.yMm <= bb.maxY;
+                          const centerDist = Math.hypot(
+                            (bb.minX + bb.maxX) / 2 - f.xMm,
+                            (bb.minY + bb.maxY) / 2 - f.yMm);
+                          const score = contains ? centerDist : 1e6 + centerDist;
+                          if (score < bestScore) {
+                            bestScore = score;
+                            areaMm2 = Math.abs(a) / 2; bboxMm = bb;
+                            estimated = !contains;
                           }
                         }
                         planePeek.toggle({

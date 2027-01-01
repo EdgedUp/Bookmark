@@ -20,19 +20,33 @@ export interface PdnExportModel {
   result: PdnAuditResult;
 }
 
-const fmt = (v: number | null) => (v === null ? 'n/a' : `${v.toFixed(2)} mm`);
+const fmt = (v: number | null) =>
+  (v === null || !Number.isFinite(v) ? 'n/a' : `${v.toFixed(2)} mm`);
 const fmtCap = (f: number | null) => {
-  if (f === null) return 'unknown';
+  if (f === null || !Number.isFinite(f)) return 'unknown';
   if (f >= 1e-3) return `${(f * 1e3).toFixed(2)} mF`;
   if (f >= 1e-6) return `${(f * 1e6).toFixed(2)} uF`;
   if (f >= 1e-9) return `${(f * 1e9).toFixed(1)} nF`;
   return `${(f * 1e12).toFixed(0)} pF`;
 };
 
+/** Escape board-derived text for Markdown headings/tables. */
+const escMd = (v: string) => v
+  .replace(/[\r\n]+/g, ' ')
+  .replace(/([\\`<>[\]()#|])/g, '\\$1');
+
 export function redactPdnModel(model: PdnExportModel): PdnExportModel {
-  const scrub = (f: PdnFinding, i: number): PdnFinding => ({
+  // One stable alias per rail, shared by findings and rail rows.
+  const alias = new Map<string, string>();
+  const aliasFor = (rail: string) => {
+    let a = alias.get(rail);
+    if (!a) { a = `RAIL-${alias.size + 1}`; alias.set(rail, a); }
+    return a;
+  };
+  model.result.rails.forEach((r) => aliasFor(r.rail));
+  const scrub = (f: PdnFinding): PdnFinding => ({
     ...f,
-    netName: `RAIL-${i + 1}`, layerName: f.layerName ? 'LAYER' : null,
+    netName: aliasFor(f.netName), layerName: f.layerName ? 'LAYER' : null,
     // NaN marks withheld coordinates (serialized as "withheld",
     // never as a fake (0, 0) location).
     xMm: NaN, yMm: NaN, refDes: undefined, capRefDes: undefined,
@@ -47,9 +61,11 @@ export function redactPdnModel(model: PdnExportModel): PdnExportModel {
     result: {
       ...model.result,
       findings: model.result.findings.map(scrub),
-      rails: model.result.rails.map((r, i) => ({
-        ...r, rail: `RAIL-${i + 1}`,
+      rails: model.result.rails.map((r) => ({
+        ...r, rail: aliasFor(r.rail),
         worstLoadDistanceMm: null, medianLoadDistanceMm: null,
+        // Total known capacitance is a topology fingerprint.
+        knownCapacitanceF: null,
       })),
     },
   };
@@ -62,9 +78,9 @@ export function serializePdnMarkdown(
   const lines: string[] = [
     '# PDN Decoupling Audit',
     '',
-    `Board: ${model.boardName}`,
+    `Board: ${escMd(model.boardName)}`,
     `Exported: ${model.exportedAtIso}`,
-    `Score: ${r.score}/100 (relative audit score — not PDN impedance simulation)`,
+    `Score: ${r.score === null ? 'n/a (no load rails identified)' : `${r.score}/100`} (relative audit score — not PDN impedance simulation)`,
     `Findings: ${r.counts.severe} severe, ${r.counts.warning} warning, ${r.counts.info} info`,
     `Rails: ${r.stats.rails}, loads: ${r.stats.loads} (${r.stats.loadRails} load-rails), decaps: ${r.stats.decaps} of ${r.stats.capacitors} capacitors`,
     ...(r.stats.truncated
@@ -77,12 +93,12 @@ export function serializePdnMarkdown(
     '',
     '| Rail | Loads | Decaps | Bulk | HF | Known C | Median load dist | Worst load dist | Loads w/o cap |',
     '|---|---|---|---|---|---|---|---|---|',
-    ...r.rails.map((rail) => `| ${rail.rail} | ${rail.loads} | ${rail.decaps} | ${rail.bulkCaps} | ${rail.hfCaps} | ${fmtCap(rail.knownCapacitanceF)} | ${fmt(rail.medianLoadDistanceMm)} | ${fmt(rail.worstLoadDistanceMm)} | ${rail.loadsWithoutCap} |`),
+    ...r.rails.map((rail) => `| ${escMd(rail.rail)} | ${rail.loads} | ${rail.decaps} | ${rail.bulkCaps} | ${rail.hfCaps} | ${fmtCap(rail.knownCapacitanceF)} | ${fmt(rail.medianLoadDistanceMm)} | ${fmt(rail.worstLoadDistanceMm)} | ${rail.loadsWithoutCap} |`),
     '',
     '## Method & thresholds',
     `- Cap distance warn/severe: ${r.thresholds.capWarnMm}/${r.thresholds.capSevereMm} mm; loop warn/severe: ${r.thresholds.loopWarnNh}/${r.thresholds.loopSevereNh} nH (estimated)`,
     `- Cap return stub warn/severe: ${r.thresholds.returnWarnMm}/${r.thresholds.returnSevereMm} mm; min decaps per load: ${r.thresholds.minCapsPerLoad}`,
-    ...r.caveats.map((c) => `- ${c}`),
+    ...r.caveats.map((c) => `- ${escMd(c)}`),
     '',
   ];
   if (opts.includeImages) lines.push('![PDN heatmap](pdn-heatmap.png)', '');
@@ -90,13 +106,13 @@ export function serializePdnMarkdown(
   if (!r.findings.length) lines.push('No findings at current thresholds.', '');
   for (const f of r.findings) {
     lines.push(
-      `### [${f.severity.toUpperCase()}] ${f.category} — ${f.netName}`,
+      `### [${f.severity.toUpperCase()}] ${f.category} — ${escMd(f.netName)}`,
       Number.isFinite(f.xMm)
-        ? `- Location: (${f.xMm.toFixed(2)}, ${f.yMm.toFixed(2)}) mm${f.layerName ? `, layer ${f.layerName}` : ''}${f.refDes ? `, ${f.refDes}` : ''}${f.capRefDes ? `, nearest cap ${f.capRefDes}` : ''}`
+        ? `- Location: (${f.xMm.toFixed(2)}, ${f.yMm.toFixed(2)}) mm${f.layerName ? `, layer ${escMd(f.layerName)}` : ''}${f.refDes ? `, ${escMd(f.refDes)}` : ''}${f.capRefDes ? `, nearest cap ${escMd(f.capRefDes)}` : ''}`
         : '- Location: withheld (redaction)',
       `- Measured: ${fmt(f.measuredMm)} (limit ${fmt(f.limitMm)}), estimated loop ${f.loopNh === null ? 'n/a' : `${f.loopNh.toFixed(1)} nH`}, risk ${f.risk}/100, confidence ${f.confidence}`,
-      `- Evidence: ${f.evidence}`,
-      `- Suggestion: ${f.suggestion}`,
+      `- Evidence: ${escMd(f.evidence)}`,
+      `- Suggestion: ${escMd(f.suggestion)}`,
       '',
     );
   }
@@ -109,7 +125,7 @@ export function buildPdnPdfDeck(
   const r = model.result;
   const slides: Slide[] = [{
     id: 'pdn-summary', section: 'PDN', kicker: 'PDN decoupling audit',
-    title: `Score ${r.score}/100 — ${r.counts.severe} severe, ${r.counts.warning} warning`,
+    title: `Score ${r.score === null ? 'n/a' : `${r.score}/100`} — ${r.counts.severe} severe, ${r.counts.warning} warning`,
     subtitle: 'Relative heuristic audit, not PDN impedance simulation.',
     elements: [
       { kind: 'image', imageKey: 'heatmap', caption: 'Finding heatmap (board coordinates)' },
@@ -122,7 +138,7 @@ export function buildPdnPdfDeck(
           fmt(rail.worstLoadDistanceMm),
         ]),
       },
-      { kind: 'bullets', items: r.caveats },
+      { kind: 'bullets', items: [...r.caveats, ...(r.rails.length > 12 ? [`Rail table truncated to 12 of ${r.rails.length} rails in PDF; Markdown export lists all.`] : [])] },
     ],
     notes: '',
   }];

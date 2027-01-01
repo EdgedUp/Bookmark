@@ -38,6 +38,11 @@ export interface PdnPanelProps {
   onCreateFinding: (f: PdnFinding) => void;
   onAddItinerary: (f: PdnFinding) => void;
   onToast: (msg: string) => void;
+  /** Reports staleness so App can hide 3D pins for stale findings. */
+  onStaleChange?: (stale: boolean) => void;
+  /** Board identity; uncommitted threshold text must not commit
+   *  to a different board after a swap. */
+  boardKey?: string;
 }
 
 const CATEGORIES: Array<PdnCategory | 'all'> = ['all', ...PDN_CATEGORIES];
@@ -72,7 +77,7 @@ export function drawPdnHeatmap(
   const W = canvas.width; const H = canvas.height;
   ctx.fillStyle = '#0b1220'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#eef4ff'; ctx.font = 'bold 26px sans-serif';
-  ctx.fillText(`PDN decoupling heatmap — score ${result?.score ?? '—'}/100`, 24, 34);
+  ctx.fillText(`PDN decoupling heatmap — score ${result?.score == null ? 'n/a' : `${result.score}/100`}`, 24, 34);
   if (opts.redacted) {
     // Geometry is board data: under redaction show counts only.
     ctx.fillStyle = '#9db2d0'; ctx.font = '24px sans-serif';
@@ -183,7 +188,8 @@ function ThresholdInput({ label, value, onCommit }: {
 }
 
 export function PdnPanel(props: PdnPanelProps) {
-  const settings = normalizePdnSettings(props.settings);
+  const settings = useMemo(
+    () => normalizePdnSettings(props.settings), [props.settings]);
   const { thresholds, groundTags, powerTags, signalTags } = settings;
   const setThresholds = (fn: (t: PdnThresholds) => PdnThresholds) =>
     props.onSettingsChange({ ...settings, thresholds: fn(thresholds) });
@@ -198,7 +204,14 @@ export function PdnPanel(props: PdnPanelProps) {
   const sigRef = useRef('');
   const geoRef = useRef(props.geometry);
   geoRef.current = props.geometry;
+  const propsRef = useRef(props);
+  propsRef.current = props;
   const exportingRef = useRef(false);
+  const [exporting, setExporting] = useState(false);
+  const [showAllFindings, setShowAllFindings] = useState(false);
+  const redactionRef = useRef(props.redactionEnabled);
+  redactionRef.current = props.redactionEnabled;
+  const runningRef = useRef<string | null>(null);
   // Geometry-object identity: boardSha256 can be null or a weak
   // fallback hash, so signature must distinguish board loads.
   const geoId = stableGeoId(props.geometry);
@@ -215,6 +228,8 @@ export function PdnPanel(props: PdnPanelProps) {
   );
   const stale = Boolean(result) && runSignature !== signature;
   sigRef.current = signature;
+  const onStaleChange = props.onStaleChange;
+  useEffect(() => { onStaleChange?.(stale); }, [stale, onStaleChange]);
 
   useEffect(() => {
     if (canvasRef.current) {
@@ -226,6 +241,11 @@ export function PdnPanel(props: PdnPanelProps) {
 
   useEffect(() => () => {
     runSeqRef.current++;
+    if (runningRef.current) {
+      // Tab switch unmounts the panel; do not silently kill a run.
+      queueMicrotask(() => propsRef.current.onToast(
+        'PDN audit canceled (panel closed).'));
+    }
     workerRef.current?.dispose();
     workerRef.current = null;
   }, []);
@@ -235,6 +255,7 @@ export function PdnPanel(props: PdnPanelProps) {
     const seq = ++runSeqRef.current;
     const runGeometry = props.geometry;
     if (!workerRef.current) workerRef.current = createPdnWorkerClient();
+    runningRef.current = 'running';
     setRunning('running');
     try {
       const r = await workerRef.current.run(props.geometry, {
@@ -243,7 +264,9 @@ export function PdnPanel(props: PdnPanelProps) {
         powerNets: splitTags(powerTags),
         signalNets: splitTags(signalTags),
         removedRefDes: props.removedRefDes,
-      }, (stage) => { if (runSeqRef.current === seq) setRunning(stage); });
+      }, (stage) => {
+        if (runSeqRef.current === seq) { runningRef.current = stage; setRunning(stage); }
+      });
       if (runSeqRef.current !== seq) return; // superseded/canceled
       if (geoRef.current !== runGeometry) {
         props.onToast('PDN audit discarded — board changed during run.');
@@ -252,24 +275,27 @@ export function PdnPanel(props: PdnPanelProps) {
       props.onSelectFinding(null);
       props.onResultChange(r, signature);
       props.onToast(
-        `PDN decoupling audit: score ${r.score}/100, ${r.counts.severe} severe, ${r.counts.warning} warning.`);
+        `PDN decoupling audit: score ${r.score === null ? 'n/a (no load rails)' : `${r.score}/100`}, ${r.counts.severe} severe, ${r.counts.warning} warning.`);
     } catch (err) {
       if (runSeqRef.current !== seq) return;
       const msg = err instanceof Error ? err.message : String(err);
-      props.onToast(/cancel/i.test(msg) ? 'PDN audit canceled.' : `PDN audit failed: ${msg}`);
+      props.onToast(err instanceof Error && err.name === 'PdnCanceledError'
+        ? 'PDN audit canceled.' : `PDN audit failed: ${msg}`);
     } finally {
-      if (runSeqRef.current === seq) setRunning(null);
+      if (runSeqRef.current === seq) { runningRef.current = null; setRunning(null); }
     }
   };
   const cancelRun = () => {
     runSeqRef.current++;
     workerRef.current?.cancel();
+    runningRef.current = null;
     setRunning(null);
   };
 
-  const shown = (result?.findings ?? []).filter(
+  const shown = useMemo(() => (result?.findings ?? []).filter(
     (f) => (category === 'all' || f.category === category)
-      && (severity === 'all' || f.severity === severity));
+      && (severity === 'all' || f.severity === severity)),
+  [result, category, severity]);
   const active = result?.findings.find((f) => f.id === props.activeFindingId) ?? null;
   // Group per-via duplicates by category+net with counts.
   const groups = useMemo(() => {
@@ -310,39 +336,58 @@ export function PdnPanel(props: PdnPanelProps) {
   const doExport = async () => {
     if (exportingRef.current) return;
     if (!result || !canvasRef.current) { props.onToast('Run the PDN audit first.'); return; }
+    if (stale) { props.onToast('Inputs changed since run — re-run before exporting.'); return; }
     exportingRef.current = true;
-    try {
+    setExporting(true);
     const canvas = canvasRef.current;
-    // Export capture without the active-selection ring.
-    drawPdnHeatmap(canvas, props.geometry, result,
-      { redacted: props.redactionEnabled, activeFindingId: null });
-    const jpeg = canvas.toDataURL('image/jpeg', 0.9);
-    const pngBytes = await new Promise<Uint8Array>((resolve) => {
-      canvas.toBlob(async (blob) => {
-        resolve(blob ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array(0));
-      }, 'image/png');
-    });
-    transformRef.current = drawPdnHeatmap(canvas, props.geometry, result,
-      { redacted: props.redactionEnabled, activeFindingId: props.activeFindingId });
-    await exportPdnAudit({
-      model: {
+    try {
+      // Capture with live redaction state; if redaction flips on
+      // during capture, abort and never redraw unredacted geometry.
+      drawPdnHeatmap(canvas, props.geometry, result,
+        { redacted: redactionRef.current, activeFindingId: null });
+      const jpeg = canvas.toDataURL('image/jpeg', 0.9);
+      const pngBytes = await new Promise<Uint8Array>((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error('PDN heatmap capture timed out.')), 5000);
+        canvas.toBlob((blob) => {
+          clearTimeout(timer);
+          if (!blob) { resolve(new Uint8Array(0)); return; }
+          blob.arrayBuffer()
+            .then((buf) => resolve(new Uint8Array(buf)))
+            .catch(reject);
+        }, 'image/png');
+      });
+      if (redactionRef.current && !props.redactionEnabled) {
+        props.onToast('PDN export canceled — redaction turned on during capture.');
+        return;
+      }
+      await exportPdnAudit({
+        model: {
+          boardName: props.boardName || 'board',
+          exportedAtIso: new Date().toISOString(), result,
+        },
+        signature: runSignature, getLiveSignature: () => sigRef.current,
+        localRedact: redactionRef.current,
         boardName: props.boardName || 'board',
-        exportedAtIso: new Date().toISOString(), result,
-      },
-      signature: runSignature, getLiveSignature: () => sigRef.current,
-      localRedact: props.redactionEnabled,
-      boardName: props.boardName || 'board',
-      sourceSha256: props.boardSha256,
-      heatmapPngBytes: pngBytes,
-      heatmapJpegDataUrl: jpeg,
-      downloadText: (content, filename, opts) =>
-        downloadTextFile(content, filename, 'text/markdown;charset=utf-8', opts),
-      downloadBundle: (bytes, filename, opts) =>
-        downloadBlobFile(new Blob([bytes as BlobPart], { type: 'application/zip' }), filename, opts),
-      toast: props.onToast,
-    });
+        sourceSha256: props.boardSha256,
+        heatmapPngBytes: pngBytes,
+        heatmapJpegDataUrl: jpeg,
+        downloadText: (content, filename, opts) =>
+          downloadTextFile(content, filename, 'text/markdown;charset=utf-8', opts),
+        downloadBundle: (bytes, filename, opts) =>
+          downloadBlobFile(new Blob([bytes as BlobPart], { type: 'application/zip' }), filename, opts),
+        toast: props.onToast,
+      });
+    } catch (err) {
+      props.onToast(`PDN export failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
+      // Restore with LIVE redaction/active state, never the stale
+      // closure captured at export start.
+      transformRef.current = drawPdnHeatmap(canvas, propsRef.current.geometry,
+        propsRef.current.result,
+        { redacted: redactionRef.current, activeFindingId: propsRef.current.activeFindingId });
       exportingRef.current = false;
+      setExporting(false);
     }
   };
 
@@ -350,7 +395,7 @@ export function PdnPanel(props: PdnPanelProps) {
     <label className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
       {label}
       <ThresholdInput
-        key={`${key}:${thresholds[key]}`}
+        key={`${props.boardKey ?? ''}:${key}:${thresholds[key]}`}
         label={label} value={thresholds[key]}
         onCommit={(v) => setThresholds((t) => ({ ...t, [key]: v }))}
       />
@@ -371,6 +416,7 @@ export function PdnPanel(props: PdnPanelProps) {
   );
   const findingButton = (f: PdnFinding) => (
     <button type="button" data-pdn-finding={f.id}
+      aria-current={f.id === props.activeFindingId || undefined}
       onClick={() => {
         props.onSelectFinding(f);
         if (!stale) props.onFocusFinding(f);
@@ -393,7 +439,7 @@ export function PdnPanel(props: PdnPanelProps) {
         <h3 className="text-sm font-semibold text-slate-100">PDN Decoupling Audit</h3>
         {result && (
           <span className="rounded-full border border-cyan-400/60 px-2 py-0.5 text-[11px] font-semibold text-cyan-100">
-            Score {result.score}/100 · {result.counts.severe} severe · {result.counts.warning} warning
+            Score {result.score === null ? 'n/a' : `${result.score}/100`} · {result.counts.severe} severe · {result.counts.warning} warning
           </span>
         )}
         <span className="ml-auto flex gap-1.5">
@@ -408,7 +454,9 @@ export function PdnPanel(props: PdnPanelProps) {
               <Play className="h-3 w-3" /> Run audit
             </button>
           )}
-          <button type="button" onClick={() => void doExport()} disabled={!result}
+          <button type="button" onClick={() => void doExport()}
+            disabled={!result || stale || exporting} aria-busy={exporting}
+            title={stale ? 'Re-run before exporting' : undefined}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-500 px-2.5 py-1 text-[11px] font-semibold text-slate-100 disabled:opacity-40">
             <Download className="h-3 w-3" /> Export ZIP
           </button>
@@ -434,7 +482,10 @@ export function PdnPanel(props: PdnPanelProps) {
         {tagInput('PDN force-signal overrides', signalTags, 'signalTags', 'e.g. GND_SENSE')}
       </div>
       <canvas ref={canvasRef} width={1280} height={840} data-testid="pdn-heatmap"
-        role="img" aria-label="PDN finding heatmap (use findings list for keyboard access)"
+        role="img"
+        aria-label={result
+          ? `PDN finding heatmap, score ${result.score === null ? 'not available' : `${result.score} of 100`}, ${result.counts.severe} severe, ${result.counts.warning} warning, ${result.counts.info} info (use findings list for keyboard access)`
+          : 'PDN finding heatmap (use findings list for keyboard access)'}
         onClick={onHeatmapClick}
         title={props.redactionEnabled ? undefined : 'Click a hotspot to focus the nearest finding'}
         className="mt-2 w-full cursor-pointer rounded-lg border border-slate-700" />
@@ -483,7 +534,7 @@ export function PdnPanel(props: PdnPanelProps) {
             </span>
           </div>
           <div className="mt-2 max-h-72 space-y-1 overflow-y-auto">
-            {groups.map(([key, items]) => (
+            {(showAllFindings ? groups : groups.slice(0, 40)).map(([key, items]) => (
               items.length === 1 ? (
                 <div key={key}>{findingButton(items[0])}</div>
               ) : (
@@ -499,6 +550,12 @@ export function PdnPanel(props: PdnPanelProps) {
               )
             ))}
             {!shown.length && <div className="text-[11px] text-slate-400">No findings at current thresholds/filters.</div>}
+            {!showAllFindings && groups.length > 40 && (
+              <button type="button" onClick={() => setShowAllFindings(true)}
+                className="w-full rounded-lg border border-slate-600 px-2 py-1.5 text-[11px] font-semibold text-slate-200">
+                Show all {groups.length} finding groups ({shown.length} findings)
+              </button>
+            )}
           </div>
           {active && (
             <div className="mt-2 rounded-lg border border-slate-600 p-2 text-[11px] text-slate-200">
@@ -515,12 +572,16 @@ export function PdnPanel(props: PdnPanelProps) {
                 </>
               )}
               <div className="mt-1.5 flex flex-wrap gap-1.5">
-                <button type="button" disabled={stale} onClick={() => props.onFocusFinding(active)}
+                <button type="button" disabled={stale || props.redactionEnabled}
+                  title={props.redactionEnabled ? 'Withheld while redaction is on' : undefined}
+                  onClick={() => props.onFocusFinding(active)}
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <MapPin className="h-3 w-3" /> Focus
                 </button>
                 {active.category === 'plane-pair' && (
-                <button type="button" disabled={stale} onClick={() => props.onPeekFinding(active)}
+                <button type="button" disabled={stale || props.redactionEnabled}
+                  title={props.redactionEnabled ? 'Withheld while redaction is on' : undefined}
+                  onClick={() => props.onPeekFinding(active)}
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <Eye className="h-3 w-3" /> Peek plane
                 </button>
@@ -529,14 +590,16 @@ export function PdnPanel(props: PdnPanelProps) {
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <ClipboardPlus className="h-3 w-3" /> Review finding
                 </button>
-                <button type="button" disabled={stale} onClick={() => props.onAddItinerary(active)}
+                <button type="button" disabled={stale || props.redactionEnabled}
+                  title={props.redactionEnabled ? 'Withheld while redaction is on' : undefined}
+                  onClick={() => props.onAddItinerary(active)}
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <ListPlus className="h-3 w-3" /> Itinerary stop
                 </button>
               </div>
             </div>
           )}
-          <ul className="mt-2 list-disc pl-4 text-[10px] text-slate-500">
+          <ul className="mt-2 list-disc pl-4 text-[10px] text-slate-400">
             {result.caveats.map((c) => <li key={c}>{c}</li>)}
           </ul>
         </>

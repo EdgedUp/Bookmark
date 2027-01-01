@@ -11,9 +11,13 @@ const workerSelf = self as unknown as {
 };
 
 workerSelf.addEventListener('message', (event: MessageEvent<PdnWorkerRequest>) => {
-  const { id, geometry, options } = event.data;
-  workerSelf.postMessage({ id, stage: 'running' });
+  const id = typeof event.data?.id === 'number' ? event.data.id : 0;
   try {
+    const { geometry, options } = event.data;
+    if (!options || typeof options !== 'object') {
+      throw new Error('PDN worker protocol error: missing options');
+    }
+    workerSelf.postMessage({ id, stage: 'running' });
     const result = runPdnDecouplingAudit(geometry, {
       ...options,
       removedRefDes: options.removedRefDes

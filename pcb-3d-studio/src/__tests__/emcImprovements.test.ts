@@ -39,8 +39,18 @@ describe('EMC classification corpus v2', () => {
     for (const n of ['AGND_PWR', 'EARTH_1', 'PE', '0V', 'CHASSIS_2', 'SHIELD_GND']) {
       expect(classifyEmcNet(n), n).toBe('ground');
     }
-    for (const n of ['VREG_3V3', 'LDO_3V3', 'VREG', 'SYS_LDO']) {
+    for (const n of ['VREG_3V3', 'LDO_3V3', 'VREG', 'SYS_LDO',
+      'AVDD', 'DVDD', 'PVDD', 'IOVDD', 'MGTAVCC', 'VTT', 'VTTL', 'VEE',
+      'VPP', '3V3A', '5VA', '12VIN', '+5VSB', '1P8V', 'V1P8', 'CPU_3V3',
+      'CORE_1V8', 'RAIL_5V', 'VMOTOR', 'VLED', 'PP3V3']) {
       expect(classifyEmcNet(n), n).toBe('power');
+    }
+    for (const n of ['AVSS', 'DVSS', 'CGND', 'BGND', 'EGND', 'FGND',
+      'PWR_RTN', 'COMMON']) {
+      expect(classifyEmcNet(n), n).toBe('ground');
+    }
+    for (const n of ['VSYNC', '3V3_EN', 'VCC_SENSE', 'GND_SENSE']) {
+      expect(classifyEmcNet(n), n).toBe('signal');
     }
     for (const n of ['SCLK', 'SWCLK', 'SPI_SCLK']) {
       expect(classifyEmcNet(n), n).toBe('signal');

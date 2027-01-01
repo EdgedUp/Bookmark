@@ -60,6 +60,17 @@ describe('parseCapacitanceF / classifyCap', () => {
     expect(classifyCap('', '0603').capClass).toBe('hf');
     expect(classifyCap('', 'TANTALUM').capClass).toBe('bulk');
     expect(classifyCap('', 'QFN').capClass).toBe('unknown');
+    expect(parseCapacitanceF('4u7')).toBeCloseTo(4.7e-6);
+    expect(parseCapacitanceF('4n7')).toBeCloseTo(4.7e-9);
+    expect(parseCapacitanceF('0u1')).toBeCloseTo(1e-7);
+    expect(parseCapacitanceF('10u-0603')).toBeCloseTo(1e-5);
+    expect(parseCapacitanceF('104F 100nF')).toBeCloseTo(1e-7);
+    expect(parseCapacitanceF('ABC1F')).toBeNull();
+    expect(parseCapacitanceF('100MF16V')).toBeNull();
+    expect(parseCapacitanceF('0R1uF')).toBeNull();
+    expect(classifyCap('', 'SMC0402').capClass).toBe('hf');
+    expect(classifyCap('', '1005').capClass).toBe('hf');
+    expect(classifyCap('', '0805').capClass).toBe('unknown');
   });
 });
 
@@ -189,7 +200,7 @@ describe('runPdnDecouplingAudit', () => {
     });
     const r = runPdnDecouplingAudit(g, { removedRefDes: new Set(['C1']) });
     const f = r.findings.find((x) => x.category === 'depop-impact');
-    expect(f?.severity).toBe('warning');
+    expect(f?.severity).toBe('severe');
     expect(f?.capRefDes).toBe('C2');
   });
 
@@ -254,9 +265,219 @@ describe('runPdnDecouplingAudit', () => {
     const t0 = Date.now();
     const r = runPdnDecouplingAudit(geo);
     expect(Date.now() - t0).toBeLessThan(5000);
-    expect(r.score).toBeGreaterThanOrEqual(0);
-    expect(r.score).toBeLessThanOrEqual(100);
+    expect(r.score).not.toBeNull();
+    expect(r.score!).toBeGreaterThanOrEqual(0);
+    expect(r.score!).toBeLessThanOrEqual(100);
+    // Sample load/decap rail names are disjoint: findings must
+    // not claim high confidence (alias-split caveat path).
+    const noCap = r.findings.filter((f) => f.category === 'load-distance'
+      && f.measuredMm === null);
+    if (noCap.length) {
+      expect(noCap.every((f) => f.confidence === 'low')).toBe(true);
+    }
     // SMC0402 x49 + SMC0805 x3 are capacitors in the sample.
     expect(r.stats.capacitors).toBeGreaterThan(0);
+  });
+});
+
+describe('PDN review regressions', () => {
+  it('multi-cluster load: far pin cluster flags despite near cap', () => {
+    const g = board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603')],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', '+3V3', 90, 10),
+        pad('U1', '3', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    const r = runPdnDecouplingAudit(g);
+    const f = r.findings.find((x) => x.category === 'load-distance');
+    expect(f?.severity).toBe('severe');
+    expect(f?.measuredMm).toBeCloseTo(78);
+    expect(r.rails[0].worstLoadDistanceMm).toBeCloseTo(78);
+  });
+
+  it('common rail names AVDD/DVSS are audited, not invisible', () => {
+    const g = board({
+      components: [comp('U1', 10, 10), comp('C1', 60, 10, '100nF', '0603')],
+      pads: [
+        pad('U1', '1', 'AVDD', 10, 10), pad('U1', '2', 'DVSS', 10, 12),
+        pad('C1', '1', 'AVDD', 60, 10), pad('C1', '2', 'DVSS', 61, 10),
+      ],
+      holes: [hole(61.5, 10, 'DVSS')],
+    });
+    const r = runPdnDecouplingAudit(g);
+    expect(r.stats.rails).toBe(1);
+    expect(r.stats.decaps).toBe(1);
+    expect(r.byCategory['load-distance']).toBe(1);
+  });
+
+  it('return stub: neighbor cap pad, NPTH, removed part do not mask; pour does', () => {
+    const base = (extra: Partial<IpcBoardGeometry>) => board({
+      components: [
+        comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'),
+        comp('C2', 14, 10, '100nF', '0603'),
+      ],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 60),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad('C2', '1', '+3V3', 14, 10), pad('C2', '2', 'GND', 13.8, 10),
+      ],
+      holes: [hole(90, 10, 'GND')],
+      ...extra,
+    });
+    // Neighboring cap ground pads are not plane returns.
+    expect(runPdnDecouplingAudit(base({})).byCategory['cap-return']).toBe(2);
+    // Non-plated hole at the pad is not a return via.
+    const npth = base({
+      holes: [{ ...hole(13, 10, 'GND'), platingStatus: 'NON_PLATED' }],
+    });
+    expect(runPdnDecouplingAudit(npth).byCategory['cap-return']).toBe(2);
+    // Ground pour containing the pads is a direct return.
+    const pour = base({
+      polygons: [{
+        layerName: 'TOP', net: 'GND',
+        points: [{ x: 11, y: 8 }, { x: 16, y: 8 }, { x: 16, y: 12 }, { x: 11, y: 12 }],
+      }],
+    });
+    expect(runPdnDecouplingAudit(pour).byCategory['cap-return']).toBe(0);
+  });
+
+  it('blind via not reaching cap layer does not count as return', () => {
+    const g = board({
+      components: [comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603')],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 60),
+        { ...pad('C1', '1', '+3V3', 12, 10), layerName: 'BOTTOM' },
+        { ...pad('C1', '2', 'GND', 13, 10), layerName: 'BOTTOM' },
+      ],
+      holes: [{ ...hole(13.2, 10, 'GND'), fromLayer: 'TOP', toLayer: 'GND_PLANE' }],
+    });
+    expect(runPdnDecouplingAudit(g).byCategory['cap-return']).toBe(1);
+  });
+
+  it('panel instances isolated; loads counted per instance', () => {
+    const ip = (ref: string, pin: string, net: string, x: number, y: number, inst: string) =>
+      ({ ...pad(ref, pin, net, x, y), stepInstance: inst });
+    const g = board({
+      components: [
+        { ...comp('U1', 99, 10), stepInstance: 'A' },
+        { ...comp('U1', 60, 10), stepInstance: 'B' },
+        { ...comp('C1', 101, 10, '100nF', '0603'), stepInstance: 'B' },
+        { ...comp('C1', 62, 10, '100nF', '0603'), stepInstance: 'B' },
+      ],
+      pads: [
+        ip('U1', '1', '+3V3', 99, 10, 'A'), ip('U1', '2', 'GND', 99, 12, 'A'),
+        ip('U1', '1', '+3V3', 60, 10, 'B'), ip('U1', '2', 'GND', 60, 12, 'B'),
+        ip('C1', '1', '+3V3', 101, 10, 'B'), ip('C1', '2', 'GND', 102, 10, 'B'),
+        ip('C1', '1', '+3V3', 62, 10, 'B'), ip('C1', '2', 'GND', 63, 10, 'B'),
+      ],
+      holes: [
+        { ...hole(102.5, 10, 'GND'), stepInstance: 'B' },
+        { ...hole(63.5, 10, 'GND'), stepInstance: 'B' },
+      ],
+    });
+    const r = runPdnDecouplingAudit(g);
+    expect(r.stats.loads).toBe(2);
+    expect(r.rails[0].loads).toBe(2);
+    // Instance A load has no cap in its own instance.
+    expect(r.byCategory['load-distance']).toBe(1);
+  });
+
+  it('same-net cap flagged; multi-terminal cap decomposes', () => {
+    const g = board({
+      components: [
+        comp('U1', 10, 10), comp('C1', 20, 10, '100nF', '0603'),
+        comp('C2', 12, 10, '100nF', '0603'),
+      ],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 20, 10), pad('C1', '2', '+3V3', 21, 10),
+        pad('C2', '1', '+3V3', 12, 10), pad('C2', '2', 'GND', 13, 10),
+        pad('C2', '3', 'GND', 12, 11),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    const r = runPdnDecouplingAudit(g);
+    expect(r.byCategory['cap-misconnected']).toBe(1);
+    expect(r.stats.decaps).toBe(1);
+    expect(r.byCategory['load-distance']).toBe(0);
+  });
+
+  it('bulk-only and pF-only caps do not satisfy a load', () => {
+    const bulk = runPdnDecouplingAudit(loadBoard(12, '1000uF'));
+    expect(bulk.byCategory['load-distance']).toBe(1);
+    const tiny = runPdnDecouplingAudit(loadBoard(12, '10pF'));
+    expect(tiny.byCategory['load-distance']).toBe(1);
+    const mid = runPdnDecouplingAudit(loadBoard(12, '470nF'));
+    expect(mid.byCategory['rail-coverage']).toBe(0);
+  });
+
+  it('ferrite-split rail aliases to the decap rail', () => {
+    const g = board({
+      components: [
+        comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'),
+        comp('FB1', 20, 10, 'ferrite bead', '0603'),
+      ],
+      pads: [
+        pad('U1', '1', 'VCC_FILT', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', 'VCC', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad('FB1', '1', 'VCC', 20, 10), pad('FB1', '2', 'VCC_FILT', 21, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND')],
+    });
+    const r = runPdnDecouplingAudit(g);
+    expect(r.byCategory['load-distance']).toBe(0);
+    expect(r.rails).toHaveLength(1);
+  });
+
+  it('plane-pair: corner fragment does not reference the rail pour', () => {
+    const plane = (layerName: string, net: string, x0: number, x1: number) => ({
+      layerName, net,
+      points: [{ x: x0, y: 0 }, { x: x1, y: 0 }, { x: x1, y: 80 }, { x: x0, y: 80 }],
+    });
+    const frag = runPdnDecouplingAudit(loadBoard(12, '100nF', {
+      polygons: [plane('PWR_PLANE', '+3V3', 0, 100), plane('GND_PLANE', 'GND', 99, 100)],
+    }));
+    expect(frag.byCategory['plane-pair']).toBe(1);
+  });
+
+  it('depop crossing warn (not only severe) and class loss flag', () => {
+    const g = board({
+      components: [
+        comp('U1', 10, 10), comp('C1', 12, 10, '100nF', '0603'),
+        comp('C2', 19, 10, '10uF', '1206'),
+      ],
+      pads: [
+        pad('U1', '1', '+3V3', 10, 10), pad('U1', '2', 'GND', 10, 12),
+        pad('C1', '1', '+3V3', 12, 10), pad('C1', '2', 'GND', 13, 10),
+        pad('C2', '1', '+3V3', 19, 10), pad('C2', '2', 'GND', 20, 10),
+      ],
+      holes: [hole(13.5, 10, 'GND'), hole(20.5, 10, 'GND')],
+    });
+    // Removing HF C1: next adequate cap is none (C2 bulk) + class loss.
+    const r = runPdnDecouplingAudit(g, { removedRefDes: new Set(['C1']) });
+    expect(r.byCategory['depop-impact']).toBeGreaterThanOrEqual(1);
+  });
+
+  it('score null with no loads; single no-cap load capped at 49', () => {
+    expect(runPdnDecouplingAudit(board({})).score).toBeNull();
+    const g = loadBoard(12);
+    g.components = g.components.filter((c) => c.refDes !== 'C1');
+    g.pads = g.pads.filter((p) => p.componentRef !== 'C1');
+    expect(runPdnDecouplingAudit(g).score).toBeLessThanOrEqual(49);
+  });
+
+  it('threshold caps: absurd warn distance cannot disable audit', () => {
+    const r = runPdnDecouplingAudit(loadBoard(40), {
+      thresholds: { capWarnMm: 1e9, capSevereMm: 1e9 },
+    });
+    expect(r.thresholds.capWarnMm).toBeLessThanOrEqual(100);
+    expect(r.byCategory['load-distance']).toBe(0); // 30mm < capped 100mm warn
+    const r2 = runPdnDecouplingAudit(loadBoard(40), {
+      thresholds: { capWarnMm: 1e9 },
+    });
+    expect(r2.thresholds.capSevereMm).toBeGreaterThanOrEqual(r2.thresholds.capWarnMm);
   });
 });

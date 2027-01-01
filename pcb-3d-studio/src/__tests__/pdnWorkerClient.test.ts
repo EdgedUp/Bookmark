@@ -93,3 +93,15 @@ describe('PDN worker failure policy', () => {
     client.dispose();
   });
 });
+
+describe('PDN worker cancel token', () => {
+  it('cancel during fallback yield does not resurrect on next run', async () => {
+    const client = createPdnWorkerClient(() => { throw new Error('no worker'); });
+    const first = client.run(geometry, {});
+    client.cancel();
+    const second = client.run(geometry, {});
+    await expect(first).rejects.toThrow(/cancel/i);
+    await expect(second).resolves.toBeTruthy();
+    client.dispose();
+  });
+});

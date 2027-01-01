@@ -153,6 +153,15 @@ describe('classification', () => {
     expect(isCapacitorComponent('X1', 'Tantalum capacitor', '')).toBe(true);
     expect(isCapacitorComponent('X1', 'ceramic cap', '')).toBe(true);
     expect(isCapacitorComponent('R1', '10k resistor', '0402')).toBe(false);
+    // PDN review: IC refDes wins over interface keywords; cap and
+    // regulator prefix variants.
+    expect(inferComponentKind('U1', 'USB-C PD controller', 'QFN')).toBe('ic');
+    expect(inferComponentKind('U2', 'RJ45 PHY', 'QFN')).toBe('ic');
+    expect(inferComponentKind('VR1', 'LDO', 'SOT23')).toBe('ic');
+    expect(inferComponentKind('RN1', 'resistor network', '1206')).toBe('passive');
+    expect(isCapacitorComponent('CAP1')).toBe(true);
+    expect(isCapacitorComponent('CP1')).toBe(true);
+    expect(isCapacitorComponent('BC1')).toBe(true);
   });
 });
 

@@ -18,9 +18,13 @@
  * copper length.
  */
 import type { IpcBoardGeometry, IpcPadFeature } from '../../core/ipcGeometryParser';
+import { pointInRing } from '../../core/geometry/predicates';
 import { classifyEmcNet, type EmcNetTags } from '../emc/emcSettings';
 import { inferComponentKind, isCapacitorComponent } from '../connectivity/componentKind';
-import { PDN_DEFAULT_THRESHOLDS, type PdnThresholds } from './pdnSettings';
+import { resolveSpanLayers } from '../connectivity/connectivityGeometry';
+import {
+  PDN_DEFAULT_THRESHOLDS, PDN_THRESHOLD_CAPS, type PdnThresholds,
+} from './pdnSettings';
 
 export { PDN_DEFAULT_THRESHOLDS, type PdnThresholds };
 
@@ -73,6 +77,7 @@ export interface PdnRailSummary {
   decaps: number;
   bulkCaps: number;
   hfCaps: number;
+  midCaps: number;
   unknownCaps: number;
   /** Sum of parsed capacitances (farads); null when none parsed. */
   knownCapacitanceF: number | null;
@@ -83,7 +88,9 @@ export interface PdnRailSummary {
 
 export interface PdnAuditResult {
   findings: PdnFinding[];
-  score: number;
+  /** Null when no load rails were identified (nothing to score —
+   *  a perfect 100 would be false assurance). */
+  score: number | null;
   counts: Record<PdnSeverity, number>;
   byCategory: Record<PdnCategory, number>;
   rails: PdnRailSummary[];
@@ -98,24 +105,54 @@ export interface PdnAuditResult {
 }
 
 /** Parse capacitance from a part/value string. Returns farads or
- *  null. Handles 100nF, 0.1uF, 10µF, 4700pF, 10u/16V, 1mF. Bare
- *  EIA codes (104) are deliberately NOT parsed — too ambiguous
- *  inside manufacturer part numbers. */
+ *  null. Handles 100nF, 0.1uF, 10µF, 4700pF, 10u/16V, 4u7 / 4n7 /
+ *  0u1 (European R-notation), 1mF. Bare EIA codes (104) are
+ *  deliberately NOT parsed — too ambiguous inside manufacturer
+ *  part numbers. Implausible matches are skipped and scanning
+ *  continues (a leading "104F" code must not hide a later 100nF);
+ *  the farad/mF units are anchored so MPN fragments like "ABC1F"
+ *  or "100MF16V" (tolerance code) do not parse as bulk. */
 export function parseCapacitanceF(text: string): number | null {
   if (!text) return null;
-  const m = /(\d+(?:\.\d+)?)\s*(pf|nf|uf|µf|μf|mf|f)(?![a-z])/i.exec(text)
-    ?? /(\d+(?:\.\d+)?)\s*(p|n|u|µ|μ)(?=[\s,/]|$)/i.exec(text);
-  if (!m) return null;
-  const value = Number(m[1]);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  const unit = m[2].toLowerCase();
-  const scale = unit.startsWith('p') ? 1e-12
-    : unit.startsWith('n') ? 1e-9
-      : unit.startsWith('u') || unit.startsWith('µ') || unit.startsWith('μ') ? 1e-6
-        : unit.startsWith('m') ? 1e-3 : 1;
-  const farads = value * scale;
-  // Reject implausible parses (e.g. "16V" style false hits, farad-scale).
-  return farads >= 1e-13 && farads <= 1 ? farads : null;
+  const plausible = (f: number) => f >= 1e-13 && f <= 0.1;
+  // R-notation: 4u7 = 4.7uF, 0u1 = 0.1uF, 4n7 = 4.7nF.
+  const rNotation = /(?:^|[^0-9a-z])(\d+)([pnuµμ])(\d)(?![0-9])/gi;
+  for (let m = rNotation.exec(text); m; m = rNotation.exec(text)) {
+    const unit = m[2].toLowerCase();
+    const scale = unit === 'p' ? 1e-12 : unit === 'n' ? 1e-9 : 1e-6;
+    const f = Number(`${m[1]}.${m[3]}`) * scale;
+    if (plausible(f)) return f;
+  }
+  const withUnit = /(\d+(?:\.\d+)?)\s*(pf|nf|uf|µf|μf)(?![a-z])/gi;
+  for (let m = withUnit.exec(text); m; m = withUnit.exec(text)) {
+    // "0R1uF" is resistor R-notation (0.1 ohm), not 1 uF.
+    if (/\d[rR]$/.test(text.slice(0, m.index))) continue;
+    const unit = m[2].toLowerCase();
+    const scale = unit.startsWith('p') ? 1e-12
+      : unit.startsWith('n') ? 1e-9 : 1e-6;
+    const f = Number(m[1]) * scale;
+    if (plausible(f)) return f;
+  }
+  // mF / F only as explicit standalone units (case-sensitive mF).
+  const milli = /(\d+(?:\.\d+)?)\s*mF(?![a-zA-Z])/.exec(text);
+  if (milli) {
+    const f = Number(milli[1]) * 1e-3;
+    if (plausible(f)) return f;
+  }
+  const farad = /(?:^|\s)(\d+(?:\.\d+)?)\s*F(?![a-zA-Z])/.exec(text);
+  if (farad) {
+    const f = Number(farad[1]);
+    if (plausible(f)) return f;
+  }
+  // Bare unit letter: 100n, 10u/16V, 10u-0603, 10u) — but not 100nH.
+  const bare = /(\d+(?:\.\d+)?)\s*(p|n|u|µ|μ)(?=[\s,/\-_)]|$)/gi;
+  for (let m = bare.exec(text); m; m = bare.exec(text)) {
+    const unit = m[2].toLowerCase();
+    const scale = unit === 'p' ? 1e-12 : unit === 'n' ? 1e-9 : 1e-6;
+    const f = Number(m[1]) * scale;
+    if (plausible(f)) return f;
+  }
+  return null;
 }
 
 export type CapClass = 'bulk' | 'hf' | 'mid' | 'unknown';
@@ -136,7 +173,10 @@ export function classifyCap(
   if (/electrolytic|tantalum|polymer|can\b|radial/.test(hay)) {
     return { capClass: 'bulk', capacitanceF: null, confidence: 'low' };
   }
-  if (/\b(0201|0402|0603|0805)\b/.test(hay)) {
+  // Small chip packages (imperial + metric, vendor-prefixed like
+  // SMC0402 / C0603) are usually HF ceramics. 0805+ is ambiguous
+  // (10 uF 0805 is common bulk), so it stays unknown.
+  if (/(0201|0402|0603|0603|1005|1608)(?![0-9])/.test(hay)) {
     return { capClass: 'hf', capacitanceF: null, confidence: 'low' };
   }
   return { capClass: 'unknown', capacitanceF: null, confidence: 'low' };
@@ -145,20 +185,25 @@ export function classifyCap(
 interface Decap {
   key: string;
   refDes: string;
+  stepInstance?: string;
   rail: string;
   groundNet: string;
-  powerPad: IpcPadFeature;
-  groundPad: IpcPadFeature;
+  powerPads: IpcPadFeature[];
+  groundPads: IpcPadFeature[];
   capClass: CapClass;
   capacitanceF: number | null;
   classConfidence: 'high' | 'low';
   removed: boolean;
-  /** Ground-pad to nearest same-net ground via/pad distance. */
+  /** Ground pad to nearest plated ground via reaching its layer,
+   *  or 0 when the pad sits in a same-net ground pour. Null when
+   *  no return path was found. */
   returnStubMm: number | null;
 }
 
 interface LoadRail {
+  key: string;
   refDes: string;
+  stepInstance?: string;
   rail: string;
   pins: IpcPadFeature[];
   groundNets: Set<string>;
@@ -184,18 +229,23 @@ export function runPdnDecouplingAudit(
   // severe never below warn (mirrors EMC threshold handling).
   for (const k of Object.keys(thresholds) as Array<keyof PdnThresholds>) {
     const v = thresholds[k];
-    if (!Number.isFinite(v) || v <= 0) thresholds[k] = PDN_DEFAULT_THRESHOLDS[k];
+    thresholds[k] = (!Number.isFinite(v) || v <= 0)
+      ? PDN_DEFAULT_THRESHOLDS[k]
+      : Math.min(v, PDN_THRESHOLD_CAPS[k]);
   }
   thresholds.capSevereMm = Math.max(thresholds.capSevereMm, thresholds.capWarnMm);
   thresholds.loopSevereNh = Math.max(thresholds.loopSevereNh, thresholds.loopWarnNh);
   thresholds.returnSevereMm = Math.max(thresholds.returnSevereMm, thresholds.returnWarnMm);
-  thresholds.minCapsPerLoad = Math.min(thresholds.minCapsPerLoad, 10);
-  const maxFindings = Math.max(1, Math.floor(options.maxFindings ?? 500) || 500);
+  const maxFindings = Number.isFinite(options.maxFindings)
+    ? Math.max(1, Math.min(5000, Math.floor(options.maxFindings!)))
+    : 500;
   const removed = options.removedRefDes ?? new Set<string>();
+  const tagSet = (nets?: readonly string[]) => new Set(
+    (nets ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
   const tags: EmcNetTags = {
-    ground: new Set((options.groundNets ?? []).map((n) => n.toLowerCase())),
-    power: new Set((options.powerNets ?? []).map((n) => n.toLowerCase())),
-    signal: new Set((options.signalNets ?? []).map((n) => n.toLowerCase())),
+    ground: tagSet(options.groundNets),
+    power: tagSet(options.powerNets),
+    signal: tagSet(options.signalNets),
   };
   const classCache = new Map<string, ReturnType<typeof classifyEmcNet>>();
   const classify = (net: string) => {
@@ -209,9 +259,10 @@ export function runPdnDecouplingAudit(
     'Net classes are name/tag based; capacitance parsed from part strings when present, else package-class inference.',
     'Distances are straight-line pad-to-pad; loop inductance is a relative estimate (~0.6 nH/mm + via transitions).',
     'Virtual jumpers are not modelled; what-if removals are.',
+    'Rails split by ferrite/0-ohm/net-tie are aliased when the link component is identifiable; unidentified splits can make a decoupled rail look bare (confidence is downgraded when load and decap rail sets are disjoint).',
   ];
   const result: PdnAuditResult = {
-    findings: [], score: 100,
+    findings: [], score: null,
     counts: { info: 0, warning: 0, severe: 0 },
     byCategory: Object.fromEntries(PDN_CATEGORIES.map((c) => [c, 0])) as Record<PdnCategory, number>,
     rails: [],
@@ -247,38 +298,200 @@ export function runPdnDecouplingAudit(
   const keySet = new Set<string>([...padsByKey.keys(), ...compByKey.keys()]);
   const refOfKey = (k: string) => k.slice(0, k.lastIndexOf('|'));
 
-  /* Ground connection points per ground net (holes + pads) for
-   * cap return-stub measurement. */
-  const groundPtsByNet = new Map<string, Array<{ x: number; y: number; ref?: string }>>();
-  const addGroundPt = (net: string, x: number, y: number, ref?: string) => {
-    const arr = groundPtsByNet.get(net) ?? [];
-    arr.push({ x, y, ref });
-    groundPtsByNet.set(net, arr);
+  /* Net aliases: rails split by ferrite / 0-ohm / jumper / net-tie
+   * are one DC rail for decoupling. Union-find over power-power
+   * and ground-ground link components; canonical display name is
+   * the shortest non-FILT alias (GND wins for grounds). Case and
+   * whitespace variants also collapse. */
+  const aliasParent = new Map<string, string>();
+  const aliasNames = new Map<string, string[]>();
+  const netKey = (net: string) => net.trim().toLowerCase();
+  const aliasFind = (k: string): string => {
+    let root = k;
+    while (aliasParent.get(root) && aliasParent.get(root) !== root) {
+      root = aliasParent.get(root)!;
+    }
+    aliasParent.set(k, root);
+    return root;
   };
-  for (const h of geometry.holes) {
-    if (h.net && classify(h.net) === 'ground') addGroundPt(h.net, h.x, h.y);
-  }
-  for (const pad of geometry.pads) {
-    if (pad.net && classify(pad.net) === 'ground') {
-      addGroundPt(pad.net, pad.x, pad.y,
-        pad.componentRef ? instKey(pad.componentRef, pad.stepInstance) : undefined);
+  const aliasUnion = (a: string, b: string) => {
+    const ra = aliasFind(netKey(a)); const rb = aliasFind(netKey(b));
+    if (ra !== rb) aliasParent.set(rb, ra);
+  };
+  for (const key of keySet) {
+    const refDes = refOfKey(key);
+    const comp = compByKey.get(key);
+    const prefix = (/^[A-Za-z]+/.exec(refDes)?.[0] ?? '').toUpperCase();
+    const part = `${comp?.part ?? ''} ${comp?.packageRef ?? ''}`.toLowerCase();
+    const isLink = prefix === 'FB'
+      || /ferrite|bead|jumper|net[ -]?tie|0\s*(ohm|r\b|Ω)|^0r\d*\b/.test(part)
+      || ((prefix === 'R' || prefix === 'L') && /^(0|0r0?|jumper)\b/.test(part.trim()));
+    if (!isLink) continue;
+    const nets = [...new Set((padsByKey.get(key) ?? [])
+      .map((p) => p.net?.trim()).filter(Boolean) as string[])];
+    if (nets.length !== 2) continue;
+    const [a, b] = nets;
+    const ca = classify(a); const cb = classify(b);
+    if ((ca === 'power' && cb === 'power') || (ca === 'ground' && cb === 'ground')) {
+      aliasUnion(a, b);
     }
   }
-  const returnStub = (cap: { key: string; groundNet: string; groundPad: IpcPadFeature }) => {
-    const pts = groundPtsByNet.get(cap.groundNet) ?? [];
+  const canonNet = (net: string): string => {
+    const trimmed = net.trim();
+    const root = aliasFind(netKey(trimmed));
+    let names = aliasNames.get(root);
+    if (!names) { names = []; aliasNames.set(root, names); }
+    if (!names.includes(trimmed)) names.push(trimmed);
+    const sorted = [...names].sort((a, b) =>
+      Number(/filt/i.test(a)) - Number(/filt/i.test(b))
+      || a.length - b.length || a.localeCompare(b));
+    return classify(trimmed) === 'ground' && names.some((n) => /^gnd$/i.test(n))
+      ? names.find((n) => /^gnd$/i.test(n))! : sorted[0];
+  };
+  const instanceMatch = (a?: string, b?: string) =>
+    !a || !b || a === b;
+
+  /* Ground return points: plated holes/vias only (component pads
+   * are endpoints, not plane returns — a neighboring cap's ground
+   * pad must not mask a missing via). Span must reach the cap
+   * pad's layer; vendor layer aliases resolve via the shared
+   * span resolver. Deduped by XY+net+instance; grid-indexed. */
+  const layers = geometry.conductorLayers;
+  const layerIndexOf = (name?: string): number => {
+    if (!name) return -1;
+    const exact = layers.findIndex((l) => l.toLowerCase() === name.trim().toLowerCase());
+    if (exact >= 0) return exact;
+    const span = resolveSpanLayers(name, name, layers);
+    if (span.layers?.length === 1) return layers.indexOf(span.layers[0]);
+    return -1;
+  };
+  interface GroundPt {
+    x: number; y: number; lo: number | null; hi: number | null;
+    stepInstance?: string;
+  }
+  const groundGridByNet = new Map<string, Map<string, GroundPt[]>>();
+  const groundCountByNet = new Map<string, number>();
+  const seenGroundPt = new Set<string>();
+  const addGroundPt = (net: string, pt: GroundPt) => {
+    const canon = canonNet(net);
+    const dedupe = `${canon}|${pt.x.toFixed(3)},${pt.y.toFixed(3)}|${pt.stepInstance ?? ''}|${pt.lo}-${pt.hi}`;
+    if (seenGroundPt.has(dedupe)) return;
+    seenGroundPt.add(dedupe);
+    let grid = groundGridByNet.get(canon);
+    if (!grid) { grid = new Map(); groundGridByNet.set(canon, grid); }
+    const cell = `${Math.floor(pt.x / 5)},${Math.floor(pt.y / 5)}`;
+    const arr = grid.get(cell) ?? [];
+    arr.push(pt);
+    grid.set(cell, arr);
+    groundCountByNet.set(canon, (groundCountByNet.get(canon) ?? 0) + 1);
+  };
+  const spanOf = (from?: string, to?: string, fallback?: string) => {
+    const span = resolveSpanLayers(from, to, layers, fallback);
+    if (!span.layers?.length) return { lo: null, hi: null };
+    const idx = span.layers.map((l) => layers.indexOf(l)).filter((i) => i >= 0);
+    return idx.length
+      ? { lo: Math.min(...idx), hi: Math.max(...idx) }
+      : { lo: null, hi: null };
+  };
+  for (const h of geometry.holes) {
+    if (!h.net || classify(h.net) !== 'ground') continue;
+    if (/non|npth|unplated/i.test(h.platingStatus ?? '')) continue;
+    addGroundPt(h.net, {
+      x: h.x, y: h.y, ...spanOf(h.fromLayer, h.toLayer),
+      stepInstance: h.stepInstance,
+    });
+  }
+  for (const pad of geometry.pads) {
+    if (!pad.net || classify(pad.net) !== 'ground') continue;
+    const isViaPad = !pad.componentRef || /via/i.test(pad.padUsage ?? '');
+    if (!isViaPad) continue;
+    if (pad.componentRef && removed.has(pad.componentRef)) continue;
+    addGroundPt(pad.net, {
+      x: pad.x, y: pad.y,
+      ...spanOf(pad.fromLayer, pad.toLayer, pad.layerName),
+      stepInstance: pad.stepInstance,
+    });
+  }
+  /* Ground pours by layer+net for direct-pour return (stub 0) and
+   * plane-pair overlap. Hole rings negate containment. */
+  interface Pour {
+    layerIdx: number; layerName: string; net: string;
+    points: Array<{ x: number; y: number }>;
+    bb: { minX: number; minY: number; maxX: number; maxY: number };
+    area: number; stepInstance?: string;
+  }
+  const pours: Pour[] = [];
+  const holeRings: Pour[] = [];
+  for (const poly of geometry.polygons ?? []) {
+    if (!poly.net || poly.points.length < 3) continue;
+    const idx = layerIndexOf(poly.layerName);
+    if (idx < 0) continue;
+    let area2 = 0;
+    const bb = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    poly.points.forEach((pt, i) => {
+      const q = poly.points[(i + 1) % poly.points.length];
+      area2 += pt.x * q.y - q.x * pt.y;
+      bb.minX = Math.min(bb.minX, pt.x); bb.maxX = Math.max(bb.maxX, pt.x);
+      bb.minY = Math.min(bb.minY, pt.y); bb.maxY = Math.max(bb.maxY, pt.y);
+    });
+    const pour: Pour = {
+      layerIdx: idx, layerName: layers[idx], net: canonNet(poly.net),
+      points: poly.points, bb, area: Math.abs(area2) / 2,
+      stepInstance: poly.stepInstance,
+    };
+    if (poly.isHole) holeRings.push(pour);
+    else pours.push(pour);
+  }
+  const inPour = (pour: Pour, x: number, y: number) =>
+    x >= pour.bb.minX && x <= pour.bb.maxX && y >= pour.bb.minY
+    && y <= pour.bb.maxY && pointInRing(x, y, pour.points)
+    && !holeRings.some((h) => h.layerIdx === pour.layerIdx
+      && h.net === pour.net && instanceMatch(h.stepInstance, pour.stepInstance)
+      && x >= h.bb.minX && x <= h.bb.maxX && y >= h.bb.minY
+      && y <= h.bb.maxY && pointInRing(x, y, h.points));
+  const returnStub = (cap: Decap): number | null => {
+    for (const pad of cap.groundPads) {
+      const idx = layerIndexOf(pad.layerName);
+      if (idx >= 0 && pours.some((p) => p.layerIdx === idx
+        && p.net === cap.groundNet
+        && instanceMatch(p.stepInstance, cap.stepInstance)
+        && inPour(p, pad.x, pad.y))) return 0;
+    }
+    const grid = groundGridByNet.get(cap.groundNet);
+    if (!grid || !groundCountByNet.get(cap.groundNet)) return null;
     let best: number | null = null;
-    for (const p of pts) {
-      if (p.ref === cap.key) continue; // the cap's own pads
-      const d = dist(cap.groundPad.x, cap.groundPad.y, p.x, p.y);
-      if (best === null || d < best) best = d;
-      if (best === 0) break;
+    for (const pad of cap.groundPads) {
+      const padIdx = layerIndexOf(pad.layerName);
+      for (const radius of [5, 10, 20, 40, 80, 160, 320, 640]) {
+        const c0x = Math.floor((pad.x - radius) / 5);
+        const c1x = Math.floor((pad.x + radius) / 5);
+        const c0y = Math.floor((pad.y - radius) / 5);
+        const c1y = Math.floor((pad.y + radius) / 5);
+        // Iterate populated cells only: scanning every cell in a
+        // 640 mm box is 65k map lookups per cap on sparse boards.
+        for (const [cellKey, pts] of grid) {
+          const [cx, cy] = cellKey.split(',').map(Number);
+          if (cx < c0x || cx > c1x || cy < c0y || cy > c1y) continue;
+          {
+            for (const pt of pts) {
+              if (!instanceMatch(pt.stepInstance, cap.stepInstance)) continue;
+              if (padIdx >= 0 && pt.lo !== null && pt.hi !== null
+                && (padIdx < pt.lo || padIdx > pt.hi)) continue;
+              const d = dist(pad.x, pad.y, pt.x, pt.y);
+              if (best === null || d < best) best = d;
+            }
+          }
+        }
+        if (best !== null && best <= radius) break;
+      }
     }
     return best;
   };
 
-  /* Capacitors: decaps are power-to-ground; others are reported
-   * only when a power/ground net is involved (signal-signal AC
-   * coupling is legitimate and silent). */
+  /* Capacitors: decaps are power-to-ground (multi-terminal and
+   * array parts decompose into power/ground pad pairs); others
+   * are reported only when a power/ground net is involved
+   * (signal-signal AC coupling is legitimate and silent). */
   const findings: PdnFinding[] = [];
   let seq = 0;
   const push = (f: Omit<PdnFinding, 'id'>) => {
@@ -293,64 +506,125 @@ export function runPdnDecouplingAudit(
     const pads = padsByKey.get(key) ?? [];
     if (!isCapacitorComponent(refDes, comp?.part ?? '', comp?.packageRef ?? '')) continue;
     capacitorCount += 1;
-    // Distinct nets with a representative pad each (first seen).
-    const padByNet = new Map<string, IpcPadFeature>();
-    for (const p of pads) if (p.net && !padByNet.has(p.net)) padByNet.set(p.net, p);
-    const nets = [...padByNet.keys()];
-    if (nets.length !== 2) continue; // unconnected / multi-terminal: silent
-    const [a, b] = nets;
-    const ca = classify(a); const cb = classify(b);
-    const isDecap = (ca === 'power' && cb === 'ground') || (ca === 'ground' && cb === 'power');
-    if (!isDecap) {
-      const involvesRail = ca === 'power' || cb === 'power'
-        || ca === 'ground' || cb === 'ground';
-      const bothSignalish = (ca === 'signal' || ca === 'high-speed')
-        && (cb === 'signal' || cb === 'high-speed');
-      if (involvesRail && !bothSignalish && !removed.has(refDes)) {
-        const pad = padByNet.get(a)!;
-        push({
-          category: 'cap-misconnected', severity: 'info',
-          netName: ca === 'power' ? a : cb === 'power' ? b : a,
-          layerName: pad.layerName, xMm: pad.x, yMm: pad.y,
-          measuredMm: null, limitMm: null, loopNh: null, risk: 20,
-          confidence: 'medium',
-          evidence: `${refDes} connects ${a} (${ca}) to ${b} (${cb}) — not a power-to-ground decap, so it does not decouple a rail.`,
-          suggestion: 'Confirm intent (AC coupling / rail-to-rail / snubber) or rewire to the rail ground.',
-          refDes,
-        });
+    const stepInstance = comp?.stepInstance ?? pads[0]?.stepInstance;
+    const padsByNet = new Map<string, IpcPadFeature[]>();
+    for (const p of pads) {
+      if (!p.net?.trim()) continue;
+      const canon = canonNet(p.net);
+      const arr = padsByNet.get(canon) ?? [];
+      arr.push(p);
+      padsByNet.set(canon, arr);
+    }
+    const nets = [...padsByNet.keys()];
+    const powerNets = nets.filter((n) => classify(n) === 'power');
+    const groundNets = nets.filter((n) => classify(n) === 'ground');
+    const firstPad = pads.find((p) => p.net?.trim()) ?? pads[0];
+    if (!powerNets.length || !groundNets.length) {
+      if (!removed.has(refDes) && firstPad) {
+        if (nets.length <= 1) {
+          push({
+            category: 'cap-misconnected', severity: 'warning',
+            netName: nets[0] ?? 'NO_NET',
+            layerName: firstPad.layerName, xMm: firstPad.x, yMm: firstPad.y,
+            measuredMm: null, limitMm: null, loopNh: null, risk: 45,
+            confidence: 'high',
+            evidence: nets.length === 1
+              ? `${refDes} has both terminals on ${nets[0]} — shorted/misplaced capacitor, decouples nothing.`
+              : `${refDes} has no connected nets in the export — unconnected capacitor.`,
+            suggestion: 'Check placement/net assignment; a decap must span rail to ground.',
+            refDes,
+          });
+        } else {
+          const involvesRail = nets.some((n) => {
+            const c = classify(n);
+            return c === 'power' || c === 'ground';
+          });
+          const allSignalish = nets.every((n) => {
+            const c = classify(n);
+            return c === 'signal' || c === 'high-speed';
+          });
+          if (involvesRail && !allSignalish) {
+            const railRail = powerNets.length >= 2;
+            push({
+              category: 'cap-misconnected', severity: 'info',
+              netName: powerNets[0] ?? nets[0],
+              layerName: firstPad.layerName, xMm: firstPad.x, yMm: firstPad.y,
+              measuredMm: null, limitMm: null, loopNh: null, risk: 20,
+              confidence: 'low',
+              evidence: railRail
+                ? `${refDes} connects ${nets.join(' to ')} — possible rail-to-rail/bootstrap decap; not counted as rail-to-ground decoupling.`
+                : `${refDes} connects ${nets.map((n) => `${n} (${classify(n)})`).join(' to ')} — not a power-to-ground decap.`,
+              suggestion: 'Confirm intent (AC coupling / rail-to-rail / snubber / reset) or rewire to the rail ground.',
+              refDes,
+            });
+          }
+        }
       }
       continue;
     }
-    const rail = ca === 'power' ? a : b;
-    const groundNet = ca === 'ground' ? a : b;
     const { capClass, capacitanceF, confidence } = classifyCap(
       comp?.part ?? '', comp?.packageRef ?? '');
-    const decap: Decap = {
-      key, refDes, rail, groundNet,
-      powerPad: padByNet.get(rail)!, groundPad: padByNet.get(groundNet)!,
-      capClass, capacitanceF, classConfidence: confidence,
-      removed: removed.has(refDes), returnStubMm: null,
-    };
-    decap.returnStubMm = returnStub(decap);
-    decaps.push(decap);
+    const distinctPins = new Set(pads.map((p) => p.pin ?? `${p.x},${p.y}`)).size;
+    for (const rail of powerNets) {
+      const powerPads = padsByNet.get(rail)!;
+      // Nearest ground net to this rail's pads.
+      let groundNet = groundNets[0];
+      let bestGroundD = Infinity;
+      for (const gn of groundNets) {
+        for (const pp of powerPads) {
+          for (const gp of padsByNet.get(gn)!) {
+            const d = dist(pp.x, pp.y, gp.x, gp.y);
+            if (d < bestGroundD) { bestGroundD = d; groundNet = gn; }
+          }
+        }
+      }
+      const groundPads = padsByNet.get(groundNet)!;
+      const makeDecap = (
+        pp: IpcPadFeature[], gp: IpcPadFeature[], suffix: string,
+      ) => {
+        const decap: Decap = {
+          key: `${key}${suffix}`, refDes, stepInstance, rail, groundNet,
+          powerPads: pp, groundPads: gp,
+          capClass, capacitanceF, classConfidence: confidence,
+          removed: removed.has(refDes), returnStubMm: null,
+        };
+        decap.returnStubMm = returnStub(decap);
+        decaps.push(decap);
+      };
+      if (distinctPins > 4 && powerPads.length > 1 && groundPads.length > 1) {
+        // Capacitor array: pair power/ground pads greedily by
+        // proximity so each element counts once.
+        const freeGround = [...groundPads];
+        powerPads.forEach((pp, i) => {
+          let gi = 0; let gd = Infinity;
+          freeGround.forEach((gp, j) => {
+            const d = dist(pp.x, pp.y, gp.x, gp.y);
+            if (d < gd) { gd = d; gi = j; }
+          });
+          const gp = freeGround.splice(gi, 1)[0] ?? groundPads[0];
+          makeDecap([pp], [gp], `#${rail}#${i}`);
+        });
+      } else {
+        makeDecap(powerPads, groundPads, powerNets.length > 1 ? `#${rail}` : '');
+      }
+    }
   }
   const activeDecaps = decaps.filter((d) => !d.removed);
   result.stats.capacitors = capacitorCount;
   result.stats.decaps = activeDecaps.length;
   result.stats.removedDecaps = decaps.length - activeDecaps.length;
 
-  /* Loads: ICs (or >=8-pin non-connector/passive parts) with power
-   * pins, grouped per rail. */
+  /* Loads: ICs/regulators (or >=8-pin unknown parts) with power
+   * pins, grouped per rail and panel instance. */
   const loadRails: LoadRail[] = [];
-  const loadRefSet = new Set<string>();
+  const loadKeySet = new Set<string>();
   for (const key of [...keySet].sort()) {
     const refDes = refOfKey(key);
     if (removed.has(refDes)) continue;
     const comp = compByKey.get(key);
-    // Dedupe TH pins repeated per layer (same pin id, same XY).
     const seenPin = new Set<string>();
     const pads = (padsByKey.get(key) ?? []).filter((p) => {
-      const pk = p.pin ?? `${p.x},${p.y},${p.net}`;
+      const pk = `${p.pin ?? ''}|${p.x.toFixed(3)},${p.y.toFixed(3)}|${p.net ?? ''}`;
       if (seenPin.has(pk)) return false;
       seenPin.add(pk);
       return true;
@@ -358,30 +632,31 @@ export function runPdnDecouplingAudit(
     if (!pads.length) continue;
     const kind = inferComponentKind(refDes, comp?.part ?? '', comp?.packageRef ?? '');
     const pinCount = new Set(pads.map((p) => p.pin ?? `${p.x},${p.y}`)).size;
-    const isLoad = kind === 'ic' || (pinCount >= 8 && kind !== 'connector'
-      && kind !== 'passive' && kind !== 'mechanical' && kind !== 'testpoint');
+    const isLoad = kind === 'ic' || (pinCount >= 8 && kind === 'unknown');
     if (!isLoad) continue;
     const byRail = new Map<string, IpcPadFeature[]>();
     const groundNets = new Set<string>();
     for (const p of pads) {
-      if (!p.net) continue;
+      if (!p.net?.trim()) continue;
       const c = classify(p.net);
       if (c === 'power') {
-        const arr = byRail.get(p.net) ?? [];
+        const rail = canonNet(p.net);
+        const arr = byRail.get(rail) ?? [];
         arr.push(p);
-        byRail.set(p.net, arr);
-      } else if (c === 'ground') groundNets.add(p.net);
+        byRail.set(rail, arr);
+      } else if (c === 'ground') groundNets.add(canonNet(p.net));
     }
     for (const [rail, pins] of [...byRail.entries()].sort()) {
-      loadRefSet.add(refDes);
+      loadKeySet.add(key);
       loadRails.push({
-        refDes, rail, pins, groundNets,
+        key, refDes, stepInstance: comp?.stepInstance ?? pins[0].stepInstance,
+        rail, pins, groundNets,
         x: comp?.x ?? pins[0].x, y: comp?.y ?? pins[0].y,
         layerName: comp?.layerRef ?? pins[0].layerName,
       });
     }
   }
-  result.stats.loads = loadRefSet.size;
+  result.stats.loads = loadKeySet.size;
   result.stats.loadRails = loadRails.length;
 
   const decapsByRail = new Map<string, Decap[]>();
@@ -396,31 +671,79 @@ export function runPdnDecouplingAudit(
     arr.push(d);
     allDecapsByRail.set(d.rail, arr);
   }
+  const loadRailNames = new Set(loadRails.map((lr) => lr.rail));
+  const decapRailNames = new Set(decapsByRail.keys());
+  const railsDisjoint = loadRailNames.size > 0 && decapRailNames.size > 0
+    && [...loadRailNames].every((r) => !decapRailNames.has(r));
 
-  /** Nearest decap for a load-rail; same-ground-domain caps win
-   *  ties and get a small effective-distance preference. */
-  const nearestCap = (lr: LoadRail, caps: Decap[]) => {
-    let best: { cap: Decap; d: number; pin: IpcPadFeature } | null = null;
+  /** A cap adequate as a load's local HF decap: not bulk-only and
+   *  not a parsed sub-nF part (10 pF does not decouple a rail). */
+  const isAdequateHf = (cap: Decap) => cap.capClass !== 'bulk'
+    && !(cap.capacitanceF !== null && cap.capacitanceF < 1e-9);
+  interface PinNearest { cap: Decap; d: number }
+  /** Nearest cap to one pin (instance-scoped). Same-ground-domain
+   *  caps are preferred only inside the warn band or within 10%
+   *  of the true nearest, so "nearest" evidence stays honest. */
+  const nearestCapToPin = (
+    lr: LoadRail, pin: IpcPadFeature, caps: Decap[],
+  ): PinNearest | null => {
+    let best: PinNearest | null = null;
+    let bestSame: PinNearest | null = null;
     for (const cap of caps) {
-      for (const pin of lr.pins) {
-        const d = dist(pin.x, pin.y, cap.powerPad.x, cap.powerPad.y);
-        const eff = lr.groundNets.size && !lr.groundNets.has(cap.groundNet)
-          ? d * 1.25 : d;
-        if (!best || eff < best.d) best = { cap, d: eff, pin };
+      if (!instanceMatch(cap.stepInstance, lr.stepInstance)) continue;
+      for (const pp of cap.powerPads) {
+        const d = dist(pin.x, pin.y, pp.x, pp.y);
+        if (!best || d < best.d) best = { cap, d };
+        if (lr.groundNets.has(cap.groundNet)
+          && (!bestSame || d < bestSame.d)) bestSame = { cap, d };
       }
     }
-    return best
-      ? { cap: best.cap, pin: best.pin, d: dist(best.pin.x, best.pin.y, best.cap.powerPad.x, best.cap.powerPad.y) }
-      : null;
+    if (bestSame && best
+      && (bestSame.d <= thresholds.capWarnMm || bestSame.d <= best.d * 1.1)) {
+      return bestSame;
+    }
+    return best;
+  };
+  interface LoadEval {
+    worst: (PinNearest & { pin: IpcPadFeature }) | null;
+    medianD: number | null;
+    uncoveredPins: number;
+    anyCap: PinNearest | null;
+  }
+  /** Per-pin evaluation: a multi-cluster BGA load passes only if
+   *  every power pin cluster has a nearby adequate decap. */
+  const evaluateLoad = (lr: LoadRail, caps: Decap[]): LoadEval => {
+    const adequate = caps.filter(isAdequateHf);
+    const distances: number[] = [];
+    let worst: LoadEval['worst'] = null;
+    let uncoveredPins = 0;
+    for (const pin of lr.pins) {
+      const near = nearestCapToPin(lr, pin, adequate);
+      if (!near) continue;
+      distances.push(near.d);
+      if (near.d > thresholds.capWarnMm) uncoveredPins += 1;
+      if (!worst || near.d > worst.d) worst = { ...near, pin };
+    }
+    let anyCap: PinNearest | null = null;
+    for (const pin of lr.pins) {
+      const near = nearestCapToPin(lr, pin, caps);
+      if (near && (!anyCap || near.d < anyCap.d)) anyCap = near;
+    }
+    return {
+      worst, medianD: median(distances), uncoveredPins, anyCap,
+    };
   };
   const loopNh = (dMm: number, cap: Decap) => {
-    const stub = cap.returnStubMm ?? thresholds.returnSevereMm;
-    // ~0.6 nH/mm loop + ~0.4 nH per via transition (cap power via
-    // assumed unless via-in-pad stub is zero on the ground side).
-    return 0.6 * (dMm + stub) + (stub === 0 ? 0.4 : 0.8);
+    // Fixed physical proxy for an unknown return (never a user
+    // threshold, or the estimate would move with settings).
+    const stub = cap.returnStubMm ?? 5;
+    return 0.6 * (dMm + stub) + 0.4 + Math.min(stub, 1) * 0.4;
   };
 
-  /* Per load-rail distance + loop findings; rail aggregates. */
+  /* Per load-rail distance + loop findings; rail aggregates.
+   * Distance is per power pin: the worst pin cluster drives the
+   * finding, so a cap near one BGA corner cannot pass pins on the
+   * far side. */
   interface RailAgg {
     loads: Set<string>; loadPins: number; distances: number[];
     worst: number | null; withoutCap: number;
@@ -434,26 +757,34 @@ export function runPdnDecouplingAudit(
     }
     return a;
   };
+  const loadEvals = new Map<LoadRail, LoadEval>();
   for (const lr of loadRails) {
     const agg = aggFor(lr.rail);
-    agg.loads.add(lr.refDes);
+    agg.loads.add(lr.key);
     agg.loadPins += lr.pins.length;
     const caps = decapsByRail.get(lr.rail) ?? [];
-    const near = nearestCap(lr, caps);
+    const evaluation = evaluateLoad(lr, caps);
+    loadEvals.set(lr, evaluation);
+    const near = evaluation.worst;
     if (!near) {
       agg.withoutCap += 1;
+      const bulkOnly = evaluation.anyCap !== null;
       push({
         category: 'load-distance', severity: 'severe',
         netName: lr.rail, layerName: lr.layerName, xMm: lr.x, yMm: lr.y,
-        measuredMm: null, limitMm: thresholds.capWarnMm, loopNh: null,
-        risk: 90, confidence: 'high',
-        evidence: `${lr.refDes} draws ${lr.rail} on ${lr.pins.length} pin(s) but no populated decap connects ${lr.rail} to ground anywhere on the board.`,
-        suggestion: `Add local decoupling for ${lr.refDes} on ${lr.rail} (HF ceramic at the pins plus bulk nearby).`,
+        measuredMm: evaluation.anyCap?.d ?? null,
+        limitMm: thresholds.capWarnMm, loopNh: null,
+        risk: 90, confidence: railsDisjoint ? 'low' : 'high',
+        evidence: bulkOnly
+          ? `${lr.refDes} draws ${lr.rail} on ${lr.pins.length} pin(s); nearest decap ${evaluation.anyCap!.cap.refDes} is bulk/sub-nF class only — no HF ceramic decouples the pins.`
+          : `${lr.refDes} draws ${lr.rail} on ${lr.pins.length} pin(s) but no populated decap connects ${lr.rail} to ground${railsDisjoint ? ' under that net name (load and decap rail names are disjoint — check ferrite/0-ohm alias splits or add power tags)' : ' anywhere on the board'}.`,
+        suggestion: `Add local HF decoupling for ${lr.refDes} on ${lr.rail} (ceramic at the pins plus bulk nearby).`,
         refDes: lr.refDes,
+        capRefDes: evaluation.anyCap?.cap.refDes,
       });
       continue;
     }
-    agg.distances.push(near.d);
+    if (evaluation.medianD !== null) agg.distances.push(evaluation.medianD);
     agg.worst = agg.worst === null ? near.d : Math.max(agg.worst, near.d);
     const loop = loopNh(near.d, near.cap);
     if (near.d > thresholds.capWarnMm) {
@@ -465,8 +796,8 @@ export function runPdnDecouplingAudit(
         measuredMm: near.d,
         limitMm: severe ? thresholds.capSevereMm : thresholds.capWarnMm,
         loopNh: loop, risk: severe ? 80 : 55, confidence: 'high',
-        evidence: `Nearest ${lr.rail} decap to ${lr.refDes} is ${near.cap.refDes} at ${near.d.toFixed(2)} mm (pin-to-pad); estimated loop ${loop.toFixed(1)} nH.`,
-        suggestion: `Move/add a decap within ${thresholds.capWarnMm} mm of the ${lr.refDes} ${lr.rail} pins, ground via beside the cap.`,
+        evidence: `${lr.refDes} worst ${lr.rail} pin is ${near.d.toFixed(2)} mm from decap ${near.cap.refDes} (${evaluation.uncoveredPins}/${lr.pins.length} pins beyond ${thresholds.capWarnMm} mm); estimated loop ${loop.toFixed(1)} nH.`,
+        suggestion: `Move/add decaps within ${thresholds.capWarnMm} mm of every ${lr.refDes} ${lr.rail} pin cluster, ground via beside each cap.`,
         refDes: lr.refDes, capRefDes: near.cap.refDes,
       });
     } else if (loop > thresholds.loopWarnNh) {
@@ -475,9 +806,9 @@ export function runPdnDecouplingAudit(
         category: 'loop-inductance', severity: severe ? 'severe' : 'warning',
         netName: lr.rail, layerName: lr.layerName,
         xMm: near.pin.x, yMm: near.pin.y,
-        measuredMm: near.d, limitMm: thresholds.capWarnMm,
+        measuredMm: near.d, limitMm: null,
         loopNh: loop, risk: severe ? 70 : 45, confidence: 'medium',
-        evidence: `${lr.refDes} decap ${near.cap.refDes} is close (${near.d.toFixed(2)} mm) but the estimated mounting loop is ${loop.toFixed(1)} nH — ground return stub ${near.cap.returnStubMm === null ? 'unknown (no ground via/pad found)' : `${near.cap.returnStubMm.toFixed(2)} mm`} dominates.`,
+        evidence: `${lr.refDes} decap ${near.cap.refDes} is close (${near.d.toFixed(2)} mm) but the estimated mounting loop is ${loop.toFixed(1)} nH (limit ${severe ? thresholds.loopSevereNh : thresholds.loopWarnNh} nH) — ground return stub ${near.cap.returnStubMm === null ? 'unknown (no plated ground via/pour found)' : `${near.cap.returnStubMm.toFixed(2)} mm`} dominates.`,
         suggestion: 'Shorten the cap ground return: via-in-pad or ground via immediately beside the cap ground pad.',
         refDes: lr.refDes, capRefDes: near.cap.refDes,
       });
@@ -486,14 +817,15 @@ export function runPdnDecouplingAudit(
 
   /* Cap ground-return stubs. */
   for (const cap of activeDecaps) {
+    const gp = cap.groundPads[0];
     if (cap.returnStubMm === null) {
       push({
         category: 'cap-return', severity: 'warning',
-        netName: cap.rail, layerName: cap.groundPad.layerName,
-        xMm: cap.groundPad.x, yMm: cap.groundPad.y,
+        netName: cap.rail, layerName: gp.layerName,
+        xMm: gp.x, yMm: gp.y,
         measuredMm: null, limitMm: thresholds.returnWarnMm, loopNh: null,
         risk: 60, confidence: 'medium',
-        evidence: `${cap.refDes} (${cap.rail} decap) ground pad has no other ${cap.groundNet} via/pad on the board to return through.`,
+        evidence: `${cap.refDes} (${cap.rail} decap) ground pad has no plated ${cap.groundNet} via reaching its layer and does not sit in a ${cap.groundNet} pour.`,
         suggestion: `Add a ${cap.groundNet} via beside ${cap.refDes} ground pad.`,
         refDes: cap.refDes,
       });
@@ -501,12 +833,12 @@ export function runPdnDecouplingAudit(
       const severe = cap.returnStubMm > thresholds.returnSevereMm;
       push({
         category: 'cap-return', severity: severe ? 'severe' : 'warning',
-        netName: cap.rail, layerName: cap.groundPad.layerName,
-        xMm: cap.groundPad.x, yMm: cap.groundPad.y,
+        netName: cap.rail, layerName: gp.layerName,
+        xMm: gp.x, yMm: gp.y,
         measuredMm: cap.returnStubMm,
         limitMm: severe ? thresholds.returnSevereMm : thresholds.returnWarnMm,
         loopNh: null, risk: severe ? 65 : 40, confidence: 'high',
-        evidence: `${cap.refDes} (${cap.rail} decap) ground pad is ${cap.returnStubMm.toFixed(2)} mm from the nearest ${cap.groundNet} via/pad — return stub adds loop inductance.`,
+        evidence: `${cap.refDes} (${cap.rail} decap) ground pad is ${cap.returnStubMm.toFixed(2)} mm from the nearest plated ${cap.groundNet} via reaching its layer — return stub adds loop inductance.`,
         suggestion: `Place a ${cap.groundNet} via immediately beside ${cap.refDes} ground pad (via-in-pad if allowed).`,
         refDes: cap.refDes,
       });
@@ -520,93 +852,102 @@ export function runPdnDecouplingAudit(
     const caps = decapsByRail.get(rail) ?? [];
     const bulk = caps.filter((c) => c.capClass === 'bulk').length;
     const hf = caps.filter((c) => c.capClass === 'hf').length;
+    const mid = caps.filter((c) => c.capClass === 'mid').length;
     const unknown = caps.filter((c) => c.capClass === 'unknown').length;
     const known = caps.filter((c) => c.capacitanceF !== null);
     result.rails.push({
       rail,
       loads: agg?.loads.size ?? 0,
       loadPins: agg?.loadPins ?? 0,
-      decaps: caps.length, bulkCaps: bulk, hfCaps: hf, unknownCaps: unknown,
+      decaps: caps.length, bulkCaps: bulk, hfCaps: hf, midCaps: mid,
+      unknownCaps: unknown,
       knownCapacitanceF: known.length
         ? known.reduce((s, c) => s + (c.capacitanceF ?? 0), 0) : null,
       worstLoadDistanceMm: agg?.worst ?? null,
       medianLoadDistanceMm: agg ? median(agg.distances) : null,
       loadsWithoutCap: agg?.withoutCap ?? 0,
     });
-    if (!agg || agg.loads.size === 0) continue;
+    if (!agg || agg.loads.size === 0 || caps.length === 0) continue;
+    const at = caps[0].powerPads[0];
+    const classConfidence = caps.every((c) => c.classConfidence === 'low')
+      ? 'low' as const : 'medium' as const;
     const ratio = caps.length / agg.loads.size;
-    if (caps.length > 0 && ratio < thresholds.minCapsPerLoad) {
+    if (ratio < thresholds.minCapsPerLoad) {
       push({
         category: 'rail-coverage', severity: 'warning',
-        netName: rail, layerName: null,
-        xMm: caps[0].powerPad.x, yMm: caps[0].powerPad.y,
+        netName: rail, layerName: null, xMm: at.x, yMm: at.y,
         measuredMm: null, limitMm: null, loopNh: null, risk: 50,
         confidence: 'medium',
         evidence: `${rail} has ${caps.length} decap(s) for ${agg.loads.size} load(s) (${ratio.toFixed(2)} per load, below ${thresholds.minCapsPerLoad}).`,
         suggestion: `Add decaps on ${rail}, one HF ceramic per load power-pin cluster.`,
       });
     }
-    if (caps.length > 0 && bulk === 0 && agg.loads.size >= 2) {
+    // Mid-value ceramics (e.g. 470 nF) serve both roles partially;
+    // they must not trigger both absence infos.
+    if (bulk + mid === 0) {
       push({
         category: 'rail-coverage', severity: 'info',
-        netName: rail, layerName: null,
-        xMm: caps[0].powerPad.x, yMm: caps[0].powerPad.y,
+        netName: rail, layerName: null, xMm: at.x, yMm: at.y,
         measuredMm: null, limitMm: null, loopNh: null, risk: 25,
-        confidence: unknown === caps.length ? 'low' : 'medium',
-        evidence: `${rail} decaps include no identified bulk capacitor (>=1 uF) for ${agg.loads.size} loads — low-frequency PDN impedance may be high.`,
+        confidence: classConfidence,
+        evidence: `${rail} decaps include no identified bulk/mid capacitor (>=220 nF) for ${agg.loads.size} load(s) — low-frequency PDN impedance may be high.`,
         suggestion: `Add bulk capacitance on ${rail} near the regulator/entry point.`,
       });
     }
-    if (caps.length > 0 && hf === 0 && agg.loads.size >= 2) {
+    if (hf + mid === 0) {
       push({
         category: 'rail-coverage', severity: 'info',
-        netName: rail, layerName: null,
-        xMm: caps[0].powerPad.x, yMm: caps[0].powerPad.y,
+        netName: rail, layerName: null, xMm: at.x, yMm: at.y,
         measuredMm: null, limitMm: null, loopNh: null, risk: 25,
-        confidence: unknown === caps.length ? 'low' : 'medium',
-        evidence: `${rail} decaps include no identified HF ceramic (<=100 nF) for ${agg.loads.size} loads.`,
+        confidence: classConfidence,
+        evidence: `${rail} decaps include no identified HF/mid ceramic (<=470 nF) for ${agg.loads.size} load(s).`,
         suggestion: `Add HF ceramics on ${rail} at the load pins.`,
       });
     }
   }
   result.stats.rails = result.rails.length;
 
-  /* Plane pair: power pour with no adjacent-layer ground pour. */
-  const pourNetsByLayer = new Map<string, Set<string>>();
-  for (const poly of geometry.polygons ?? []) {
-    if (poly.isHole || !poly.net) continue;
-    const set = pourNetsByLayer.get(poly.layerName) ?? new Set<string>();
-    set.add(poly.net);
-    pourNetsByLayer.set(poly.layerName, set);
-  }
-  const layers = geometry.conductorLayers;
+  /* Plane pair: each power pour layer needs an adjacent-layer
+   * ground pour with real bbox overlap (a corner fragment does
+   * not reference a full-board rail pour). */
   for (const rail of [...railNames].sort()) {
-    const railLayers = layers.filter((l) => pourNetsByLayer.get(l)?.has(rail));
-    if (!railLayers.length) continue;
-    const hasAdjacentGround = railLayers.some((l) => {
-      const i = layers.indexOf(l);
-      return [layers[i - 1], layers[i + 1]].some((adj) => adj
-        && [...(pourNetsByLayer.get(adj) ?? [])].some((n) => classify(n) === 'ground'));
+    const agg = railAgg.get(rail);
+    if (!agg || agg.loads.size === 0) continue;
+    const railPours = pours.filter((p) => p.net === rail && p.area > 25);
+    if (!railPours.length) continue;
+    const unreferenced = railPours.filter((rp) => {
+      const overlap = pours
+        .filter((p) => classify(p.net) === 'ground'
+          && Math.abs(p.layerIdx - rp.layerIdx) === 1
+          && instanceMatch(p.stepInstance, rp.stepInstance))
+        .reduce((sum, gp) => {
+          const ox = Math.max(0, Math.min(rp.bb.maxX, gp.bb.maxX)
+            - Math.max(rp.bb.minX, gp.bb.minX));
+          const oy = Math.max(0, Math.min(rp.bb.maxY, gp.bb.maxY)
+            - Math.max(rp.bb.minY, gp.bb.minY));
+          return sum + ox * oy;
+        }, 0);
+      const rpBoxArea = Math.max(1,
+        (rp.bb.maxX - rp.bb.minX) * (rp.bb.maxY - rp.bb.minY));
+      return overlap < rpBoxArea * 0.1;
     });
-    if (!hasAdjacentGround) {
-      const agg = railAgg.get(rail);
-      if (!agg || agg.loads.size === 0) continue;
-      const cap = (decapsByRail.get(rail) ?? [])[0];
+    if (unreferenced.length) {
+      const rp = unreferenced[0];
       push({
         category: 'plane-pair', severity: 'info',
-        netName: rail, layerName: railLayers[0],
-        xMm: cap?.powerPad.x ?? geometry.boardBoundsMm?.minX ?? 0,
-        yMm: cap?.powerPad.y ?? geometry.boardBoundsMm?.minY ?? 0,
+        netName: rail, layerName: rp.layerName,
+        xMm: (rp.bb.minX + rp.bb.maxX) / 2,
+        yMm: (rp.bb.minY + rp.bb.maxY) / 2,
         measuredMm: null, limitMm: null, loopNh: null, risk: 30,
         confidence: 'low',
-        evidence: `${rail} pour on ${railLayers.join('/')} has no adjacent-layer ground pour — plane-pair capacitance is low and spreading inductance high.`,
+        evidence: `${rail} pour on ${[...new Set(unreferenced.map((p) => p.layerName))].join('/')} has no adjacent-layer ground pour overlapping it — plane-pair capacitance is low and spreading inductance high.`,
         suggestion: `Reference ${rail} against a solid ground plane on an adjacent layer where stackup allows.`,
       });
     }
   }
 
-  /* What-if depop impact: rails/loads that depended on removed
-   * decaps (baseline = removed caps populated). */
+  /* What-if depop impact: rails/loads/classes that depended on
+   * removed decaps (baseline = removed caps populated). */
   if (removed.size) {
     for (const rail of [...allDecapsByRail.keys()].sort()) {
       const all = allDecapsByRail.get(rail) ?? [];
@@ -614,31 +955,54 @@ export function runPdnDecouplingAudit(
       const removedCaps = all.filter((d) => d.removed);
       if (!removedCaps.length) continue;
       const railLoads = loadRails.filter((lr) => lr.rail === rail);
-      if (active.length === 0 && railLoads.length) {
+      if (!railLoads.length) continue;
+      const at = removedCaps[0].powerPads[0];
+      if (active.length === 0) {
         push({
           category: 'depop-impact', severity: 'severe',
-          netName: rail, layerName: null,
-          xMm: removedCaps[0].powerPad.x, yMm: removedCaps[0].powerPad.y,
+          netName: rail, layerName: null, xMm: at.x, yMm: at.y,
           measuredMm: null, limitMm: null, loopNh: null, risk: 85,
           confidence: 'high',
-          evidence: `WHAT-IF: removing ${removedCaps.map((c) => c.refDes).join(', ')} leaves ${rail} with no decaps for ${railLoads.length} load(s).`,
+          evidence: `WHAT-IF: removing ${[...new Set(removedCaps.map((c) => c.refDes))].join(', ')} leaves ${rail} with no decaps for ${railLoads.length} load-rail(s).`,
           suggestion: `Keep at least one decap on ${rail} or accept the PDN risk explicitly.`,
           refDes: removedCaps[0].refDes,
         });
         continue;
       }
+      const classOf = (caps: Decap[]) => ({
+        bulk: caps.some((c) => c.capClass === 'bulk' || c.capClass === 'mid'),
+        hf: caps.some((c) => c.capClass === 'hf' || c.capClass === 'mid'),
+      });
+      const beforeClass = classOf(all);
+      const afterClass = classOf(active);
+      if ((beforeClass.bulk && !afterClass.bulk)
+        || (beforeClass.hf && !afterClass.hf)) {
+        push({
+          category: 'depop-impact', severity: 'warning',
+          netName: rail, layerName: null, xMm: at.x, yMm: at.y,
+          measuredMm: null, limitMm: null, loopNh: null, risk: 55,
+          confidence: 'high',
+          evidence: `WHAT-IF: removing ${[...new Set(removedCaps.map((c) => c.refDes))].join(', ')} strips ${rail} of its ${beforeClass.bulk && !afterClass.bulk ? 'bulk/mid' : 'HF/mid'} decoupling class.`,
+          suggestion: `Keep a ${beforeClass.bulk && !afterClass.bulk ? 'bulk' : 'HF'} decap populated on ${rail}.`,
+          refDes: removedCaps[0].refDes,
+        });
+      }
       for (const lr of railLoads) {
-        const before = nearestCap(lr, all);
-        const after = nearestCap(lr, active);
-        if (before && after && before.cap.removed
-          && after.d > thresholds.capSevereMm && before.d <= thresholds.capSevereMm) {
+        const before = evaluateLoad(lr, all).worst;
+        const after = loadEvals.get(lr)?.worst ?? null;
+        if (before && after
+          && before.d <= thresholds.capWarnMm
+          && after.d > thresholds.capWarnMm) {
+          const severe = after.d > thresholds.capSevereMm;
           push({
-            category: 'depop-impact', severity: 'warning',
+            category: 'depop-impact', severity: severe ? 'severe' : 'warning',
             netName: rail, layerName: lr.layerName, xMm: lr.x, yMm: lr.y,
-            measuredMm: after.d, limitMm: thresholds.capSevereMm,
-            loopNh: loopNh(after.d, after.cap), risk: 60, confidence: 'high',
-            evidence: `WHAT-IF: ${lr.refDes} nearest ${rail} decap was removed ${before.cap.refDes} at ${before.d.toFixed(2)} mm; next is ${after.cap.refDes} at ${after.d.toFixed(2)} mm.`,
-            suggestion: `Keep ${before.cap.refDes} populated or add a replacement near ${lr.refDes}.`,
+            measuredMm: after.d,
+            limitMm: severe ? thresholds.capSevereMm : thresholds.capWarnMm,
+            loopNh: loopNh(after.d, after.cap), risk: severe ? 75 : 60,
+            confidence: 'high',
+            evidence: `WHAT-IF: ${lr.refDes} worst ${rail} pin was ${before.d.toFixed(2)} mm from a decap; after removal it is ${after.d.toFixed(2)} mm from ${after.cap.refDes}.`,
+            suggestion: `Keep the removed decap populated or add a replacement near ${lr.refDes}.`,
             refDes: lr.refDes, capRefDes: after.cap.refDes,
           });
         }
@@ -680,10 +1044,18 @@ export function runPdnDecouplingAudit(
   result.stats.truncated = shown.length < findings.length;
   result.stats.shownFindings = shown.length;
   result.findings = shown;
-  const denom = Math.max(20, result.stats.loadRails);
-  const penalty = (result.counts.severe * 6 + result.counts.warning * 2
-    + result.counts.info * 0.5) * (20 / denom);
-  result.score = Math.max(0, Math.min(100, Math.round(100 - penalty)));
+  if (result.stats.loadRails > 0) {
+    // Per-load-rail penalty without a large floor: one load with
+    // no decap must not score in the 90s. Caps keep any severe
+    // finding from reading as a near-pass.
+    const denom = Math.max(4, result.stats.loadRails);
+    const penalty = (result.counts.severe * 6 + result.counts.warning * 2
+      + result.counts.info * 0.5) * (4 / denom);
+    let score = Math.max(0, Math.min(100, Math.round(100 - penalty)));
+    if (result.rails.some((r) => r.loadsWithoutCap > 0)) score = Math.min(score, 49);
+    else if (result.counts.severe > 0) score = Math.min(score, 79);
+    result.score = score;
+  }
   if (result.stats.whatIf) {
     caveats.push('WHAT-IF: virtually removed components applied — not as-built.');
   }

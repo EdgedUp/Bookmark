@@ -40,7 +40,9 @@ export function createPdnWorkerClient(
     ?? (() => new Worker(new URL('./pdn.worker.ts', import.meta.url), { type: 'module' }));
   const fileProtocol = workerFactory === undefined && isFileProtocol();
   let disposed = false;
-  let cancelRequested = false;
+  // Per-run cancel token: a shared boolean lets a canceled run
+  // resurrect when the next run resets the flag.
+  let currentToken: { cancelled: boolean } | null = null;
   const client: ManagedWorkerClient<PdnWorkerRequest, PdnWorkerResponse> =
     createManagedWorker<PdnWorkerRequest, PdnWorkerResponse>({
       createWorker,
@@ -56,12 +58,18 @@ export function createPdnWorkerClient(
   return {
     async run(geometry, options, onStage) {
       if (disposed) throw new Error('PDN worker disposed');
-      cancelRequested = false;
+      const token = { cancelled: false };
+      currentToken = token;
+      const cancelError = () => {
+        const e = new Error('PDN audit canceled');
+        e.name = 'PdnCanceledError';
+        return e;
+      };
       const runLocalCancellable = async (stage: string) => {
         onStage?.(stage);
         // Yield so the running state paints before the synchronous run.
         await new Promise((r) => setTimeout(r, 0));
-        if (cancelRequested || disposed) throw new Error('PDN audit canceled');
+        if (token.cancelled || disposed) throw cancelError();
         return runLocal(geometry, options);
       };
       if (fileProtocol) return runLocalCancellable('running (main thread)');
@@ -69,8 +77,13 @@ export function createPdnWorkerClient(
       let workerStarted = false;
       try {
         const { removedRefDes, ...rest } = options;
+        // Strip fields the engine never reads (traces, packages,
+        // netPins dominate structured-clone cost on large boards).
+        const payloadGeometry = geometry ? {
+          ...geometry, traces: [], packages: [], netPins: {},
+        } : null;
         const response = await client.send({
-          id: 0, geometry,
+          id: 0, geometry: payloadGeometry,
           options: { ...rest, removedRefDes: removedRefDes ? [...removedRefDes] : undefined },
         } as PdnWorkerRequest, [], (msg) => {
           if (msg.stage === 'running') workerStarted = true;
@@ -79,8 +92,12 @@ export function createPdnWorkerClient(
         if (response.stage !== 'done') throw new Error('PDN worker protocol error');
         return response.result;
       } catch (err) {
-        if (disposed || cancelRequested
-          || (err instanceof Error && /cancel/i.test(err.message))) throw err;
+        if (token.cancelled) throw cancelError();
+        if (disposed
+          || (err instanceof Error && err.name === 'PdnCanceledError')
+          || (err instanceof Error && /PDN audit canceled/.test(err.message))) {
+          throw err;
+        }
         // Only construction/clone failure (before the worker's
         // 'running' stage) falls back to the main thread. An engine
         // error or crash mid-run is surfaced — re-running the same
@@ -90,7 +107,10 @@ export function createPdnWorkerClient(
         return runLocalCancellable('running (main thread fallback)');
       }
     },
-    cancel() { cancelRequested = true; client.cancelAll('PDN audit canceled'); },
+    cancel() {
+      if (currentToken) currentToken.cancelled = true;
+      client.cancelAll('PDN audit canceled');
+    },
     dispose() { disposed = true; client.dispose(); },
   };
 }

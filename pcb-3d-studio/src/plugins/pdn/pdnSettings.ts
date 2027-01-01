@@ -24,6 +24,15 @@ export const PDN_DEFAULT_THRESHOLDS: PdnThresholds = {
   minCapsPerLoad: 0.5,
 };
 
+/** Sane upper bounds: corrupt/typo settings must not silently
+ *  disable the audit (e.g. capWarnMm=1e9 scoring every board 100). */
+export const PDN_THRESHOLD_CAPS: PdnThresholds = {
+  capWarnMm: 100, capSevereMm: 200,
+  loopWarnNh: 100, loopSevereNh: 200,
+  returnWarnMm: 50, returnSevereMm: 100,
+  minCapsPerLoad: 10,
+};
+
 export interface PdnPanelSettings {
   thresholds: PdnThresholds;
   groundTags: string;
@@ -45,12 +54,13 @@ export function normalizePdnSettings(raw: unknown): PdnPanelSettings {
   const thresholds = { ...PDN_DEFAULT_THRESHOLDS };
   for (const k of Object.keys(thresholds) as Array<keyof PdnThresholds>) {
     const v = rawT[k];
-    if (typeof v === 'number' && Number.isFinite(v) && v > 0) thresholds[k] = v;
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+      thresholds[k] = Math.min(v, PDN_THRESHOLD_CAPS[k]);
+    }
   }
   thresholds.capSevereMm = Math.max(thresholds.capSevereMm, thresholds.capWarnMm);
   thresholds.loopSevereNh = Math.max(thresholds.loopSevereNh, thresholds.loopWarnNh);
   thresholds.returnSevereMm = Math.max(thresholds.returnSevereMm, thresholds.returnWarnMm);
-  thresholds.minCapsPerLoad = Math.min(thresholds.minCapsPerLoad, 10);
   const str = (v: unknown) => (typeof v === 'string' ? v.slice(0, 2000) : '');
   return {
     thresholds,

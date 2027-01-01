@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5287 lines)
+### pcb-3d-studio/src/App.tsx (5319 lines)
 - L363:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
@@ -451,8 +451,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:Tabs, L97:TabPanel
 ### pcb-3d-studio/src/components/ViewportDock.tsx (738 lines)
 - L87:ViewportDock
-### pcb-3d-studio/src/components/ViewportOverlays.tsx (169 lines)
-- L65:ViewportOverlays
+### pcb-3d-studio/src/components/ViewportOverlays.tsx (173 lines)
+- L67:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
 ### pcb-3d-studio/src/components/WorkflowHome.tsx (319 lines)
@@ -612,8 +612,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L291:classifyScenarioBoard, L304:attemptScenarioExport, L322:resolveScenarioImportGate, L349:scenarioLoadedSummary
 ### pcb-3d-studio/src/plugins/bom/WhatIfScenarioControls.tsx (137 lines)
 - L13:WhatIfScenarioControls
-### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (47 lines)
-- L22:inferComponentKind, L41:isCapacitorComponent
+### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (49 lines)
+- L22:inferComponentKind, L43:isCapacitorComponent
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2596 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
 - L1694:buildCopperIslandOverlay, L1907:buildConnectivity, L2354:articulationPoints, L2589:buildConnectivityMemo
@@ -869,19 +869,19 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L121:buildAccessoriesFromModels, L162:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
-### pcb-3d-studio/src/plugins/pdn/pdn.worker.ts (30 lines)
+### pcb-3d-studio/src/plugins/pdn/pdn.worker.ts (34 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/pdn/pdnDecoupling.ts (698 lines)
-- L33:PDN_CATEGORIES, L104:parseCapacitanceF, L124:classifyCap, L178:runPdnDecouplingAudit
-### pcb-3d-studio/src/plugins/pdn/pdnExport.ts (232 lines)
-- L32:redactPdnModel, L58:serializePdnMarkdown, L106:buildPdnPdfDeck, L169:exportPdnAudit
-### pcb-3d-studio/src/plugins/pdn/PdnPanel.tsx (547 lines)
-- L64:drawPdnHeatmap, L185:PdnPanel
-### pcb-3d-studio/src/plugins/pdn/pdnSettings.ts (74 lines)
-- L20:PDN_DEFAULT_THRESHOLDS, L33:PDN_DEFAULT_SETTINGS, L40:normalizePdnSettings, L64:normalizePdnSettingsRecord
+### pcb-3d-studio/src/plugins/pdn/pdnDecoupling.ts (1070 lines)
+- L37:PDN_CATEGORIES, L115:parseCapacitanceF, L161:classifyCap, L223:runPdnDecouplingAudit
+### pcb-3d-studio/src/plugins/pdn/pdnExport.ts (248 lines)
+- L38:redactPdnModel, L74:serializePdnMarkdown, L122:buildPdnPdfDeck, L185:exportPdnAudit
+### pcb-3d-studio/src/plugins/pdn/PdnPanel.tsx (610 lines)
+- L69:drawPdnHeatmap, L190:PdnPanel
+### pcb-3d-studio/src/plugins/pdn/pdnSettings.ts (84 lines)
+- L20:PDN_DEFAULT_THRESHOLDS, L29:PDN_THRESHOLD_CAPS, L42:PDN_DEFAULT_SETTINGS, L49:normalizePdnSettings, L74:normalizePdnSettingsRecord
 ### pcb-3d-studio/src/plugins/pdn/PdnWidgets.tsx (73 lines)
 - L20:PdnWidgets
-### pcb-3d-studio/src/plugins/pdn/pdnWorkerClient.ts (97 lines)
+### pcb-3d-studio/src/plugins/pdn/pdnWorkerClient.ts (117 lines)
 - L36:createPdnWorkerClient
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
 - L34:LruCache, L178:estimateGeometryBytes, L197:GPU_BYTES_PER_VERTEX, L199:GPU_BYTES_PER_PART, L201:estimateGpuMemoryBytes, L205:formatBytes
@@ -1665,42 +1665,42 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L514: cap of 8 is checked per tag: later buckets are cut off once reached
 - L523: one tag may push past the cap (all its keys are collected)
 - (+20 more)
-### pcb-3d-studio/src/__tests__/connectivity.test.ts (2520 lines, 129 cases)
+### pcb-3d-studio/src/__tests__/connectivity.test.ts (2529 lines, 129 cases)
 - L100: classification
 - L101: classifies rails, clock, reset, control, test, NC with evidence
 - L115: classifies Altium-style spaced no-net / no-connect names as no-connect
 - L126: does not classify nets merely containing no-net/no-connect substrings
 - L135: infers component kinds from refdes/part
 - L144: capacitor check is narrower than passive kind (shared classification)
-- L159: graph build + analytics
-- L160: builds bipartite graph with fanout, hubs, islands, stubs
-- L179: detects diff pairs, buses, testpoint coverage, connector maps
-- L200: flags critical nets / articulation components in a chain
-- L213: articulationPoints handles a ring (none) and a star (center)
-- L220: detects duplicate pin refs and pins on multiple nets
-- L232: memoizes by input identity
-- L237: handles empty input
-- L245: geometry / physical connectivity
-- L246: aggregates layers, length, vias, pads and pin positions
-- L263: flags physical islands as open candidates (likely, not proven)
-- L273: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
-- L326: finds same-layer short candidates but not cross-layer crossings
-- L339: short candidates: deterministic order and limit selection across layers
-- L362: derives pins from geometry netPins without inventing others
-- L372: IPC-2581 XML parsing
-- L390: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
-- L401: decodes XML entities in attribute values (no phantom nets)
-- L423: builds graph from XML alone and flags missing/unknown PinRefs
-- L436: net.layers conductor-only (Phase 1 copper islands)
-- L447: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
-- L470: XML-only with no layer definitions: unknown layers preserved
-- L476: geometry conductorLayers is authoritative over XML layer functions
-- L502: copper island membership diagnostics (Phase 2)
-- L516: synthetic 2-island net: exact membership, layers, counts, bbox
-- L581: representative features are capped; counts and bbox cover all features
-- L603: VIA fragment pads and unknown-span holes record membership honestly
-- L640: no-layer pad always counts as its own island, in any feature order
-- L668: empty geometry conductorLayers falls back to XML copper layers
+- L168: graph build + analytics
+- L169: builds bipartite graph with fanout, hubs, islands, stubs
+- L188: detects diff pairs, buses, testpoint coverage, connector maps
+- L209: flags critical nets / articulation components in a chain
+- L222: articulationPoints handles a ring (none) and a star (center)
+- L229: detects duplicate pin refs and pins on multiple nets
+- L241: memoizes by input identity
+- L246: handles empty input
+- L254: geometry / physical connectivity
+- L255: aggregates layers, length, vias, pads and pin positions
+- L272: flags physical islands as open candidates (likely, not proven)
+- L282: unions pads/vias on copper pours, mid-segment traces, and outer pad layers, a…
+- L335: finds same-layer short candidates but not cross-layer crossings
+- L348: short candidates: deterministic order and limit selection across layers
+- L371: derives pins from geometry netPins without inventing others
+- L381: IPC-2581 XML parsing
+- L399: parses nets/pinrefs/components/packages/layers/vias, skipping comments+CDATA
+- L410: decodes XML entities in attribute values (no phantom nets)
+- L432: builds graph from XML alone and flags missing/unknown PinRefs
+- L445: net.layers conductor-only (Phase 1 copper islands)
+- L456: XML-only: DRILL/ROUT and other non-conductors excluded, vendor copper kept
+- L479: XML-only with no layer definitions: unknown layers preserved
+- L485: geometry conductorLayers is authoritative over XML layer functions
+- L511: copper island membership diagnostics (Phase 2)
+- L525: synthetic 2-island net: exact membership, layers, counts, bbox
+- L590: representative features are capped; counts and bbox cover all features
+- L612: VIA fragment pads and unknown-span holes record membership honestly
+- L649: no-layer pad always counts as its own island, in any feature order
+- L677: empty geometry conductorLayers falls back to XML copper layers
 - (+94 more)
 ### pcb-3d-studio/src/__tests__/connectivityPaths.test.ts (197 lines, 9 cases)
 - L61: multi-pin IC hop penalty
@@ -1908,42 +1908,42 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L40: redaction scrubs net, coords, refDes, board
 - L50: redacted export downloads MD only; stale signature downloads nothing
 - L71: unredacted export bundles MD+PDF+PNG zip
-### pcb-3d-studio/src/__tests__/emcImprovements.test.ts (728 lines, 54 cases)
+### pcb-3d-studio/src/__tests__/emcImprovements.test.ts (738 lines, 54 cases)
 - L37: EMC classification corpus v2
 - L38: new ground/power names, SCLK/SWCLK not HS, signal+wildcard overrides
-- L58: EMC span aliases + spatial reference (Stage A)
-- L69: Xpedition aliases resolve: near via covered, far via flagged with reference
-- L78: split plane: minority domain judged against its own net spatially
-- L100: chosen-candidate span confidence: unknown-span via elsewhere does not downgra…
-- L114: VIA pad fragments on alias layers count as transitions/stitches
-- L131: through-hole pins: signal TH checked, ground TH counts as stitch
-- L152: power via reference transition flags
-- L163: dielectric thickness weights weak reference
-- L186: EMC edge/island/connector semantics (Stage C)
-- L187: zero ground vias: severe whole-perimeter edge finding
-- L195: edge spacing is via-to-via projection, suggested stitch inset
-- L211: internal cutout edge evaluated
-- L224: single-tie large island and small isolated island info
-- L239: antipad hole ring negates island tie
-- L253: connector: TH duplicates deduped, HS limits, USB shield info, unrelated groun…
-- L279: EMC P2 checks
-- L280: diff-pair asymmetry
-- L300: plane perforation under HS routing
-- L319: HS via field density + chassis bonding gap
-- L327: per-category cap reserve: edge findings survive via-stitch flood
-- L337: large-board perf fixture stays bounded
-- L374: EMC export/settings honesty
-- L375: redacted markdown withholds location, notes truncation
-- L391: settings normalization deep-validates and prunes
-- L410: EMC review cycle: what-if/density/classification
-- L415: removed TH pins neither stitch nor get checked
-- L429: large-IC density counts TH ground pin once
-- L446: classification: GNDPLANE/GNDPWR/EARTHGND ground, HCLK/PCLK high-speed
-- L455: maxFindings NaN falls back to default cap
-- L464: EMC adversarial review cycle 2
-- L465: stitch tying both reference planes counts (need not reach endpoints)
-- L476: in-span other domain does not cover endpoint domain
-- L490: small ground fill on signal layer is not a reference plane
+- L68: EMC span aliases + spatial reference (Stage A)
+- L79: Xpedition aliases resolve: near via covered, far via flagged with reference
+- L88: split plane: minority domain judged against its own net spatially
+- L110: chosen-candidate span confidence: unknown-span via elsewhere does not downgra…
+- L124: VIA pad fragments on alias layers count as transitions/stitches
+- L141: through-hole pins: signal TH checked, ground TH counts as stitch
+- L162: power via reference transition flags
+- L173: dielectric thickness weights weak reference
+- L196: EMC edge/island/connector semantics (Stage C)
+- L197: zero ground vias: severe whole-perimeter edge finding
+- L205: edge spacing is via-to-via projection, suggested stitch inset
+- L221: internal cutout edge evaluated
+- L234: single-tie large island and small isolated island info
+- L249: antipad hole ring negates island tie
+- L263: connector: TH duplicates deduped, HS limits, USB shield info, unrelated groun…
+- L289: EMC P2 checks
+- L290: diff-pair asymmetry
+- L310: plane perforation under HS routing
+- L329: HS via field density + chassis bonding gap
+- L337: per-category cap reserve: edge findings survive via-stitch flood
+- L347: large-board perf fixture stays bounded
+- L384: EMC export/settings honesty
+- L385: redacted markdown withholds location, notes truncation
+- L401: settings normalization deep-validates and prunes
+- L420: EMC review cycle: what-if/density/classification
+- L425: removed TH pins neither stitch nor get checked
+- L439: large-IC density counts TH ground pin once
+- L456: classification: GNDPLANE/GNDPWR/EARTHGND ground, HCLK/PCLK high-speed
+- L465: maxFindings NaN falls back to default cap
+- L474: EMC adversarial review cycle 2
+- L475: stitch tying both reference planes counts (need not reach endpoints)
+- L486: in-span other domain does not cover endpoint domain
+- L500: small ground fill on signal layer is not a reference plane
 - (+19 more)
 ### pcb-3d-studio/src/__tests__/emcStitching.test.ts (349 lines, 29 cases)
 - L31: classifyEmcNet
@@ -2522,36 +2522,53 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L462: does not flag a matching KiCad tantalum candidate
 - L476: modelDiagnostics integration
 - L477: passes candidate paths, applies waivers, filters, and exports
-### pcb-3d-studio/src/__tests__/pdnDecoupling.test.ts (263 lines, 16 cases)
+### pcb-3d-studio/src/__tests__/pdnDecoupling.test.ts (484 lines, 29 cases)
 - L50: parseCapacitanceF / classifyCap
 - L51: parses common value strings, rejects ambiguous
-- L66: runPdnDecouplingAudit
-- L67: close decap passes; far decap flags load-distance severe
-- L80: load with no decap on rail is severe, measured null
-- L91: cap ground stub flags cap-return; via-in-pad passes
-- L107: close cap with long ground return flags loop-inductance
-- L120: misconnected cap info; signal-signal AC cap silent
-- L132: rail coverage: ratio, bulk and HF mix
-- L151: plane-pair: power pour without adjacent ground pour
-- L166: what-if depop: removing only decap flags depop-impact severe
-- L177: what-if depop: nearest cap removed, next beyond severe warns
-- L196: null geometry honest; deterministic; thresholds sanitized
-- L211: ground-domain preference: same-domain cap wins at equal distance
-- L229: panel instances: same refDes caps counted per instance
-- L250: testcase10 sample runs within budget
-### pcb-3d-studio/src/__tests__/pdnExport.test.ts (95 lines, 5 cases)
+- L77: runPdnDecouplingAudit
+- L78: close decap passes; far decap flags load-distance severe
+- L91: load with no decap on rail is severe, measured null
+- L102: cap ground stub flags cap-return; via-in-pad passes
+- L118: close cap with long ground return flags loop-inductance
+- L131: misconnected cap info; signal-signal AC cap silent
+- L143: rail coverage: ratio, bulk and HF mix
+- L162: plane-pair: power pour without adjacent ground pour
+- L177: what-if depop: removing only decap flags depop-impact severe
+- L188: what-if depop: nearest cap removed, next beyond severe warns
+- L207: null geometry honest; deterministic; thresholds sanitized
+- L222: ground-domain preference: same-domain cap wins at equal distance
+- L240: panel instances: same refDes caps counted per instance
+- L261: testcase10 sample runs within budget
+- L283: PDN review regressions
+- L284: multi-cluster load: far pin cluster flags despite near cap
+- L301: common rail names AVDD/DVSS are audited, not invisible
+- L316: return stub: neighbor cap pad, NPTH, removed part do not mask; pour does
+- L347: blind via not reaching cap layer does not count as return
+- L360: panel instances isolated; loads counted per instance
+- L388: same-net cap flagged; multi-terminal cap decomposes
+- L408: bulk-only and pF-only caps do not satisfy a load
+- L417: ferrite-split rail aliases to the decap rail
+- L435: plane-pair: corner fragment does not reference the rail pour
+- L446: depop crossing warn (not only severe) and class loss flag
+- L464: score null with no loads; single no-cap load capped at 49
+- L472: threshold caps: absurd warn distance cannot disable audit
+### pcb-3d-studio/src/__tests__/pdnExport.test.ts (123 lines, 7 cases)
 - L36: PDN export
 - L37: markdown carries rails, method, findings
 - L45: redaction scrubs rail, coords, refDes, board, distances
 - L56: redacted export downloads MD only; stale signature downloads nothing
 - L77: unredacted export bundles MD+PDF+PNG zip
-### pcb-3d-studio/src/__tests__/pdnWorkerClient.test.ts (96 lines, 6 cases)
+- L96: PDN export regressions
+- L97: redacted aliases stable per rail; known-C withheld; MD escaped
+### pcb-3d-studio/src/__tests__/pdnWorkerClient.test.ts (108 lines, 8 cases)
 - L38: PDN worker client
 - L39: runs through the worker protocol with stage progress
 - L48: worker construction failure falls back to main thread
 - L55: cancel rejects the in-flight run
 - L69: PDN worker failure policy
 - L70: engine error after running stage surfaces, no main-thread rerun
+- L97: PDN worker cancel token
+- L98: cancel during fallback yield does not resurrect on next run
 ### pcb-3d-studio/src/__tests__/performance.test.ts (386 lines, 28 cases)
 - L73: large-board performance
 - L74: auto quality preserves high on normal boards and scales down large boards

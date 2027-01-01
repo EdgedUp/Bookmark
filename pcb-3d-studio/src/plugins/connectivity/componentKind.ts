@@ -23,10 +23,12 @@ export function inferComponentKind(refDes: string, partNumber = '', packageName 
   const prefix = refDesPrefix(refDes);
   const hay = descriptionHaystack(partNumber, packageName);
   if (prefix === 'TP' || prefix === 'TPT' || /test\s?point/.test(hay)) return 'testpoint';
+  // IC/regulator refDes wins over interface keywords in the part
+  // description ("U1 USB-C PD controller" is a load, not a connector).
+  if (['U', 'IC', 'M', 'VR', 'REG', 'PS'].includes(prefix)) return 'ic';
   if (['J', 'P', 'CN', 'CON', 'X'].includes(prefix) || /connector|header|receptacle|usb|rj45|terminal/.test(hay)) return 'connector';
-  if (['R', 'C', 'L', 'FB', 'F', 'RV', 'RT'].includes(prefix)) return 'passive';
+  if (['R', 'RN', 'C', 'CP', 'CAP', 'BC', 'EC', 'L', 'FB', 'F', 'RV', 'RT'].includes(prefix)) return 'passive';
   if (['D', 'Q', 'LED', 'CR'].includes(prefix)) return 'discrete';
-  if (['U', 'IC', 'M'].includes(prefix)) return 'ic';
   if (['MH', 'H', 'MP', 'FID', 'SP', 'HW'].includes(prefix) || /mounting|fiducial|standoff|spacer|washer|hardware/.test(hay)) return 'mechanical';
   if (['Y', 'X', 'SW', 'S', 'K', 'T'].includes(prefix)) return 'discrete';
   return 'unknown';
@@ -39,7 +41,7 @@ export function inferComponentKind(refDes: string, partNumber = '', packageName 
  * classification cannot drift between the two.
  */
 export function isCapacitorComponent(refDes: string, partNumber = '', packageName = ''): boolean {
-  if (refDesPrefix(refDes) === 'C') return true;
+  if (['C', 'CP', 'CAP', 'BC', 'EC'].includes(refDesPrefix(refDes))) return true;
   return /capacitor|ceramic cap|mlcc|tantalum|electrolytic/.test(
     descriptionHaystack(partNumber, packageName),
   );
