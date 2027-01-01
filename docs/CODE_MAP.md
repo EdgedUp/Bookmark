@@ -527,13 +527,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L117:canonicalDielectricFunction, L139:canonicalCopperFunction
 ### pcb-3d-studio/src/core/pluginTypes.ts (97 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/core/samples.ts (75 lines)
-- L17:BUNDLED_SAMPLES
+### pcb-3d-studio/src/core/samples.ts (115 lines)
+- L26:BUNDLED_SAMPLES, L93:fetchBundledSample
 ### pcb-3d-studio/src/core/spatialIndex.ts (201 lines)
 - L17:boxToPointDistXy, L23:boxToBoxDistXy, L29:boxToBoxDist3d, L88:SpatialIndex
 ### pcb-3d-studio/src/hooks/accessoryCommandEntries.ts (79 lines)
 - L27:buildAccessoryCommandEntries
-### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (508 lines)
+### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (507 lines)
 - L15:DRC_WORKER_IDLE_RELEASE_MS, L32:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (87 lines)
 - L8:useBareBoardView
@@ -541,7 +541,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L26:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (1122 lines)
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (1123 lines)
 - L100:warmBoardAnalyses, L158:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCinematicTour.ts (69 lines)
 - L13:useCinematicTour
@@ -3062,10 +3062,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L813: chooses readable footer text contrast for dark vs light backgrounds and resto…
 - L836: power-rail via info consistency
 - L837: info note excluded from warning counts; plane legend present
-### pcb-3d-studio/src/__tests__/samples.test.ts (45 lines, 3 cases)
+### pcb-3d-studio/src/__tests__/samples.test.ts (94 lines, 7 cases)
 - L6: bundled sample catalog
 - L7: lists testcase10-RevC-Full.xml for on-demand home-page loading
-- L26: wires every catalog sample through the landing-page load action
+- L33: fetchBundledSample
+- L38: falls back to the tracked copy when the viewer copy 404s (deployed site)
+- L53: falls back when the primary fetch rejects (SW with no cached copy)
+- L62: throws the last HTTP error when every candidate fails, and never retries abor…
+- L75: wires every catalog sample through the landing-page load action
 ### pcb-3d-studio/src/__tests__/shaderWarmupGuard.test.ts (63 lines, 4 cases)
 - L13: shaderWarmupGuard
 - L14: skips speculative compileAsync only on WebGL2 backends lacking KHR_parallel_s…

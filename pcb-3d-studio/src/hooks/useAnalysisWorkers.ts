@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
-import type { BundledSample } from '../core/samples';
+import { fetchBundledSample, type BundledSample } from '../core/samples';
 import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
 import type { DiffWorkerRequest, DiffWorkerResponse } from '../plugins/diff/diff.worker';
 import type { DrcWorkerRequest, DrcWorkerResponse } from '../plugins/drc/drc.worker';
@@ -441,8 +441,7 @@ export function useAnalysisWorkers({
   const handleRunDiffSample = useCallback(
     async (sample: BundledSample) => {
       try {
-        const resp = await fetch(sample.xmlUrl);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const resp = await fetchBundledSample(sample);
         const xml = await resp.text();
         handleRunDiff(sample.name, xml);
       } catch (err) {

@@ -28,7 +28,7 @@ import {
 import type { IpcBoardGeometry } from '../core/ipcGeometryParser';
 import type { IpcStackupData } from '../core/ipcStackupParser';
 import type { StackupSanitizationSummary } from '../core/ipcStackupSanitizerTypes';
-import { BUNDLED_SAMPLES, type BundledSample } from '../core/samples';
+import { BUNDLED_SAMPLES, fetchBundledSample, type BundledSample } from '../core/samples';
 import { loadAnnotationsFromStorage } from '../plugins/annotations/annotationSchema';
 import { loadAssemblyState } from '../plugins/assembly/assemblyStorage';
 import { createLocalSourceFromUrls } from '../plugins/models/localModelSource';
@@ -939,8 +939,9 @@ export function useBoardLoader({
       sampleAbortRef.current = controller;
       useViewerStore.getState().setBoardLoading(true, `Fetching ${sample.name}...`, 0.05);
       try {
-        const resp = await fetch(sample.xmlUrl, { signal: controller.signal });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${sample.xmlUrl}`);
+        // fetchBundledSample falls back to the tracked public copy when
+        // the (gitignored) viewer copy is absent on the deployed site.
+        const resp = await fetchBundledSample(sample, controller.signal);
         // arrayBuffer(), not blob(): Chrome rejects blob() on the 20 MB
         // testcase10 sample response ("Failed to fetch") while the same
         // body reads fine as an ArrayBuffer.
