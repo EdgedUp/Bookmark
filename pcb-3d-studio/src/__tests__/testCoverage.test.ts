@@ -315,4 +315,162 @@ describe('runTestCoverageAudit', () => {
     expect(r.score).not.toBeNull();
     expect(r.stats.coveragePct).not.toBeNull();
   });
+
+  it('bare pads are not dedicated test points; plating aliases read correctly', () => {
+    const bare = (net: string, x: number, y: number) => ({
+      layerName: 'BOTTOM', net, x, y, widthMm: 1, heightMm: 1,
+      diameterMm: 1, padUsage: 'TERMINATION',
+    });
+    const r = runTestCoverageAudit(board({
+      components: [comp('U1', 20, 20), comp('U2', 60, 20)],
+      pads: [
+        pad('U1', '1', 'SIG_A', 20, 20), pad('U2', '1', 'SIG_A', 60, 20),
+        bare('SIG_A', 40, 20), bare('SIG_A', 45, 20),
+        pad('U1', '2', 'SIG_B', 20, 24), pad('U2', '2', 'SIG_B', 60, 24),
+        pad('U1', '3', 'SIG_C', 20, 28), pad('U2', '3', 'SIG_C', 60, 28),
+      ],
+      holes: [
+        { ...hole(40, 24, 'SIG_B'), platingStatus: 'PTH' },
+        { ...hole(40, 28, 'SIG_C'), platingStatus: 'NOTPLATED' },
+      ],
+    }));
+    expect(r.stats.dedicatedNets).toBe(0);
+    expect(r.stats.testPoints).toBe(0);
+    expect(r.stats.viaOnlyNets).toBe(1); // SIG_B via PTH
+    expect(r.stats.padOnlyNets).toBe(2); // SIG_A bare, SIG_C not plated
+  });
+
+  it('blind VIA fragment grants only its pad-layer side', () => {
+    const r = runTestCoverageAudit(board({
+      components: [comp('U1', 20, 20), comp('U2', 60, 20)],
+      pads: [
+        pad('U1', '1', 'NRST', 20, 20), pad('U2', '1', 'NRST', 60, 20),
+        {
+          layerName: 'TOP', net: 'NRST', x: 40, y: 20, widthMm: 0.9,
+          heightMm: 0.9, diameterMm: 0.9, padUsage: 'VIA',
+        },
+      ],
+    }));
+    expect(r.stats.criticalNets).toBe(1);
+    expect(r.stats.bottomProbes).toBe(0);
+    expect(r.byCategory['top-only-access']).toBe(1);
+  });
+
+  it('pour cutout clearance, ferrite alias, island downgrade, what-if label', () => {
+    const r = runTestCoverageAudit(board({
+      components: [comp('U1', 20, 20), comp('U2', 60, 20), comp('FB1', 40, 24, 'Ferrite bead')],
+      pads: [
+        pad('U1', '1', '+3V3', 20, 20), pad('U2', '1', '3V3_FILT', 60, 20),
+        pad('FB1', '1', '+3V3', 38, 24), pad('FB1', '2', '3V3_FILT', 42, 24),
+        pad('U1', '2', 'SIG_A', 20, 28), pad('U2', '2', 'SIG_A', 60, 28),
+        pad('TP9', '1', 'SIG_A', 80, 60, 'BOTTOM', 1.0),
+      ],
+      holes: [hole(40, 20, '+3V3'), hole(50, 28, 'SIG_A')],
+      traces: [{
+        layerName: 'TOP', net: 'SIG_A', x1: 20, y1: 28, x2: 60, y2: 28,
+        widthMm: 0.2, lengthMm: 40, isArc: false,
+      }],
+      polygons: [
+        {
+          layerName: 'BOTTOM', net: 'GND', isHole: false,
+          points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }, { x: 0, y: 80 }],
+        },
+        {
+          layerName: 'BOTTOM', net: '', isHole: true,
+          points: [{ x: 48, y: 26 }, { x: 52, y: 26 }, { x: 52, y: 30 }, { x: 48, y: 30 }],
+        },
+      ],
+    }), { removedRefDes: new Set(['U2']) });
+    // Ferrite-split rail is one net with via access.
+    expect(r.findings.some((f) => f.netName === '3V3_FILT')).toBe(false);
+    // SIG_A via in GND pour cutout: no false severe clearance vs GND.
+    expect(r.findings.some((f) => f.category === 'probe-clearance'
+      && f.otherNetName === 'GND' && f.severity === 'severe')).toBe(false);
+    // Isolated TP9 downgraded, via on trace keeps net testable.
+    expect(r.findings.some((f) => f.evidence.includes('disconnected'))).toBe(true);
+    expect(r.stats.whatIf).toBe(true);
+  });
+
+  it('tented via excluded by mask openings; TH pin is pad-tier', () => {
+    const maskPad = (x: number, y: number, layerName: string) => ({
+      layerName, net: '', x, y, widthMm: 0.6, heightMm: 0.6, diameterMm: 0.6,
+    });
+    const r = runTestCoverageAudit(board({
+      components: [comp('U1', 20, 20), comp('J1', 60, 20, 'Connector', 'HDR')],
+      pads: [
+        pad('U1', '1', 'SIG_A', 20, 20), pad('J1', '1', 'SIG_A', 60, 20),
+        pad('U1', '2', 'SIG_B', 20, 24), pad('J1', '2', 'SIG_B', 60, 24),
+        maskPad(40, 20, 'SM_TOP'), maskPad(40, 24, 'SM_TOP'),
+        maskPad(40, 24, 'SM_BOT'),
+      ],
+      holes: [hole(40, 20, 'SIG_A'), hole(40, 24, 'SIG_B'), hole(60, 24, 'SIG_B')],
+    }));
+    // SIG_A via tented on bottom, open on top: top probe chosen.
+    const a = r.findings.filter((f) => f.netName === 'SIG_A');
+    expect(r.stats.bottomProbes).toBeLessThan(r.stats.probes);
+    expect(a).toBeDefined();
+    // SIG_B: bottom via open; TH pin hole at J1 does not add via tier
+    // beyond the real via — net still via-only via the open via.
+    expect(r.stats.viaOnlyNets).toBe(2);
+  });
+
+  it('Altium sample: via annular pads are not test points', () => {
+    const xml = readFileSync(join(
+      process.cwd(), 'public/samples/altium-ldo-pcb/LDO-PCB.cvg'), 'utf8');
+    const geo = parseIpc2581Geometry(xml);
+    const r = runTestCoverageAudit(geo);
+    expect(r.stats.testPoints).toBe(0);
+    expect(r.stats.dedicatedNets).toBe(0);
+  });
+
+});
+
+
+describe('cycle-3 regressions', () => {
+  it('TH via with top-only trace keeps bottom access; disconnected stub does not', () => {
+    const g = board({
+      components: [
+        comp('U1', 10, 50), comp('U2', 90, 50),
+        comp('TP1', 50, 70, 'TESTPOINT', 'TP', 'BOTTOM'),
+      ],
+      pads: [
+        pad('U1', '1', 'SIG_A', 10, 50), pad('U2', '1', 'SIG_A', 90, 50),
+        pad('U1', '2', 'SIG_B', 10, 20), pad('U2', '2', 'SIG_B', 90, 20),
+        pad('TP1', '1', 'SIG_B', 50, 70, 'BOTTOM', 1.0),
+      ],
+      holes: [hole(50, 50, 'SIG_A')],
+      traces: [
+        { net: 'SIG_A', layerName: 'TOP', x1: 10, y1: 50, x2: 50, y2: 50, widthMm: 0.2 },
+        { net: 'SIG_A', layerName: 'TOP', x1: 50, y1: 50, x2: 90, y2: 50, widthMm: 0.2 },
+        { net: 'SIG_B', layerName: 'TOP', x1: 10, y1: 20, x2: 90, y2: 20, widthMm: 0.2 },
+        { net: 'SIG_B', layerName: 'BOTTOM', x1: 40, y1: 70, x2: 60, y2: 70, widthMm: 0.2 },
+      ],
+    });
+    const r = runTestCoverageAudit(g);
+    expect(r.stats.viaOnlyNets).toBe(1);
+    expect(r.stats.padOnlyNets).toBe(1);
+    expect(r.stats.bottomProbes).toBeGreaterThanOrEqual(1);
+    expect(r.findings.some((f) => f.category === 'pad-only-access'
+      && f.netName === 'SIG_B')).toBe(true);
+    expect(r.findings.some((f) => f.category === 'pad-only-access'
+      && f.netName === 'SIG_A')).toBe(false);
+  });
+
+  it('alias veto: JP connector does not merge power/ground; hierarchical NRST critical', () => {
+    const g = board({
+      components: [
+        comp('JP1', 50, 50, 'Barrel jack connector'),
+        comp('U1', 10, 20), comp('U2', 90, 20),
+      ],
+      pads: [
+        pad('JP1', '1', '+5V', 48, 50), pad('JP1', '2', 'GND', 52, 50),
+        pad('U1', '1', 'Sheet1/NRST', 10, 20),
+        pad('U2', '1', 'Sheet1/NRST', 90, 20),
+      ],
+    });
+    const r = runTestCoverageAudit(g);
+    expect(r.stats.nets).toBe(3);
+    expect(r.findings.some((f) => f.netName === 'Sheet1/NRST'
+      && f.category === 'pad-only-access')).toBe(true);
+  });
 });

@@ -571,7 +571,7 @@ describe('P1-10 Step selection / StepRepeat / SlotCavity / profile', () => {
     expect(geom.components[1].x).toBeCloseTo(28, 9);
     expect(geom.components[1].y).toBeCloseTo(1, 9);
     expect(geom.components[1].stepInstance).toBe('board[1,0]');
-    expect(geom.components[2]).toMatchObject({ x: -1, y: 52, mirror: true, side: 'BOTTOM', stepInstance: 'board[0,0]' });
+    expect(geom.components[2]).toMatchObject({ x: -1, y: 52, mirror: true, side: 'BOTTOM', stepInstance: 'board[0,0]#2' });
     const arcs = geom.traces.filter((t) => t.isArc);
     expect(arcs[0].clockwise).toBe(false);
     expect(arcs[0].x1).toBeCloseTo(10, 9);

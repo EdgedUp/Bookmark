@@ -70,16 +70,8 @@ export function normalizeTestcovSettings(raw: unknown): TestcovPanelSettings {
       thresholds[k] = Math.min(v, TESTCOV_THRESHOLD_CAPS[k]);
     }
   }
-  // "Below" thresholds: severe must not exceed warn.
-  thresholds.targetSevereMm = Math.min(thresholds.targetSevereMm, thresholds.targetWarnMm);
-  thresholds.coverageSeverePct = Math.min(
-    thresholds.coverageSeverePct, thresholds.coverageWarnPct);
-  // "Above" thresholds: severe is the larger distance.
-  thresholds.clearanceSevereMm = Math.min(
-    thresholds.clearanceSevereMm, thresholds.clearanceWarnMm);
-  thresholds.spacingSevereMm = Math.min(
-    thresholds.spacingSevereMm, thresholds.spacingWarnMm);
-  thresholds.edgeSevereMm = Math.min(thresholds.edgeSevereMm, thresholds.edgeWarnMm);
+  // Severe>warn is clamped at engine sanitize time only; persisted
+  // values are preserved so raising warn restores the severe value.
   const str = (v: unknown) => (typeof v === 'string' ? v.slice(0, 2000) : '');
   return {
     thresholds,
@@ -118,9 +110,15 @@ export function testcovRunSignature(args: {
   removedRefDes: ReadonlySet<string>;
 }): string {
   const s = normalizeTestcovSettings(args.settings);
+  const t = { ...s.thresholds };
+  t.targetSevereMm = Math.min(t.targetSevereMm, t.targetWarnMm);
+  t.coverageSeverePct = Math.min(t.coverageSeverePct, t.coverageWarnPct);
+  t.clearanceSevereMm = Math.min(t.clearanceSevereMm, t.clearanceWarnMm);
+  t.spacingSevereMm = Math.min(t.spacingSevereMm, t.spacingWarnMm);
+  t.edgeSevereMm = Math.min(t.edgeSevereMm, t.edgeWarnMm);
   return JSON.stringify({
     board: args.boardSha256, geoId: testcovStableGeoId(args.geometry),
-    thresholds: s.thresholds, groundTags: s.groundTags,
+    thresholds: t, groundTags: s.groundTags,
     powerTags: s.powerTags, signalTags: s.signalTags,
     criticalTags: s.criticalTags,
     removed: [...args.removedRefDes].sort(),

@@ -61,14 +61,14 @@ export function drawTestcovHeatmap(
   canvas: HTMLCanvasElement,
   geometry: IpcBoardGeometry | null,
   result: TestcovAuditResult | null,
-  opts: { redacted?: boolean; activeFindingId?: string | null } = {},
+  opts: { redacted?: boolean; activeFindingId?: string | null; stale?: boolean } = {},
 ): TestcovHeatmapTransform | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   const W = canvas.width; const H = canvas.height;
   ctx.fillStyle = '#0b1220'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#eef4ff'; ctx.font = 'bold 26px sans-serif';
-  ctx.fillText(`Test coverage heatmap — score ${result?.score == null ? 'n/a' : `${result.score}/100`}${result?.stats.whatIf ? ' · WHAT-IF' : ''}${result?.stats.truncated ? ` · capped ${result.stats.shownFindings ?? ''}/${result.stats.totalFindings ?? ''}` : ''}`, 24, 34);
+  ctx.fillText(`${opts.stale ? 'STALE — re-run · ' : ''}Test coverage heatmap — score ${result?.score == null ? 'n/a' : `${result.score}/100`}${result?.stats.whatIf ? ' · WHAT-IF' : ''}${result?.stats.listTruncated ? ` · capped ${result.stats.shownFindings ?? ''}/${result.stats.totalFindings ?? ''}` : ''}`, 24, 34);
   if (opts.redacted) {
     // Geometry is board data: under redaction show counts only.
     ctx.fillStyle = '#9db2d0'; ctx.font = '24px sans-serif';
@@ -221,13 +221,14 @@ export function TestcovPanel(props: TestcovPanelProps) {
   useEffect(() => {
     setCategory('all'); setSeverity('all'); setShowAllFindings(false);
   }, [props.boardKey]);
+  useEffect(() => { setShowAllFindings(false); }, [result]);
   useEffect(() => {
     if (canvasRef.current) {
       transformRef.current = drawTestcovHeatmap(
         canvasRef.current, props.geometry, result,
-        { redacted: props.redactionEnabled, activeFindingId: props.activeFindingId });
+        { redacted: props.redactionEnabled, activeFindingId: props.activeFindingId, stale });
     }
-  }, [props.geometry, result, props.redactionEnabled, props.activeFindingId]);
+  }, [props.geometry, result, props.redactionEnabled, props.activeFindingId, stale]);
 
   useEffect(() => () => {
     runSeqRef.current++;
@@ -337,8 +338,9 @@ export function TestcovPanel(props: TestcovPanelProps) {
       // during capture, abort and never redraw unredacted geometry.
       drawTestcovHeatmap(canvas, props.geometry, result,
         { redacted: redactionRef.current, activeFindingId: null });
-      const jpeg = canvas.toDataURL('image/jpeg', 0.9);
-      const pngBytes = await new Promise<Uint8Array>((resolve, reject) => {
+      const jpeg = startRedact ? '' : canvas.toDataURL('image/jpeg', 0.9);
+      const pngBytes = startRedact ? new Uint8Array(0)
+        : await new Promise<Uint8Array>((resolve, reject) => {
         const timer = setTimeout(
           () => reject(new Error('Test coverage heatmap capture timed out.')), 5000);
         canvas.toBlob((blob) => {
@@ -377,7 +379,10 @@ export function TestcovPanel(props: TestcovPanelProps) {
       // closure captured at export start.
       transformRef.current = drawTestcovHeatmap(canvas, propsRef.current.geometry,
         propsRef.current.result,
-        { redacted: redactionRef.current, activeFindingId: propsRef.current.activeFindingId });
+        { redacted: redactionRef.current,
+          activeFindingId: propsRef.current.activeFindingId,
+          stale: Boolean(propsRef.current.result)
+            && propsRef.current.runSignature !== sigRef.current });
       exportingRef.current = false;
       setExporting(false);
     }
@@ -530,7 +535,7 @@ export function TestcovPanel(props: TestcovPanelProps) {
             </select>
             <span className="text-[11px] text-slate-400">
               {shown.length} shown · {result.stats.testableNets}/{result.stats.nets} nets testable · {result.stats.probes} probes · {result.stats.estimatedForceN.toFixed(0)} N est.
-              {result.stats.truncated
+              {result.stats.listTruncated
                 ? ` · capped (${result.stats.shownFindings ?? shown.length} of ${result.stats.totalFindings ?? '?'})`
                 : ''}
             </span>

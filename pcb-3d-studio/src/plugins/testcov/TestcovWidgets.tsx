@@ -24,6 +24,7 @@ export function TestcovWidgets({
   const seen = new Set<string>();
   const pins: TestcovFinding[] = [];
   for (const f of findings) {
+    if (f.netName === '(board)') continue; // board-level: no net anchor
     const key = `${f.category}|${f.netName}|${Math.round(f.xMm)},${Math.round(f.yMm)}`;
     if (f.id !== activeFindingId && seen.has(key)) continue;
     seen.add(key);
@@ -32,7 +33,8 @@ export function TestcovWidgets({
   }
   const shown = pins.slice(0, 30);
   if (activeFindingId && !shown.some((p) => p.id === activeFindingId)) {
-    const active = findings.find((f) => f.id === activeFindingId);
+    const active = findings.find(
+      (f) => f.id === activeFindingId && f.netName !== '(board)');
     if (active) shown[shown.length - 1] = active;
   }
   const perNetCount = new Map<string, number>();
@@ -61,7 +63,7 @@ export function TestcovWidgets({
               <Crosshair className="h-2.5 w-2.5 shrink-0" />
               <span className="max-w-[90px] truncate">{f.category}</span>
               {isActive && f.measuredMm !== null && (
-                <span className="font-mono text-[9px]">{f.measuredMm.toFixed(1)}mm</span>
+                <span className="font-mono text-[9px]">{f.measuredMm.toFixed(1)}{f.measuredUnit ?? 'mm'}</span>
               )}
             </button>
           </Widget>

@@ -36,8 +36,12 @@ import type { ConnectivityGraph } from '../plugins/connectivity/connectivity';
  * Previously it was excluded from the island count and membership
  * when it happened to be processed before every other feature of its
  * net, so cached v6 graphs can undercount islands for such nets.
+ *
+ * v8: mirrored StepRepeat layer assignment, step-instance provenance
+ * on identity repeats, and test-point component-kind classification
+ * changed parser/connectivity output for the same board hash.
  */
-export const ANALYSIS_IDB_SCHEMA_VERSION = 7;
+export const ANALYSIS_IDB_SCHEMA_VERSION = 8;
 
 const DB_NAME = 'pcb-3d-analysis-cache-v1';
 const DB_VERSION = 2;

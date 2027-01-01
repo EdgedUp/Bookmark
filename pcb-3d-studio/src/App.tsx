@@ -1475,6 +1475,40 @@ export default function App() {
     let h = 2166136261;
     const mix = (n: number) => { h ^= n | 0; h = Math.imul(h, 16777619); };
     mix(g.pads.length); mix(g.components.length); mix(g.holes.length);
+    mix(g.traces.length); mix(g.polygons?.length ?? 0);
+    const mixStr = (v: string) => {
+      for (let i = 0; i < v.length; i++) mix(v.charCodeAt(i));
+    };
+    for (const pad of g.pads) {
+      mix(Math.round(pad.x * 100)); mix(Math.round(pad.y * 100));
+      mix(Math.round((pad.widthMm || 0) * 1000));
+      mix(Math.round((pad.heightMm || 0) * 1000));
+      mixStr(pad.net ?? ''); mixStr(pad.layerName ?? '');
+      mixStr(pad.componentRef ?? ''); mixStr(pad.pin ?? '');
+    }
+    for (const h of g.holes) {
+      mix(Math.round(h.x * 100)); mix(Math.round(h.y * 100));
+      mix(Math.round(h.diameterMm * 1000));
+      mixStr(h.net ?? ''); mixStr(h.fromLayer ?? ''); mixStr(h.toLayer ?? '');
+    }
+    for (const c of g.components) {
+      mixStr(c.refDes); mixStr(c.part ?? ''); mixStr(c.side ?? '');
+      mix(Math.round(c.x * 100)); mix(Math.round(c.y * 100));
+    }
+    for (const t of g.traces) {
+      mix(Math.round(t.x1 * 100)); mix(Math.round(t.y1 * 100));
+      mix(Math.round(t.x2 * 100)); mix(Math.round(t.y2 * 100));
+      mixStr(t.net ?? ''); mixStr(t.layerName ?? '');
+    }
+    mix(g.slots?.length ?? 0); mix(g.maskOpenings?.length ?? 0);
+    return (h >>> 0).toString(16);
+  }, [state.ipcGeometry]);
+  const pdnLegacyGeoFingerprint = useMemo(() => {
+    const g = state.ipcGeometry;
+    if (!g) return '';
+    let h = 2166136261;
+    const mix = (n: number) => { h ^= n | 0; h = Math.imul(h, 16777619); };
+    mix(g.pads.length); mix(g.components.length); mix(g.holes.length);
     for (const pad of g.pads) {
       mix(Math.round(pad.x * 100)); mix(Math.round(pad.y * 100));
       const net = pad.net ?? '';
@@ -1502,9 +1536,18 @@ export default function App() {
     if (!state.boardSha256) return;
     setPdnSettingsByBoard((prev) => {
       const legacyNameKey = state.boardName ? `b:${state.boardName}` : '';
-      const migrated = prev['b:unsaved'] ?? prev[legacyNameKey];
-      if (!migrated) return prev;
-      const { 'b:unsaved': _u, [legacyNameKey]: _legacy, ...rest } = prev;
+      const legacyGeoKey = pdnLegacyGeoFingerprint
+        ? `g:${pdnLegacyGeoFingerprint}` : '';
+      const geoKey = pdnGeoFingerprint ? `g:${pdnGeoFingerprint}` : '';
+      const sourceKeys = [geoKey, legacyGeoKey, legacyNameKey, 'b:unsaved']
+        .filter((k) => k && k !== pdnBoardSettingsKey && prev[k]);
+      if (!sourceKeys.length) return prev;
+      const sourceKey = sourceKeys[0];
+      const rest = { ...prev };
+      const migrated = rest[sourceKey];
+      for (const k of sourceKeys) delete rest[k];
+      delete rest['b:unsaved'];
+      delete rest.unsaved;
       const merged = normalizePdnSettingsRecord(prev[pdnBoardSettingsKey]
         ? rest
         : { ...rest, [pdnBoardSettingsKey]: migrated });
@@ -1556,6 +1599,33 @@ export default function App() {
       return merged;
     });
   };
+  // Migrate pre-load / weak-identity testcov settings to the board
+  // key once (mirrors EMC/PDN), consuming the unsaved entry.
+  useEffect(() => {
+    if (!state.ipcGeometry) return;
+    setTestcovSettingsByBoard((prev) => {
+      const legacyGeoKey = pdnLegacyGeoFingerprint
+        ? `g:${pdnLegacyGeoFingerprint}` : '';
+      if (testcovBoardSettingsKey === 'b:unsaved') return prev;
+      const geoKey = pdnGeoFingerprint ? `g:${pdnGeoFingerprint}` : '';
+      const sourceKeys = [geoKey, legacyGeoKey, 'b:unsaved', 'unsaved']
+        .filter((k) => k && k !== testcovBoardSettingsKey && prev[k]);
+      if (!sourceKeys.length) return prev;
+      const sourceKey = sourceKeys[0];
+      const rest = { ...prev };
+      const migrated = rest[sourceKey];
+      for (const k of sourceKeys) delete rest[k];
+      delete rest['b:unsaved'];
+      delete rest.unsaved;
+      const merged = normalizeTestcovSettingsRecord(
+        prev[testcovBoardSettingsKey]
+          ? rest
+          : { ...rest, [testcovBoardSettingsKey]: migrated });
+      writeAppStorage(APP_STORAGE_KEYS.testcovSettings, merged, 1);
+      return merged;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testcovBoardSettingsKey, state.ipcGeometry]);
   // EMC result is board-scoped: a swap must not leave pins/panel
   // showing the previous board's findings (sha can be null for
   // samples, so key on geometry identity too).
@@ -4808,9 +4878,28 @@ export default function App() {
                           const lift = Math.min(0.12, Math.max(0.012, diag * 0.09));
                           const tx = f.xMm / 1000;
                           const tz = -f.yMm / 1000;
+                          const layers = state.ipcGeometry?.conductorLayers ?? [];
+                          const declaredSide = f.layerName != null
+                            ? (state.ipcGeometry?.layerSides?.[f.layerName] ?? '')
+                              .toUpperCase() : '';
+                          const bottomSide = f.layerName != null
+                            && declaredSide !== 'TOP'
+                            && !(declaredSide === 'INTERNAL'
+                              && (state.ipcGeometry?.conductorLayers ?? [])
+                                .indexOf(f.layerName) > 0
+                              && (state.ipcGeometry?.conductorLayers ?? [])
+                                .indexOf(f.layerName)
+                                < (state.ipcGeometry?.conductorLayers.length ?? 1) - 1)
+                            && (declaredSide === 'BOTTOM'
+                              || (layers.length > 1
+                                && f.layerName === layers[layers.length - 1])
+                              || /(^|[_\-.\s])bot(tom)?([_\-.\s]|$)|^b\./i
+                                .test(f.layerName));
                           viewer.setCameraState(
                             { target: [tx, yCenter, tz],
-                              position: [tx, yCenter + lift, tz + lift * 0.7] },
+                              position: [tx,
+                                yCenter + (bottomSide ? -lift : lift),
+                                tz + lift * 0.7] },
                             true,
                           );
                         }
@@ -4927,9 +5016,28 @@ export default function App() {
                           const lift = Math.min(0.12, Math.max(0.012, diag * 0.09));
                           const tx = f.xMm / 1000;
                           const tz = -f.yMm / 1000;
+                          const layers = state.ipcGeometry?.conductorLayers ?? [];
+                          const declaredSide = f.layerName != null
+                            ? (state.ipcGeometry?.layerSides?.[f.layerName] ?? '')
+                              .toUpperCase() : '';
+                          const bottomSide = f.layerName != null
+                            && declaredSide !== 'TOP'
+                            && !(declaredSide === 'INTERNAL'
+                              && (state.ipcGeometry?.conductorLayers ?? [])
+                                .indexOf(f.layerName) > 0
+                              && (state.ipcGeometry?.conductorLayers ?? [])
+                                .indexOf(f.layerName)
+                                < (state.ipcGeometry?.conductorLayers.length ?? 1) - 1)
+                            && (declaredSide === 'BOTTOM'
+                              || (layers.length > 1
+                                && f.layerName === layers[layers.length - 1])
+                              || /(^|[_\-.\s])bot(tom)?([_\-.\s]|$)|^b\./i
+                                .test(f.layerName));
                           viewer.setCameraState(
                             { target: [tx, yCenter, tz],
-                              position: [tx, yCenter + lift, tz + lift * 0.7] },
+                              position: [tx,
+                                yCenter + (bottomSide ? -lift : lift),
+                                tz + lift * 0.7] },
                             true,
                           );
                         }
@@ -5071,9 +5179,28 @@ export default function App() {
                           const lift = Math.min(0.12, Math.max(0.012, diag * 0.09));
                           const tx = f.xMm / 1000;
                           const tz = -f.yMm / 1000;
+                          const layers = state.ipcGeometry?.conductorLayers ?? [];
+                          const declaredSide = f.layerName != null
+                            ? (state.ipcGeometry?.layerSides?.[f.layerName] ?? '')
+                              .toUpperCase() : '';
+                          const bottomSide = f.layerName != null
+                            && declaredSide !== 'TOP'
+                            && !(declaredSide === 'INTERNAL'
+                              && (state.ipcGeometry?.conductorLayers ?? [])
+                                .indexOf(f.layerName) > 0
+                              && (state.ipcGeometry?.conductorLayers ?? [])
+                                .indexOf(f.layerName)
+                                < (state.ipcGeometry?.conductorLayers.length ?? 1) - 1)
+                            && (declaredSide === 'BOTTOM'
+                              || (layers.length > 1
+                                && f.layerName === layers[layers.length - 1])
+                              || /(^|[_\-.\s])bot(tom)?([_\-.\s]|$)|^b\./i
+                                .test(f.layerName));
                           viewer.setCameraState(
                             { target: [tx, yCenter, tz],
-                              position: [tx, yCenter + lift, tz + lift * 0.7] },
+                              position: [tx,
+                                yCenter + (bottomSide ? -lift : lift),
+                                tz + lift * 0.7] },
                             true,
                           );
                         }

@@ -77,8 +77,11 @@ export function serializeTestcovMarkdown(
     `Access tiers: ${r.stats.dedicatedNets} dedicated, ${r.stats.viaOnlyNets} via-only, ${r.stats.padOnlyNets} pad-only, ${r.stats.untestableNets} untestable`,
     `Probes: ${r.stats.probes} chosen (${r.stats.bottomProbes} bottom, ${r.stats.topProbes} top), ${r.stats.testPoints} test points, estimated fixture force ${r.stats.estimatedForceN.toFixed(0)} N${r.stats.whatIf ? ' · WHAT-IF removals applied (not as-built)' : ''}`,
     `Findings: ${r.counts.severe} severe, ${r.counts.warning} warning, ${r.counts.info} info`,
-    ...(r.stats.truncated
-      ? [`Findings list capped at ${r.findings.length} of ${r.stats.totalFindings ?? r.findings.length} total (severes first, per-category slots reserved where space allows); counts/score cover all findings.`]
+    ...(r.stats.listTruncated
+      ? [`Findings list capped at ${r.findings.length} of ${r.stats.totalFindings ?? r.findings.length} generated (severes first, per-category slots reserved where space allows).`]
+      : []),
+    ...(r.stats.spacingCapped
+      ? ['Probe-spacing generation capped at 2000 pairs (severes first); counts/score cover generated findings.']
       : []),
     `By category: ${Object.entries(r.byCategory).filter(([, n]) => n > 0)
       .map(([c, n]) => `${c} ${n}`).join(', ') || 'none'}`,
@@ -133,7 +136,7 @@ export function buildTestcovPdfDeck(
           String(c.dedicated), String(c.untestable), fmtPct(c.coveragePct),
         ]),
       },
-      { kind: 'bullets', items: ['PDF findings tables omit location/evidence/suggestion — see Markdown export for full detail.', ...(r.stats.truncated ? [`Findings capped at ${r.findings.length} of ${r.stats.totalFindings ?? r.findings.length} total; counts/score cover all.`] : []), ...r.caveats] },
+      { kind: 'bullets', items: ['PDF findings tables omit location/evidence/suggestion — see Markdown export for full detail.', ...(r.stats.listTruncated ? [`Findings list capped at ${r.findings.length} of ${r.stats.totalFindings ?? r.findings.length} generated.`] : []), ...(r.stats.spacingCapped ? ['Spacing generation capped at 2000 pairs (severes first).'] : []), ...r.caveats] },
     ],
     notes: '',
   }];

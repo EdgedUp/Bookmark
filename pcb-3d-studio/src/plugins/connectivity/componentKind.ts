@@ -48,7 +48,24 @@ export function inferComponentKind(refDes: string, partNumber = '', packageName 
   // connector; bare CN stays connector.
   if (['CN', 'CA', 'TC', 'SC'].includes(prefix) && CAP_ARRAY_TEXT.test(hay)
     && !capTextVetoed(hay, prefix)) return 'passive';
-  if (prefix === 'TP' || prefix === 'TPT' || /test\s?point/.test(hay)) return 'testpoint';
+  if (['TP', 'TPT'].includes(prefix)
+    && !(/header|connector|socket|receptacle/.test(hay)
+      && !/test[-\s]?point|testpoint/.test(hay))) return 'testpoint';
+  if (['TPAD', 'STP', 'TEST'].includes(prefix)
+    && !/connector|header|thermal|shielded|twisted|jack|receptacle|socket|rj45/.test(hay)) {
+    return 'testpoint';
+  }
+  // Description evidence only for weak/unknown refDes: a U/J part
+  // mentioning "test point" (mux, JTAG header) is not a test point.
+  // Keystone 5015-style formed-loop terminals are test points.
+  if (!['U', 'IC', 'M', 'VR', 'REG', 'PS', 'J', 'P', 'CN', 'CON', 'X',
+    'R', 'RN', 'C', 'CA', 'CP', 'CAP', 'BC', 'EC', 'TC', 'SC', 'L', 'FB',
+    'F', 'RV', 'RT', 'D', 'Q', 'LED', 'CR', 'Y', 'SW', 'S', 'K', 'T',
+    'MH', 'H', 'MP', 'FID', 'SP', 'HW', 'ANT', 'BT', 'TR', 'A'].includes(prefix)
+    && !/connector|socket|header|receptacle/.test(hay)
+    && (/test[-\s]?point/.test(hay) || /\b5015\b/.test(hay))) {
+    return 'testpoint';
+  }
   // IC/regulator refDes wins over interface keywords in the part
   // description ("U1 USB-C PD controller" is a load, not a connector).
   if (['U', 'IC', 'M', 'VR', 'REG', 'PS'].includes(prefix)) return 'ic';

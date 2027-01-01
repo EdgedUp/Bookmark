@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5510 lines)
+### pcb-3d-studio/src/App.tsx (5637 lines)
 - L372:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
@@ -468,9 +468,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/core/analysisCacheStore.ts (159 lines)
 - L44:connCache, L45:pendingConnCache, L46:confCache, L47:preparedConfCache, L49:matchesConnKey, L63:lruSet, L75:setPreparedConformanceInputs
 - L83:clearAnalysisCache, L91:registerPendingConnectivityMemo, L110:getPendingConnectivityMemo, L118:clearPendingConnectivityMemo, L123:setCachedConnectivityMemo, L138:peekCachedConnectivityMemo, L148:setCachedConformanceReport
-### pcb-3d-studio/src/core/analysisIdbCache.ts (453 lines)
-- L40:ANALYSIS_IDB_SCHEMA_VERSION, L47:ANALYSIS_IDB_MAX_ENTRIES, L49:ANALYSIS_IDB_MAX_BYTES, L185:closeAnalysisCacheConnection, L359:getAnalysisCacheStats, L414:idbClearAnalysisCache, L432:loadPersistedConnectivityGraph
-- L436:savePersistedConnectivityGraph, L443:loadPersistedConformanceReport, L447:savePersistedConformanceReport
+### pcb-3d-studio/src/core/analysisIdbCache.ts (457 lines)
+- L44:ANALYSIS_IDB_SCHEMA_VERSION, L51:ANALYSIS_IDB_MAX_ENTRIES, L53:ANALYSIS_IDB_MAX_BYTES, L189:closeAnalysisCacheConnection, L363:getAnalysisCacheStats, L418:idbClearAnalysisCache, L436:loadPersistedConnectivityGraph
+- L440:savePersistedConnectivityGraph, L447:loadPersistedConformanceReport, L451:savePersistedConformanceReport
 ### pcb-3d-studio/src/core/boardData.ts (136 lines)
 - L4:naturalCompare, L18:extractBoardData
 ### pcb-3d-studio/src/core/boardParse.worker.ts (20 lines)
@@ -506,8 +506,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:num, L31:prim, L34:unionPrims, L51:IDENTITY_AFFINE, L53:isIdentityAffine, L58:affineFromLocRotMirror, L68:composeAffine
 - L80:applyAffine, L84:applyAffineLinear, L88:affineDet, L91:normalizeDeg, L95:parseMirrorAttr, L100:arcLengthMm, L122:appendArcPoints
 - L191:layerPreScan, L378:orderConductorsByStackup
-### pcb-3d-studio/src/core/ipcGeometryParser.ts (2001 lines)
-- L218:parseIpc2581Geometry
+### pcb-3d-studio/src/core/ipcGeometryParser.ts (2221 lines)
+- L227:parseIpc2581Geometry
 ### pcb-3d-studio/src/core/ipcStackupParser.ts (276 lines)
 - L147:parseIpc2581Stackup
 ### pcb-3d-studio/src/core/ipcStackupSanitizer.ts (1409 lines)
@@ -612,8 +612,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L291:classifyScenarioBoard, L304:attemptScenarioExport, L322:resolveScenarioImportGate, L349:scenarioLoadedSummary
 ### pcb-3d-studio/src/plugins/bom/WhatIfScenarioControls.tsx (137 lines)
 - L13:WhatIfScenarioControls
-### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (97 lines)
-- L44:inferComponentKind, L69:isCapacitorComponent
+### pcb-3d-studio/src/plugins/connectivity/componentKind.ts (114 lines)
+- L44:inferComponentKind, L86:isCapacitorComponent
 ### pcb-3d-studio/src/plugins/connectivity/connectivity.ts (2596 lines)
 - L126:COPPER_ISLAND_FEATURE_CAP, L135:COPPER_ISLAND_CAP, L138:COPPER_ISLAND_OVERLAY_ISLAND_CAP, L139:COPPER_ISLAND_OVERLAY_FEATURE_CAP, L145:COPPER_ISLAND_COLORS, L153:copperIslandColor, L395:classifyNetName
 - L1694:buildCopperIslandOverlay, L1907:buildConnectivity, L2354:articulationPoints, L2589:buildConnectivityMemo
@@ -747,7 +747,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L24:redactEmcModel, L44:serializeEmcMarkdown, L89:buildEmcPdfDeck, L143:exportEmcAudit
 ### pcb-3d-studio/src/plugins/emc/EmcPanel.tsx (548 lines)
 - L67:drawEmcHeatmap, L203:EmcPanel
-### pcb-3d-studio/src/plugins/emc/emcSettings.ts (137 lines)
+### pcb-3d-studio/src/plugins/emc/emcSettings.ts (142 lines)
 - L17:EMC_DEFAULT_THRESHOLDS, L31:EMC_DEFAULT_SETTINGS, L39:normalizeEmcSettings, L64:normalizeEmcSettingsRecord, L113:classifyEmcNet
 ### pcb-3d-studio/src/plugins/emc/emcStitching.ts (1658 lines)
 - L44:EMC_CATEGORIES, L113:diffPairPairs, L151:diffPairNetNames, L401:runEmcStitchingAudit
@@ -1050,15 +1050,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L58:buildStackupModel
 ### pcb-3d-studio/src/plugins/testcov/testcov.worker.ts (34 lines)
 - (no top-level named functions/exports)
-### pcb-3d-studio/src/plugins/testcov/testCoverage.ts (1003 lines)
-- L40:TESTCOV_CATEGORIES, L115:PROBE_FORCE_N, L117:isCriticalNet, L187:runTestCoverageAudit
-### pcb-3d-studio/src/plugins/testcov/testcovExport.ts (243 lines)
-- L34:redactTestcovModel, L66:serializeTestcovMarkdown, L117:buildTestcovPdfDeck, L180:exportTestcovAudit
-### pcb-3d-studio/src/plugins/testcov/TestcovPanel.tsx (604 lines)
+### pcb-3d-studio/src/plugins/testcov/testCoverage.ts (2226 lines)
+- L40:TESTCOV_CATEGORIES, L116:PROBE_FORCE_N, L118:isCriticalNet, L192:runTestCoverageAudit
+### pcb-3d-studio/src/plugins/testcov/testcovExport.ts (246 lines)
+- L34:redactTestcovModel, L66:serializeTestcovMarkdown, L120:buildTestcovPdfDeck, L183:exportTestcovAudit
+### pcb-3d-studio/src/plugins/testcov/TestcovPanel.tsx (609 lines)
 - L60:drawTestcovHeatmap, L181:TestcovPanel
-### pcb-3d-studio/src/plugins/testcov/testcovSettings.ts (129 lines)
-- L29:TESTCOV_DEFAULT_THRESHOLDS, L38:TESTCOV_THRESHOLD_CAPS, L54:TESTCOV_DEFAULT_SETTINGS, L61:normalizeTestcovSettings, L94:normalizeTestcovSettingsRecord, L107:testcovStableGeoId, L114:testcovRunSignature
-### pcb-3d-studio/src/plugins/testcov/TestcovWidgets.tsx (73 lines)
+### pcb-3d-studio/src/plugins/testcov/testcovSettings.ts (127 lines)
+- L29:TESTCOV_DEFAULT_THRESHOLDS, L38:TESTCOV_THRESHOLD_CAPS, L54:TESTCOV_DEFAULT_SETTINGS, L61:normalizeTestcovSettings, L86:normalizeTestcovSettingsRecord, L99:testcovStableGeoId, L106:testcovRunSignature
+### pcb-3d-studio/src/plugins/testcov/TestcovWidgets.tsx (75 lines)
 - L20:TestcovWidgets
 ### pcb-3d-studio/src/plugins/testcov/testcovWorkerClient.ts (125 lines)
 - L36:createTestcovWorkerClient
@@ -3156,7 +3156,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L29: column precedence (P1-16)
 - L30: Part Number beats Item No; Find No is not RefDes
 - L38: description/manufacturer headers do not hijack official PN or RefDes
-### pcb-3d-studio/src/__tests__/testCoverage.test.ts (319 lines, 18 cases)
+### pcb-3d-studio/src/__tests__/testCoverage.test.ts (477 lines, 26 cases)
 - L61: isCriticalNet
 - L62: classifies power/ground/HS and debug names critical
 - L74: runTestCoverageAudit
@@ -3175,6 +3175,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L291: null geometry and empty board score null
 - L296: deterministic and threshold-sanitized
 - L307: testcase10 sample within budget with sane coverage
+- L319: bare pads are not dedicated test points; plating aliases read correctly
+- L343: blind VIA fragment grants only its pad-layer side
+- L359: pour cutout clearance, ferrite alias, island downgrade, what-if label
+- L394: tented via excluded by mask openings; TH pin is pad-tier
+- L417: Altium sample: via annular pads are not test points
+- L429: cycle-3 regressions
+- L430: TH via with top-only trace keeps bottom access; disconnected stub does not
+- L459: alias veto: JP connector does not merge power/ground; hierarchical NRST criti…
 ### pcb-3d-studio/src/__tests__/testcovExport.test.ts (86 lines, 5 cases)
 - L32: testcov export
 - L33: markdown carries coverage, class table, thresholds

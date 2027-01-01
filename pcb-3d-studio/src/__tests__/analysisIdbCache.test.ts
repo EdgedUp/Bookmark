@@ -89,7 +89,7 @@ describe('analysis IDB cache schema version', () => {
       conformance: new Map([[staleConf.key, staleConf]]),
     });
     const cache = await import('../core/analysisIdbCache');
-    expect(cache.ANALYSIS_IDB_SCHEMA_VERSION).toBe(7);
+    expect(cache.ANALYSIS_IDB_SCHEMA_VERSION).toBe(8);
 
     await expect(cache.loadPersistedConnectivityGraph(HASH)).resolves.toBeNull();
     await expect(cache.loadPersistedConformanceReport(HASH)).resolves.toBeNull();
@@ -113,7 +113,7 @@ describe('analysis IDB cache schema version', () => {
 
     await expect(cache.loadPersistedConnectivityGraph(HASH)).resolves.toEqual(graph);
     await expect(cache.loadPersistedConformanceReport(HASH)).resolves.toEqual(report);
-    const stored = stores.get('connectivity')!.get(`v7:${HASH}`) as { schemaVersion: number };
-    expect(stored.schemaVersion).toBe(7);
+    const stored = stores.get('connectivity')!.get(`v8:${HASH}`) as { schemaVersion: number };
+    expect(stored.schemaVersion).toBe(8);
   });
 });

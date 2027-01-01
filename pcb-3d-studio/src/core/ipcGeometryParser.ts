@@ -161,6 +161,11 @@ export interface IpcComponentPlacement {
   stepInstance?: string;
 }
 
+export interface IpcMaskOpening {
+  x: number; y: number; diameterMm: number;
+  side: 'TOP' | 'BOTTOM'; stepInstance?: string;
+}
+
 export interface IpcBoardGeometry {
   unit: IpcUnit;
   conductorLayers: string[];
@@ -178,6 +183,10 @@ export interface IpcBoardGeometry {
   pads: IpcPadFeature[];
   holes: IpcHoleFeature[];
   slots?: IpcSlotFeature[];
+  maskOpenings?: IpcMaskOpening[];
+  /** Sides with a declared solder-mask layer (even if no openings). */
+  maskSides?: Array<'TOP' | 'BOTTOM'>;
+  maskSidesByInstance?: Record<string, Array<'TOP' | 'BOTTOM'>>;
   components: IpcComponentPlacement[];
   packages: IpcPackageDefinition[];
   netPins: Record<string, string[]>;
@@ -252,6 +261,20 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       conductorLayers.push(layerName);
     }
   }
+  const maskLayerSet = new Set<string>();
+  const maskFeatureLayers = new Set<string>();
+  for (const [layerName, decl] of preScan.layerDecls) {
+    const fnUp = (decl.fn || '').toUpperCase();
+    if (/PASTE|KEEPOUT|CONDUCTOR|SIGNAL|PLANE|DRILL|DOCUMENT|SILK|LEGEND|ASSEMBLY/.test(fnUp)) continue;
+    if (fnUp === 'SOLDERMASK' || fnUp === 'SOLDER_MASK' || fnUp === 'MASK'
+      || (/(^|[_\-.\s])(sm|soldermask|mask)([_\-.\s]|$)/i.test(layerName)
+        && !/paste|keepout/i.test(layerName))
+      || (/solder/i.test(layerName) && !/paste/i.test(layerName))
+      || /topmask|botmask|bottommask|mask[_-]?[tb]$|^[tb][_-]mask|sm[_-][tb]$/i
+        .test(layerName)) {
+      maskLayerSet.add(layerName);
+    }
+  }
   const packages: IpcPackageDefinition[] = [];
 
   // Per-Step geometry buckets: features land in the bucket of the Step
@@ -270,7 +293,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     mirror: boolean;
     parentAffine: Affine;
   }
-  interface DeferredPad { entry: IpcPadFeature; primRef: string; padStackRef: string; baseX: number; baseY: number; linear: Affine }
+  interface DeferredPad { entry: IpcPadFeature; primRef: string; padStackRef: string; baseX: number; baseY: number; linear: Affine; negative?: boolean }
   interface DeferredSlot { slot: IpcSlotFeature; hole: IpcHoleFeature; primRef: string; affine: Affine }
   interface StepBucket {
     summary: IpcStepSummary | null;
@@ -281,6 +304,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     pads: IpcPadFeature[];
     holes: IpcHoleFeature[];
     slots: IpcSlotFeature[];
+    maskOpenings: IpcMaskOpening[];
+    maskFeatureLayers: Set<string>;
     components: IpcComponentPlacement[];
     profileOutlines: IpcPoint2D[][];
     profileCutouts: IpcPoint2D[][];
@@ -291,7 +316,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   }
   const newBucket = (summary: IpcStepSummary | null): StepBucket => ({
     summary, hasProfile: false, featureCount: 0,
-    traces: [], polygons: [], pads: [], holes: [], slots: [], components: [],
+    traces: [], polygons: [], pads: [], holes: [], slots: [], maskOpenings: [], maskFeatureLayers: new Set(), components: [],
     profileOutlines: [], profileCutouts: [], netPinsMap: new Map(),
     deferredPads: [], deferredSlots: [], repeats: [],
   });
@@ -620,7 +645,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         ...(shape ? { shapeKind: shape.shapeKind } : {}),
         ...(padStackDefRef ? { padStackDefRef } : {}),
       };
-      if (!shape && (padPrimRef || padStackDefRef)) deferredPads.push({entry,primRef:padPrimRef,padStackRef:padStackDefRef,baseX:center.x,baseY:center.y,linear:totalLinear});
+      if (!shape && (padPrimRef || padStackDefRef)) deferredPads.push({entry,primRef:padPrimRef,padStackRef:padStackDefRef,baseX:center.x,baseY:center.y,linear:totalLinear,negative:isNegativePolarity()});
       if (inPadStackNet !== null) {
         padStackLayerPads.push(entry);
       }
@@ -631,6 +656,19 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       if (!isNegativePolarity() && !isKeepoutLayer(targetLayer) && !isKeepoutLayer(activeLayerFeature) &&
           (!targetLayer || conductorSet.has(targetLayer) || activeSetPadUsage.toUpperCase() === 'VIA')) {
         pads.push(entry);
+      }
+      if (targetLayer && maskLayerSet.has(targetLayer) && !isNegativePolarity()
+        && (shape || !(padPrimRef || padStackDefRef))) {
+        const sideRaw = (layerSides[targetLayer] || '').toUpperCase();
+        const side = sideRaw === 'TOP' || sideRaw === 'BOTTOM' ? sideRaw
+          : /bot|^b\.|[_-]b$/i.test(targetLayer) ? 'BOTTOM'
+          : /top|^f\.|[_-]t$/i.test(targetLayer) ? 'TOP' : null;
+        const d = Math.min(baseW || dia, baseH || dia) || dia;
+        if (side && d > 0) {
+          curBucket.maskOpenings.push({
+            x: center.x + off.x, y: center.y + off.y, diameterMm: Math.min(d, 6), side,
+          });
+        }
       }
       // Drill layers whose features are Pad elements (no Hole): each pad
       // is a drill hit with the layer's declared span.
@@ -1073,6 +1111,11 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       }
       layerFeatureStack.push({ name: activeLayerFeature, negative: layerFeatureNegative });
       activeLayerFeature = attrs.layerRef || null;
+      if (activeLayerFeature && maskLayerSet.has(activeLayerFeature)
+        && String(attrs.polarity || '').trim().toUpperCase() !== 'NEGATIVE') {
+        maskFeatureLayers.add(activeLayerFeature);
+        curBucket.maskFeatureLayers.add(activeLayerFeature);
+      }
       activeSetNet = '';
       activeSetPadUsage = '';
       layerFeatureNegative = String(attrs.polarity || '').trim().toUpperCase() === 'NEGATIVE';
@@ -1263,7 +1306,27 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         recomputeFrame(frame);
       }
     } else if (name === 'line') {
-      if (inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+      if (inFeatures && !inPackage && activeLayerFeature
+        && maskLayerSet.has(activeLayerFeature) && !isNegativePolarity()) {
+        const t = curAffine();
+        const sp = applyAffine(t, unitToMm(num(attrs.startX, NaN), globalUnit), unitToMm(num(attrs.startY, NaN), globalUnit));
+        const ep = applyAffine(t, unitToMm(num(attrs.endX, NaN), globalUnit), unitToMm(num(attrs.endY, NaN), globalUnit));
+        const declared = (layerSides[activeLayerFeature] || '').toUpperCase();
+        const side = declared === 'TOP' || declared === 'BOTTOM' ? declared
+          : /bot|^b\.|[_-]b$/i.test(activeLayerFeature) ? 'BOTTOM'
+          : /top|^f\.|[_-]t$/i.test(activeLayerFeature) ? 'TOP' : null;
+        if (side && [sp.x, sp.y, ep.x, ep.y].every(Number.isFinite)) {
+          const len = Math.hypot(ep.x - sp.x, ep.y - sp.y);
+          const steps = Math.min(200, Math.max(1, Math.ceil(len / 1)));
+          for (let i = 0; i <= steps; i++) {
+            curBucket.maskOpenings.push({
+              x: sp.x + ((ep.x - sp.x) * i) / steps,
+              y: sp.y + ((ep.y - sp.y) * i) / steps,
+              diameterMm: 0.6, side,
+            });
+          }
+        }
+      } else if (inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
         const t = curAffine();
         const sp = applyAffine(t, unitToMm(num(attrs.startX, NaN), globalUnit), unitToMm(num(attrs.startY, NaN), globalUnit));
         const ep = applyAffine(t, unitToMm(num(attrs.endX, NaN), globalUnit), unitToMm(num(attrs.endY, NaN), globalUnit));
@@ -1318,7 +1381,9 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
           via: 'polygon',
           pts: [],
         });
-      } else if (inFeatures && !inPackage && activeLayerFeature && conductorSet.has(activeLayerFeature)) {
+      } else if (inFeatures && !inPackage && activeLayerFeature
+        && (conductorSet.has(activeLayerFeature)
+          || maskLayerSet.has(activeLayerFeature))) {
         inCopperPolygon = true;
         copperPolyPts = [];
       }
@@ -1487,7 +1552,47 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       if (top && top.via === 'cutout') emitProfileCollector(profileCollectors.pop()!);
       profileCutoutDepth = Math.max(0, profileCutoutDepth - 1);
     } else if (name === 'polygon' && inCopperPolygon) {
-      if (activeLayerFeature && conductorSet.has(activeLayerFeature) && copperPolyPts.length >= 3) {
+      if (activeLayerFeature && maskLayerSet.has(activeLayerFeature)
+        && copperPolyPts.length >= 3 && !isNegativePolarity()) {
+        let minX = Infinity; let maxX = -Infinity;
+        let minY = Infinity; let maxY = -Infinity;
+        for (const pt of copperPolyPts) {
+          minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x);
+          minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y);
+        }
+        const sideRaw = (layerSides[activeLayerFeature] || '').toUpperCase();
+        const side = sideRaw === 'TOP' || sideRaw === 'BOTTOM' ? sideRaw
+          : /bot|^b\.|[_-]b$/i.test(activeLayerFeature) ? 'BOTTOM'
+          : /top|^f\.|[_-]t$/i.test(activeLayerFeature) ? 'TOP' : null;
+        const d = Math.min(maxX - minX, maxY - minY);
+        if (side && d > 0) {
+          const nx = Math.min(200, Math.max(1, Math.ceil((maxX - minX) / 1)));
+          const ny = Math.min(200, Math.max(1, Math.ceil((maxY - minY) / 1)));
+          const inPoly = (x: number, y: number) => {
+            let inside = false;
+            const pts = copperPolyPts;
+            for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+              const xi = pts[i].x; const yi = pts[i].y;
+              const xj = pts[j].x; const yj = pts[j].y;
+              if ((yi > y) !== (yj > y)
+                && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+                inside = !inside;
+              }
+            }
+            return inside;
+          };
+          for (let ix = 0; ix < nx; ix++) {
+            for (let iy = 0; iy < ny; iy++) {
+              const x = minX + ((maxX - minX) * (ix + 0.5)) / nx;
+              const y = minY + ((maxY - minY) * (iy + 0.5)) / ny;
+              if (!inPoly(x, y)) continue;
+              curBucket.maskOpenings.push({
+                x, y, diameterMm: Math.min(Math.max(d, 0.6), 1.4), side,
+              });
+            }
+          }
+        }
+      } else if (activeLayerFeature && conductorSet.has(activeLayerFeature) && copperPolyPts.length >= 3) {
         polygons.push({
           layerName: activeLayerFeature,
           net: activeSetNet,
@@ -1662,6 +1767,19 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         d.entry.x = d.baseX + off.x; d.entry.y = d.baseY + off.y;
         d.entry.widthMm = shape.widthMm; d.entry.heightMm = shape.heightMm;
         d.entry.diameterMm = shape.diameterMm; d.entry.shapeKind = shape.shapeKind;
+        if (!d.negative && maskLayerSet.has(d.entry.layerName)) {
+          const sideRaw = (layerSides[d.entry.layerName] || '').toUpperCase();
+          const side = sideRaw === 'TOP' || sideRaw === 'BOTTOM' ? sideRaw
+            : /bot|^b\.|[_-]b$/i.test(d.entry.layerName) ? 'BOTTOM'
+            : /top|^f\.|[_-]t$/i.test(d.entry.layerName) ? 'TOP' : null;
+          const dd = Math.min(shape.widthMm || shape.diameterMm,
+            shape.heightMm || shape.diameterMm) || shape.diameterMm;
+          if (side && dd > 0) {
+            bucket.maskOpenings.push({
+              x: d.entry.x, y: d.entry.y, diameterMm: dd, side,
+            });
+          }
+        }
         for (const h of bucket.holes) if (Math.hypot(h.x - d.baseX, h.y - d.baseY) <= 0.05) {
           if (h.padDiameterMm === null || h.padDiameterMm < shape.diameterMm) h.padDiameterMm = shape.diameterMm;
           if (drillLayerSpans.has(d.entry.layerName)) h.diameterMm = shape.diameterMm;
@@ -1699,6 +1817,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
   const outHoles: IpcHoleFeature[] = [];
   const outSlots: IpcSlotFeature[] = [];
   const outComponents: IpcComponentPlacement[] = [];
+  const outMaskOpenings: IpcMaskOpening[] = [];
+  const outMaskSidesByInstance: Record<string, Array<'TOP' | 'BOTTOM'>> = {};
   const outProfileOutlines: IpcPoint2D[][] = [];
   const outProfileCutouts: IpcPoint2D[][] = [];
   const outNetPinsMap = new Map<string, Set<string>>();
@@ -1717,11 +1837,82 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     instance: string,
     visiting: Set<StepBucket>,
   ): void => {
-    const identity = isIdentityAffine(affine);
+    // Identity-affine repeat instance (board[0,0] at origin) must
+    // still carry provenance: it is a distinct physical board from
+    // the panel Step's own features.
+    const identity = isIdentityAffine(affine) && !instance;
     const mirrored = affineDet(affine) < 0;
+    const stackupLower = preScan.stackupOrder.map((l) => l.toLowerCase());
+    const completeStackup = conductorLayers.length >= 2
+      && conductorLayers.every((l) => stackupLower.includes(l.toLowerCase()));
+    const orderedConductors = completeStackup
+      ? preScan.stackupOrder
+        .map((l) => conductorLayers.find(
+          (c) => c.toLowerCase() === l.toLowerCase()))
+        .filter((l, i, arr): l is string => Boolean(l) && arr.indexOf(l) === i)
+      : (() => {
+          const tops = conductorLayers.filter((l) =>
+            (layerSides[l] || '').toUpperCase() === 'TOP');
+          const bots = conductorLayers.filter((l) =>
+            (layerSides[l] || '').toUpperCase() === 'BOTTOM');
+          if (tops.length !== 1 || bots.length !== 1) return conductorLayers;
+          const inners = conductorLayers.filter((l) =>
+            l !== tops[0] && l !== bots[0]);
+          const num = (l: string) => {
+            const m = /(\d+)\s*$/.exec(l);
+            return m ? Number(m[1]) : 0;
+          };
+          inners.sort((a, b) => num(a) - num(b));
+          return [tops[0], ...inners, bots[0]];
+        })();
+    const flipLayer = (name: string | undefined): string | undefined => {
+      if (!mirrored || !name) return name;
+      const idx = orderedConductors.indexOf(name);
+      if (idx >= 0) {
+        return orderedConductors[orderedConductors.length - 1 - idx];
+      }
+      const declaredSide = (layerSides[name] || '').toUpperCase();
+      if (conductorLayers.includes(name)
+        && (declaredSide === 'TOP' || declaredSide === 'BOTTOM')) {
+        const counterpart = conductorLayers.find((l) =>
+          (layerSides[l] || '').toUpperCase()
+            === (declaredSide === 'TOP' ? 'BOTTOM' : 'TOP'));
+        if (counterpart) return counterpart;
+      }
+      // Non-conductor (mask/paste/silk): swap side token if the
+      // counterpart layer is declared.
+      const n = orderedConductors.length || conductorLayers.length;
+      const range = /^d_(\d+)_(\d+)$/i.exec(name);
+      if (range && n > 0) {
+        const lo = Number(range[1]); const hi = Number(range[2]);
+        if (lo < 1 || hi > n || lo > hi) return name;
+        return `d_${n + 1 - hi}_${n + 1 - lo}`;
+      }
+      const padLayer = /^(top|bot|bottom|inner)?[_-]?pads?[_-]?(\d+)$/i.exec(name);
+      if (padLayer && n > 0) {
+        const srcIdx = Number(padLayer[2]);
+        if (srcIdx < 1 || srcIdx > n) return name;
+        const mirroredIdx = n + 1 - srcIdx;
+        if (mirroredIdx === 1) return 'top_pads_1';
+        if (mirroredIdx === n) return `bot_pads_${n}`;
+        return `pads_${mirroredIdx}`;
+      }
+      const variants = [
+        name.replace(/top/i, '\u0001').replace(/bot(tom)?/i, 'TOP')
+          .replace('\u0001', 'BOTTOM'),
+        name.replace(/top/i, '\u0001').replace(/bot(tom)?/i, 'TOP')
+          .replace('\u0001', 'BOT'),
+        name.replace(/^F\./, '\u0002').replace(/^B\./, 'F.')
+          .replace('\u0002', 'B.'),
+      ];
+      for (const v of variants) {
+        if (v !== name && layerSides[v]) return v;
+      }
+      return name;
+    };
     const ownCount =
       bucket.traces.length + bucket.polygons.length + bucket.pads.length +
-      bucket.holes.length + bucket.slots.length + bucket.components.length;
+      bucket.holes.length + bucket.slots.length + bucket.maskOpenings.length + bucket.components.length;
     if (!identity) {
       expandedFeatures += ownCount;
       if (expandedFeatures > MAX_EXPANDED_FEATURES) return;
@@ -1732,7 +1923,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       const p1 = applyAffine(affine, t.x1, t.y1);
       const p2 = applyAffine(affine, t.x2, t.y2);
       const seg: IpcTraceSegment = {
-        ...t, x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ...prov,
+        ...t, layerName: flipLayer(t.layerName) ?? t.layerName,
+        x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, ...prov,
       };
       if (t.isArc && t.centerX !== undefined && t.centerY !== undefined) {
         const c = applyAffine(affine, t.centerX, t.centerY);
@@ -1744,7 +1936,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     }
     for (const poly of bucket.polygons) {
       outPolygons.push(identity ? poly : {
-        ...poly,
+        ...poly, layerName: flipLayer(poly.layerName) ?? poly.layerName,
         points: poly.points.map((pt) => applyAffine(affine, pt.x, pt.y)),
         ...prov,
       });
@@ -1756,7 +1948,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         affine,
         affineFromLocRotMirror(0, 0, pad.rotationDeg ?? 0, Boolean(pad.mirror)),
       );
-      const copy: IpcPadFeature = { ...pad, x: center.x, y: center.y, ...prov };
+      const copy: IpcPadFeature = { ...pad, layerName: flipLayer(pad.layerName) ?? pad.layerName, fromLayer: flipLayer(pad.fromLayer), toLayer: flipLayer(pad.toLayer), x: center.x, y: center.y, ...prov };
       const rot = axisRotationDeg(total);
       if (rot) copy.rotationDeg = rot; else delete copy.rotationDeg;
       if (affineDet(total) < 0) copy.mirror = true; else delete copy.mirror;
@@ -1765,7 +1957,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     for (const hole of bucket.holes) {
       if (identity) { outHoles.push(hole); continue; }
       const center = applyAffine(affine, hole.x, hole.y);
-      outHoles.push({ ...hole, x: center.x, y: center.y, ...prov });
+      outHoles.push({ ...hole, fromLayer: flipLayer(hole.fromLayer), toLayer: flipLayer(hole.toLayer), x: center.x, y: center.y, ...prov });
     }
     for (const slot of bucket.slots) {
       if (identity) { outSlots.push(slot); continue; }
@@ -1775,7 +1967,8 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
         affineFromLocRotMirror(0, 0, slot.rotationDeg ?? 0, Boolean(slot.mirror)),
       );
       const copy: IpcSlotFeature = {
-        ...slot,
+        ...slot, layerName: flipLayer(slot.layerName),
+        fromLayer: flipLayer(slot.fromLayer), toLayer: flipLayer(slot.toLayer),
         x: center.x,
         y: center.y,
         points: slot.points.map((pt) => applyAffine(affine, pt.x, pt.y)),
@@ -1786,6 +1979,27 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       if (affineDet(total) < 0) copy.mirror = true; else delete copy.mirror;
       outSlots.push(copy);
     }
+    {
+      const sides = [...bucket.maskFeatureLayers].map((l) => {
+        const declared = (layerSides[l] || '').toUpperCase();
+        const side = declared === 'TOP' || declared === 'BOTTOM' ? declared
+          : /bot|^b\.|[_-]b$/i.test(l) ? 'BOTTOM'
+          : /top|^f\.|[_-]t$/i.test(l) ? 'TOP' : null;
+        return side && mirrored ? (side === 'TOP' ? 'BOTTOM' : 'TOP') : side;
+      }).filter((x): x is 'TOP' | 'BOTTOM' => Boolean(x));
+      if (sides.length) {
+        outMaskSidesByInstance[instance] = [...new Set(sides)];
+      }
+    }
+    for (const mo of bucket.maskOpenings) {
+      if (identity) { outMaskOpenings.push(mo); continue; }
+      const center = applyAffine(affine, mo.x, mo.y);
+      outMaskOpenings.push({
+        ...mo, x: center.x, y: center.y,
+        side: mirrored ? (mo.side === 'TOP' ? 'BOTTOM' : 'TOP') : mo.side,
+        ...prov,
+      });
+    }
     for (const comp of bucket.components) {
       if (identity) { outComponents.push(comp); continue; }
       const center = applyAffine(affine, comp.x, comp.y);
@@ -1795,7 +2009,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       );
       const totalMirrored = affineDet(total) < 0;
       const copy: IpcComponentPlacement = {
-        ...comp,
+        ...comp, layerRef: flipLayer(comp.layerRef) ?? comp.layerRef,
         x: center.x,
         y: center.y,
         rotationDeg: normalizeDeg(
@@ -1827,7 +2041,10 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
       if (!set) { set = new Set(); outNetPinsMap.set(net, set); }
       for (const label of labels) set.add(label);
     }
+    const repeatOrdinal = new Map<string, number>();
     for (const repeat of bucket.repeats) {
+      const ordinal = repeatOrdinal.get(repeat.ref) ?? 0;
+      repeatOrdinal.set(repeat.ref, ordinal + 1);
       const target = bucketByName.get(repeat.ref);
       if (!target || visiting.has(target)) continue; // unknown / cycle
       for (let j = 0; j < repeat.ny; j++) {
@@ -1847,7 +2064,7 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
               ),
             ),
           );
-          const label = `${repeat.ref}[${i},${j}]`;
+          const label = ordinal === 0 ? `${repeat.ref}[${i},${j}]` : `${repeat.ref}[${i},${j}]#${ordinal + 1}`;
           visiting.add(target);
           assembleBucket(
             target,
@@ -1993,6 +2210,9 @@ export function parseIpc2581Geometry(input: string | XmlTokenStream): IpcBoardGe
     pads: outPads,
     holes: outHoles,
     slots: outSlots,
+    maskOpenings: outMaskOpenings,
+    maskSidesByInstance: outMaskSidesByInstance,
+    maskSides: outMaskSidesByInstance[''] ?? [],
     components: outComponents,
     packages,
     netPins,
