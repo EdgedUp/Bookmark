@@ -5,6 +5,9 @@ import type { StackupSanitizationSummary } from '../../core/ipcStackupSanitizer'
 import type { BomRow, NetSummary, PinSummary } from '../../core/pluginTypes';
 import type { BoardDiffReport } from '../diff/boardDiffEngine';
 import type { DrcReport } from '../drc/drcEngine';
+import type { EmcAuditResult } from '../emc/emcStitching';
+import type { PdnAuditResult } from '../pdn/pdnDecoupling';
+import type { TestcovAuditResult } from '../testcov/testCoverage';
 import type { PackageDiagnosticGroup } from '../models/modelDiagnostics';
 import { ReviewPanel, type PendingFindingDraft } from './ReviewPanel';
 import { buildAutoFindings, buildEcoChanges } from './reviewIntegration';
@@ -19,6 +22,11 @@ export interface ReviewTabViewProps {
   rawOriginalXmlText: string | null;
   stackupSanitization: StackupSanitizationSummary | null;
   drcReport: DrcReport | null;
+  emcResult?: EmcAuditResult | null;
+  pdnResult?: PdnAuditResult | null;
+  pdnStale?: boolean;
+  testcovResult?: TestcovAuditResult | null;
+  testcovStale?: boolean;
   diffReport: BoardDiffReport | null;
   modelGroups: readonly PackageDiagnosticGroup[];
   selection: { id: string; label: string; kind: string } | null;
@@ -57,6 +65,11 @@ export default function ReviewTabView(props: ReviewTabViewProps) {
         ? buildAutoFindings({
             conformance,
             drc: props.drcReport,
+            emc: props.emcResult,
+            pdn: props.pdnResult,
+            pdnStale: props.pdnStale,
+            testcov: props.testcovResult,
+            testcovStale: props.testcovStale,
             modelGroups: props.modelGroups,
             connectivityChecks: connectivity?.checks ?? [],
             stackup: props.stackupSanitization,
@@ -67,6 +80,11 @@ export default function ReviewTabView(props: ReviewTabViewProps) {
       props.boardName,
       conformance,
       props.drcReport,
+      props.emcResult,
+      props.pdnResult,
+      props.pdnStale,
+      props.testcovResult,
+      props.testcovStale,
       props.modelGroups,
       connectivity,
       props.stackupSanitization,

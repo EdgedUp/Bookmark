@@ -9,12 +9,20 @@ import type { BomRow } from '../../core/pluginTypes';
 import type { IntegrityCheck } from '../connectivity/connectivity';
 import type { BoardDiffReport } from '../diff/boardDiffEngine';
 import type { DrcReport } from '../drc/drcEngine';
+import type { EmcAuditResult } from '../emc/emcStitching';
+import type { PdnAuditResult } from '../pdn/pdnDecoupling';
+import type { TestcovAuditResult } from '../testcov/testCoverage';
 import type { PackageDiagnosticGroup } from '../models/modelDiagnostics';
 import type { AutoFindingInput, EcoChangeInput } from './review';
 
 export interface AutoFindingSources {
   conformance?: ConformanceReport | null;
   drc?: DrcReport | null;
+  emc?: EmcAuditResult | null;
+  pdn?: PdnAuditResult | null;
+  pdnStale?: boolean;
+  testcov?: TestcovAuditResult | null;
+  testcovStale?: boolean;
   modelGroups?: readonly PackageDiagnosticGroup[];
   connectivityChecks?: readonly IntegrityCheck[];
   stackup?: StackupSanitizationSummary | null;
@@ -55,6 +63,55 @@ export function buildAutoFindings(src: AutoFindingSources): AutoFindingInput[] {
         ...v.targetIds.slice(0, 4).map((id) => ({ kind: 'component' as const, id, label: id })),
       ],
     });
+  }
+
+  for (const f of (src.emc?.findings ?? []).filter((x) => x.severity !== 'info').slice(0, MAX_PER_SOURCE)) {
+    out.push({
+      id: `emc:${f.category}:${f.netName}:${f.xMm.toFixed(1)},${f.yMm.toFixed(1)}`,
+      source: 'emc',
+      severity: f.severity === 'severe' ? 'major' : 'minor',
+      category: 'emc',
+      title: `EMC ${f.category}: ${f.netName}`,
+      description: `${f.evidence}${f.suggestion ? ` ${f.suggestion}` : ''}`,
+      evidence: [
+        { kind: 'net', id: `net/${f.netName}`, label: f.netName },
+        ...(f.layerName ? [{ kind: 'layer' as const, id: f.layerName, label: f.layerName }] : []),
+      ],
+    });
+  }
+
+  if (src.pdn && !src.pdnStale) {
+    for (const f of src.pdn.findings.filter((x) => x.severity !== 'info').slice(0, MAX_PER_SOURCE)) {
+      out.push({
+        id: `pdn:${f.category}:${f.netName}:${f.refDes ?? ''}:${f.xMm.toFixed(1)},${f.yMm.toFixed(1)}`,
+        source: 'pdn',
+        severity: f.severity === 'severe' ? 'major' : 'minor',
+        category: 'electrical',
+        title: `PDN ${f.category}: ${f.netName}`,
+        description: `${f.evidence}${f.suggestion ? ` ${f.suggestion}` : ''}`,
+        evidence: [
+          { kind: 'net', id: `net/${f.netName}`, label: f.netName },
+          ...(f.refDes ? [{ kind: 'component' as const, id: `cmp/${f.refDes}`, label: f.refDes }] : []),
+        ],
+      });
+    }
+  }
+
+  if (src.testcov && !src.testcovStale) {
+    for (const f of src.testcov.findings.filter((x) => x.severity !== 'info').slice(0, MAX_PER_SOURCE)) {
+      out.push({
+        id: `testcov:${f.category}:${f.netName}:${f.refDes ?? ''}:${f.xMm.toFixed(1)},${f.yMm.toFixed(1)}`,
+        source: 'testcov',
+        severity: f.severity === 'severe' ? 'major' : 'minor',
+        category: 'electrical',
+        title: `Test coverage ${f.category}: ${f.netName}`,
+        description: `${f.evidence}${f.suggestion ? ` ${f.suggestion}` : ''}`,
+        evidence: [
+          ...(f.netName !== '(board)' ? [{ kind: 'net' as const, id: `net/${f.netName}`, label: f.netName }] : []),
+          ...(f.refDes ? [{ kind: 'component' as const, id: `cmp/${f.refDes}`, label: f.refDes }] : []),
+        ],
+      });
+    }
   }
 
   for (const group of src.modelGroups ?? []) {

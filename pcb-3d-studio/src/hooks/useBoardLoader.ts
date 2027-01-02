@@ -16,11 +16,9 @@ import type {
   BoardParseWorkerRequest,
   BoardParseWorkerResponse,
 } from '../core/boardParse.worker';
-import {
-  buildConversionDiagnosticBundle,
-  createConversionExceptionRecord,
-  type GlbLayerZRange,
-} from '../core/conversionDiagnostics';
+import type { GlbLayerZRange } from '../core/conversionDiagnostics';
+
+const loadConversionDiagnostics = () => import('../core/conversionDiagnostics');
 import {
   buildGeometryIndexFromGlb,
   createGeometryIndexFromData,
@@ -248,7 +246,7 @@ export function useBoardLoader({
         | {
             type: 'buildDiagnostics';
             rawXmlText: string | null;
-            warnings: Parameters<typeof buildConversionDiagnosticBundle>[0]['warnings'];
+            warnings: Parameters<typeof import('../core/conversionDiagnostics').buildConversionDiagnosticBundle>[0]['warnings'];
             fileName: string | null;
             boardName: string | null;
             glbBytes: ArrayBuffer | null;
@@ -325,6 +323,7 @@ export function useBoardLoader({
           const sizeOnly = preflightValidateIpc2581({ name: file.name, size: file.size });
           if (!sizeOnly.ok) {
             const err = sizeOnly.error;
+            const { buildConversionDiagnosticBundle, createConversionExceptionRecord } = await loadConversionDiagnostics();
             const exception = createConversionExceptionRecord(new Error(err.message), null, 'Preflight validation');
             const diag = buildConversionDiagnosticBundle({
               rawXmlText: null,
@@ -373,6 +372,7 @@ export function useBoardLoader({
           const framing = preflightValidateIpc2581({ name: file.name, size: file.size }, slices.head, slices.tail);
           if (!framing.ok) {
             const err = framing.error;
+            const { buildConversionDiagnosticBundle, createConversionExceptionRecord } = await loadConversionDiagnostics();
             const exception = createConversionExceptionRecord(new Error(err.message), slices.head, 'Preflight validation');
             const diag = buildConversionDiagnosticBundle({
               rawXmlText: slices.head,
@@ -407,6 +407,7 @@ export function useBoardLoader({
         } catch (preflightErr) {
           const classified = classifyImportError(preflightErr, { fileName: file.name, fileSize: file.size, stage: 'Preflight validation' });
           lastFailedFileRef.current = classified.retryable ? { file, sampleId, sampleModels } : null;
+          const { buildConversionDiagnosticBundle, createConversionExceptionRecord } = await loadConversionDiagnostics();
           const exception = createConversionExceptionRecord(preflightErr, xmlTextForDiagnostics, 'Preflight validation');
           const diag = buildConversionDiagnosticBundle({
             rawXmlText: xmlTextForDiagnostics,
@@ -692,6 +693,7 @@ export function useBoardLoader({
               if (isAbortError(diagErr) || !useViewerStore.getState().isSessionCurrent(sessionToken)) {
                 throw diagErr;
               }
+              const { buildConversionDiagnosticBundle } = await loadConversionDiagnostics();
               conversionDiagnostics = buildConversionDiagnosticBundle({
                 rawXmlText: xmlText,
                 warnings: result.warnings,
@@ -702,6 +704,7 @@ export function useBoardLoader({
               });
             }
           } else {
+            const { buildConversionDiagnosticBundle } = await loadConversionDiagnostics();
             conversionDiagnostics = buildConversionDiagnosticBundle({
               rawXmlText: xmlText,
               warnings: result.warnings,
@@ -839,6 +842,7 @@ export function useBoardLoader({
         lastFailedFileRef.current = classified.retryable
           ? { file, sampleId, sampleModels }
           : null;
+        const { buildConversionDiagnosticBundle, createConversionExceptionRecord } = await loadConversionDiagnostics();
         const exception = createConversionExceptionRecord(
           err,
           xmlTextForDiagnostics,
@@ -961,6 +965,7 @@ export function useBoardLoader({
           fileName: sample.name,
           stage: `Fetching ${sample.name}`,
         });
+        const { buildConversionDiagnosticBundle, createConversionExceptionRecord } = await loadConversionDiagnostics();
         const exception = createConversionExceptionRecord(err, null, `Fetching ${sample.name}...`);
         const diag = buildConversionDiagnosticBundle({
           rawXmlText: null,

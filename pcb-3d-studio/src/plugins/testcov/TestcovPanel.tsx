@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ClipboardPlus, Crosshair, Download, ListPlus, MapPin, Play, X,
+  ClipboardPlus, Crosshair, Download, ListPlus, MapPin, Pin, Play, ShieldCheck, ShieldOff, X,
 } from 'lucide-react';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import { downloadBlobFile, downloadTextFile } from '../../utils/exportPipeline';
+import {
+  auditFindingKey, loadAuditWaivers, saveAuditWaivers, type AuditWaiverEntry,
+} from '../drc/auditWaivers';
 import {
   TESTCOV_CATEGORIES,
   type TestcovAuditResult, type TestcovCategory, type TestcovFinding, type TestcovSeverity,
@@ -35,7 +38,9 @@ export interface TestcovPanelProps {
   onResultChange: (r: TestcovAuditResult | null, signature: string) => void;
   onFocusFinding: (f: TestcovFinding) => void;
   onCreateFinding: (f: TestcovFinding) => void;
+  onPinAnnotation?: (f: TestcovFinding) => void;
   onAddItinerary: (f: TestcovFinding) => void;
+  onWaiversChange?: (waivedCount: number) => void;
   onToast: (msg: string) => void;
   /** Reports staleness so App can hide 3D pins for stale findings. */
   onStaleChange?: (stale: boolean) => void;
@@ -187,7 +192,45 @@ export function TestcovPanel(props: TestcovPanelProps) {
   const result = props.result;
   const [category, setCategory] = useState<TestcovCategory | 'all'>('all');
   const [severity, setSeverity] = useState<TestcovSeverity | 'all'>('all');
+  const [waivers, setWaivers] = useState<Record<string, AuditWaiverEntry>>(
+    () => loadAuditWaivers('testcov', props.boardSha256),
+  );
+  const [showWaived, setShowWaived] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
+  useEffect(() => {
+    setWaivers(loadAuditWaivers('testcov', props.boardSha256));
+  }, [props.boardSha256]);
+  const toggleWaiver = (f: TestcovFinding) => {
+    if (props.redactionEnabled) {
+      props.onToast('Waiving withheld while redaction is on (waiver stores net/layer key).');
+      return;
+    }
+    const key = auditFindingKey('testcov', f);
+    setWaivers((prev) => {
+      const next = { ...prev };
+      if (next[key]) {
+        delete next[key];
+        props.onToast(`Unwaived test coverage ${f.category}`);
+      } else {
+        next[key] = {
+          key, kind: 'testcov', category: f.category,
+          reason: 'Reviewed / accepted', waivedAt: Date.now(),
+        };
+        props.onToast(`Waived test coverage ${f.category} (saved for this board)`);
+      }
+      saveAuditWaivers('testcov', props.boardSha256, next);
+      return next;
+    });
+  };
+  const updateWaiverReason = (key: string, reason: string) => {
+    setWaivers((prev) => {
+      const existing = prev[key];
+      if (!existing) return prev;
+      const next = { ...prev, [key]: { ...existing, reason } };
+      saveAuditWaivers('testcov', props.boardSha256, next);
+      return next;
+    });
+  };
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const transformRef = useRef<TestcovHeatmapTransform | null>(null);
   const workerRef = useRef<TestcovWorkerClient | null>(null);
@@ -284,10 +327,18 @@ export function TestcovPanel(props: TestcovPanelProps) {
     setRunning(null);
   };
 
+  const waivedCount = useMemo(
+    () => (result?.findings ?? []).filter((f) => Boolean(waivers[auditFindingKey('testcov', f)])).length,
+    [result, waivers],
+  );
+  useEffect(() => {
+    props.onWaiversChange?.(waivedCount);
+  }, [waivedCount, props.onWaiversChange]);
   const shown = useMemo(() => (result?.findings ?? []).filter(
     (f) => (category === 'all' || f.category === category)
-      && (severity === 'all' || f.severity === severity)),
-  [result, category, severity]);
+      && (severity === 'all' || f.severity === severity)
+      && (showWaived || !waivers[auditFindingKey('testcov', f)])),
+  [result, category, severity, showWaived, waivers]);
   const active = result?.findings.find((f) => f.id === props.activeFindingId) ?? null;
   // Group per-via duplicates by category+net with counts.
   const groups = useMemo(() => {
@@ -533,6 +584,13 @@ export function TestcovPanel(props: TestcovPanelProps) {
               {(['all', 'severe', 'warning', 'info'] as const).map((s) => (
                 <option key={s} value={s}>{s}</option>))}
             </select>
+            {waivedCount > 0 && (
+              <button type="button" onClick={() => setShowWaived((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 text-[10px] font-semibold ${showWaived ? 'border-cyan-400 text-cyan-200' : 'border-slate-600 text-slate-300'}`}>
+                {showWaived ? <ShieldCheck className="h-3 w-3" /> : <ShieldOff className="h-3 w-3" />}
+                {showWaived ? 'Hide' : 'Show'} waived ({waivedCount})
+              </button>
+            )}
             <span className="text-[11px] text-slate-400">
               {shown.length} shown · {result.stats.testableNets}/{result.stats.nets} nets testable · {result.stats.probes} probes · {result.stats.estimatedForceN.toFixed(0)} N est.
               {result.stats.listTruncated
@@ -564,9 +622,15 @@ export function TestcovPanel(props: TestcovPanelProps) {
               </button>
             )}
           </div>
-          {active && (
+          {active && (() => {
+            const waiverKey = auditFindingKey('testcov', active);
+            const activeWaiver = waivers[waiverKey];
+            return (
             <div className="mt-2 rounded-lg border border-slate-600 p-2 text-[11px] text-slate-200">
-              <div className="font-semibold">{active.category} — {props.redactionEnabled ? 'NET' : active.netName}</div>
+              <div className="flex items-center gap-2 font-semibold">
+                <span>{active.category} — {props.redactionEnabled ? 'NET' : active.netName}</span>
+                {activeWaiver && <span className="rounded bg-slate-700 px-1.5 py-0.5 text-[9px] uppercase text-slate-300">Waived</span>}
+              </div>
               <div>{props.redactionEnabled ? 'Finding detail withheld (redaction on).' : active.evidence}</div>
               {!props.redactionEnabled && (
                 <>
@@ -577,6 +641,16 @@ export function TestcovPanel(props: TestcovPanelProps) {
                     {active.refDes && ` · ${active.refDes}`}
                   </div>
                 </>
+              )}
+              {activeWaiver && !props.redactionEnabled && (
+                <input
+                  type="text"
+                  aria-label="Test coverage waiver reason"
+                  value={activeWaiver.reason}
+                  onChange={(e) => updateWaiverReason(waiverKey, e.target.value)}
+                  placeholder="Waiver rationale..."
+                  className="mt-1.5 w-full rounded border border-slate-600 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-200"
+                />
               )}
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 <button type="button" disabled={stale || props.redactionEnabled}
@@ -589,15 +663,31 @@ export function TestcovPanel(props: TestcovPanelProps) {
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <ClipboardPlus className="h-3 w-3" /> Review finding
                 </button>
+                {props.onPinAnnotation && (
+                  <button type="button" disabled={stale || props.redactionEnabled}
+                    title={props.redactionEnabled ? 'Withheld while redaction is on' : undefined}
+                    onClick={() => props.onPinAnnotation?.(active)}
+                    className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
+                    <Pin className="h-3 w-3" /> Pin 3D
+                  </button>
+                )}
                 <button type="button" disabled={stale || props.redactionEnabled}
                   title={props.redactionEnabled ? 'Withheld while redaction is on' : undefined}
                   onClick={() => props.onAddItinerary(active)}
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <ListPlus className="h-3 w-3" /> Itinerary stop
                 </button>
+                <button type="button" disabled={stale || props.redactionEnabled}
+                  title={props.redactionEnabled ? 'Withheld while redaction is on' : undefined}
+                  onClick={() => toggleWaiver(active)}
+                  className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
+                  {activeWaiver ? <ShieldCheck className="h-3 w-3" /> : <ShieldOff className="h-3 w-3" />}
+                  {activeWaiver ? 'Unwaive' : 'Waive'}
+                </button>
               </div>
             </div>
-          )}
+            );
+          })()}
           <ul className="mt-2 list-disc pl-4 text-[10px] text-slate-400">
             {result.caveats.map((c) => <li key={c}>{c}</li>)}
           </ul>

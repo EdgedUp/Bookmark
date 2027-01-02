@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { BUNDLED_SAMPLES, type BundledSample } from '../core/samples';
 import type { ExportKind } from '../plugins/search/commandParser';
-import { formatCompactCount } from '../core/conversionDiagnostics';
+import { formatCompactCount } from '../utils/formatCompactCount';
 import type { PcbThemeMode } from '../utils/themeSync';
 import { redactionPillLabel } from '../utils/toolNavigation';
 import { useFocusTrap } from '../hooks/useFocusTrap';

@@ -63,6 +63,7 @@ export interface PresentationInput {
   connectivity?: ConnectivityGraph | null;
   conformance?: ConformanceReport | null;
   drcReport?: DrcReport | null;
+  verificationSummary?: PresentationData['verification'];
   reviewSummary?: PresentationData['review'];
   reworkSummary?: PresentationData['rework'];
   rawXmlText?: string | null;
@@ -734,6 +735,12 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
     topSide: components.filter((c) => c.side.includes('TOP')).length,
     bottomSide: components.filter((c) => c.side.includes('BOT')).length,
   };
+  if (input.verificationSummary) {
+    const vs = input.verificationSummary;
+    if (vs.emc.run && vs.emc.severe > 0) addRisk(`EMC stitching audit: ${vs.emc.severe} severe finding(s) (score ${vs.emc.score ?? 'n/a'}/100).`);
+    if (vs.pdn.run && !vs.pdn.stale && vs.pdn.severe > 0) addRisk(`PDN decoupling audit: ${vs.pdn.severe} severe finding(s) (score ${vs.pdn.score ?? 'n/a'}/100).`);
+    if (vs.testcov.run && !vs.testcov.stale && vs.testcov.severe > 0) addRisk(`Test coverage audit: ${vs.testcov.severe} severe finding(s) (score ${vs.testcov.score ?? 'n/a'}/100).`);
+  }
   const layerArtwork: Record<string, string> = {};
   for (const layer of copperLayers.slice(0, 40)) {
     layerArtwork[layer.name] = layerArtworkSvg(layer.name, geom, bounds);
@@ -749,7 +756,7 @@ export function buildPresentationData(input: PresentationInput): PresentationDat
     stackupRawTotalMm, stackupRepairedTotalMm, stackupRepaired, stackupIssues,
     components, nets, counts, drills, mountingHoles, extremes, bomTop,
     packageFamilies, materials, modelCoverage, verifier, connectivity,
-    conformance, drc, review: input.reviewSummary ?? null, rework: input.reworkSummary ?? null, risks: risks.slice(0, 24),
+    conformance, drc, verification: input.verificationSummary ?? null, review: input.reviewSummary ?? null, rework: input.reworkSummary ?? null, risks: risks.slice(0, 24),
   };
   const data = partial as PresentationData;
   data.layerArtwork = layerArtwork;

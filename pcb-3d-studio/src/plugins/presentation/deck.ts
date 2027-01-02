@@ -733,6 +733,19 @@ function sectionReadiness(ctx: Ctx): void {
     }
     elements.push({ kind: 'bars', title: 'DRC violations by rule', bars: d.drc.byRule.map((r) => ({ label: r.rule, value: r.count, display: int(r.count) })) });
   }
+  if (d.verification) {
+    const v = d.verification;
+    elements.push(table(
+      ['Audit', 'Status', 'Score', 'Severe / Error', 'Warnings', 'Info', 'Waived'],
+      [
+        ['DRC / DFM', v.drc.run ? 'run' : 'not run', '—', v.drc.run ? int(v.drc.errors) : '—', v.drc.run ? int(v.drc.warnings) : '—', '—', '—'],
+        ['EMC Stitching', v.emc.run ? 'run' : 'not run', v.emc.run && v.emc.score !== null ? `${v.emc.score}/100` : '—', v.emc.run ? int(v.emc.severe) : '—', v.emc.run ? int(v.emc.warning) : '—', v.emc.run ? int(v.emc.info) : '—', v.emc.waived ? int(v.emc.waived) : '0'],
+        ['PDN Decoupling', v.pdn.run ? (v.pdn.stale ? 'stale' : 'run') : 'not run', v.pdn.run && v.pdn.score !== null ? `${v.pdn.score}/100` : '—', v.pdn.run ? int(v.pdn.severe) : '—', v.pdn.run ? int(v.pdn.warning) : '—', v.pdn.run ? int(v.pdn.info) : '—', v.pdn.waived ? int(v.pdn.waived) : '0'],
+        ['Test Coverage', v.testcov.run ? (v.testcov.stale ? 'stale' : 'run') : 'not run', v.testcov.run && v.testcov.score !== null ? `${v.testcov.score}/100${v.testcov.testablePct !== null ? ` (${v.testcov.testablePct.toFixed(0)}%)` : ''}` : '—', v.testcov.run ? int(v.testcov.severe) : '—', v.testcov.run ? int(v.testcov.warning) : '—', v.testcov.run ? int(v.testcov.info) : '—', v.testcov.waived ? int(v.testcov.waived) : '0'],
+      ],
+      'Unified verification summary (aggregate counts and scores only).',
+    ));
+  }
   addSlide(ctx, 'readiness', 'Manufacturing readiness', elements,
     'Readiness here is file readiness: conformance, completeness, and DRC as exported. It does not replace fab DFM or assembly DFA.');
   if (d.drc?.markers && d.drc.markers.length > 0 && d.bounds) {

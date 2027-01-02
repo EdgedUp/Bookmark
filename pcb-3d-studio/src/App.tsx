@@ -27,22 +27,7 @@ import { useModelPipeline } from './hooks/useModelPipeline';
 import { useModelVault } from './hooks/useModelVault';
 import { useOverlaySlot } from './hooks/useOverlaySlot';
 import { usePlanePeek } from './hooks/usePlanePeek';
-import type { EmcAuditResult, EmcFinding } from './plugins/emc/emcStitching';
-import {
-  classifyEmcNet, EMC_DEFAULT_SETTINGS, normalizeEmcSettingsRecord,
-  type EmcPanelSettings,
-} from './plugins/emc/emcSettings';
-import type { PdnAuditResult, PdnFinding } from './plugins/pdn/pdnDecoupling';
-import {
-  PDN_DEFAULT_SETTINGS, normalizePdnSettingsRecord, pdnRunSignature as computePdnSignature,
-  type PdnPanelSettings,
-} from './plugins/pdn/pdnSettings';
-import type { TestcovAuditResult, TestcovFinding } from './plugins/testcov/testCoverage';
-import {
-  TESTCOV_DEFAULT_SETTINGS, normalizeTestcovSettingsRecord,
-  testcovRunSignature as computeTestcovSignature,
-  type TestcovPanelSettings,
-} from './plugins/testcov/testcovSettings';
+import type { VerifyAuditsState } from './components/VerifyAuditsSection';
 import { useVirtualDepop } from './hooks/useVirtualDepop';
 import { shouldHandleVirtualDepopUndo } from './plugins/bom/virtualDepop';
 import type { DepopGhost } from './plugins/bom/VirtualDepopGhostOverlay';
@@ -180,10 +165,6 @@ import { buildAccessoryCommandEntries } from './hooks/accessoryCommandEntries';
 import { isPopulatedValue } from './plugins/bom/bomUtils';
 import { WORKSPACES, type ToolEntry } from './config/workspaces';
 import { recordToolEntryUse } from './utils/toolPrefs';
-import {
-  buildConversionDiagnosticBundle,
-  createConversionExceptionRecord,
-} from './core/conversionDiagnostics';
 import { buildImportReport } from './core/importReport';
 import type { GeometryBox } from './core/geometryIndex';
 import { applyViewerCameraPose, cameraBasis, CAMERA_NAV_HELP, poseForBoardBboxMm, readViewerCameraPose, resetViewerCameraUp, VIEWER_CAMERA_FOV_DEG } from './core/cameraNavigation';
@@ -255,7 +236,7 @@ import {
   updateVaultMappingEnabled,
   updateVaultModel,
 } from './plugins/models/modelVault';
-import { loadPersistedQualityPreset } from './plugins/performance/performance';
+import { loadPersistedQualityPreset } from './plugins/performance/qualityPreset';
 import type { ContextComponent } from './plugins/models/ComponentContextMenu';
 import { DEFAULT_APPEARANCE, useViewerStore } from './state/viewerStore';
 import {
@@ -319,14 +300,8 @@ const RuntimeModelsPanel = lazy(() =>
 const DrcPanel = lazy(() =>
   import('./plugins/drc/DrcPanel').then((m) => ({ default: m.DrcPanel })),
 );
-const EmcPanel = lazy(() =>
-  import('./plugins/emc/EmcPanel').then((m) => ({ default: m.EmcPanel })),
-);
-const PdnPanel = lazy(() =>
-  import('./plugins/pdn/PdnPanel').then((m) => ({ default: m.PdnPanel })),
-);
-const TestcovPanel = lazy(() =>
-  import('./plugins/testcov/TestcovPanel').then((m) => ({ default: m.TestcovPanel })),
+const VerifyAuditsSection = lazy(() =>
+  import('./components/VerifyAuditsSection').then((m) => ({ default: m.VerifyAuditsSection })),
 );
 const BoardDiffPanel = lazy(() =>
   import('./plugins/diff/BoardDiffPanel').then((m) => ({ default: m.BoardDiffPanel })),
@@ -489,50 +464,11 @@ export default function App() {
     setOverlayPick(null);
   }, [overlaySlotKind]);
   const [drcPinsHidden, setDrcPinsHidden] = useState(false);
-  const [emcResult, setEmcResult] = useState<EmcAuditResult | null>(null);
-  const [emcRunSignature, setEmcRunSignature] = useState('');
-  const [emcActiveFinding, setEmcActiveFinding] = useState<EmcFinding | null>(null);
-  // EMC settings live in App (not the lazy panel) and persist per
-  // board SHA, so tab switches / panel remounts keep thresholds and
-  // net tags instead of resetting and staling the result.
-  const emcDefaultSettings: EmcPanelSettings = EMC_DEFAULT_SETTINGS;
-  const [emcSettingsByBoard, setEmcSettingsByBoard] = useState<
-    Record<string, EmcPanelSettings>>(() => normalizeEmcSettingsRecord(
-      readAppStorage(APP_STORAGE_KEYS.emcSettings, {
-        version: 1, defaultValue: {},
-        validate: (raw): raw is Record<string, unknown> =>
-          typeof raw === 'object' && raw !== null && !Array.isArray(raw),
-      }),
-    ));
-  // Board-scoped at render time (not cleared in an effect), so a
-  // board swap never flashes the previous board's PDN findings.
-  const [pdnResultState, setPdnResultState] = useState<{
-    result: PdnAuditResult; signature: string;
-    geo: unknown; sha: string;
-  } | null>(null);
-  const [pdnActiveFinding, setPdnActiveFinding] = useState<PdnFinding | null>(null);
-  const [pdnSettingsByBoard, setPdnSettingsByBoard] = useState<
-    Record<string, PdnPanelSettings>>(() => normalizePdnSettingsRecord(
-      readAppStorage(APP_STORAGE_KEYS.pdnSettings, {
-        version: 1, defaultValue: {},
-        validate: (raw): raw is Record<string, unknown> =>
-          typeof raw === 'object' && raw !== null && !Array.isArray(raw),
-      }),
-    ));
-  const [testcovResultState, setTestcovResultState] = useState<{
-    result: TestcovAuditResult; signature: string;
-    geo: unknown; sha: string;
-  } | null>(null);
-  const [testcovActiveFinding, setTestcovActiveFinding] =
-    useState<TestcovFinding | null>(null);
-  const [testcovSettingsByBoard, setTestcovSettingsByBoard] = useState<
-    Record<string, TestcovPanelSettings>>(() => normalizeTestcovSettingsRecord(
-      readAppStorage(APP_STORAGE_KEYS.testcovSettings, {
-        version: 1, defaultValue: {},
-        validate: (raw): raw is Record<string, unknown> =>
-          typeof raw === 'object' && raw !== null && !Array.isArray(raw),
-      }),
-    ));
+  const [verifyAudits, setVerifyAudits] = useState<VerifyAuditsState>({
+    emc: null,
+    pdn: null,
+    testcov: null,
+  });
   const [qualityPreset, setQualityPreset] = useState<ModelQualityPreset>(() => loadPersistedQualityPreset());
   const [adaptiveQuality, setAdaptiveQuality] = useState<ResolvedModelQuality | null>(null);
   const [verifierWaivers, setVerifierWaivers] = useState<PackageVerifierWaiver[]>(() => loadPackageVerifierWaivers());
@@ -833,34 +769,63 @@ export default function App() {
   const handleViewerError = useCallback((event: ErrorEvent) => {
     const error = new Error(event.message || 'Viewer error');
     const current = useViewerStore.getState();
-    const exception = createConversionExceptionRecord(
-      error,
-      current.rawXmlText,
-      current.progressText || 'Viewer error',
-    );
-    const bundle = current.conversionDiagnostics
-      ? {
-          ...current.conversionDiagnostics,
-          exception,
-          exceptionCount: 1,
-        }
-      : buildConversionDiagnosticBundle({
-          rawXmlText: current.rawXmlText,
-          warnings: current.conversion?.warnings ?? [],
-          exception,
-          fileName: current.rawXmlName,
-          boardName: current.boardName || null,
-          glbBytes: current.glbBytes,
-        });
+    const fallbackException = {
+      name: error.name || 'Error',
+      message: error.message || 'Viewer error',
+      stack: error.stack ?? null,
+      stage: current.progressText || 'Viewer error',
+      line: null,
+      offset: null,
+      resolution: 'unresolved' as const,
+      snippet: null,
+      occurredAt: new Date().toISOString(),
+    };
     current.setConversionFailure({
       errorText: error.message || 'Viewer error',
       rawXmlName: current.rawXmlName,
       rawXmlText: current.rawXmlText,
       rawOriginalXmlText: current.rawOriginalXmlText,
       stackupSanitization: current.stackupSanitization,
-      conversionDiagnostics: bundle,
-      lastException: exception,
+      conversionDiagnostics: current.conversionDiagnostics
+        ? { ...current.conversionDiagnostics, exceptionCount: 1 }
+        : null,
+      lastException: fallbackException,
     });
+    void import('./core/conversionDiagnostics')
+      .then(({ buildConversionDiagnosticBundle, createConversionExceptionRecord }) => {
+        const latest = useViewerStore.getState();
+        const exception = createConversionExceptionRecord(
+          error,
+          latest.rawXmlText,
+          latest.progressText || 'Viewer error',
+        );
+        const bundle = latest.conversionDiagnostics
+          ? {
+              ...latest.conversionDiagnostics,
+              exception,
+              exceptionCount: 1,
+            }
+          : buildConversionDiagnosticBundle({
+              rawXmlText: latest.rawXmlText,
+              warnings: latest.conversion?.warnings ?? [],
+              exception,
+              fileName: latest.rawXmlName,
+              boardName: latest.boardName || null,
+              glbBytes: latest.glbBytes,
+            });
+        latest.setConversionFailure({
+          errorText: error.message || 'Viewer error',
+          rawXmlName: latest.rawXmlName,
+          rawXmlText: latest.rawXmlText,
+          rawOriginalXmlText: latest.rawOriginalXmlText,
+          stackupSanitization: latest.stackupSanitization,
+          conversionDiagnostics: bundle,
+          lastException: exception,
+        });
+      })
+      .catch(() => {
+        // Fallback error state was already recorded synchronously above.
+      });
   }, []);
 
   const {
@@ -1418,271 +1383,34 @@ export default function App() {
   const emcRemovedRefDes = useMemo(
     () => new Set(depopRemovedRefDes), [depopRemovedRefDes],
   );
-  // Prefixed key: integer-like board names would reorder in JS
-  // objects and break LRU pruning order.
-  const emcBoardSettingsKey = `b:${state.boardSha256 || state.boardName || 'unsaved'}`;
-  const emcBoardLoaded = Boolean(state.boardSha256 || state.boardName);
-  const emcSettings = emcSettingsByBoard[emcBoardSettingsKey]
-    ?? emcSettingsByBoard[state.boardSha256 || state.boardName || 'unsaved']
-    ?? (emcBoardLoaded ? undefined : emcSettingsByBoard['b:unsaved'])
-    ?? emcDefaultSettings;
-  // Migrate pre-load ('unsaved') settings to the first loaded board
-  // once, then delete the unsaved entry so it cannot leak to later
-  // boards.
-  useEffect(() => {
-    if (!emcBoardLoaded) return;
-    setEmcSettingsByBoard((prev) => {
-      const migrated = prev['b:unsaved'] ?? prev.unsaved;
-      if (!migrated) return prev;
-      // Consume pre-load settings on first board load regardless of
-      // whether that board already has settings — never leak them
-      // to a later board.
-      const { 'b:unsaved': _u, unsaved: _legacy, ...rest } = prev;
-      const merged = normalizeEmcSettingsRecord(prev[emcBoardSettingsKey]
-        ? rest
-        : { ...rest, [emcBoardSettingsKey]: migrated });
-      writeAppStorage(APP_STORAGE_KEYS.emcSettings, merged, 1);
-      return merged;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [emcBoardSettingsKey, emcBoardLoaded]);
-  const setEmcSettings = (next: EmcPanelSettings) => {
-    setEmcSettingsByBoard((prev) => {
-      // Re-insert current board last so pruning keeps it (LRU).
-      const legacyKey = state.boardSha256 || state.boardName || 'unsaved';
-      const { [emcBoardSettingsKey]: _drop, [legacyKey]: _legacy, ...rest } = prev;
-      const merged = normalizeEmcSettingsRecord(
-        { ...rest, [emcBoardSettingsKey]: next });
-      const written = writeAppStorage(APP_STORAGE_KEYS.emcSettings, merged, 1);
-      if (!written.ok) {
-        queueMicrotask(() => showToast(
-          'EMC settings could not be saved (storage full/unavailable).'));
-      }
-      return merged;
-    });
-  };
-  const pdnResult = pdnResultState
-    && pdnResultState.geo === state.ipcGeometry
-    && pdnResultState.sha === state.boardSha256
-    ? pdnResultState.result : null;
-  const pdnRunSignature = pdnResult ? pdnResultState!.signature : '';
-  // PDN settings: keyed by board SHA only (board names collide and
-  // leak into storage); pre-load/name-keyed entries migrate once.
-  // Weak fallback IDs (fnv- title+refDes hash) collide across
-  // board revisions; key settings on a geometry fingerprint then.
-  const pdnGeoFingerprint = useMemo(() => {
-    const g = state.ipcGeometry;
-    if (!g) return '';
-    let h = 2166136261;
-    const mix = (n: number) => { h ^= n | 0; h = Math.imul(h, 16777619); };
-    mix(g.pads.length); mix(g.components.length); mix(g.holes.length);
-    mix(g.traces.length); mix(g.polygons?.length ?? 0);
-    const mixStr = (v: string) => {
-      for (let i = 0; i < v.length; i++) mix(v.charCodeAt(i));
-    };
-    for (const pad of g.pads) {
-      mix(Math.round(pad.x * 100)); mix(Math.round(pad.y * 100));
-      mix(Math.round((pad.widthMm || 0) * 1000));
-      mix(Math.round((pad.heightMm || 0) * 1000));
-      mixStr(pad.net ?? ''); mixStr(pad.layerName ?? '');
-      mixStr(pad.componentRef ?? ''); mixStr(pad.pin ?? '');
-    }
-    for (const h of g.holes) {
-      mix(Math.round(h.x * 100)); mix(Math.round(h.y * 100));
-      mix(Math.round(h.diameterMm * 1000));
-      mixStr(h.net ?? ''); mixStr(h.fromLayer ?? ''); mixStr(h.toLayer ?? '');
-    }
-    for (const c of g.components) {
-      mixStr(c.refDes); mixStr(c.part ?? ''); mixStr(c.side ?? '');
-      mix(Math.round(c.x * 100)); mix(Math.round(c.y * 100));
-    }
-    for (const t of g.traces) {
-      mix(Math.round(t.x1 * 100)); mix(Math.round(t.y1 * 100));
-      mix(Math.round(t.x2 * 100)); mix(Math.round(t.y2 * 100));
-      mixStr(t.net ?? ''); mixStr(t.layerName ?? '');
-    }
-    mix(g.slots?.length ?? 0); mix(g.maskOpenings?.length ?? 0);
-    return (h >>> 0).toString(16);
-  }, [state.ipcGeometry]);
-  const pdnLegacyGeoFingerprint = useMemo(() => {
-    const g = state.ipcGeometry;
-    if (!g) return '';
-    let h = 2166136261;
-    const mix = (n: number) => { h ^= n | 0; h = Math.imul(h, 16777619); };
-    mix(g.pads.length); mix(g.components.length); mix(g.holes.length);
-    for (const pad of g.pads) {
-      mix(Math.round(pad.x * 100)); mix(Math.round(pad.y * 100));
-      const net = pad.net ?? '';
-      for (let i = 0; i < net.length; i++) mix(net.charCodeAt(i));
-    }
-    return (h >>> 0).toString(16);
-  }, [state.ipcGeometry]);
-  const pdnBoardSettingsKey = state.boardSha256
-    && !state.boardSha256.startsWith('fnv-')
-    ? `b:${state.boardSha256}`
-    : state.ipcGeometry ? `g:${pdnGeoFingerprint}` : 'b:unsaved';
-  const pdnSettings = pdnSettingsByBoard[pdnBoardSettingsKey]
-    ?? PDN_DEFAULT_SETTINGS;
-  // Staleness derived in App (not via panel effect) so 3D pins
-  // never flash stale when returning to the Design Checks tab.
-  const pdnCurrentSignature = computePdnSignature({
-    boardSha256: state.boardSha256 || null,
-    geometry: state.ipcGeometry,
-    settings: pdnSettings,
-    removedRefDes: emcRemovedRefDes,
-  });
-  const pdnStale = Boolean(pdnResult)
-    && pdnRunSignature !== pdnCurrentSignature;
-  useEffect(() => {
-    if (!state.boardSha256) return;
-    setPdnSettingsByBoard((prev) => {
-      const legacyNameKey = state.boardName ? `b:${state.boardName}` : '';
-      const legacyGeoKey = pdnLegacyGeoFingerprint
-        ? `g:${pdnLegacyGeoFingerprint}` : '';
-      const geoKey = pdnGeoFingerprint ? `g:${pdnGeoFingerprint}` : '';
-      const sourceKeys = [geoKey, legacyGeoKey, legacyNameKey, 'b:unsaved']
-        .filter((k) => k && k !== pdnBoardSettingsKey && prev[k]);
-      if (!sourceKeys.length) return prev;
-      const sourceKey = sourceKeys[0];
-      const rest = { ...prev };
-      const migrated = rest[sourceKey];
-      for (const k of sourceKeys) delete rest[k];
-      delete rest['b:unsaved'];
-      delete rest.unsaved;
-      const merged = normalizePdnSettingsRecord(prev[pdnBoardSettingsKey]
-        ? rest
-        : { ...rest, [pdnBoardSettingsKey]: migrated });
-      writeAppStorage(APP_STORAGE_KEYS.pdnSettings, merged, 1);
-      return merged;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pdnBoardSettingsKey, state.boardSha256, state.boardName]);
-  const setPdnSettings = (next: PdnPanelSettings) => {
-    setPdnSettingsByBoard((prev) => {
-      const { [pdnBoardSettingsKey]: _drop, ...rest } = prev;
-      const merged = normalizePdnSettingsRecord(
-        { ...rest, [pdnBoardSettingsKey]: next });
-      const written = writeAppStorage(APP_STORAGE_KEYS.pdnSettings, merged, 1);
-      if (!written.ok) {
-        queueMicrotask(() => showToast(
-          'PDN settings could not be saved (storage full/unavailable).'));
-      }
-      return merged;
-    });
-  };
-  const testcovResult = testcovResultState
-    && testcovResultState.geo === state.ipcGeometry
-    && testcovResultState.sha === state.boardSha256
-    ? testcovResultState.result : null;
-  const testcovRunSignature = testcovResult
-    ? testcovResultState!.signature : '';
-  const testcovBoardSettingsKey = pdnBoardSettingsKey;
-  const testcovSettings = testcovSettingsByBoard[testcovBoardSettingsKey]
-    ?? TESTCOV_DEFAULT_SETTINGS;
-  const testcovCurrentSignature = computeTestcovSignature({
-    boardSha256: state.boardSha256 || null,
-    geometry: state.ipcGeometry,
-    settings: testcovSettings,
-    removedRefDes: emcRemovedRefDes,
-  });
-  const testcovStale = Boolean(testcovResult)
-    && testcovRunSignature !== testcovCurrentSignature;
-  const setTestcovSettings = (next: TestcovPanelSettings) => {
-    setTestcovSettingsByBoard((prev) => {
-      const { [testcovBoardSettingsKey]: _drop, ...rest } = prev;
-      const merged = normalizeTestcovSettingsRecord(
-        { ...rest, [testcovBoardSettingsKey]: next });
-      const written = writeAppStorage(APP_STORAGE_KEYS.testcovSettings, merged, 1);
-      if (!written.ok) {
-        queueMicrotask(() => showToast(
-          'Test coverage settings could not be saved (storage full/unavailable).'));
-      }
-      return merged;
-    });
-  };
-  // Migrate pre-load / weak-identity testcov settings to the board
-  // key once (mirrors EMC/PDN), consuming the unsaved entry.
-  useEffect(() => {
-    if (!state.ipcGeometry) return;
-    setTestcovSettingsByBoard((prev) => {
-      const legacyGeoKey = pdnLegacyGeoFingerprint
-        ? `g:${pdnLegacyGeoFingerprint}` : '';
-      if (testcovBoardSettingsKey === 'b:unsaved') return prev;
-      const geoKey = pdnGeoFingerprint ? `g:${pdnGeoFingerprint}` : '';
-      const sourceKeys = [geoKey, legacyGeoKey, 'b:unsaved', 'unsaved']
-        .filter((k) => k && k !== testcovBoardSettingsKey && prev[k]);
-      if (!sourceKeys.length) return prev;
-      const sourceKey = sourceKeys[0];
-      const rest = { ...prev };
-      const migrated = rest[sourceKey];
-      for (const k of sourceKeys) delete rest[k];
-      delete rest['b:unsaved'];
-      delete rest.unsaved;
-      const merged = normalizeTestcovSettingsRecord(
-        prev[testcovBoardSettingsKey]
-          ? rest
-          : { ...rest, [testcovBoardSettingsKey]: migrated });
-      writeAppStorage(APP_STORAGE_KEYS.testcovSettings, merged, 1);
-      return merged;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [testcovBoardSettingsKey, state.ipcGeometry]);
-  // EMC result is board-scoped: a swap must not leave pins/panel
-  // showing the previous board's findings (sha can be null for
-  // samples, so key on geometry identity too).
-  const emcBoardKeyRef = useRef<{ sha: string; geo: unknown } | null>(null);
-  useEffect(() => {
-    const key = { sha: state.boardSha256, geo: state.ipcGeometry };
-    const prev = emcBoardKeyRef.current;
-    emcBoardKeyRef.current = key;
-    if (prev && (prev.sha !== key.sha || prev.geo !== key.geo)) {
-      setEmcResult(null);
-      setEmcRunSignature('');
-      setEmcActiveFinding(null);
-      setPdnResultState(null);
-      setPdnActiveFinding(null);
-      setTestcovResultState(null);
-      setTestcovActiveFinding(null);
-    }
-  }, [state.boardSha256, state.ipcGeometry]);
-  // What-if jumpers for EMC: a wire tying a pad to a ground net
-  // brings ground to that pad — emit the non-ground endpoint with
-  // the ground net name (engine counts it as an estimated stitch).
-  const emcJumpers = useMemo(() => {
-    if (!virtualJumpers.length || !state.ipcGeometry) return [];
-    const pinById = new Map(state.pins.map((pin) => [pin.id, pin]));
-    const padByKey = new Map<string, { x: number; y: number }>();
-    for (const pad of state.ipcGeometry.pads) {
-      if (pad.componentRef && pad.pin) {
-        const k = `${pad.componentRef}.${pad.pin}`;
-        if (!padByKey.has(k)) padByKey.set(k, { x: pad.x, y: pad.y });
-      }
-    }
-    const out: Array<{ xMm: number; yMm: number; netName: string }> = [];
-    for (const j of virtualJumpers) {
-      const ends = [j.fromPinId, j.toPinId].map((id) => {
-        const pin = pinById.get(id);
-        if (!pin?.netName) return null;
-        const pad = padByKey.get(`${pin.refDes}.${pin.number}`);
-        return pad ? { ...pad, netName: pin.netName } : null;
-      });
-      const [a, b] = ends;
-      if (!a || !b) continue;
-      const splitTags = (v: string) => new Set(
-        v.split(/[,\s]+/).filter(Boolean).map((n) => n.toLowerCase()));
-      const emcTags = {
-        ground: splitTags(emcSettings.groundTags),
-        power: splitTags(emcSettings.powerTags),
-        signal: splitTags(emcSettings.signalTags),
-        highSpeed: splitTags(emcSettings.highSpeedTags),
-      };
-      const aGnd = classifyEmcNet(a.netName, emcTags) === 'ground';
-      const bGnd = classifyEmcNet(b.netName, emcTags) === 'ground';
-      if (aGnd && !bGnd) out.push({ xMm: b.x, yMm: b.y, netName: a.netName });
-      else if (bGnd && !aGnd) out.push({ xMm: a.x, yMm: a.y, netName: b.netName });
-    }
-    return out;
-  }, [virtualJumpers, state.pins, state.ipcGeometry, emcSettings]);
+  const emcRemovedKey = useMemo(
+    () => [...emcRemovedRefDes].sort().join('\0'), [emcRemovedRefDes],
+  );
+  // Board-scoped at render time so swaps never flash stale findings, and
+  // checked against removedKey so depop changes outside Verify never flash stale pins.
+  const emcEntry = verifyAudits.emc
+    && verifyAudits.emc.geo === state.ipcGeometry
+    && verifyAudits.emc.sha === state.boardSha256
+    ? verifyAudits.emc : null;
+  const pdnEntry = verifyAudits.pdn
+    && verifyAudits.pdn.geo === state.ipcGeometry
+    && verifyAudits.pdn.sha === state.boardSha256
+    ? verifyAudits.pdn : null;
+  const testcovEntry = verifyAudits.testcov
+    && verifyAudits.testcov.geo === state.ipcGeometry
+    && verifyAudits.testcov.sha === state.boardSha256
+    ? verifyAudits.testcov : null;
+  const emcResult = emcEntry?.result ?? null;
+  const emcActiveFinding = emcEntry?.activeFinding ?? null;
+  const pdnResult = pdnEntry?.result ?? null;
+  const pdnRunSignature = pdnEntry?.signature ?? '';
+  const pdnActiveFinding = pdnEntry?.activeFinding ?? null;
+  const pdnStale = Boolean(pdnEntry) && (pdnEntry!.stale || pdnEntry!.removedKey !== emcRemovedKey);
+  const testcovResult = testcovEntry?.result ?? null;
+  const testcovRunSignature = testcovEntry?.signature ?? '';
+  const testcovActiveFinding = testcovEntry?.activeFinding ?? null;
+  const testcovStale = Boolean(testcovEntry)
+    && (testcovEntry!.stale || testcovEntry!.removedKey !== emcRemovedKey);
   // Ghost boxes captured BEFORE hiding (bounds of a hidden element
   // are unverified); refreshed whenever a part is newly removed.
   const [depopGhosts, setDepopGhosts] = useState<DepopGhost[]>([]);
@@ -3008,16 +2736,22 @@ export default function App() {
                 showEmcPins={state.activeTab === 'drc' && Boolean(emcResult)}
                 activeEmcFindingId={emcActiveFinding?.id ?? null}
                 emcRedactionEnabled={state.redactionEnabled}
-                onSelectEmcFinding={(f) => setEmcActiveFinding(f)}
+                onSelectEmcFinding={(f) => setVerifyAudits((prev) => (
+                  prev.emc ? { ...prev, emc: { ...prev.emc, activeFinding: f } } : prev
+                ))}
                 pdnFindings={pdnResult?.findings ?? []}
                 showPdnPins={state.activeTab === 'drc' && Boolean(pdnResult) && !pdnStale}
                 activePdnFindingId={pdnActiveFinding?.id ?? null}
-                onSelectPdnFinding={(f) => setPdnActiveFinding(f)}
+                onSelectPdnFinding={(f) => setVerifyAudits((prev) => (
+                  prev.pdn ? { ...prev, pdn: { ...prev.pdn, activeFinding: f } } : prev
+                ))}
                 pdnResetKey={pdnRunSignature}
                 testcovFindings={testcovResult?.findings ?? []}
                 showTestcovPins={state.activeTab === 'drc' && Boolean(testcovResult) && !testcovStale}
                 activeTestcovFindingId={testcovActiveFinding?.id ?? null}
-                onSelectTestcovFinding={(f) => setTestcovActiveFinding(f)}
+                onSelectTestcovFinding={(f) => setVerifyAudits((prev) => (
+                  prev.testcov ? { ...prev, testcov: { ...prev.testcov, activeFinding: f } } : prev
+                ))}
                 testcovResetKey={testcovRunSignature}
                 redactionEnabled={state.redactionEnabled}
                 reworkMods={reworkMods}
@@ -4902,125 +4636,39 @@ export default function App() {
 
                 {state.activeTab === 'drc' && (
                   <Suspense fallback={null}>
-                    <EmcPanel
-                      settings={emcSettings}
-                      onSettingsChange={setEmcSettings}
+                    <VerifyAuditsSection
                       geometry={state.ipcGeometry}
                       stackup={state.ipcStackup}
                       boardName={state.boardName}
-                      boardSha256={state.boardSha256 || null}
+                      boardSha256={state.boardSha256}
                       redactionEnabled={state.redactionEnabled}
                       removedRefDes={emcRemovedRefDes}
-                      jumpers={emcJumpers}
-                      result={emcResult}
-                      runSignature={emcRunSignature}
-                      activeFindingId={emcActiveFinding?.id ?? null}
-                      onSelectFinding={setEmcActiveFinding}
-                      onResultChange={(r, sig) => { setEmcResult(r); setEmcRunSignature(sig); }}
-                      onFocusFinding={(f) => {
-                        if (state.redactionEnabled) {
-                          showToast('Focus withheld while redaction is on (location is board geometry).');
-                          return;
-                        }
-                        highlightNet(`net/${f.netName}`, f.netName, '#f59e0b');
-                        const viewer = viewerRef.current;
-                        if (viewer?.loaded) {
-                          const bounds = viewer.getBoardBounds();
-                          const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
-                          const diag = bounds
-                            ? Math.hypot(bounds.max[0] - bounds.min[0],
-                              bounds.max[2] - bounds.min[2]) : 0.2;
-                          const lift = Math.min(0.12, Math.max(0.012, diag * 0.09));
-                          const tx = f.xMm / 1000;
-                          const tz = -f.yMm / 1000;
-                          const layers = state.ipcGeometry?.conductorLayers ?? [];
-                          const declaredSide = f.layerName != null
-                            ? (state.ipcGeometry?.layerSides?.[f.layerName] ?? '')
-                              .toUpperCase() : '';
-                          const bottomSide = f.layerName != null
-                            && declaredSide !== 'TOP'
-                            && !(declaredSide === 'INTERNAL'
-                              && (state.ipcGeometry?.conductorLayers ?? [])
-                                .indexOf(f.layerName) > 0
-                              && (state.ipcGeometry?.conductorLayers ?? [])
-                                .indexOf(f.layerName)
-                                < (state.ipcGeometry?.conductorLayers.length ?? 1) - 1)
-                            && (declaredSide === 'BOTTOM'
-                              || (layers.length > 1
-                                && f.layerName === layers[layers.length - 1])
-                              || /(^|[_\-.\s])bot(tom)?([_\-.\s]|$)|^b\./i
-                                .test(f.layerName));
-                          viewer.setCameraState(
-                            { target: [tx, yCenter, tz],
-                              position: [tx,
-                                yCenter + (bottomSide ? -lift : lift),
-                                tz + lift * 0.7] },
-                            true,
-                          );
-                        }
-                      }}
-                      onPeekFinding={(f) => {
-                        if (state.redactionEnabled) {
-                          showToast('Peek withheld while redaction is on (plane/net identity).');
-                          return;
-                        }
-                        const layerName = f.referenceLayerName ?? f.layerName;
-                        const netName = f.referenceNetName ?? f.netName;
-                        if (!layerName) { showToast('No plane layer for this EMC finding.'); return; }
-                        // Real pour extent when the reference pour is
-                        // in the parsed geometry; estimated box else.
-                        let areaMm2 = 0;
-                        let bboxMm = { minX: f.xMm - 10, minY: f.yMm - 10,
-                          maxX: f.xMm + 10, maxY: f.yMm + 10 };
-                        let estimated = true;
-                        for (const poly of state.ipcGeometry?.polygons ?? []) {
-                          if (poly.isHole || poly.layerName !== layerName
-                            || poly.net !== netName || poly.points.length < 3) continue;
-                          let a = 0;
-                          const bb = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-                          poly.points.forEach((pt, i) => {
-                            const q = poly.points[(i + 1) % poly.points.length];
-                            a += pt.x * q.y - q.x * pt.y;
-                            bb.minX = Math.min(bb.minX, pt.x); bb.maxX = Math.max(bb.maxX, pt.x);
-                            bb.minY = Math.min(bb.minY, pt.y); bb.maxY = Math.max(bb.maxY, pt.y);
-                          });
-                          if (Math.abs(a) / 2 > areaMm2) {
-                            areaMm2 = Math.abs(a) / 2; bboxMm = bb; estimated = false;
-                          }
-                        }
-                        planePeek.toggle({
-                          layerName, netName,
-                          areaMm2: areaMm2 || 10000, estimated, bboxMm,
-                        });
-                      }}
-                      onCreateFinding={(f) => {
-                        setPendingFindingDraft(state.redactionEnabled ? {
-                          title: `EMC ${f.category}`,
-                          description: 'EMC finding detail withheld (redaction on). Re-run unredacted for evidence.',
-                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
-                          category: 'emc',
-                          evidence: [],
-                        } : {
-                          title: `EMC ${f.category}: ${f.netName}`,
-                          description: `${f.evidence} ${f.suggestion}`,
-                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
-                          category: 'emc',
-                          evidence: [{ kind: 'other', label: f.netName, id: `net/${f.netName}` }],
-                        });
+                      removedKey={emcRemovedKey}
+                      virtualJumpers={virtualJumpers}
+                      pins={state.pins}
+                      viewerRef={viewerRef}
+                      audits={verifyAudits}
+                      onAuditsChange={setVerifyAudits}
+                      highlightNet={highlightNet}
+                      planePeek={planePeek.controls}
+                      onDraftFinding={(draft, toastMessage) => {
+                        setPendingFindingDraft(draft);
                         useViewerStore.getState().setActiveTab('review');
-                        showToast('Drafted Review finding from EMC audit.');
+                        showToast(toastMessage);
                       }}
-                      onAddItinerary={(f) => {
-                        if (state.redactionEnabled) {
-                          showToast('Itinerary stop withheld while redaction is on (stop stores the net name).');
-                          return;
-                        }
+                      onPinAuditAnnotation={(ann, toastMessage) => {
+                        handleUpdateAnnotations([ann, ...useViewerStore.getState().annotations]);
+                        if (!useViewerStore.getState().showAnnotationWidgets) state.setShowAnnotationWidgets(true);
+                        selectAndFocus(ann.targetId, true);
+                        showToast(toastMessage);
+                      }}
+                      onAddNetItinerary={(netName) => {
                         let added = 0;
                         setVerificationItinerary((prev) => {
                           const result = appendItineraryStops(prev, [
                             createItineraryStop({
                               id: nextItineraryStopId(prev),
-                              kind: 'net', spec: f.netName, label: f.netName,
+                              kind: 'net', spec: netName, label: netName,
                             }),
                           ]);
                           added = result.added;
@@ -5029,279 +4677,7 @@ export default function App() {
                         if (!added) { showToast('Itinerary is full.'); return; }
                         setConnectivitySubTab('verify');
                         state.setActiveTab('connectivity');
-                        showToast(`Added itinerary stop ${f.netName}.`);
-                      }}
-                      onToast={showToast}
-                    />
-                  </Suspense>
-                )}
-
-                {state.activeTab === 'drc' && (
-                  <Suspense fallback={null}>
-                    <PdnPanel
-                      settings={pdnSettings}
-                      onSettingsChange={setPdnSettings}
-                      geometry={state.ipcGeometry}
-                      boardName={state.boardName}
-                      boardSha256={state.boardSha256 || null}
-                      redactionEnabled={state.redactionEnabled}
-                      removedRefDes={emcRemovedRefDes}
-                      result={pdnResult}
-                      runSignature={pdnRunSignature}
-                      activeFindingId={pdnActiveFinding?.id ?? null}
-                      onSelectFinding={setPdnActiveFinding}
-                      onResultChange={(r, sig) => setPdnResultState(r ? {
-                        result: r, signature: sig,
-                        geo: state.ipcGeometry, sha: state.boardSha256,
-                      } : null)}
-                      boardKey={pdnBoardSettingsKey}
-                      onFocusFinding={(f) => {
-                        if (state.redactionEnabled) {
-                          showToast('Focus withheld while redaction is on (location is board geometry).');
-                          return;
-                        }
-                        highlightNet(`net/${f.netName}`, f.netName, '#f59e0b');
-                        const viewer = viewerRef.current;
-                        if (viewer?.loaded) {
-                          const bounds = viewer.getBoardBounds();
-                          const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
-                          const diag = bounds
-                            ? Math.hypot(bounds.max[0] - bounds.min[0],
-                              bounds.max[2] - bounds.min[2]) : 0.2;
-                          const lift = Math.min(0.12, Math.max(0.012, diag * 0.09));
-                          const tx = f.xMm / 1000;
-                          const tz = -f.yMm / 1000;
-                          const layers = state.ipcGeometry?.conductorLayers ?? [];
-                          const declaredSide = f.layerName != null
-                            ? (state.ipcGeometry?.layerSides?.[f.layerName] ?? '')
-                              .toUpperCase() : '';
-                          const bottomSide = f.layerName != null
-                            && declaredSide !== 'TOP'
-                            && !(declaredSide === 'INTERNAL'
-                              && (state.ipcGeometry?.conductorLayers ?? [])
-                                .indexOf(f.layerName) > 0
-                              && (state.ipcGeometry?.conductorLayers ?? [])
-                                .indexOf(f.layerName)
-                                < (state.ipcGeometry?.conductorLayers.length ?? 1) - 1)
-                            && (declaredSide === 'BOTTOM'
-                              || (layers.length > 1
-                                && f.layerName === layers[layers.length - 1])
-                              || /(^|[_\-.\s])bot(tom)?([_\-.\s]|$)|^b\./i
-                                .test(f.layerName));
-                          viewer.setCameraState(
-                            { target: [tx, yCenter, tz],
-                              position: [tx,
-                                yCenter + (bottomSide ? -lift : lift),
-                                tz + lift * 0.7] },
-                            true,
-                          );
-                        }
-                      }}
-                      onPeekFinding={(f) => {
-                        if (state.redactionEnabled) {
-                          showToast('Peek withheld while redaction is on (plane/net identity).');
-                          return;
-                        }
-                        if (!f.layerName) { showToast('No plane layer for this PDN finding.'); return; }
-                        let areaMm2 = 0;
-                        let bboxMm = { minX: f.xMm - 10, minY: f.yMm - 10,
-                          maxX: f.xMm + 10, maxY: f.yMm + 10 };
-                        let estimated = true;
-                        // Prefer the pour containing the finding;
-                        // fall back to the nearest pour (estimated),
-                        // never an unrelated largest pour.
-                        let bestScore = Infinity;
-                        for (const poly of state.ipcGeometry?.polygons ?? []) {
-                          if (poly.isHole || poly.layerName !== f.layerName
-                            || poly.net !== f.netName || poly.points.length < 3) continue;
-                          let a = 0;
-                          const bb = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-                          poly.points.forEach((pt, i) => {
-                            const q = poly.points[(i + 1) % poly.points.length];
-                            a += pt.x * q.y - q.x * pt.y;
-                            bb.minX = Math.min(bb.minX, pt.x); bb.maxX = Math.max(bb.maxX, pt.x);
-                            bb.minY = Math.min(bb.minY, pt.y); bb.maxY = Math.max(bb.maxY, pt.y);
-                          });
-                          const contains = f.xMm >= bb.minX && f.xMm <= bb.maxX
-                            && f.yMm >= bb.minY && f.yMm <= bb.maxY
-                            && (() => {
-                              // Ray-cast containment (inline: importing
-                              // the predicates module bloats entry JS).
-                              let inside = false;
-                              const pts = poly.points;
-                              for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-                                const xi = pts[i].x; const yi = pts[i].y;
-                                const xj = pts[j].x; const yj = pts[j].y;
-                                if ((yi > f.yMm) !== (yj > f.yMm)
-                                  && f.xMm < ((xj - xi) * (f.yMm - yi)) / (yj - yi) + xi) {
-                                  inside = !inside;
-                                }
-                              }
-                              return inside;
-                            })();
-                          const centerDist = Math.hypot(
-                            (bb.minX + bb.maxX) / 2 - f.xMm,
-                            (bb.minY + bb.maxY) / 2 - f.yMm);
-                          const score = contains ? centerDist : 1e6 + centerDist;
-                          if (score < bestScore) {
-                            bestScore = score;
-                            areaMm2 = Math.abs(a) / 2; bboxMm = bb;
-                            estimated = !contains;
-                          }
-                        }
-                        planePeek.toggle({
-                          layerName: f.layerName, netName: f.netName,
-                          areaMm2: areaMm2 || 10000, estimated, bboxMm,
-                        });
-                      }}
-                      onCreateFinding={(f) => {
-                        setPendingFindingDraft(state.redactionEnabled ? {
-                          title: `PDN ${f.category}`,
-                          description: 'PDN finding detail withheld (redaction on). Re-run unredacted for evidence.',
-                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
-                          category: 'electrical',
-                          evidence: [],
-                        } : {
-                          title: `PDN ${f.category}: ${f.netName}`,
-                          description: `${f.evidence} ${f.suggestion}`,
-                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
-                          category: 'electrical',
-                          evidence: [{ kind: 'other', label: f.netName, id: `net/${f.netName}` }],
-                        });
-                        useViewerStore.getState().setActiveTab('review');
-                        showToast('Drafted Review finding from PDN audit.');
-                      }}
-                      onAddItinerary={(f) => {
-                        if (state.redactionEnabled) {
-                          showToast('Itinerary stop withheld while redaction is on (stop stores the net name).');
-                          return;
-                        }
-                        let added = 0;
-                        setVerificationItinerary((prev) => {
-                          const result = appendItineraryStops(prev, [
-                            createItineraryStop({
-                              id: nextItineraryStopId(prev),
-                              kind: 'net', spec: f.netName, label: f.netName,
-                            }),
-                          ]);
-                          added = result.added;
-                          return result.itinerary;
-                        });
-                        if (!added) { showToast('Itinerary is full.'); return; }
-                        setConnectivitySubTab('verify');
-                        state.setActiveTab('connectivity');
-                        showToast(`Added itinerary stop ${f.netName}.`);
-                      }}
-                      onToast={showToast}
-                    />
-                  </Suspense>
-                )}
-
-                {state.activeTab === 'drc' && (
-                  <Suspense fallback={null}>
-                    <TestcovPanel
-                      settings={testcovSettings}
-                      onSettingsChange={setTestcovSettings}
-                      geometry={state.ipcGeometry}
-                      boardName={state.boardName}
-                      boardSha256={state.boardSha256 || null}
-                      redactionEnabled={state.redactionEnabled}
-                      removedRefDes={emcRemovedRefDes}
-                      result={testcovResult}
-                      runSignature={testcovRunSignature}
-                      activeFindingId={testcovActiveFinding?.id ?? null}
-                      onSelectFinding={setTestcovActiveFinding}
-                      onResultChange={(r, sig) => setTestcovResultState(r ? {
-                        result: r, signature: sig,
-                        geo: state.ipcGeometry, sha: state.boardSha256,
-                      } : null)}
-                      boardKey={testcovBoardSettingsKey}
-                      onFocusFinding={(f) => {
-                        if (state.redactionEnabled) {
-                          showToast('Focus withheld while redaction is on (location is board geometry).');
-                          return;
-                        }
-                        if (f.netName !== '(board)') {
-                          highlightNet(`net/${f.netName}`, f.netName, '#38bdf8');
-                        }
-                        const viewer = viewerRef.current;
-                        if (viewer?.loaded) {
-                          const bounds = viewer.getBoardBounds();
-                          const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
-                          const diag = bounds
-                            ? Math.hypot(bounds.max[0] - bounds.min[0],
-                              bounds.max[2] - bounds.min[2]) : 0.2;
-                          const lift = Math.min(0.12, Math.max(0.012, diag * 0.09));
-                          const tx = f.xMm / 1000;
-                          const tz = -f.yMm / 1000;
-                          const layers = state.ipcGeometry?.conductorLayers ?? [];
-                          const declaredSide = f.layerName != null
-                            ? (state.ipcGeometry?.layerSides?.[f.layerName] ?? '')
-                              .toUpperCase() : '';
-                          const bottomSide = f.layerName != null
-                            && declaredSide !== 'TOP'
-                            && !(declaredSide === 'INTERNAL'
-                              && (state.ipcGeometry?.conductorLayers ?? [])
-                                .indexOf(f.layerName) > 0
-                              && (state.ipcGeometry?.conductorLayers ?? [])
-                                .indexOf(f.layerName)
-                                < (state.ipcGeometry?.conductorLayers.length ?? 1) - 1)
-                            && (declaredSide === 'BOTTOM'
-                              || (layers.length > 1
-                                && f.layerName === layers[layers.length - 1])
-                              || /(^|[_\-.\s])bot(tom)?([_\-.\s]|$)|^b\./i
-                                .test(f.layerName));
-                          viewer.setCameraState(
-                            { target: [tx, yCenter, tz],
-                              position: [tx,
-                                yCenter + (bottomSide ? -lift : lift),
-                                tz + lift * 0.7] },
-                            true,
-                          );
-                        }
-                      }}
-                      onCreateFinding={(f) => {
-                        setPendingFindingDraft(state.redactionEnabled ? {
-                          title: `Test coverage ${f.category}`,
-                          description: 'Test coverage finding detail withheld (redaction on). Re-run unredacted for evidence.',
-                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
-                          category: 'electrical',
-                          evidence: [],
-                        } : {
-                          title: `Test coverage ${f.category}: ${f.netName}`,
-                          description: `${f.evidence} ${f.suggestion}`,
-                          severity: f.severity === 'severe' ? 'major' : f.severity === 'warning' ? 'minor' : 'info',
-                          category: 'electrical',
-                          evidence: f.netName === '(board)' ? []
-                            : [{ kind: 'other', label: f.netName, id: `net/${f.netName}` }],
-                        });
-                        useViewerStore.getState().setActiveTab('review');
-                        showToast('Drafted Review finding from test coverage audit.');
-                      }}
-                      onAddItinerary={(f) => {
-                        if (state.redactionEnabled) {
-                          showToast('Itinerary stop withheld while redaction is on (stop stores the net name).');
-                          return;
-                        }
-                        if (f.netName === '(board)') {
-                          showToast('Board-level finding has no net for an itinerary stop.');
-                          return;
-                        }
-                        let added = 0;
-                        setVerificationItinerary((prev) => {
-                          const result = appendItineraryStops(prev, [
-                            createItineraryStop({
-                              id: nextItineraryStopId(prev),
-                              kind: 'net', spec: f.netName, label: f.netName,
-                            }),
-                          ]);
-                          added = result.added;
-                          return result.itinerary;
-                        });
-                        if (!added) { showToast('Itinerary is full.'); return; }
-                        setConnectivitySubTab('verify');
-                        state.setActiveTab('connectivity');
-                        showToast(`Added itinerary stop ${f.netName}.`);
+                        showToast(`Added itinerary stop ${netName}.`);
                       }}
                       onToast={showToast}
                     />
@@ -5505,6 +4881,11 @@ export default function App() {
                     rawOriginalXmlText={state.rawOriginalXmlText}
                     stackupSanitization={state.stackupSanitization}
                     drcReport={drcReport}
+                    emcResult={state.redactionEnabled ? null : emcResult}
+                    pdnResult={state.redactionEnabled ? null : pdnResult}
+                    pdnStale={pdnStale}
+                    testcovResult={state.redactionEnabled ? null : testcovResult}
+                    testcovStale={testcovStale}
                     diffReport={diffReport}
                     modelGroups={modelDiagnostics.groups}
                     selection={selection ? { id: selection.id, label: String(selection.properties?.name ?? selection.properties?.refDes ?? selection.id), kind: selection.kind } : null}
@@ -5624,6 +5005,41 @@ export default function App() {
                     packageSpecById={packageSpecById}
                     modelDiagnostics={modelDiagnostics}
                     drcReport={drcReport}
+                    verificationSummary={{
+                      drc: {
+                        run: Boolean(drcReport),
+                        errors: drcReport ? drcReport.violations.filter((v) => v.severity === 'error').length : 0,
+                        warnings: drcReport ? drcReport.violations.filter((v) => v.severity === 'warning').length : 0,
+                        total: drcReport ? drcReport.violations.length : 0,
+                      },
+                      emc: {
+                        run: Boolean(emcResult),
+                        score: emcResult?.score ?? null,
+                        severe: emcResult?.counts.severe ?? 0,
+                        warning: emcResult?.counts.warning ?? 0,
+                        info: emcResult?.counts.info ?? 0,
+                        waived: emcEntry?.waivedCount ?? 0,
+                      },
+                      pdn: {
+                        run: Boolean(pdnResult),
+                        score: pdnResult?.score ?? null,
+                        severe: pdnResult?.counts.severe ?? 0,
+                        warning: pdnResult?.counts.warning ?? 0,
+                        info: pdnResult?.counts.info ?? 0,
+                        stale: pdnStale,
+                        waived: pdnEntry?.waivedCount ?? 0,
+                      },
+                      testcov: {
+                        run: Boolean(testcovResult),
+                        score: testcovResult?.score ?? null,
+                        testablePct: testcovResult?.stats.coveragePct ?? null,
+                        severe: testcovResult?.counts.severe ?? 0,
+                        warning: testcovResult?.counts.warning ?? 0,
+                        info: testcovResult?.counts.info ?? 0,
+                        stale: testcovStale,
+                        waived: testcovEntry?.waivedCount ?? 0,
+                      },
+                    }}
                     rawOriginalXmlText={state.rawOriginalXmlText}
                     rawXmlText={state.rawXmlText}
                     reworkMods={reworkMods}

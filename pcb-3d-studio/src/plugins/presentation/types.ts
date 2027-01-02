@@ -88,6 +88,12 @@ export interface PresentationData {
     byRule: Array<{ rule: string; count: number }>;
     markers?: Array<{ xMm: number; yMm: number; severity: 'error' | 'warning'; rule: string }>;
   } | null;
+  verification?: {
+    drc: { run: boolean; errors: number; warnings: number; total: number };
+    emc: { run: boolean; score: number | null; severe: number; warning: number; info: number; waived?: number };
+    pdn: { run: boolean; score: number | null; severe: number; warning: number; info: number; stale?: boolean; waived?: number };
+    testcov: { run: boolean; score: number | null; testablePct: number | null; severe: number; warning: number; info: number; stale?: boolean; waived?: number };
+  } | null;
   review: { readiness: number | null; openBySeverity: Array<{ severity: string; count: number }>; checklistPct: number | null; gate: string } | null;
   rework?: {
     modCount: number;

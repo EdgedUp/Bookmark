@@ -399,8 +399,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5694 lines)
-- L373:App
+### pcb-3d-studio/src/App.tsx (5110 lines)
+- L348:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -449,6 +449,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L152:consumeSubTabEcho, L159:resetSubTabEchoGuard, L172:menuKeyAction
 ### pcb-3d-studio/src/components/ui/Tabs.tsx (109 lines)
 - L28:Tabs, L97:TabPanel
+### pcb-3d-studio/src/components/VerifyAuditsSection.tsx (733 lines)
+- L73:EMPTY_VERIFY_AUDITS_STATE, L230:VerifyAuditsSection
 ### pcb-3d-studio/src/components/ViewportDock.tsx (738 lines)
 - L87:ViewportDock
 ### pcb-3d-studio/src/components/ViewportOverlays.tsx (194 lines)
@@ -489,10 +491,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L28:planRepairTransforms, L64:presetRepairSelection, L72:presetFindingSelection, L77:filterConformanceFindings, L130:applyConformanceRepairsWithAnalyzer, L201:conformanceExportFileNames, L215:serializeConformanceAudit
 ### pcb-3d-studio/src/core/conformanceTypes.ts (187 lines)
 - L23:REPAIR_TRANSFORMS, L163:hashConformanceText, L174:redactSnippet, L182:redactDetail
-### pcb-3d-studio/src/core/conversionDiagnostics.ts (1216 lines)
+### pcb-3d-studio/src/core/conversionDiagnostics.ts (1211 lines)
 - L178:createLineIndex, L304:extractXmlSnippet, L434:resolveWarningSource, L535:scanAdditionalOccurrences, L628:extractBoardHeaderSnapshot, L707:extractGlbLayerZRanges, L755:createConversionExceptionRecord
 - L786:buildConversionDiagnosticBundle, L870:redactDiagnosticBundle, L999:serializeDiagnosticBundleJson, L1006:serializeDiagnosticWarningsCsv, L1060:MAX_MARKDOWN_ADDITIONAL_OCCURRENCES, L1062:serializeDiagnosticReportMarkdown, L1185:filterDiagnosticWarnings
-- L1210:formatCompactCount
 ### pcb-3d-studio/src/core/geometry/arcSegment.ts (217 lines)
 - L12:ARC_DEFAULT_SAGITTA_MM, L13:ARC_DEFAULT_MAX_SEGMENTS, L14:ARC_DRC_MAX_STEP_RAD, L15:ARC_DRC_MAX_SEGMENTS, L61:sampleArcPolyline, L121:expandArcSegmentWithMeta, L153:expandArcSegment
 - L166:arcSegmentBboxMm
@@ -544,8 +545,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L27:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
-### pcb-3d-studio/src/hooks/useBoardLoader.ts (1123 lines)
-- L100:warmBoardAnalyses, L158:useBoardLoader
+### pcb-3d-studio/src/hooks/useBoardLoader.ts (1128 lines)
+- L98:warmBoardAnalyses, L156:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCinematicTour.ts (70 lines)
 - L14:useCinematicTour
 ### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (164 lines)
@@ -703,6 +704,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/diff/procrustes.ts (150 lines)
 - L25:computeProcrustes2D, L91:computeProcrustesRobust2D, L130:detectNetRenames
+### pcb-3d-studio/src/plugins/drc/auditWaivers.ts (95 lines)
+- L36:auditFindingKey, L47:loadAuditWaivers, L73:saveAuditWaivers, L82:partitionWaivedFindings
 ### pcb-3d-studio/src/plugins/drc/drc.worker.ts (160 lines)
 - L58:createDrcWorkerHandler
 ### pcb-3d-studio/src/plugins/drc/drcEngine.ts (333 lines)
@@ -748,8 +751,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/emc/emcExport.ts (206 lines)
 - L24:redactEmcModel, L44:serializeEmcMarkdown, L89:buildEmcPdfDeck, L143:exportEmcAudit
-### pcb-3d-studio/src/plugins/emc/EmcPanel.tsx (548 lines)
-- L67:drawEmcHeatmap, L203:EmcPanel
+### pcb-3d-studio/src/plugins/emc/EmcPanel.tsx (638 lines)
+- L72:drawEmcHeatmap, L208:EmcPanel
 ### pcb-3d-studio/src/plugins/emc/emcSettings.ts (142 lines)
 - L17:EMC_DEFAULT_THRESHOLDS, L31:EMC_DEFAULT_SETTINGS, L39:normalizeEmcSettings, L64:normalizeEmcSettingsRecord, L113:classifyEmcNet
 ### pcb-3d-studio/src/plugins/emc/emcStitching.ts (1658 lines)
@@ -878,8 +881,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L37:PDN_CATEGORIES, L115:parseCapacitanceF, L167:classifyCap, L236:runPdnDecouplingAudit
 ### pcb-3d-studio/src/plugins/pdn/pdnExport.ts (248 lines)
 - L38:redactPdnModel, L74:serializePdnMarkdown, L122:buildPdnPdfDeck, L185:exportPdnAudit
-### pcb-3d-studio/src/plugins/pdn/PdnPanel.tsx (605 lines)
-- L61:drawPdnHeatmap, L182:PdnPanel
+### pcb-3d-studio/src/plugins/pdn/PdnPanel.tsx (695 lines)
+- L66:drawPdnHeatmap, L187:PdnPanel
 ### pcb-3d-studio/src/plugins/pdn/pdnSettings.ts (109 lines)
 - L20:PDN_DEFAULT_THRESHOLDS, L29:PDN_THRESHOLD_CAPS, L42:PDN_DEFAULT_SETTINGS, L49:normalizePdnSettings, L75:normalizePdnSettingsRecord, L88:pdnStableGeoId, L95:pdnRunSignature
 ### pcb-3d-studio/src/plugins/pdn/PdnWidgets.tsx (73 lines)
@@ -888,24 +891,25 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L36:createPdnWorkerClient
 ### pcb-3d-studio/src/plugins/performance/geometryCache.ts (211 lines)
 - L34:LruCache, L178:estimateGeometryBytes, L197:GPU_BYTES_PER_VERTEX, L199:GPU_BYTES_PER_PART, L201:estimateGpuMemoryBytes, L205:formatBytes
-### pcb-3d-studio/src/plugins/performance/performance.ts (976 lines)
+### pcb-3d-studio/src/plugins/performance/performance.ts (953 lines)
 - L94:getGeometryStatsCacheStats, L98:clearGeometryStatsCache, L102:setGeometryStatsCacheLimits, L106:geometryVertexCount, L136:summarizeGeometryStats, L206:syntheticPackageSpecs, L227:runSyntheticBenchmark
-- L253:usedJsHeapMb, L281:readDeviceSignals, L308:initialAdaptiveQuality, L337:recommendRenderPixelRatio, L374:AdaptiveQualityController, L511:QUALITY_PRESET_STORAGE_KEY, L512:BENCHMARK_HISTORY_STORAGE_KEY
-- L524:parseQualityPreset, L531:loadPersistedQualityPreset, L540:savePersistedQualityPreset, L568:percentile, L577:LONG_TASK_MS, L578:JANK_FRAME_MS, L580:summarizeFrameTimes
-- L603:FrameTimeTracker, L633:observeLongTasks, L671:buildWaterfall, L706:buildLoadWaterfall, L750:recommendDistanceLod, L787:BENCHMARK_EXPORT_SCHEMA, L789:benchmarksToJson
-- L813:benchmarksToCsv, L838:parseBenchmarkJson, L853:BENCHMARK_HISTORY_CAP, L856:appendBenchmarkHistory, L865:findBenchmarkBaseline, L879:loadBenchmarkHistory, L889:saveBenchmarkHistory
-- L932:compareBenchmark, L969:compareBenchmarks
+- L253:usedJsHeapMb, L281:readDeviceSignals, L308:initialAdaptiveQuality, L337:recommendRenderPixelRatio, L374:AdaptiveQualityController, L519:BENCHMARK_HISTORY_STORAGE_KEY, L545:percentile
+- L554:LONG_TASK_MS, L555:JANK_FRAME_MS, L557:summarizeFrameTimes, L580:FrameTimeTracker, L610:observeLongTasks, L648:buildWaterfall, L683:buildLoadWaterfall
+- L727:recommendDistanceLod, L764:BENCHMARK_EXPORT_SCHEMA, L766:benchmarksToJson, L790:benchmarksToCsv, L815:parseBenchmarkJson, L830:BENCHMARK_HISTORY_CAP, L833:appendBenchmarkHistory
+- L842:findBenchmarkBaseline, L856:loadBenchmarkHistory, L866:saveBenchmarkHistory, L909:compareBenchmark, L946:compareBenchmarks
 ### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (307 lines)
 - L56:PerformancePanel
+### pcb-3d-studio/src/plugins/performance/qualityPreset.ts (41 lines)
+- L4:QUALITY_PRESET_STORAGE_KEY, L16:parseQualityPreset, L23:loadPersistedQualityPreset, L34:savePersistedQualityPreset
 ### pcb-3d-studio/src/plugins/presentation/capture.ts (826 lines)
 - L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L120:svgDataUrl, L129:normalizeSvgForRaster
 - L146:looksBlankJpeg, L173:collectSvgElements, L268:findViewerCanvas, L326:computeContentCropRect, L372:findAccessoriesCanvas, L387:shouldCompositeAccessoryCanvas, L398:resolveIncludeAccessories
 - L406:ACCESSORIES_CAPTURE_EVENT, L420:accessoryCaptureSize, L441:snapshotAccessoriesCanvasAtSize, L469:compositeDataUrlWithCanvas, L507:drawToJpeg, L601:withCapturedOverlayVisibility, L680:captureBoardViews
 - L760:rasterizeSvg, L805:rasterizeDeckSvgs
-### pcb-3d-studio/src/plugins/presentation/data.ts (763 lines)
-- L83:inferLayerFunction, L131:buildPresentationData
-### pcb-3d-studio/src/plugins/presentation/deck.ts (932 lines)
-- L25:AUDIENCE_PRESETS, L896:buildDeck
+### pcb-3d-studio/src/plugins/presentation/data.ts (770 lines)
+- L84:inferLayerFunction, L132:buildPresentationData
+### pcb-3d-studio/src/plugins/presentation/deck.ts (945 lines)
+- L25:AUDIENCE_PRESETS, L909:buildDeck
 ### pcb-3d-studio/src/plugins/presentation/exporters.ts (1441 lines)
 - L528:zipStore, L693:deckToPptx, L866:deckToPdf, L1008:sanitizeSvg, L1148:deckToHtml, L1327:deckToMarkdown, L1364:deckAppendixJson
 - L1409:deckTablesCsv, L1429:presentationFileName
@@ -913,10 +917,10 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/plugins/presentation/PresentationPanel.tsx (1066 lines)
 - L424:PresentationPanel
-### pcb-3d-studio/src/plugins/presentation/PresentationTabView.tsx (181 lines)
-- L43:PresentationTabView
-### pcb-3d-studio/src/plugins/presentation/types.ts (131 lines)
-- L17:DECK_THEMES, L106:SECTION_IDS, L111:SECTION_LABELS, L119:fmtMm, L123:fmtMmShort, L127:escapeHtml, L130:escapeXml
+### pcb-3d-studio/src/plugins/presentation/PresentationTabView.tsx (184 lines)
+- L44:PresentationTabView
+### pcb-3d-studio/src/plugins/presentation/types.ts (137 lines)
+- L17:DECK_THEMES, L112:SECTION_IDS, L117:SECTION_LABELS, L125:fmtMm, L129:fmtMmShort, L133:escapeHtml, L136:escapeXml
 ### pcb-3d-studio/src/plugins/presentation/visuals.ts (527 lines)
 - L22:DEFAULT_SVG_PALETTE, L28:resolvePalette, L48:rethemeSvg, L78:placeholderSvg, L101:stackupSvg, L162:ARTWORK_ELEMENT_CAP, L188:layerArtworkSvg
 - L257:densitySvg, L313:outlineSvg, L397:graphSvg, L446:barChartSvg, L484:drcMapSvg
@@ -930,8 +934,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/review/reviewFreeze.ts (143 lines)
 - L8:reviewUid, L14:nowIso, L18:audit, L22:touch, L31:canonicalStringify, L40:snapshotPayload, L46:fnv1a64Hex
 - L59:freezeSnapshotSync, L74:freezeSnapshot, L95:verifyFrozenSnapshot, L115:verifyFrozenSnapshotAsync
-### pcb-3d-studio/src/plugins/review/reviewIntegration.ts (185 lines)
-- L26:buildAutoFindings, L144:buildEcoChanges
+### pcb-3d-studio/src/plugins/review/reviewIntegration.ts (242 lines)
+- L34:buildAutoFindings, L201:buildEcoChanges
 ### pcb-3d-studio/src/plugins/review/reviewMergeRedact.ts (240 lines)
 - L70:mergeReviewSessions, L186:redactSession
 ### pcb-3d-studio/src/plugins/review/ReviewPanel.tsx (1486 lines)
@@ -940,8 +944,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L10:severityCls, L19:statusCls, L32:Badge, L40:Bar, L50:downloadText, L54:loadOrCreateReviewSession
 ### pcb-3d-studio/src/plugins/review/reviewReports.ts (385 lines)
 - L19:escapeHtml, L26:escapeReviewCsvCell, L36:reviewReportFileName, L65:buildFindingsCsv, L85:buildEcoCsv, L102:buildMarkdownReport, L268:buildHtmlReport
-### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (96 lines)
-- L33:ReviewTabView
+### pcb-3d-studio/src/plugins/review/ReviewTabView.tsx (114 lines)
+- L41:ReviewTabView
 ### pcb-3d-studio/src/plugins/review/reviewTemplates.ts (142 lines)
 - L24:CHECKLIST_TEMPLATES, L141:CHECKLIST_TEMPLATE_LIST
 ### pcb-3d-studio/src/plugins/rework/Rework3DOverlay.tsx (924 lines)
@@ -1057,8 +1061,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L40:TESTCOV_CATEGORIES, L116:PROBE_FORCE_N, L118:isCriticalNet, L192:runTestCoverageAudit
 ### pcb-3d-studio/src/plugins/testcov/testcovExport.ts (246 lines)
 - L34:redactTestcovModel, L66:serializeTestcovMarkdown, L120:buildTestcovPdfDeck, L183:exportTestcovAudit
-### pcb-3d-studio/src/plugins/testcov/TestcovPanel.tsx (609 lines)
-- L60:drawTestcovHeatmap, L181:TestcovPanel
+### pcb-3d-studio/src/plugins/testcov/TestcovPanel.tsx (699 lines)
+- L65:drawTestcovHeatmap, L186:TestcovPanel
 ### pcb-3d-studio/src/plugins/testcov/testcovSettings.ts (127 lines)
 - L29:TESTCOV_DEFAULT_THRESHOLDS, L38:TESTCOV_THRESHOLD_CAPS, L54:TESTCOV_DEFAULT_SETTINGS, L61:normalizeTestcovSettings, L86:normalizeTestcovSettingsRecord, L99:testcovStableGeoId, L106:testcovRunSignature
 ### pcb-3d-studio/src/plugins/testcov/TestcovWidgets.tsx (75 lines)
@@ -1115,6 +1119,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/utils/exportPipeline.ts (418 lines)
 - L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L161:inferExportFormat, L182:stricterClassification
 - L214:CrossBoardExportError, L221:mergePolicy, L281:downloadDataUrl, L303:downloadBlobFile, L328:downloadTextFile, L365:copyResultToast, L371:copyToClipboard
+### pcb-3d-studio/src/utils/formatCompactCount.ts (12 lines)
+- L6:formatCompactCount
 ### pcb-3d-studio/src/utils/gpuRecovery.ts (846 lines)
 - L83:createGpuRecoveryStateMachine, L308:attachWebglContextListeners, L332:getWebglLoseContextExt, L369:restoreWebglContextAndWait, L422:waitForRemountedViewer, L450:waitForRendererReady, L552:installWebGpuDeviceTracker
 - L577:subscribeWebGpuDeviceLoss, L584:getActiveWebGpuDevices, L592:markIntentionalWebGpuTeardown, L602:simulateWebGpuDeviceLoss, L619:resetWebGpuDeviceTrackerForTests, L685:captureViewerSnapshot, L737:restoreViewerSnapshot
@@ -1514,6 +1520,13 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/__tests__/assemblyStorage.test.ts (33 lines, 2 cases)
 - L8: assemblyStorage
 - L9: groups BOM items by side/part/package in SMT-passive → SMT-IC → THMT order
+### pcb-3d-studio/src/__tests__/auditClosure.test.ts (194 lines, 6 cases)
+- L43: auditWaivers
+- L60: produces stable fingerprints across coordinate rounding and ignores weak boar…
+- L74: persists waivers per board SHA and partitions active vs waived findings
+- L96: audit → Review and Slide Deck integration
+- L152: maps non-stale severe/warning audit findings into Review auto-findings and sk…
+- L164: adds aggregate verification summary table to readiness slide and skips stale …
 ### pcb-3d-studio/src/__tests__/auditHardening.test.ts (491 lines, 24 cases)
 - L21: audit hardening — redaction, store undo, signals, routing, corpus
 - L22: scrubs forbidden tokens to deterministic aliases without mutating non-redacte…

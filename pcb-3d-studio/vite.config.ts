@@ -66,9 +66,20 @@ export default defineConfig({
           }
           if (id.includes('node_modules/@boardui/')) return 'boardui';
           if (
+            id.includes('/src/plugins/drc/DrcPanel.tsx') ||
+            id.includes('/src/plugins/drc/auditWaivers.ts') ||
+            id.includes('/src/components/VerifyAuditsSection.tsx') ||
+            id.includes('/src/plugins/emc/emcSettings.ts') ||
+            id.includes('/src/plugins/pdn/pdnSettings.ts') ||
+            id.includes('/src/plugins/testcov/testcovSettings.ts')
+          ) {
+            return 'design-checks';
+          }
+          if (
             id.includes('/src/core/analysisCache.ts') ||
             id.includes('/src/core/conformance.ts') ||
             id.includes('/src/core/conformanceRepair.ts') ||
+            id.includes('/src/core/conversionDiagnostics.ts') ||
             id.includes('/src/core/ipc2581Compatibility.ts') ||
             id.includes('/src/core/ipcStackupSanitizer.ts') ||
             id.includes('/src/core/ipcXmlScanner.ts') ||

@@ -33,6 +33,7 @@ export interface PresentationTabViewProps {
   packageSpecById: ReadonlyMap<string, PackageSpec>;
   modelDiagnostics: { groups: PackageDiagnosticGroup[]; summary: ModelDiagnosticSummary };
   drcReport: DrcReport | null;
+  verificationSummary?: PresentationInput['verificationSummary'];
   rawOriginalXmlText: string | null;
   rawXmlText: string | null;
   reworkMods?: readonly ReworkMod[];
@@ -139,6 +140,7 @@ export default function PresentationTabView(props: PresentationTabViewProps) {
       connectivity,
       conformance,
       drcReport: props.drcReport,
+      verificationSummary: props.verificationSummary ?? null,
       reviewSummary,
       reworkSummary,
       rawXmlText: props.rawOriginalXmlText ?? props.rawXmlText,
@@ -163,6 +165,7 @@ export default function PresentationTabView(props: PresentationTabViewProps) {
     connectivity,
     conformance,
     props.drcReport,
+    props.verificationSummary,
     props.reworkMods,
     props.rawOriginalXmlText,
     props.rawXmlText,

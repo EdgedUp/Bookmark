@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ClipboardPlus, Download, Eye, ListPlus, MapPin, Play, Radar, X,
+  ClipboardPlus, Download, Eye, ListPlus, MapPin, Pin, Play, Radar, ShieldCheck, ShieldOff, X,
 } from 'lucide-react';
 import type { IpcBoardGeometry } from '../../core/ipcGeometryParser';
 import type { IpcStackupData } from '../../core/ipcStackupParser';
 import { downloadBlobFile, downloadTextFile } from '../../utils/exportPipeline';
+import {
+  auditFindingKey, loadAuditWaivers, saveAuditWaivers, type AuditWaiverEntry,
+} from '../drc/auditWaivers';
 import {
   EMC_CATEGORIES,
   type EmcAuditResult, type EmcCategory, type EmcFinding, type EmcSeverity,
@@ -39,7 +42,9 @@ export interface EmcPanelProps {
   onFocusFinding: (f: EmcFinding) => void;
   onPeekFinding: (f: EmcFinding) => void;
   onCreateFinding: (f: EmcFinding) => void;
+  onPinAnnotation?: (f: EmcFinding) => void;
   onAddItinerary: (f: EmcFinding) => void;
+  onWaiversChange?: (waivedCount: number) => void;
   onToast: (msg: string) => void;
 }
 
@@ -208,7 +213,45 @@ export function EmcPanel(props: EmcPanelProps) {
   const result = props.result;
   const [category, setCategory] = useState<EmcCategory | 'all'>('all');
   const [severity, setSeverity] = useState<EmcSeverity | 'all'>('all');
+  const [waivers, setWaivers] = useState<Record<string, AuditWaiverEntry>>(
+    () => loadAuditWaivers('emc', props.boardSha256),
+  );
+  const [showWaived, setShowWaived] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
+  useEffect(() => {
+    setWaivers(loadAuditWaivers('emc', props.boardSha256));
+  }, [props.boardSha256]);
+  const toggleWaiver = (f: EmcFinding) => {
+    if (props.redactionEnabled) {
+      props.onToast('Waiving withheld while redaction is on (waiver stores net/layer key).');
+      return;
+    }
+    const key = auditFindingKey('emc', f);
+    setWaivers((prev) => {
+      const next = { ...prev };
+      if (next[key]) {
+        delete next[key];
+        props.onToast(`Unwaived EMC ${f.category}`);
+      } else {
+        next[key] = {
+          key, kind: 'emc', category: f.category,
+          reason: 'Reviewed / accepted', waivedAt: Date.now(),
+        };
+        props.onToast(`Waived EMC ${f.category} (saved for this board)`);
+      }
+      saveAuditWaivers('emc', props.boardSha256, next);
+      return next;
+    });
+  };
+  const updateWaiverReason = (key: string, reason: string) => {
+    setWaivers((prev) => {
+      const existing = prev[key];
+      if (!existing) return prev;
+      const next = { ...prev, [key]: { ...existing, reason } };
+      saveAuditWaivers('emc', props.boardSha256, next);
+      return next;
+    });
+  };
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const transformRef = useRef<EmcHeatmapTransform | null>(null);
   const workerRef = useRef<EmcWorkerClient | null>(null);
@@ -289,9 +332,17 @@ export function EmcPanel(props: EmcPanelProps) {
     setRunning(null);
   };
 
+  const waivedCount = useMemo(
+    () => (result?.findings ?? []).filter((f) => Boolean(waivers[auditFindingKey('emc', f)])).length,
+    [result, waivers],
+  );
+  useEffect(() => {
+    props.onWaiversChange?.(waivedCount);
+  }, [waivedCount, props.onWaiversChange]);
   const shown = (result?.findings ?? []).filter(
     (f) => (category === 'all' || f.category === category)
-      && (severity === 'all' || f.severity === severity));
+      && (severity === 'all' || f.severity === severity)
+      && (showWaived || !waivers[auditFindingKey('emc', f)]));
   const active = result?.findings.find((f) => f.id === props.activeFindingId) ?? null;
   // Group per-via duplicates by category+net with counts.
   const groups = useMemo(() => {
@@ -478,6 +529,13 @@ export function EmcPanel(props: EmcPanelProps) {
               {(['all', 'severe', 'warning', 'info'] as const).map((s) => (
                 <option key={s} value={s}>{s}</option>))}
             </select>
+            {waivedCount > 0 && (
+              <button type="button" onClick={() => setShowWaived((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 text-[10px] font-semibold ${showWaived ? 'border-cyan-400 text-cyan-200' : 'border-slate-600 text-slate-300'}`}>
+                {showWaived ? <ShieldCheck className="h-3 w-3" /> : <ShieldOff className="h-3 w-3" />}
+                {showWaived ? 'Hide' : 'Show'} waived ({waivedCount})
+              </button>
+            )}
             <span className="text-[11px] text-slate-400">
               {shown.length} shown · {result.stats.signalVias} signal vias · {result.stats.groundVias} ground vias/pins
               {result.stats.truncated
@@ -503,9 +561,15 @@ export function EmcPanel(props: EmcPanelProps) {
             ))}
             {!shown.length && <div className="text-[11px] text-slate-400">No findings at current thresholds/filters.</div>}
           </div>
-          {active && (
+          {active && (() => {
+            const waiverKey = auditFindingKey('emc', active);
+            const activeWaiver = waivers[waiverKey];
+            return (
             <div className="mt-2 rounded-lg border border-slate-600 p-2 text-[11px] text-slate-200">
-              <div className="font-semibold">{active.category} — {props.redactionEnabled ? 'NET' : active.netName}</div>
+              <div className="flex items-center gap-2 font-semibold">
+                <span>{active.category} — {props.redactionEnabled ? 'NET' : active.netName}</span>
+                {activeWaiver && <span className="rounded bg-slate-700 px-1.5 py-0.5 text-[9px] uppercase text-slate-300">Waived</span>}
+              </div>
               <div>{props.redactionEnabled ? 'Finding detail withheld (redaction on).' : active.evidence}</div>
               {!props.redactionEnabled && (
                 <>
@@ -516,6 +580,16 @@ export function EmcPanel(props: EmcPanelProps) {
                     {active.suggestedStitch && ` · suggested stitch (${active.suggestedStitch.xMm.toFixed(1)}, ${active.suggestedStitch.yMm.toFixed(1)}) mm`}
                   </div>
                 </>
+              )}
+              {activeWaiver && !props.redactionEnabled && (
+                <input
+                  type="text"
+                  aria-label="EMC waiver reason"
+                  value={activeWaiver.reason}
+                  onChange={(e) => updateWaiverReason(waiverKey, e.target.value)}
+                  placeholder="Waiver rationale..."
+                  className="mt-1.5 w-full rounded border border-slate-600 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-200"
+                />
               )}
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 <button type="button" disabled={stale} onClick={() => props.onFocusFinding(active)}
@@ -530,13 +604,29 @@ export function EmcPanel(props: EmcPanelProps) {
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <ClipboardPlus className="h-3 w-3" /> Review finding
                 </button>
+                {props.onPinAnnotation && (
+                  <button type="button" disabled={stale || props.redactionEnabled}
+                    title={props.redactionEnabled ? 'Withheld while redaction is on' : undefined}
+                    onClick={() => props.onPinAnnotation?.(active)}
+                    className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
+                    <Pin className="h-3 w-3" /> Pin 3D
+                  </button>
+                )}
                 <button type="button" disabled={stale} onClick={() => props.onAddItinerary(active)}
                   className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
                   <ListPlus className="h-3 w-3" /> Itinerary stop
                 </button>
+                <button type="button" disabled={stale || props.redactionEnabled}
+                  title={props.redactionEnabled ? 'Withheld while redaction is on' : undefined}
+                  onClick={() => toggleWaiver(active)}
+                  className="inline-flex items-center gap-1 rounded border border-slate-500 px-2 py-0.5 font-semibold">
+                  {activeWaiver ? <ShieldCheck className="h-3 w-3" /> : <ShieldOff className="h-3 w-3" />}
+                  {activeWaiver ? 'Unwaive' : 'Waive'}
+                </button>
               </div>
             </div>
-          )}
+            );
+          })()}
           <ul className="mt-2 list-disc pl-4 text-[10px] text-slate-500">
             {result.caveats.map((c) => <li key={c}>{c}</li>)}
           </ul>
