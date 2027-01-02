@@ -430,7 +430,7 @@ export function TestcovPanel(props: TestcovPanelProps) {
   );
 
   return (
-    <section aria-label="Test coverage audit" className="mt-4 rounded-xl border border-slate-700 bg-slate-900/60 p-3">
+    <section id="design-check-testcov" aria-label="Test coverage audit" className="mt-4 rounded-xl border border-slate-700 bg-slate-900/60 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <Crosshair className="h-4 w-4 text-cyan-300" />
         <h3 className="text-sm font-semibold text-slate-100">Test Coverage / Probe Access Audit</h3>

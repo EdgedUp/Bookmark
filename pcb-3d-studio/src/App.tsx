@@ -178,7 +178,8 @@ import {
 import { buildWhatIfCommandEntries } from './hooks/whatIfCommandEntries';
 import { buildAccessoryCommandEntries } from './hooks/accessoryCommandEntries';
 import { isPopulatedValue } from './plugins/bom/bomUtils';
-import { WORKSPACES } from './config/workspaces';
+import { WORKSPACES, type ToolEntry } from './config/workspaces';
+import { recordToolEntryUse } from './utils/toolPrefs';
 import {
   buildConversionDiagnosticBundle,
   createConversionExceptionRecord,
@@ -2641,6 +2642,55 @@ export default function App() {
     [whatIfEntries, accessoryCommandEntries],
   );
 
+
+  /** One navigation path for every registry entry (All Tools, Home
+   *  grid, Ctrl+K): parent tab + sub-tab + section scroll, with
+   *  recent-use recording. Section panels are lazy, so scroll
+   *  retries briefly until the anchor mounts. */
+  const navigateToolEntry = useCallback((entry: ToolEntry) => {
+    recordToolEntryUse(entry.id);
+    if (entry.parentTab === 'connectivity' && entry.subTab) {
+      setConnectivitySubTab(entry.subTab);
+    }
+    if (entry.parentTab === 'rework' && entry.subTab) {
+      setReworkSubTab(entry.subTab);
+    }
+    useViewerStore.getState().setActiveTab(entry.parentTab);
+    if (entry.id === 'polarity-audit') {
+      const viewer = viewerRef.current;
+      const rows = useViewerStore.getState().bomRows;
+      const polarizedIds = rows
+        .filter((row) => {
+          const spec = packageSpecById.get(row.id);
+          return Boolean(spec && (spec.polarized || spec.pinOne || spec.polarityFlipped));
+        })
+        .map((row) => row.id);
+      const overrideCount = Object.keys(polarityOverridesRef.current)
+        .filter((k) => polarityOverridesRef.current[k]).length;
+      if (viewer?.loaded && polarizedIds.length > 0) {
+        viewer.highlight({ ids: polarizedIds }, { color: '#f59e0b' });
+        viewer.setPulseHighlight(polarizedIds.slice(0, 64), '#f59e0b');
+      }
+      showToast(
+        `Polarity audit: ${polarizedIds.length} marked component${polarizedIds.length === 1 ? '' : 's'}, ${overrideCount} user override${overrideCount === 1 ? '' : 's'}.`,
+      );
+    }
+    if (entry.sectionId && typeof document !== 'undefined') {
+      const sectionId = entry.sectionId;
+      let attempts = 0;
+      const scroll = () => {
+        const el = document.getElementById(sectionId);
+        if (el) {
+          el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+          return;
+        }
+        attempts += 1;
+        if (attempts < 20) window.setTimeout(scroll, 100);
+      };
+      window.setTimeout(scroll, 50);
+    }
+  }, [packageSpecById, showToast]);
+
   // Unified Ctrl+K commands index: built inside ConnectedGlobalOverlays
   // (lazily while open, layers subscribed there so labels stay live).
   const paletteOptions = {
@@ -2661,6 +2711,7 @@ export default function App() {
     toggleLayer,
     showToast,
     whatIfEntries: combinedPaletteEntries,
+    onNavigateToolEntry: navigateToolEntry,
   };
 
   const handleToggleAppearance = useCallback(() => {
@@ -2831,6 +2882,7 @@ export default function App() {
         snapshotSource={state.snapshotSource}
         onShareView={() => void handleShareView()}
         onOpenCommandPalette={() => state.setCommandPaletteOpen(true)}
+        onOpenAllTools={() => state.setAllToolsOpen(true)}
         onToggleTheme={() => setThemeMode(togglePcbTheme())}
         onOpenAbout={() => state.setAboutOpen(true)}
         onOpenBoardSummary={() => state.setActiveTab('stats')}
@@ -4277,12 +4329,24 @@ export default function App() {
             diffChanges: null, // live count subscribed in WorkspaceInspector
             snapshot: Boolean(state.snapshotSource),
             redacted: state.redactionEnabled,
+            auditStatus: {
+              'emc-stitching': emcResult
+                ? `Score ${emcResult.score}/100 · ${emcResult.counts.severe} severe · ${emcResult.counts.warning} warning`
+                : 'Not run yet on this board',
+              'pdn-decoupling': pdnResult
+                ? `${pdnStale ? 'Stale · ' : ''}Score ${pdnResult.score ?? 'n/a'}/100 · ${pdnResult.counts.severe} severe · ${pdnResult.counts.warning} warning`
+                : 'Not run yet on this board',
+              'test-coverage': testcovResult
+                ? `${testcovStale ? 'Stale · ' : ''}Score ${testcovResult.score ?? 'n/a'}/100 · ${testcovResult.counts.severe} severe · ${testcovResult.counts.warning} warning`
+                : 'Not run yet on this board',
+            },
           }}
           onWorkflowNavigate={(tab, subTab) => {
             if (tab === 'connectivity' && subTab) setConnectivitySubTab(subTab);
             if (tab === 'rework' && subTab) setReworkSubTab(subTab);
             state.setActiveTab(tab);
           }}
+          onNavigateEntry={navigateToolEntry}
           onToggleSidebar={(open) => state.setSidebarOpen(open ?? !state.sidebarOpen)}
           badges={{
             exploreRemovals: effectiveRemovedIds.size,
@@ -4736,6 +4800,8 @@ export default function App() {
                   </StoreSlice>
                 )}
 
+                {state.activeTab === 'drc' && (
+                  <div className="h-full overflow-y-auto" data-testid="design-checks-scroll">
                 {state.activeTab === 'drc' && (
                   <StoreShallowSlice selector={(s) => ({
                     drcRunning: s.drcRunning,
@@ -5251,6 +5317,8 @@ export default function App() {
                       onToast={showToast}
                     />
                   </Suspense>
+                )}
+                  </div>
                 )}
 
                 {state.activeTab === 'diff' && (

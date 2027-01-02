@@ -135,6 +135,7 @@ export interface PcbViewerState {
   selectedComponentId: string | null;
   commandPaletteOpen: boolean;
   workflowHomeOpen: boolean;
+  allToolsOpen: boolean;
   aboutOpen: boolean;
   tutorialsOpen: boolean;
   tutorialsDocked: boolean;
@@ -286,6 +287,7 @@ export interface PcbViewerState {
   setHovered: (info: ElementInfo | null) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setWorkflowHomeOpen: (open: boolean) => void;
+  setAllToolsOpen: (open: boolean) => void;
   setAboutOpen: (open: boolean) => void;
   setTutorialsOpen: (open: boolean) => void;
   setTutorialsDocked: (docked: boolean) => void;
@@ -479,6 +481,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
   selectedComponentId: null,
   commandPaletteOpen: false,
   workflowHomeOpen: false,
+  allToolsOpen: false,
   aboutOpen: false,
   tutorialsOpen: false,
   tutorialsDocked: false,
@@ -773,6 +776,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
     set((s) => ({
       activeTab,
       workflowHomeOpen: false,
+      allToolsOpen: false,
       sidebarOpen: true,
       lastTabByWorkspace: rememberLastTab(s.lastTabByWorkspace, activeTab),
       toolHistory:
@@ -812,6 +816,7 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
       ? {
           commandPaletteOpen,
           workflowHomeOpen: false,
+          allToolsOpen: false,
           aboutOpen: false,
           warningsPanelOpen: false,
           tutorialsOpen: state.tutorialsDocked ? state.tutorialsOpen : false,
@@ -823,11 +828,20 @@ export const useViewerStore = create<PcbViewerState>((set, get) => ({
         workflowHomeOpen,
         sidebarOpen: true,
         commandPaletteOpen: false,
+        allToolsOpen: false,
         aboutOpen: false,
         warningsPanelOpen: false,
         tutorialsOpen: state.tutorialsDocked ? state.tutorialsOpen : false,
       }
     : { workflowHomeOpen })),
+  setAllToolsOpen: (allToolsOpen) => set(() => (allToolsOpen
+    ? {
+        allToolsOpen,
+        sidebarOpen: true,
+        workflowHomeOpen: false,
+        commandPaletteOpen: false,
+      }
+    : { allToolsOpen })),
   setAboutOpen: (aboutOpen) => set((state) => (
     aboutOpen
       ? {

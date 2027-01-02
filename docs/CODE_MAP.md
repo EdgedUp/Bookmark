@@ -399,8 +399,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5637 lines)
-- L372:App
+### pcb-3d-studio/src/App.tsx (5705 lines)
+- L373:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
 ### pcb-3d-studio/src/components/AppearancePanel.tsx (514 lines)
@@ -440,8 +440,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L146:SharedOverlayHost
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
-### pcb-3d-studio/src/components/TopToolbar.tsx (783 lines)
-- L91:TopToolbar
+### pcb-3d-studio/src/components/TopToolbar.tsx (801 lines)
+- L93:TopToolbar
 ### pcb-3d-studio/src/components/ui/Menu.tsx (111 lines)
 - L25:Menu
 ### pcb-3d-studio/src/components/ui/navKeys.ts (184 lines)
@@ -455,14 +455,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L76:ViewportOverlays
 ### pcb-3d-studio/src/components/WarningsDebugPanel.tsx (434 lines)
 - L67:WarningsDebugPanel
-### pcb-3d-studio/src/components/WorkflowHome.tsx (319 lines)
-- L55:WorkflowHome
-### pcb-3d-studio/src/components/WorkspaceInspector.tsx (996 lines)
-- L138:WorkspaceInspector
+### pcb-3d-studio/src/components/WorkflowHome.tsx (388 lines)
+- L60:WorkflowHome
+### pcb-3d-studio/src/components/WorkspaceInspector.tsx (1036 lines)
+- L144:WorkspaceInspector
 ### pcb-3d-studio/src/config/shortcuts.ts (66 lines)
 - L15:KEYBOARD_SHORTCUTS, L30:DOCK_SHORTCUT_ROWS, L35:TOOL_SHORTCUT_BADGES, L46:TUTORIAL_TARGET_BY_TAB
-### pcb-3d-studio/src/config/workspaces.ts (250 lines)
-- L24:WORKSPACES, L231:ALL_WORKSPACE_TOOLS, L243:getWorkspaceForTab, L247:getToolMeta
+### pcb-3d-studio/src/config/workspaces.ts (372 lines)
+- L57:WORKSPACES, L264:ALL_WORKSPACE_TOOLS, L266:SUB_TOOLS, L330:ALL_TOOL_ENTRIES, L343:getToolEntry, L347:isToolEntryId, L351:toolEntriesForWorkspace
+- L365:getWorkspaceForTab, L369:getToolMeta
 ### pcb-3d-studio/src/core/analysisCache.ts (62 lines)
 - L29:getCachedConnectivityMemo, L44:getCachedConformanceReport
 ### pcb-3d-studio/src/core/analysisCacheStore.ts (159 lines)
@@ -545,8 +546,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L100:warmBoardAnalyses, L158:useBoardLoader
 ### pcb-3d-studio/src/hooks/useCinematicTour.ts (69 lines)
 - L13:useCinematicTour
-### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (182 lines)
-- L38:useCommandPaletteEntries
+### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (163 lines)
+- L41:useCommandPaletteEntries
 ### pcb-3d-studio/src/hooks/useExportActions.ts (227 lines)
 - L41:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
@@ -865,7 +866,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (850 lines)
 - L129:StaleAccessoryProtoError, L146:loadSharedAccessoryProto, L186:loadSharedAccessoryProtoWithRetry, L222:resolveAccessoryMaterialOverride, L237:accessoryMaterialState, L315:MAX_ACCESSORY_FIT_TRIANGLES, L318:localTrianglesMmFromGroup
 - L348:localBoundsMmFromGroup, L363:shouldShowAccessoryInstance, L375:UserAccessoriesOverlay
-### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1035 lines)
+### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1036 lines)
 - L121:buildAccessoriesFromModels, L162:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
 - L6:bytesToBase64, L32:isValidBase64, L36:base64ToBytes, L60:base64EncodedSize
@@ -1036,7 +1037,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/plugins/signals/signalExport.ts (462 lines)
 - L31:pinRefLabel, L35:pathViaCount, L40:pathLayers, L50:confidenceLabel, L58:electricalLabel, L84:serializeSignalReportCsvExtended, L312:serializeSignalReportJson
 - L378:serializePinPathSummary, L433:serializeDiffPairSummary
-### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1837 lines)
+### pcb-3d-studio/src/plugins/signals/SignalPathPanel.tsx (1838 lines)
 - L318:SignalPathPanel
 ### pcb-3d-studio/src/plugins/signals/signals.worker.ts (35 lines)
 - (no top-level named functions/exports)
@@ -1074,8 +1075,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L31:HOVER_COMMIT_SETTLE_MS, L40:isSameHover, L61:HoverCoalescer
 ### pcb-3d-studio/src/state/storeSlices.ts (134 lines)
 - L14:useAppStoreSelector, L18:useAppStoreShallow, L23:useSelectionState, L37:useLayerState, L42:useLoadProgressState, L58:pickAppRootState
-### pcb-3d-studio/src/state/viewerStore.ts (941 lines)
-- L39:asBoardKey, L46:computeSha256Hex, L333:DEFAULT_APPEARANCE, L344:drawerOpenOnLoad, L428:useViewerStore
+### pcb-3d-studio/src/state/viewerStore.ts (955 lines)
+- L39:asBoardKey, L46:computeSha256Hex, L335:DEFAULT_APPEARANCE, L346:drawerOpenOnLoad, L430:useViewerStore
 ### pcb-3d-studio/src/utils/activeBomHandoff.ts (107 lines)
 - L4:ACTIVE_BOM_STORAGE_KEY, L33:escapeCsvCell, L51:serializePcbBomToCsv, L70:saveActiveProjectBom, L89:loadActiveProjectBom
 ### pcb-3d-studio/src/utils/appStorage.ts (512 lines)
@@ -1141,15 +1142,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 ### pcb-3d-studio/src/utils/toolNavigation.ts (241 lines)
 - L19:TOOL_HISTORY_CAP, L35:isEditableTarget, L49:rememberLastTab, L59:resolveWorkspaceTab, L70:workspaceForDigit, L81:pushToolHistory, L92:popToolHistory
 - L107:shouldHandleToolBack, L129:redactionPillLabel, L175:buildModeChips, L228:MODE_CHIP_VISIBLE_CAP, L231:capModeChips
-### pcb-3d-studio/src/utils/toolPrefs.ts (127 lines)
-- L13:TOOL_PREFS_KEY, L14:RECENT_TOOLS_CAP, L41:parseToolPrefs, L57:loadToolPrefs, L68:saveToolPrefs, L81:recordRecentTool, L97:togglePinnedTool
-- L109:filterWorkspaceTools
+### pcb-3d-studio/src/utils/toolPrefs.ts (140 lines)
+- L14:TOOL_PREFS_KEY, L15:RECENT_TOOLS_CAP, L42:parseToolPrefs, L58:loadToolPrefs, L69:saveToolPrefs, L82:recordRecentTool, L98:togglePinnedTool
+- L110:filterWorkspaceTools, L129:TOOL_PREFS_EVENT, L133:recordToolEntryUse
 ### pcb-3d-studio/src/utils/tracePowerTarget.ts (90 lines)
 - L35:parseRailVoltage, L52:isGroundNetName, L56:isPowerNetName, L64:pickTracePowerTarget
 ### pcb-3d-studio/src/utils/urlState.ts (290 lines)
 - L77:encodeViewStateHash, L136:decodeViewStateHash, L260:replaceNavHash, L275:buildShareableUrl
-### pcb-3d-studio/src/utils/workflowHome.ts (143 lines)
-- L39:WORKFLOW_TASKS, L124:filterWorkflowTasks, L139:workflowBoardLabel
+### pcb-3d-studio/src/utils/workflowHome.ts (146 lines)
+- L42:WORKFLOW_TASKS, L127:filterWorkflowTasks, L142:workflowBoardLabel
 
 ## CSS Section Map
 
@@ -3267,31 +3268,32 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L355: gunmetal matte body, edge lines, recess + indicator, X-Ray safe
 - L389: edge geometry built from EdgesGeometry and disposed properly
 - L408: silkscreen labels surfaced once in Ctrl+K
-### pcb-3d-studio/src/__tests__/uiBatch3.test.ts (296 lines, 24 cases)
+### pcb-3d-studio/src/__tests__/uiBatch3.test.ts (317 lines, 25 cases)
 - L30: Batch 3A All Tools prefs (recent/pinned/filter)
 - L31: validates stored prefs against known tools, dedupes, caps recent
 - L43: records recent most-first capped at 5 and toggles pins
 - L57: persists via injected storage and survives blocked storage
 - L74: filters by label/description/keywords, all terms required
-- L83: inspector wires filter, pinned, recent (excl. current), pin buttons
-- L96: Batch 3A toast history (warn/error/actionable ring)
-- L97: records only warn/error/actionable, newest first, capped
-- L124: filters warn+error vs all (actionable info only in all)
-- L137: toolbar bell + popover wiring, copy via App redaction path
-- L150: Batch 3A Trace Power target picker
-- L151: parses rail voltages in common spellings
-- L162: classifies power vs ground vs signal
-- L173: prefers highest-voltage non-GND rail, deterministic ties
-- L192: selection card + connectivity power-focus wiring
-- L208: Batch 3A dock popovers + mobile grouping + minimap labels
-- L209: popovers live outside the overflow-x-auto dock
-- L225: mobile View/Display/Tools menus; Clear + What-If stay on bar
-- L240: minimap Labels toggles existing silkscreen state
-- L250: Batch 3A P1/P2 review fixes
-- L251: moved dock popovers + mobile menus opt back into pointer events
-- L266: light theme keeps white text on saturated badge fills
-- L283: All Tools is a dialog (filter input + pin toggles), not a menu
-- L291: toast history marks read for entries arriving while open
+- L90: pins/recents accept sub-tool ids and reject unknown ids
+- L104: inspector wires filter, pinned, recent (excl. current), pin buttons
+- L117: Batch 3A toast history (warn/error/actionable ring)
+- L118: records only warn/error/actionable, newest first, capped
+- L145: filters warn+error vs all (actionable info only in all)
+- L158: toolbar bell + popover wiring, copy via App redaction path
+- L171: Batch 3A Trace Power target picker
+- L172: parses rail voltages in common spellings
+- L183: classifies power vs ground vs signal
+- L194: prefers highest-voltage non-GND rail, deterministic ties
+- L213: selection card + connectivity power-focus wiring
+- L229: Batch 3A dock popovers + mobile grouping + minimap labels
+- L230: popovers live outside the overflow-x-auto dock
+- L246: mobile View/Display/Tools menus; Clear + What-If stay on bar
+- L261: minimap Labels toggles existing silkscreen state
+- L271: Batch 3A P1/P2 review fixes
+- L272: moved dock popovers + mobile menus opt back into pointer events
+- L287: light theme keeps white text on saturated badge fills
+- L304: All Tools is a dialog (filter input + pin toggles), not a menu
+- L312: toast history marks read for entries arriving while open
 ### pcb-3d-studio/src/__tests__/urlState.test.ts (155 lines, 7 cases)
 - L9: urlState
 - L10: round-trips full shareable view state through URL hash
@@ -3454,7 +3456,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L89: auto-opens only first desktop load; swap preserves, failure closes
 - L96: escape closes home, underlying panel inert, focus moves in
 - L104: inspector: collapse resets per selection, accessory stacks, itinerary gated
-### pcb-3d-studio/src/__tests__/workspaces.test.ts (56 lines, 3 cases)
-- L31: workspace navigation taxonomy
-- L32: groups all 18 PluginTabId tools exactly once across 6 workspaces
-- L47: resolves every tool back to its owning workspace and metadata
+### pcb-3d-studio/src/__tests__/workspaces.test.ts (115 lines, 7 cases)
+- L37: workspace navigation taxonomy
+- L38: groups all 18 PluginTabId tools exactly once across 6 workspaces
+- L53: resolves every tool back to its owning workspace and metadata
+- L63: sub-tool registry (feature visibility Stage 1)
+- L64: registers audits and sub-tools exactly once with valid parents
+- L87: section anchors exist in the panels they deep-link to
+- L104: one registry drives All Tools, Ctrl+K, Home and the launcher

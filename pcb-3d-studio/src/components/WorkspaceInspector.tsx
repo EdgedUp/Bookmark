@@ -35,10 +35,14 @@ import {
 import type { PluginTabId } from '../core/pluginTypes';
 import { TOOL_SHORTCUT_BADGES, TUTORIAL_TARGET_BY_TAB } from '../config/shortcuts';
 import {
-  ALL_WORKSPACE_TOOLS,
+  ALL_TOOL_ENTRIES,
   WORKSPACES,
+  getToolEntry,
   getToolMeta,
   getWorkspaceForTab,
+  toolEntriesForWorkspace,
+  type ToolEntry,
+  type ToolEntryId,
   type WorkspaceId,
 } from '../config/workspaces';
 import { useFocusTrap } from '../hooks/useFocusTrap';
@@ -48,6 +52,7 @@ import {
   shouldHandleToolBack,
 } from '../utils/toolNavigation';
 import {
+  TOOL_PREFS_EVENT,
   filterWorkspaceTools,
   loadToolPrefs,
   recordRecentTool,
@@ -98,6 +103,7 @@ export interface WorkspaceInspectorProps {
   subTabLabel?: string | null;
   workflowStatus?: WorkflowStatus;
   onWorkflowNavigate?: (tab: PluginTabId, subTab?: string) => void;
+  onNavigateEntry?: (entry: ToolEntry) => void;
   children: ReactNode;
 }
 
@@ -144,12 +150,28 @@ export function WorkspaceInspector({
   subTabLabel,
   workflowStatus,
   onWorkflowNavigate,
+  onNavigateEntry,
   children,
 }: WorkspaceInspectorProps) {
-  const [allToolsOpen, setAllToolsOpen] = useState(false);
+  const allToolsOpen = useViewerStore((st) => st.allToolsOpen);
+  const setAllToolsOpen = useViewerStore((st) => st.setAllToolsOpen);
   const [siblingMenuOpen, setSiblingMenuOpen] = useState(false);
   const [toolFilter, setToolFilter] = useState('');
   const [toolPrefs, setToolPrefs] = useState<ToolPrefs>(loadToolPrefs);
+  const lastEntryNavRef = useRef<{ parentTab: PluginTabId; at: number } | null>(null);
+  useEffect(() => {
+    const onPrefs = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: ToolEntryId }>).detail?.id;
+      if (id && getToolEntry(id).parentTab !== useViewerStore.getState().activeTab) {
+        lastEntryNavRef.current = {
+          parentTab: getToolEntry(id).parentTab, at: Date.now(),
+        };
+      }
+      setToolPrefs(loadToolPrefs());
+    };
+    window.addEventListener(TOOL_PREFS_EVENT, onPrefs);
+    return () => window.removeEventListener(TOOL_PREFS_EVENT, onPrefs);
+  }, []);
   const toolFilterRef = useRef<HTMLInputElement>(null);
   const siblingBtnRef = useRef<HTMLButtonElement>(null);
   const siblingMenuRef = useRef<HTMLDivElement>(null);
@@ -157,6 +179,14 @@ export function WorkspaceInspector({
   // Ctrl+K, All Tools) and persist best-effort.
   useEffect(() => {
     setSiblingMenuOpen(false);
+    // Entry navigation already recorded the sub-tool; don't let the
+    // parent-tab change overwrite it as most-recent.
+    const entryNav = lastEntryNavRef.current;
+    if (entryNav && entryNav.parentTab === activeTab
+      && Date.now() - entryNav.at < 2000) {
+      lastEntryNavRef.current = null;
+      return;
+    }
     setToolPrefs((prev) => {
       const next = recordRecentTool(prev, activeTab);
       if (next !== prev) saveToolPrefs(next);
@@ -190,7 +220,7 @@ export function WorkspaceInspector({
       window.removeEventListener('keydown', onKey, true);
     };
   }, [siblingMenuOpen]);
-  const togglePin = (tab: PluginTabId) => {
+  const togglePin = (tab: ToolEntryId) => {
     setToolPrefs((prev) => {
       const next = togglePinnedTool(prev, tab);
       saveToolPrefs(next);
@@ -340,9 +370,9 @@ export function WorkspaceInspector({
   };
 
 
-  const renderToolRow = (tool: (typeof ALL_WORKSPACE_TOOLS)[number]) => {
-    const Icon = TOOL_ICONS[tool.id];
-    const isActive = activeTab === tool.id;
+  const renderToolRow = (tool: ToolEntry) => {
+    const Icon = TOOL_ICONS[tool.parentTab];
+    const isActive = tool.kind === 'tool' && activeTab === tool.id;
     const isPinned = toolPrefs.pinned.includes(tool.id);
     return (
       <div
@@ -356,7 +386,8 @@ export function WorkspaceInspector({
           data-all-tools-item={tool.id}
           onClick={() => {
             setAllToolsOpen(false);
-            onSelectTab(tool.id);
+            if (onNavigateEntry) onNavigateEntry(tool);
+            else onSelectTab(tool.parentTab);
           }}
           className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
@@ -364,12 +395,17 @@ export function WorkspaceInspector({
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5 text-[11px] font-medium leading-tight">
               <span>{tool.label}</span>
-              {TOOL_SHORTCUT_BADGES[tool.id] && (
+              {tool.kind === 'subtool' && (
+                <span className="rounded border border-slate-700 px-1 text-[11px] text-slate-400">
+                  in {getToolMeta(tool.parentTab).shortLabel}
+                </span>
+              )}
+              {tool.kind === 'tool' && TOOL_SHORTCUT_BADGES[tool.parentTab] && (
                 <kbd className="rounded border border-slate-700 bg-slate-800 px-1 py-px font-mono text-[11px] text-slate-300">
-                  {TOOL_SHORTCUT_BADGES[tool.id]}
+                  {TOOL_SHORTCUT_BADGES[tool.parentTab]}
                 </kbd>
               )}
-              {(mergedBadges.toolDots?.[tool.id] ?? []).map((dot) => (
+              {(tool.kind === 'tool' ? mergedBadges.toolDots?.[tool.parentTab] ?? [] : []).map((dot) => (
                 <span
                   key={dot}
                   data-tool-dot={dot}
@@ -403,14 +439,14 @@ export function WorkspaceInspector({
     );
   };
 
-  const filteredTools = filterWorkspaceTools(ALL_WORKSPACE_TOOLS, toolFilter);
+  const filteredTools = filterWorkspaceTools(ALL_TOOL_ENTRIES, toolFilter);
   const filteredIds = new Set(filteredTools.map((t) => t.id));
   const pinnedTools = toolPrefs.pinned
-    .map((id) => getToolMeta(id))
+    .map((id) => getToolEntry(id))
     .filter((t) => filteredIds.has(t.id));
   const recentTools = toolPrefs.recent
     .filter((id) => id !== activeTab)
-    .map((id) => getToolMeta(id))
+    .map((id) => getToolEntry(id))
     .filter((t) => filteredIds.has(t.id));
 
   const renderBadge = (wsId: WorkspaceId) => {
@@ -684,14 +720,14 @@ export function WorkspaceInspector({
                 aria-expanded={allToolsOpen}
                 onClick={() => {
                   setSiblingMenuOpen(false);
-                  setAllToolsOpen((v) => !v);
+                  setAllToolsOpen(!allToolsOpen);
                 }}
                 className={`inline-flex min-h-[28px] items-center gap-1 rounded border px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                   allToolsOpen
                     ? 'border-cyan-500 bg-cyan-950/60 text-cyan-200'
                     : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-slate-100'
                 }`}
-                title={`Browse all ${ALL_WORKSPACE_TOOLS.length} tools grouped by workflow`}
+                title={`Browse all ${ALL_TOOL_ENTRIES.length} tools grouped by workflow`}
               >
                 <LayoutGrid className="h-3 w-3" />
                 <span>All Tools</span>
@@ -797,7 +833,7 @@ export function WorkspaceInspector({
               ) : (
               <div className="space-y-2.5">
                 {WORKSPACES.map((ws) => {
-                  const wsTools = ws.tools.filter((t) => filteredIds.has(t.id));
+                  const wsTools = toolEntriesForWorkspace(ws.id).filter((t) => filteredIds.has(t.id));
                   if (wsTools.length === 0) return null;
                   return (
                   <div key={ws.id}>
@@ -874,6 +910,10 @@ export function WorkspaceInspector({
                 onNavigate={(tab, subTab) => {
                   if (onWorkflowNavigate) onWorkflowNavigate(tab, subTab);
                   else onSelectTab(tab);
+                }}
+                onNavigateEntry={(entry) => {
+                  if (onNavigateEntry) onNavigateEntry(entry);
+                  else onSelectTab(entry.parentTab);
                 }}
                 onTogglePin={togglePin}
                 onClose={() => useViewerStore.getState().setWorkflowHomeOpen(false)}

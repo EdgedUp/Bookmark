@@ -11,6 +11,39 @@ export interface WorkspaceTool {
   workspaceId: WorkspaceId;
 }
 
+/** First-class sub-tools: panels/sections/actions living inside a
+ *  parent tab. One registry drives All Tools, Ctrl+K, Home, and
+ *  recent/pinned prefs so no feature ships buried in a section. */
+export type SubToolId =
+  | 'emc-stitching'
+  | 'pdn-decoupling'
+  | 'test-coverage'
+  | 'power-tree'
+  | 'net-graph'
+  | 'net-path'
+  | 'return-path'
+  | 'accessory-fit'
+  | 'what-if'
+  | 'polarity-audit';
+
+export type ToolEntryId = PluginTabId | SubToolId;
+
+export interface ToolEntry {
+  id: ToolEntryId;
+  kind: 'tool' | 'subtool';
+  label: string;
+  shortLabel: string;
+  description: string;
+  keywords: string;
+  workspaceId: WorkspaceId;
+  /** Tab that hosts this entry (itself for top-level tools). */
+  parentTab: PluginTabId;
+  /** Inner sub-tab to select on navigation, when the host has one. */
+  subTab?: string;
+  /** DOM id of the section to scroll to after navigation. */
+  sectionId?: string;
+}
+
 export interface WorkspaceDef {
   id: WorkspaceId;
   label: string;
@@ -111,7 +144,7 @@ export const WORKSPACES: WorkspaceDef[] = [
         label: 'Design Checks',
         shortLabel: 'Design Checks',
         description: 'DFM/ERC engine: clearance, annular ring, trace width & component overlap',
-        keywords: 'drc dfm erc clearance annular ring trace width overlap checks',
+        keywords: 'drc dfm erc clearance annular ring trace width overlap checks emc pdn test coverage probe audits',
         workspaceId: 'verify',
       },
       {
@@ -229,6 +262,95 @@ export const WORKSPACES: WorkspaceDef[] = [
 ];
 
 export const ALL_WORKSPACE_TOOLS: WorkspaceTool[] = WORKSPACES.flatMap((ws) => ws.tools);
+
+export const SUB_TOOLS: ToolEntry[] = [
+  {
+    id: 'emc-stitching', kind: 'subtool', label: 'EMC Stitching Audit', shortLabel: 'EMC Audit',
+    description: 'Return-path stitching, plane splits, edge/connector bonding',
+    keywords: 'emc stitching audit return path ground via plane split shielding bonding',
+    workspaceId: 'verify', parentTab: 'drc', sectionId: 'design-check-emc',
+  },
+  {
+    id: 'pdn-decoupling', kind: 'subtool', label: 'PDN Decoupling Audit', shortLabel: 'PDN Audit',
+    description: 'Decap distance, mounting loop inductance & rail coverage',
+    keywords: 'pdn decoupling audit capacitor decap rail power integrity loop inductance',
+    workspaceId: 'verify', parentTab: 'drc', sectionId: 'design-check-pdn',
+  },
+  {
+    id: 'test-coverage', kind: 'subtool', label: 'Test Coverage / Probe Access Audit', shortLabel: 'Test Coverage',
+    description: 'Probe access, untestable nets, fixture clearance & coverage',
+    keywords: 'test coverage probe access audit ict fixture testpoint untestable',
+    workspaceId: 'verify', parentTab: 'drc', sectionId: 'design-check-testcov',
+  },
+  {
+    id: 'power-tree', kind: 'subtool', label: 'Power Tree', shortLabel: 'Power Tree',
+    description: 'Trace a power rail through regulators, loads & decaps',
+    keywords: 'power tree rail regulator trace supply domain',
+    workspaceId: 'signals', parentTab: 'connectivity', subTab: 'power',
+  },
+  {
+    id: 'net-graph', kind: 'subtool', label: 'Net Graph', shortLabel: 'Net Graph',
+    description: 'Component/net connectivity graph and copper islands',
+    keywords: 'net graph connectivity copper islands topology',
+    workspaceId: 'signals', parentTab: 'connectivity', subTab: 'graph',
+  },
+  {
+    id: 'net-path', kind: 'subtool', label: 'Net Path', shortLabel: 'Net Path',
+    description: 'Pin-to-pin logical path through nets and components',
+    keywords: 'net path pin to pin route logical trace',
+    workspaceId: 'signals', parentTab: 'connectivity', subTab: 'path',
+  },
+  {
+    id: 'return-path', kind: 'subtool', label: 'Return Path', shortLabel: 'Return Path',
+    description: 'Reference-plane coverage, gaps & split crossings per hop',
+    keywords: 'return path reference plane coverage gap split crossing signal integrity',
+    workspaceId: 'signals', parentTab: 'signals', sectionId: 'signal-pin-card',
+  },
+  {
+    id: 'accessory-fit', kind: 'subtool', label: 'Accessory Fit', shortLabel: 'Accessory Fit',
+    description: 'Import STEP hardware, seat/snap & check enclosure clearance',
+    keywords: 'accessory fit step stp enclosure clearance snap standoff shield user accessories',
+    workspaceId: 'explore', parentTab: 'models', sectionId: 'user-accessories-section',
+  },
+  {
+    id: 'what-if', kind: 'subtool', label: 'What-If Changes', shortLabel: 'What-If',
+    description: 'Depop, jumper & lifted-lead change diff vs baseline',
+    keywords: 'what if changes depop dnp jumper lifted lead scenario virtual removal diff',
+    workspaceId: 'signals', parentTab: 'connectivity', subTab: 'changes',
+  },
+  {
+    id: 'polarity-audit', kind: 'subtool', label: 'Polarity Audit', shortLabel: 'Polarity',
+    description: 'Pulse polarized parts; pin-1 & flipped-override summary',
+    keywords: 'polarity audit pin 1 diode cathode flip override',
+    workspaceId: 'explore', parentTab: 'models',
+  },
+];
+
+/** Every findable feature: 18 top-level tools + sub-tools. */
+export const ALL_TOOL_ENTRIES: ToolEntry[] = WORKSPACES.flatMap((ws) =>
+  ws.tools.flatMap((tool): ToolEntry[] => [
+    { ...tool, kind: 'tool', parentTab: tool.id },
+    // Sub-tools sit directly under their parent, not at list bottom.
+    ...SUB_TOOLS.filter(
+      (entry) => entry.parentTab === tool.id && entry.workspaceId === ws.id,
+    ),
+  ]));
+
+const ENTRY_BY_ID = new Map<ToolEntryId, ToolEntry>(
+  ALL_TOOL_ENTRIES.map((entry) => [entry.id, entry]),
+);
+
+export function getToolEntry(id: ToolEntryId): ToolEntry {
+  return ENTRY_BY_ID.get(id) ?? ALL_TOOL_ENTRIES[0];
+}
+
+export function isToolEntryId(id: string): id is ToolEntryId {
+  return ENTRY_BY_ID.has(id as ToolEntryId);
+}
+
+export function toolEntriesForWorkspace(workspaceId: WorkspaceId): ToolEntry[] {
+  return ALL_TOOL_ENTRIES.filter((entry) => entry.workspaceId === workspaceId);
+}
 
 const WORKSPACE_BY_TAB = new Map<PluginTabId, WorkspaceDef>();
 const TOOL_BY_TAB = new Map<PluginTabId, WorkspaceTool>();

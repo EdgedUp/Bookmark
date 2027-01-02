@@ -298,6 +298,7 @@ export function UserAccessoriesSection({
 
   return (
     <section
+      id="user-accessories-section"
       data-testid="user-accessories-section"
       className="pcb-card space-y-2 rounded-lg p-2.5 text-[11px]"
     >

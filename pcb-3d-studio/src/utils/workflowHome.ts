@@ -4,6 +4,7 @@
  * links; subTab ids match ConnectivityPanel/ReworkPanel allowlists.
  */
 import type { PluginTabId } from '../core/pluginTypes';
+import type { SubToolId } from '../config/workspaces';
 
 export interface WorkflowStatus {
   hasBoard: boolean;
@@ -23,6 +24,8 @@ export interface WorkflowStatus {
   diffChanges: number | null;
   snapshot: boolean;
   redacted: boolean;
+  /** Last-run status per audit sub-tool, e.g. 'Not run yet'. */
+  auditStatus?: Partial<Record<SubToolId, string>>;
 }
 
 export interface WorkflowTask {

@@ -409,7 +409,7 @@ export function EmcPanel(props: EmcPanelProps) {
   );
 
   return (
-    <section aria-label="EMC stitching audit" className="mt-4 rounded-xl border border-slate-700 bg-slate-900/60 p-3">
+    <section id="design-check-emc" aria-label="EMC stitching audit" className="mt-4 rounded-xl border border-slate-700 bg-slate-900/60 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <Radar className="h-4 w-4 text-cyan-300" />
         <h3 className="text-sm font-semibold text-slate-100">EMC Stitching Audit</h3>

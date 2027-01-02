@@ -9,6 +9,7 @@ import {
   Film,
   FolderOpen,
   Info,
+  LayoutGrid,
   Moon,
   MoreHorizontal,
   Search,
@@ -48,6 +49,7 @@ export interface TopToolbarProps {
   snapshotSource?: { fileName: string; includesRawXml: boolean } | null;
   onShareView: () => void;
   onOpenCommandPalette: () => void;
+  onOpenAllTools?: () => void;
   onToggleTheme: () => void;
   onOpenAbout: () => void;
   onOpenBoardSummary?: () => void;
@@ -103,6 +105,7 @@ export function TopToolbar({
   snapshotSource,
   onShareView,
   onOpenCommandPalette,
+  onOpenAllTools,
   onToggleTheme,
   onOpenAbout,
   onOpenBoardSummary,
@@ -336,6 +339,21 @@ export function TopToolbar({
           </button>
         )}
       </div>
+
+      {onOpenAllTools && (
+        <button
+          id="openAllToolsBtn"
+          type="button"
+          data-testid="top-all-tools-btn"
+          disabled={!hasBoard}
+          onClick={onOpenAllTools}
+          className="inline-flex min-h-[28px] shrink-0 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          title="Browse every tool and audit, grouped by workflow"
+        >
+          <LayoutGrid className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">All Tools</span>
+        </button>
+      )}
 
       {/* Center Zone: Unified Search Trigger */}
       <div className="flex min-w-0 max-w-md flex-1 justify-center">

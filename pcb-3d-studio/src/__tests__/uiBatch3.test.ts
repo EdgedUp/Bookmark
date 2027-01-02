@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ALL_WORKSPACE_TOOLS } from '../config/workspaces';
+import { ALL_TOOL_ENTRIES } from '../config/workspaces';
 import {
   filterWorkspaceTools,
   loadToolPrefs,
@@ -72,12 +72,33 @@ describe('Batch 3A All Tools prefs (recent/pinned/filter)', () => {
   });
 
   it('filters by label/description/keywords, all terms required', () => {
-    expect(filterWorkspaceTools(ALL_WORKSPACE_TOOLS, '')).toHaveLength(18);
-    expect(filterWorkspaceTools(ALL_WORKSPACE_TOOLS, 'power tree').map((t) => t.id))
+    expect(filterWorkspaceTools(ALL_TOOL_ENTRIES, '')).toHaveLength(28);
+    expect(filterWorkspaceTools(ALL_TOOL_ENTRIES, 'power tree').map((t) => t.id))
       .toContain('connectivity');
-    expect(filterWorkspaceTools(ALL_WORKSPACE_TOOLS, 'BOM').map((t) => t.id))
+    expect(filterWorkspaceTools(ALL_TOOL_ENTRIES, 'BOM').map((t) => t.id))
       .toContain('bom');
-    expect(filterWorkspaceTools(ALL_WORKSPACE_TOOLS, 'zzzz')).toEqual([]);
+    expect(filterWorkspaceTools(ALL_TOOL_ENTRIES, 'zzzz')).toEqual([]);
+    // Audits/sub-tools are findable by name and old keywords.
+    expect(filterWorkspaceTools(ALL_TOOL_ENTRIES, 'emc').map((t) => t.id))
+      .toContain('emc-stitching');
+    expect(filterWorkspaceTools(ALL_TOOL_ENTRIES, 'pdn').map((t) => t.id))
+      .toContain('pdn-decoupling');
+    expect(filterWorkspaceTools(ALL_TOOL_ENTRIES, 'probe').map((t) => t.id))
+      .toContain('test-coverage');
+  });
+
+  it('pins/recents accept sub-tool ids and reject unknown ids', () => {
+    const parsed = parseToolPrefs(JSON.stringify({
+      recent: ['emc-stitching', 'bogus', 'power-tree'],
+      pinned: ['test-coverage', 'nope'],
+    }));
+    expect(parsed.recent).toEqual(['emc-stitching', 'power-tree']);
+    expect(parsed.pinned).toEqual(['test-coverage']);
+    let prefs = { recent: [] as never[], pinned: [] as never[] };
+    prefs = recordRecentTool(prefs, 'pdn-decoupling');
+    prefs = togglePinnedTool(prefs, 'pdn-decoupling');
+    expect(prefs.recent).toEqual(['pdn-decoupling']);
+    expect(prefs.pinned).toEqual(['pdn-decoupling']);
   });
 
   it('inspector wires filter, pinned, recent (excl. current), pin buttons', () => {

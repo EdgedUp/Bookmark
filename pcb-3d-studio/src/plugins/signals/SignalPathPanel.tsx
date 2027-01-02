@@ -1240,6 +1240,7 @@ export function SignalPathPanel({
       <div className="min-h-0 flex-1 overflow-y-auto p-2 space-y-2">
         {/* Pin-to-pin copper path */}
         <section
+          id="signal-pin-card"
           data-testid="signal-pin-card"
           aria-label="Pin-to-pin copper path"
           className="space-y-1.5 rounded border border-cyan-500/30 bg-cyan-950/10 p-2"

@@ -1,6 +1,8 @@
 import { useMemo, type RefObject } from 'react';
 import type { BoardLightingOptions, BoardViewerElement } from '@boardui/viewer';
-import { ALL_WORKSPACE_TOOLS, getWorkspaceForTab } from '../config/workspaces';
+import {
+  ALL_TOOL_ENTRIES, getWorkspaceForTab, type ToolEntry,
+} from '../config/workspaces';
 import type { BomRow, CommandEntry, NetSummary, PinSummary } from '../core/pluginTypes';
 import type { DrcRuleConfig } from '../plugins/drc/drcEngine';
 import type { PackageSpec } from '../plugins/models/packageSpec';
@@ -30,6 +32,7 @@ export interface UseCommandPaletteEntriesOptions {
   showToast: (msg: string) => void;
   /** Batch 1A What-If/mode actions built by App (live state). */
   whatIfEntries?: CommandEntry[];
+  onNavigateToolEntry?: (entry: ToolEntry) => void;
 }
 
 /**
@@ -55,6 +58,7 @@ export function useCommandPaletteEntries({
   toggleLayer,
   showToast,
   whatIfEntries = [],
+  onNavigateToolEntry,
 }: UseCommandPaletteEntriesOptions): CommandEntry[] {
   return useMemo<CommandEntry[]>(() => {
     if (!open) return [];
@@ -79,35 +83,6 @@ export function useCommandPaletteEntries({
         },
       },
       { id: 'act:bare-board', kind: 'action', title: 'Toggle Bare Board View (Hide Components)', subtitle: 'Shortcut: Shift+B', badge: 'VIEW', searchText: 'bare board hide remove components pads vias', execute: handleToggleBareBoard },
-      {
-        id: 'act:polarity-audit',
-        kind: 'action',
-        title: 'Audit Polarity & Pin-1 Overrides',
-        subtitle: 'Pulse polarized parts and summarize flipped overrides',
-        badge: 'PIN1',
-        searchText: 'polarity pin 1 diode cathode audit flip override',
-        execute: () => {
-          const viewer = viewerRef.current;
-          const rows = useViewerStore.getState().bomRows;
-          const polarizedIds: string[] = [];
-          for (const row of rows) {
-            const spec = packageSpecById.get(row.id);
-            if (spec && (spec.polarized || spec.pinOne || spec.polarityFlipped)) {
-              polarizedIds.push(row.id);
-            }
-          }
-          const overrideCount = Object.keys(polarityOverridesRef.current).filter(
-            (k) => polarityOverridesRef.current[k],
-          ).length;
-          if (viewer?.loaded && polarizedIds.length > 0) {
-            viewer.highlight({ ids: polarizedIds }, { color: '#f59e0b' });
-            viewer.setPulseHighlight(polarizedIds.slice(0, 64), '#f59e0b');
-          }
-          showToast(
-            `Polarity audit: ${polarizedIds.length} marked component${polarizedIds.length === 1 ? '' : 's'}, ${overrideCount} user override${overrideCount === 1 ? '' : 's'}.`,
-          );
-        },
-      },
       { id: 'act:light-studio', kind: 'action', title: 'Lighting: Studio Soft (Low Glare)', subtitle: 'Default balanced fill lighting', badge: 'LIGHT', searchText: 'lighting studio soft low glare ambient', execute: () => handleChangeLighting(presetLighting('studio-soft')) },
       { id: 'act:light-matte', kind: 'action', title: 'Lighting: Matte Inspection', subtitle: 'Flat even light, minimal glare', badge: 'LIGHT', searchText: 'lighting matte inspection flat no glare', execute: () => handleChangeLighting(presetLighting('matte-inspection')) },
       { id: 'act:light-classic', kind: 'action', title: 'Lighting: Classic', subtitle: 'High-contrast directional light', badge: 'LIGHT', searchText: 'lighting classic bright directional', execute: () => handleChangeLighting(presetLighting('classic')) },
@@ -119,18 +94,23 @@ export function useCommandPaletteEntries({
       { id: 'act:section-panel', kind: 'action', title: 'Open Section & Explode Panel', subtitle: 'Layer explode & cross-section clipping plane', badge: 'VIEW', searchText: 'section explode slice clipping plane', execute: () => { const s = useViewerStore.getState(); s.setAppearanceOpen(false); s.setSectionOpen(true); } },
       { id: 'act:drc', kind: 'action', title: 'Run Design Checks (Worker)', subtitle: 'Verify · DFM/ERC engine: annular ring, trace clearance, edge, single-pin', badge: 'VERIFY', searchText: 'drc dfm erc checks worker verify', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('drc'); if (s.ipcGeometry) { void import('../plugins/drc/drcEngine').then(({ DRC_PRESETS }) => handleRunDrc(DRC_PRESETS.standard.config)); } } },
       { id: 'act:assembly', kind: 'action', title: 'Open Assembly & Soldering Guide', subtitle: 'Review · Step-by-step pulsing placement checklist', badge: 'REVIEW', searchText: 'assembly soldering guide pulse review', execute: () => { const s = useViewerStore.getState(); s.setActiveTab('assembly'); s.setAssemblyMode(true); } },
-      ...ALL_WORKSPACE_TOOLS.filter((t) => t.id !== 'drc' && t.id !== 'assembly' && t.id !== 'measure').map((tool) => {
-        const ws = getWorkspaceForTab(tool.id);
-        return {
-          id: `tool:${tool.id}`,
-          kind: 'action' as const,
-          title: `Open ${tool.label}`,
-          subtitle: `${ws.label} · ${tool.description}`,
-          badge: ws.label.toUpperCase(),
-          searchText: `${tool.label} ${tool.description} ${tool.keywords} ${ws.label}`,
-          execute: () => useViewerStore.getState().setActiveTab(tool.id),
-        };
-      }),
+      ...ALL_TOOL_ENTRIES
+        .filter((t) => t.id !== 'drc' && t.id !== 'assembly' && t.id !== 'measure')
+        .map((tool) => {
+          const ws = getWorkspaceForTab(tool.parentTab);
+          return {
+            id: `tool:${tool.id}`,
+            kind: 'action' as const,
+            title: `Open ${tool.label}`,
+            subtitle: `${ws.label} · ${tool.description}`,
+            badge: ws.label.toUpperCase(),
+            searchText: `${tool.label} ${tool.shortLabel} ${tool.description} ${tool.keywords} ${ws.label}`,
+            execute: () => {
+              if (onNavigateToolEntry) onNavigateToolEntry(tool);
+              else useViewerStore.getState().setActiveTab(tool.parentTab);
+            },
+          };
+        }),
     ];
     return buildUnifiedCommandIndex({
       bomRows,
@@ -176,6 +156,7 @@ export function useCommandPaletteEntries({
     showToast,
     toggleLayer,
     whatIfEntries,
+    onNavigateToolEntry,
     viewerRef,
   ]);
 }

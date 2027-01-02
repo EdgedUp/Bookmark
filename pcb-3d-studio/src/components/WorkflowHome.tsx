@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Cable, ClipboardCheck, Cpu, GitCompare, GraduationCap, Home,
+  Cable, ClipboardCheck, Cpu, GitCompare, GraduationCap, Home, LayoutGrid,
   Network, Pin, PinOff, Presentation, Search, ShieldCheck, Table2, X,
 } from 'lucide-react';
 import type { PluginTabId } from '../core/pluginTypes';
-import { getToolMeta } from '../config/workspaces';
+import {
+  ALL_TOOL_ENTRIES, WORKSPACES, getToolEntry,
+  type ToolEntry, type ToolEntryId,
+} from '../config/workspaces';
+import { filterWorkspaceTools } from '../utils/toolPrefs';
 import {
   findNextTutorialStep,
   loadTutorialProgress,
@@ -43,7 +47,8 @@ export interface WorkflowHomeProps {
   toolPrefs: ToolPrefs;
   activeTab: PluginTabId;
   onNavigate: (tab: PluginTabId, subTab?: string) => void;
-  onTogglePin: (tab: PluginTabId) => void;
+  onNavigateEntry: (entry: ToolEntry) => void;
+  onTogglePin: (id: ToolEntryId) => void;
   onClose: () => void;
 }
 
@@ -57,6 +62,7 @@ export function WorkflowHome({
   toolPrefs,
   activeTab,
   onNavigate,
+  onNavigateEntry,
   onTogglePin,
   onClose,
 }: WorkflowHomeProps) {
@@ -71,6 +77,10 @@ export function WorkflowHome({
   }, []);
   const recent = toolPrefs.recent.filter((id) => id !== activeTab).slice(0, 4);
   const favorites = toolPrefs.pinned.slice(0, 6);
+  const matchingEntries = useMemo(
+    () => filterWorkspaceTools(ALL_TOOL_ENTRIES, query),
+    [query],
+  );
   // Continue = the tool the user was last in (recent[0], normally the
   // active panel beneath Home), not the previous-previous tool.
   const continueTool = toolPrefs.recent[0] ?? activeTab;
@@ -172,14 +182,14 @@ export function WorkflowHome({
               data-workflow-item
               data-testid="workflow-continue-tool"
               disabled={!status.hasBoard}
-              onClick={() => onNavigate(continueTool)}
+              onClick={() => onNavigateEntry(getToolEntry(continueTool))}
               className="rounded-lg border border-slate-700 bg-slate-900/80 px-2.5 py-2 text-left hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-45"
             >
               <span className="block text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
                 Continue last task
               </span>
               <span className="mt-0.5 block text-[12px] font-medium text-slate-100">
-                {getToolMeta(continueTool).label}
+                {getToolEntry(continueTool).label}
               </span>
             </button>
           )}
@@ -211,7 +221,7 @@ export function WorkflowHome({
         </div>
       )}
 
-      {tasks.length === 0 ? (
+      {tasks.length === 0 && matchingEntries.length === 0 ? (
         <p className="px-1 py-3 text-[12px] text-slate-400" data-testid="workflow-home-empty">
           No tasks match “{query}”. Esc clears the search.
         </p>
@@ -267,6 +277,65 @@ export function WorkflowHome({
         </div>
       )}
 
+      <div className="mt-3" data-testid="workflow-all-tools">
+        <h3 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+          <LayoutGrid className="h-3.5 w-3.5" /> All tools ({matchingEntries.length})
+        </h3>
+        {WORKSPACES.map((ws) => {
+          const entries = matchingEntries.filter((e) => e.workspaceId === ws.id);
+          if (entries.length === 0) return null;
+          return (
+            <div key={ws.id} className="mb-2.5">
+              <h4 className="mb-1 text-[11px] font-semibold text-slate-300">{ws.label}</h4>
+              <div className="grid grid-cols-1 gap-1">
+                {entries.map((entry) => {
+                  const pinned = toolPrefs.pinned.includes(entry.id);
+                  const audit = entry.kind === 'subtool'
+                    ? status.auditStatus?.[entry.id as keyof NonNullable<WorkflowStatus['auditStatus']>]
+                    : undefined;
+                  return (
+                    <div key={entry.id} className="flex items-stretch gap-1 rounded-lg border border-slate-800 bg-slate-900/60 p-0.5 hover:border-slate-600">
+                      <button
+                        type="button"
+                        data-workflow-item
+                        data-testid={`workflow-tool-${entry.id}`}
+                        disabled={!status.hasBoard}
+                        onClick={() => onNavigateEntry(entry)}
+                        className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-45"
+                      >
+                        <span className="flex items-center gap-1.5 text-[12px] font-medium text-slate-100">
+                          <span className="truncate">{entry.label}</span>
+                          {entry.kind === 'subtool' && (
+                            <span className="shrink-0 rounded border border-slate-700 px-1 text-[11px] text-slate-400">
+                              in {getToolEntry(entry.parentTab).shortLabel}
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11px] text-slate-400" title={entry.description}>
+                          {audit ?? entry.description}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        data-workflow-item
+                        data-testid={`workflow-tool-pin-${entry.id}`}
+                        aria-pressed={pinned}
+                        aria-label={pinned ? `Unpin ${entry.label}` : `Pin ${entry.label}`}
+                        title={pinned ? 'Unpin' : 'Pin to favorites'}
+                        onClick={() => onTogglePin(entry.id)}
+                        className={`inline-flex min-h-[28px] min-w-[28px] shrink-0 items-start justify-center rounded-md pt-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${pinned ? 'text-cyan-300' : 'text-slate-500 hover:bg-slate-800 hover:text-slate-200'}`}
+                      >
+                        {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
       {!query && (favorites.length > 0 || recent.length > 0) && (
         <div className="mt-3 space-y-2">
           {favorites.length > 0 && (
@@ -281,10 +350,10 @@ export function WorkflowHome({
                     type="button"
                     data-workflow-item
                     disabled={!status.hasBoard}
-                    onClick={() => onNavigate(id)}
+                    onClick={() => onNavigateEntry(getToolEntry(id))}
                     className="min-h-[28px] rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-200 hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                   >
-                    {getToolMeta(id).shortLabel}
+                    {getToolEntry(id).shortLabel}
                   </button>
                 ))}
               </div>
@@ -302,10 +371,10 @@ export function WorkflowHome({
                     type="button"
                     data-workflow-item
                     disabled={!status.hasBoard}
-                    onClick={() => onNavigate(id)}
+                    onClick={() => onNavigateEntry(getToolEntry(id))}
                     className="min-h-[28px] rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-200 hover:border-cyan-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
                   >
-                    {getToolMeta(id).shortLabel}
+                    {getToolEntry(id).shortLabel}
                   </button>
                 ))}
               </div>
