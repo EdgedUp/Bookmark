@@ -23,6 +23,7 @@ export interface VirtualDepopGhostOverlayProps {
   getCameraPose: () => {
     position: [number, number, number];
     target: [number, number, number];
+    up?: [number, number, number];
   } | null;
   /** Right-click (stationary, <=4px) on a ghost outline. */
   onGhostContextMenu: (componentId: string, x: number, y: number) => void;

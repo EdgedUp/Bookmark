@@ -8,6 +8,7 @@ import type { DrcRuleConfig } from '../plugins/drc/drcEngine';
 import type { ExportKind, ParsedSuperCommand } from '../plugins/search/commandParser';
 import { useViewerStore } from '../state/viewerStore';
 import { formatElementCoordsMm, type FormattedElementCoords } from '../utils/exportPipeline';
+import { resetViewerCameraUp } from '../core/cameraNavigation';
 import type { LayerPreset } from './useLayerControls';
 
 export interface UseSuperCommandDispatcherOptions {
@@ -160,8 +161,8 @@ export function useSuperCommandDispatcher({
           return true;
         case 'view':
           if (!viewer?.loaded) return false;
-          if (cmd.preset === 'fit') viewer.frame();
-          else viewer.setView(cmd.preset);
+          if (cmd.preset === 'fit') { resetViewerCameraUp(viewer); viewer.frame(); }
+          else { resetViewerCameraUp(viewer); viewer.setView(cmd.preset); }
           return true;
         case 'xray': {
           const next = cmd.mode === 'toggle' ? !s.xray : cmd.mode === 'on';

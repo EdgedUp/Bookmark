@@ -1,6 +1,6 @@
 import { useCallback, useRef, type RefObject } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
-import { poseForBoardBboxMm } from '../core/cameraNavigation';
+import { applyViewerCameraPose, poseForBoardBboxMm } from '../core/cameraNavigation';
 import type { RouteOverlayStep } from '../plugins/connectivity/routeOverlayOrchestration';
 import { nextHighlightColor } from '../plugins/search/commandIndex';
 import { useViewerStore } from '../state/viewerStore';
@@ -107,7 +107,7 @@ export function useHighlightControls({
         step.bboxMm, yCenter, step.side === 'BOTTOM' ? -1 : 1,
       );
       if (pose) {
-        viewer.setCameraState(pose, true);
+        applyViewerCameraPose(viewer, pose, true);
         return;
       }
     }

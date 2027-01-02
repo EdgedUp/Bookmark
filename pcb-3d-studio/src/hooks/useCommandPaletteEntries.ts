@@ -1,5 +1,6 @@
 import { useMemo, type RefObject } from 'react';
 import type { BoardLightingOptions, BoardViewerElement } from '@boardui/viewer';
+import { resetViewerCameraUp } from '../core/cameraNavigation';
 import {
   ALL_TOOL_ENTRIES, getWorkspaceForTab, type ToolEntry,
 } from '../config/workspaces';
@@ -64,9 +65,9 @@ export function useCommandPaletteEntries({
     if (!open) return [];
     const extraActions: CommandEntry[] = [
       ...whatIfEntries,
-      { id: 'act:top', kind: 'action', title: 'Camera: Top View', subtitle: 'Shortcut: T', badge: 'VIEW', searchText: 'camera top view', execute: () => viewerRef.current?.setView('top') },
-      { id: 'act:bottom', kind: 'action', title: 'Camera: Bottom View', subtitle: 'Shortcut: B', badge: 'VIEW', searchText: 'camera bottom view', execute: () => viewerRef.current?.setView('bottom') },
-      { id: 'act:iso', kind: 'action', title: 'Camera: Isometric View', subtitle: 'Shortcut: I', badge: 'VIEW', searchText: 'camera iso isometric', execute: () => viewerRef.current?.setView('iso') },
+      { id: 'act:top', kind: 'action', title: 'Camera: Top View', subtitle: 'Shortcut: T', badge: 'VIEW', searchText: 'camera top view', execute: () => { resetViewerCameraUp(viewerRef.current); viewerRef.current?.setView('top'); } },
+      { id: 'act:bottom', kind: 'action', title: 'Camera: Bottom View', subtitle: 'Shortcut: B', badge: 'VIEW', searchText: 'camera bottom view', execute: () => { resetViewerCameraUp(viewerRef.current); viewerRef.current?.setView('bottom'); } },
+      { id: 'act:iso', kind: 'action', title: 'Camera: Isometric View', subtitle: 'Shortcut: I', badge: 'VIEW', searchText: 'camera iso isometric', execute: () => { resetViewerCameraUp(viewerRef.current); viewerRef.current?.setView('iso'); } },
       { id: 'act:xray', kind: 'action', title: 'Toggle X-Ray Mode', subtitle: 'Shortcut: X', badge: 'MODE', searchText: 'xray translucent', execute: () => useViewerStore.getState().setXray(!useViewerStore.getState().xray) },
       {
         id: 'act:silkscreen-labels',

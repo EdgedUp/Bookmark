@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyViewerCameraPose,
   attachCameraNavigation,
+  cameraBasis,
   clampTargetToBoard,
   orbitFromPose,
   panPose,
   poseForBoardBboxMm,
   poseFromOrbit,
+  readViewerCameraPose,
+  resetViewerCameraUp,
+  rollPose,
   rotateOrbit,
+  rotateTrackball,
   VIEWER_CAMERA_FOV_DEG,
   zoomPose,
   type CameraPose,
@@ -20,33 +26,79 @@ describe('camera navigation math', () => {
     expect(VIEWER_CAMERA_FOV_DEG).toBe(35);
   });
 
-  it('rotates smoothly to the underside without pole flip', () => {
-    const start = orbitFromPose(topPose);
-    expect(start.polar).toBeLessThan(0.02);
-    // Drag up repeatedly: polar keeps decreasing through 0, camera goes
-    // underneath instead of clamping at the pole.
-    let pose = topPose;
-    let orbit = start;
-    for (let i = 0; i < 10; i++) {
-      const next = rotateOrbit(pose, 0, -120, 800, orbit);
-      pose = next.pose;
-      orbit = next.orbit;
+  it('trackball rotates continuously through both poles and full turns', () => {
+    const start: CameraPose = { position: [0, 0, 0.2], target: [0, 0, 0], up: [0, 1, 0] };
+    // Sample one continuous vertical drag in small steps. Position and
+    // screen-up must both move smoothly at every step: a pole flip or
+    // forced upright correction would show as a basis discontinuity.
+    let prev = start;
+    let sawTop = false;
+    let sawBottom = false;
+    for (let i = 1; i <= 80; i++) {
+      const pose = rotateTrackball(start, 0, -i * 20, 800); // 1600px = 4π
+      const a = cameraBasis(prev);
+      const b = cameraBasis(pose);
+      const dot = (x: number[], y: number[]) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+      expect(dot(a.forward, b.forward)).toBeGreaterThan(0.98);
+      expect(dot(a.right, b.right)).toBeGreaterThan(0.98);
+      expect(dot(a.up, b.up)).toBeGreaterThan(0.98);
+      if (pose.position[1] > 0.199) sawTop = true;
+      if (pose.position[1] < -0.199) sawBottom = true;
+      prev = pose;
     }
-    expect(orbit.polar).toBeCloseTo(Math.PI - 0.02, 5);
-    expect(pose.position[1]).toBeLessThan(0);
-    // And it can rotate all the way back.
-    const back = rotateOrbit(pose, 0, 1200, 800, orbit);
-    expect(back.orbit.polar).toBeCloseTo(0.02, 5);
-    expect(back.pose.position[1]).toBeGreaterThan(0.19);
+    expect(sawTop).toBe(true);
+    expect(sawBottom).toBe(true);
+    // Two full vertical turns return to the exact start orientation.
+    prev.position.forEach((v, i) => expect(v).toBeCloseTo(start.position[i], 9));
+    prev.up!.forEach((v, i) => expect(v).toBeCloseTo(start.up![i], 9));
+    // Opposite direction likewise, and horizontal full turns.
+    const down = rotateTrackball(start, 0, 200, 800);
+    expect(down.position[1]).toBeCloseTo(-0.2, 9);
+    const spun = rotateTrackball(start, 1600, 0, 800);
+    spun.position.forEach((v, i) => expect(v).toBeCloseTo(start.position[i], 9));
+    spun.up!.forEach((v, i) => expect(v).toBeCloseTo(start.up![i], 9));
+    // Legacy spherical helper is also unclamped now.
+    expect(rotateOrbit(topPose, 0, -1600, 800).orbit.polar).toBeGreaterThan(3 * Math.PI);
   });
 
-  it('clamps at bottom pole and azimuth is unrestricted', () => {
-    const bottom: CameraPose = { position: [0, -0.2, 0.001], target: [0, 0, 0] };
-    const { orbit, pose } = rotateOrbit(bottom, 1600, -400, 800);
-    expect(orbit.polar).toBeCloseTo(Math.PI - 0.02, 5);
-    expect(pose.position[1]).toBeLessThan(0);
-    const spun = rotateOrbit(topPose, 8000, 0, 800);
-    expect(Math.abs(spun.orbit.azimuth)).toBeGreaterThan(4 * Math.PI);
+  it('trackball diagonal drag and true roll preserve distance/target', () => {
+    const start: CameraPose = { position: [0.08, 0.12, 0.15], target: [0.01, 0, -0.02], up: [0, 1, 0] };
+    const dist = (p: CameraPose) => Math.hypot(
+      p.position[0] - p.target[0], p.position[1] - p.target[1], p.position[2] - p.target[2],
+    );
+    const diagonal = rotateTrackball(start, 500, -700, 800);
+    expect(dist(diagonal)).toBeCloseTo(dist(start), 12);
+    expect(diagonal.target).toEqual(start.target);
+    expect(Math.hypot(...diagonal.up!)).toBeCloseTo(1, 12);
+    const rolled = rollPose(start, Math.PI / 2);
+    expect(rolled.position).toEqual(start.position);
+    expect(rolled.target).toEqual(start.target);
+    const a = cameraBasis(start);
+    const b = cameraBasis(rolled);
+    expect(Math.abs(a.up[0] * b.up[0] + a.up[1] * b.up[1] + a.up[2] * b.up[2])).toBeLessThan(1e-9);
+    // Pan/zoom after roll use and preserve the rolled screen-up.
+    expect(panPose(rolled, 20, 30, 800, bounds).up).toEqual(b.up);
+    expect(zoomPose(rolled, 0.5, { x: 0, y: 0 }, bounds).up).toEqual(b.up);
+  });
+
+  it('viewer pose helpers read/write live up and reset canonical up', () => {
+    const liveUp = {
+      x: 0, y: 1, z: 0,
+      set(x: number, y: number, z: number) { this.x = x; this.y = y; this.z = z; },
+    };
+    let applied: CameraPose | null = null;
+    const viewer = {
+      getCameraState: () => ({ position: [0, 0, 0.2] as [number, number, number], target: [0, 0, 0] as [number, number, number] }),
+      setCameraState: (pose: CameraPose) => { applied = pose; },
+      getOverlayCamera: () => ({ up: liveUp }),
+    };
+    liveUp.set(1, 0, 0);
+    expect(readViewerCameraPose(viewer)?.up).toEqual([1, 0, 0]);
+    applyViewerCameraPose(viewer, { position: [0, 0.2, 0], target: [0, 0, 0], up: [0, 0, -2] });
+    expect([liveUp.x, liveUp.y, liveUp.z]).toEqual([0, 0, -1]);
+    expect(applied!.up).toEqual([0, 0, -1]);
+    resetViewerCameraUp(viewer);
+    expect([liveUp.x, liveUp.y, liveUp.z]).toEqual([0, 1, 0]);
   });
 
   it('pans in screen space and clamps the target near the board', () => {
@@ -140,7 +192,7 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
       addEventListener: () => {},
       removeEventListener: () => {},
     };
-    let pose: CameraPose = { position: [0, 0.16, 0.12], target: [0, 0, 0] };
+    let pose: CameraPose = { position: [0, 0.16, 0.12], target: [0, 0, 0], up: [0, 1, 0] };
     const setPoseCalls: CameraPose[] = [];
     const picks: Array<[number, number]> = [];
     const contextPicks: Array<[number, number]> = [];
@@ -176,11 +228,24 @@ describe('attachCameraNavigation (standard controls, no drift)', () => {
     };
   }
 
-  it('azimuth full revolutions; polar clamps shy of poles', () => {
-    const start: CameraPose = { position: [0.05, 0.16, 0.12], target: [0, 0, 0] };
-    const spun = rotateOrbit(start, 1600, 1600, 800); // 2 full turns each axis
-    expect(Math.abs(spun.orbit.azimuth - orbitFromPose(start).azimuth)).toBeCloseTo(4 * Math.PI, 9);
-    expect(spun.orbit.polar).toBeCloseTo(0.02, 5);
+  it('mouse and touch drags cross poles without stopping', () => {
+    const h = harness();
+    h.fire('pointerdown');
+    h.fire('pointermove', { clientX: 600, clientY: 0 });
+    expect(h.pose.position[1]).toBeLessThan(0);
+    const underUp = h.pose.up!;
+    h.fire('pointermove', { clientX: 600, clientY: -1200 });
+    h.fire('pointerup', { clientX: 600, clientY: -1200, buttons: 0 });
+    expect(h.pose.up).not.toEqual(underUp);
+    const released = h.pose;
+    h.fire('pointermove', { clientX: 900, clientY: 900, buttons: 0 });
+    expect(h.pose).toBe(released);
+    // One-finger touch uses the same unrestricted trackball.
+    h.fire('pointerdown', { pointerId: 9, pointerType: 'touch', clientX: 600, clientY: 400 });
+    h.fire('pointermove', { pointerId: 9, pointerType: 'touch', clientX: 600, clientY: -400 });
+    expect(h.pose.position).not.toEqual(released.position);
+    h.fire('pointerup', { pointerId: 9, pointerType: 'touch', clientX: 600, clientY: -400, buttons: 0 });
+    h.detach();
   });
 
   it('left-drag rotates from the first pixel, stops events, and never moves after release', () => {

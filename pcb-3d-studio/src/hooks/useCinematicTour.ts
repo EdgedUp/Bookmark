@@ -1,5 +1,6 @@
 import { useCallback, useRef, type RefObject } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
+import { resetViewerCameraUp } from '../core/cameraNavigation';
 
 export interface UseCinematicTourOptions {
   viewerRef: RefObject<BoardViewerElement | null>;
@@ -32,11 +33,11 @@ export function useCinematicTour({ viewerRef, showToast }: UseCinematicTourOptio
       ? `${((b.max[0] - b.min[0]) * 1000).toFixed(1)} × ${((b.max[2] - b.min[2]) * 1000).toFixed(1)} mm, thickness ${((b.max[1] - b.min[1]) * 1000).toFixed(2)} mm`
       : 'dimensions unavailable';
     const steps: Array<[number, () => void, string]> = [
-      [0, () => viewer.setView('iso'), `Board ${dims}`],
-      [2500, () => viewer.setView('top'), 'Top side'],
-      [5000, () => { viewer.setExplode(0.6, true); viewer.setView('iso'); }, 'Exploded stackup'],
-      [8000, () => { viewer.setExplode(0, true); viewer.setView('bottom'); }, 'Bottom side'],
-      [10500, () => viewer.setView('iso'), 'Cinematic tour complete — original appearance unchanged'],
+      [0, () => { resetViewerCameraUp(viewer); viewer.setView('iso'); }, `Board ${dims}`],
+      [2500, () => { resetViewerCameraUp(viewer); viewer.setView('top'); }, 'Top side'],
+      [5000, () => { viewer.setExplode(0.6, true); { resetViewerCameraUp(viewer); viewer.setView('iso'); }; }, 'Exploded stackup'],
+      [8000, () => { viewer.setExplode(0, true); { resetViewerCameraUp(viewer); viewer.setView('bottom'); }; }, 'Bottom side'],
+      [10500, () => { resetViewerCameraUp(viewer); viewer.setView('iso'); }, 'Cinematic tour complete — original appearance unchanged'],
     ];
     let cancelled = false;
     const cancel = () => {

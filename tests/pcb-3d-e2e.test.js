@@ -1115,21 +1115,22 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     await waitFor(`document.getElementById('stackupAutoRepairBtn')?.getAttribute('aria-pressed') === 'true'`, 30000);
 
 
-    // Camera navigation: rotate past the pole (no OrbitControls lock),
-    // screen-space pan with clamped target, keyboard orbit, reset.
+    // Camera navigation: quaternion trackball through both poles (no
+    // clamp/flip/forced upright), full turns, touch, pan/zoom, reset.
     const camera = await evalJs(`(async () => {
       const viewer = document.querySelector('board-viewer');
       const section = viewer.closest('section');
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       viewer.frame();
       await sleep(900);
-      const start = viewer.getCameraState();
+      const upOf = () => { const u = viewer.getOverlayCamera().up; return [u.x, u.y, u.z]; };
+      const start = { ...viewer.getCameraState(), up: upOf() };
       const rect = section.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      const fire = (type, x, y, button = 0, shiftKey = false) => {
+      const fire = (type, x, y, button = 0, shiftKey = false, pointerType = 'mouse') => {
         section.dispatchEvent(new PointerEvent(type, {
-          bubbles: true, cancelable: true, pointerId: 7, pointerType: 'mouse',
+          bubbles: true, cancelable: true, pointerId: 7, pointerType,
           button, buttons: type === 'pointerup' ? 0 : (button === 2 ? 2 : 1),
           clientX: x, clientY: y, shiftKey,
         }));
@@ -1139,39 +1140,52 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       const midDrag = [];
       for (let i = 1; i <= 10; i++) {
         fire('pointermove', cx + i * 20, cy - i * 55);
-        midDrag.push(viewer.getCameraState().position);
+        midDrag.push({ position: viewer.getCameraState().position, up: upOf() });
       }
       fire('pointerup', cx + 200, cy - 550);
-      const atRelease = viewer.getCameraState();
+      const atRelease = { ...viewer.getCameraState(), up: upOf() };
       // No drift/inertia: hover moves after release must not rotate.
       for (let i = 1; i <= 5; i++) fire('pointermove', cx + i * 60, cy - i * 30);
       await sleep(600);
-      const afterRelease = viewer.getCameraState();
-      const under = viewer.getCameraState();
+      const afterRelease = { ...viewer.getCameraState(), up: upOf() };
+      const under = afterRelease;
       // Keep rotating: pose must keep changing (no lock).
       fire('pointerdown', cx, cy);
       for (let i = 1; i <= 10; i++) fire('pointermove', cx + i * 25, cy + i * 40);
       fire('pointerup', cx + 250, cy + 400);
       await sleep(350);
-      const further = viewer.getCameraState();
+      const further = { ...viewer.getCameraState(), up: upOf() };
+      // One full vertical turn (drag = viewport height) returns to the
+      // same position/up: no pole stop in either direction.
+      fire('pointerdown', cx, cy);
+      for (let i = 1; i <= 10; i++) fire('pointermove', cx, cy - i * rect.height / 10);
+      fire('pointerup', cx, cy - rect.height);
+      await sleep(100);
+      const fullTurn = { ...viewer.getCameraState(), up: upOf() };
+      // One-finger touch trackball: half-turn to the opposite side.
+      fire('pointerdown', cx, cy, 0, false, 'touch');
+      for (let i = 1; i <= 10; i++) fire('pointermove', cx, cy - i * rect.height / 20, 0, false, 'touch');
+      fire('pointerup', cx, cy - rect.height / 2, 0, false, 'touch');
+      await sleep(100);
+      const touchHalfTurn = { ...viewer.getCameraState(), up: upOf() };
       // Right-drag pan: target moves but stays near the board.
-      const beforePan = viewer.getCameraState();
+      const beforePan = { ...viewer.getCameraState(), up: upOf() };
       fire('pointerdown', cx, cy, 2);
       for (let i = 1; i <= 10; i++) fire('pointermove', cx + i * 30, cy + i * 10, 2);
       fire('pointerup', cx + 300, cy + 100, 2);
       const panAtRelease = viewer.getCameraState();
       await sleep(600);
       const panAfterRelease = viewer.getCameraState();
-      const panned = viewer.getCameraState();
+      const panned = { ...viewer.getCameraState(), up: upOf() };
       // Wheel zoom: immediate, and stops when the wheel stops.
       const distOf = (p) => Math.hypot(p.position[0] - p.target[0], p.position[1] - p.target[1], p.position[2] - p.target[2]);
       const distBeforeWheel = distOf(viewer.getCameraState());
       section.dispatchEvent(new WheelEvent('wheel', {
         bubbles: true, cancelable: true, deltaY: -240, clientX: cx, clientY: cy,
       }));
-      const wheelAtRelease = viewer.getCameraState();
+      const wheelAtRelease = { ...viewer.getCameraState(), up: upOf() };
       await sleep(600);
-      const wheelAfterRelease = viewer.getCameraState();
+      const wheelAfterRelease = { ...viewer.getCameraState(), up: upOf() };
       const distAfterWheel = distOf(wheelAfterRelease);
       // Plain click still picks (bui-select fires) without moving the camera.
       let selectEvents = 0;
@@ -1193,8 +1207,8 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       // Reset button recovers a framed top-side view.
       document.getElementById('cameraResetBtn').click();
       await sleep(600);
-      const reset = viewer.getCameraState();
-      return { start, under, further, beforePan, panned, bounds, beforeKey, afterKey, reset, midDrag, atRelease, afterRelease, panAtRelease, panAfterRelease, wheelAtRelease, wheelAfterRelease, distBeforeWheel, distAfterWheel, selectEvents, beforeClick, afterClick,
+      const reset = { ...viewer.getCameraState(), up: upOf() };
+      return { start, under, further, fullTurn, touchHalfTurn, beforePan, panned, bounds, beforeKey, afterKey, reset, midDrag, atRelease, afterRelease, panAtRelease, panAfterRelease, wheelAtRelease, wheelAfterRelease, distBeforeWheel, distAfterWheel, selectEvents, beforeClick, afterClick,
         resetBtn: Boolean(document.getElementById('cameraResetBtn')) };
     })()`);
     assert.ok(camera.resetBtn, 'camera reset button present');
@@ -1202,6 +1216,16 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
     assert.ok(camera.under.position[1] < camera.under.target[1],
       `drag rotated past top pole underneath, got ${JSON.stringify(camera.under)}`);
     assert.notDeepEqual(camera.further.position, camera.under.position, 'rotation continues, no lock');
+    for (let axis = 0; axis < 3; axis++) {
+      assert.ok(Math.abs(camera.fullTurn.position[axis] - camera.further.position[axis]) < 1e-6,
+        `full vertical turn returns position axis ${axis}`);
+      assert.ok(Math.abs(camera.fullTurn.up[axis] - camera.further.up[axis]) < 1e-6,
+        `full vertical turn returns up axis ${axis}`);
+    }
+    assert.ok(Math.sign(camera.touchHalfTurn.position[1] - camera.touchHalfTurn.target[1]) !==
+      Math.sign(camera.fullTurn.position[1] - camera.fullTurn.target[1]),
+      'touch half-turn reaches opposite side');
+    assert.notDeepEqual(camera.touchHalfTurn.up, camera.fullTurn.up, 'touch rotates screen-up');
     assert.notDeepEqual(camera.panned.target, camera.beforePan.target, 'right-drag pans target');
     const diag = Math.hypot(
       camera.bounds.max[0] - camera.bounds.min[0],
@@ -1212,12 +1236,38 @@ test('Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe
       'pan target clamped near board');
     assert.notDeepEqual(camera.afterKey.position, camera.beforeKey.position, 'keyboard orbits');
     assert.ok(camera.reset.position[1] > camera.reset.target[1], 'reset recovers above-board view');
+    assert.deepEqual(camera.reset.up, [0, 1, 0], 'reset restores canonical up');
+    for (let axis = 0; axis < 3; axis++) {
+      assert.ok(Math.abs(camera.panned.up[axis] - camera.beforePan.up[axis]) < 1e-9, 'pan preserves screen-up');
+      assert.ok(Math.abs(camera.wheelAfterRelease.up[axis] - camera.panned.up[axis]) < 1e-9, 'zoom preserves screen-up');
+    }
     // Continuous motion through the drag, zero motion after release.
-    for (let i = 1; i < camera.midDrag.length; i++) {
-      assert.notDeepEqual(camera.midDrag[i], camera.midDrag[i - 1], `drag step ${i} moved camera`);
+    const basisOf = (pose) => {
+      const f = pose.target.map((v, i) => v - pose.position[i]);
+      const fl = Math.hypot(...f); const forward = f.map((v) => v / fl);
+      const r0 = [forward[1] * pose.up[2] - forward[2] * pose.up[1],
+        forward[2] * pose.up[0] - forward[0] * pose.up[2],
+        forward[0] * pose.up[1] - forward[1] * pose.up[0]];
+      const rl = Math.hypot(...r0); const right = r0.map((v) => v / rl);
+      const up = [right[1] * forward[2] - right[2] * forward[1],
+        right[2] * forward[0] - right[0] * forward[2],
+        right[0] * forward[1] - right[1] * forward[0]];
+      return { forward, right, up };
+    };
+    let prevBasis = basisOf(camera.start);
+    for (let i = 0; i < camera.midDrag.length; i++) {
+      const pose = { ...camera.midDrag[i], target: camera.start.target };
+      if (i > 0) assert.notDeepEqual(pose.position, camera.midDrag[i - 1].position, `drag step ${i} moved camera`);
+      const basis = basisOf(pose);
+      for (const axis of ['forward', 'right', 'up']) {
+        const dot = basis[axis].reduce((sum, v, j) => sum + v * prevBasis[axis][j], 0);
+        assert.ok(dot > 0.9, `no flip at drag step ${i}: ${axis} dot ${dot}`);
+      }
+      prevBasis = basis;
     }
     const assertCameraStill = (after, at, msg) => {
-      for (const key of ['position', 'target']) {
+      for (const key of ['position', 'target', 'up']) {
+        if (!after[key] || !at[key]) continue;
         for (let axis = 0; axis < 3; axis++) {
           assert.ok(Math.abs(after[key][axis] - at[key][axis]) <= 1e-9,
             `${msg}: ${key}[${axis}] drifted ${after[key][axis] - at[key][axis]}`);

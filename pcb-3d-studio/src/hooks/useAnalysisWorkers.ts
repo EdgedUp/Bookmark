@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
 import { fetchBundledSample, type BundledSample } from '../core/samples';
+import { applyViewerCameraPose } from '../core/cameraNavigation';
 import type { BoardDiffReport } from '../plugins/diff/boardDiffEngine';
 import type { DiffWorkerRequest, DiffWorkerResponse } from '../plugins/diff/diff.worker';
 import type { DrcWorkerRequest, DrcWorkerResponse } from '../plugins/drc/drc.worker';
@@ -325,7 +326,7 @@ export function useAnalysisWorkers({
         }
         const tx = v.xMm / 1000;
         const tz = -v.yMm / 1000;
-        viewer.setCameraState(
+        applyViewerCameraPose(viewer,
           {
             target: [tx, yCenter, tz],
             position: [tx, yCenter + approachSign * 0.022, tz + approachSign * 0.004],

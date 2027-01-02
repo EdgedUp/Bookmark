@@ -19,9 +19,13 @@ import type {
   BoardAppearanceOptions,
   BoardLightingOptions,
   BoardViewerElement,
-  CameraState,
   ClippingPlaneConfig,
 } from '@boardui/viewer';
+import {
+  applyViewerCameraPose,
+  readViewerCameraPose,
+  type CameraPose,
+} from '../core/cameraNavigation';
 
 export type GpuRecoveryState = 'active' | 'lost' | 'restoring';
 export type GpuSurfaceId = 'main' | 'overlay';
@@ -639,7 +643,7 @@ export interface SavedNetHighlight {
 }
 
 export interface ViewerViewSnapshot {
-  camera: CameraState | null;
+  camera: CameraPose | null;
   layers: SavedLayerVisibility[];
   selectionId: string | null;
   appearance: BoardAppearanceOptions;
@@ -656,6 +660,7 @@ export type RestorableViewer = Pick<
   | 'selection'
   | 'getCameraState'
   | 'setCameraState'
+  | 'getOverlayCamera'
   | 'setLayerVisible'
   | 'select'
   | 'setAppearance'
@@ -682,20 +687,15 @@ export function captureViewerSnapshot(
   storeState: ViewerSnapshotStoreSlice,
   fallbackLighting?: BoardLightingOptions | null,
 ): ViewerViewSnapshot {
-  let camera: CameraState | null = null;
+  let camera: CameraPose | null = null;
   let layers: SavedLayerVisibility[] = [];
   let selectionId: string | null = storeState.selection?.id ?? null;
   let lighting: BoardLightingOptions | null = fallbackLighting ? { ...fallbackLighting } : null;
 
   if (viewer) {
     try {
-      const pose = viewer.getCameraState?.();
-      if (pose) {
-        camera = {
-          position: [pose.position[0], pose.position[1], pose.position[2]],
-          target: [pose.target[0], pose.target[1], pose.target[2]],
-        };
-      }
+      const pose = viewer.getCameraState ? readViewerCameraPose(viewer as never) : null;
+      if (pose) camera = pose;
     } catch {
       // ignore if viewer camera is unavailable during loss
     }
@@ -789,7 +789,7 @@ export function restoreViewerSnapshot(
   }
   if (snapshot.camera) {
     try {
-      viewer.setCameraState(snapshot.camera, false);
+      applyViewerCameraPose(viewer, snapshot.camera, false);
     } catch {
       // ignore
     }

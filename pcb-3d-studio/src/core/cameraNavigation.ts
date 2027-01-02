@@ -2,10 +2,12 @@
  * Standard camera navigation over the vendored viewer's public camera API.
  *
  * Controls (no inertia, no damping, zero motion after release):
- * left-drag orbits freely 360° in azimuth and from top pole to bottom pole
- * (clamped just shy of exact ±Y poles so fixed +Y lookAt never flips),
- * right/middle-drag (or Shift+left-drag) pans in screen space, wheel zooms
- * toward the cursor, one finger orbits and two fingers pinch-zoom/pan on touch. The pose is applied synchronously
+ * left-drag is a quaternion trackball: the camera offset and its up
+ * vector rotate together around the current screen axes, with no polar
+ * clamp, no fixed world-up lookAt, and no flip or forced upright pose
+ * at either pole. Right/middle-drag (or Shift+left-drag) pans in screen
+ * space, wheel zooms toward the cursor, one finger trackballs and two
+ * fingers pinch-zoom/pan on touch. The pose is applied synchronously
  * from the pointer position on every move, so tracking is 1:1 and the
  * camera stops the instant the pointer stops.
  *
@@ -38,7 +40,15 @@ export const VIEWER_CAMERA_FOV_DEG = 35;
 export interface CameraPose {
   position: Vec3;
   target: Vec3;
+  /**
+   * Screen-up direction. Optional only for legacy/canonical poses;
+   * trackball poses always carry it so orientation survives poles,
+   * roll, overlays, capture/restore, and pan/zoom.
+   */
+  up?: Vec3;
 }
+
+export const WORLD_UP: Vec3 = [0, 1, 0];
 
 export interface BoardBoundsLike {
   min: Vec3;
@@ -60,6 +70,36 @@ const normalize = (a: Vec3): Vec3 => {
   return [a[0] / len, a[1] / len, a[2] / len];
 };
 
+export type Quaternion = [number, number, number, number];
+
+export function quaternionFromAxisAngle(axis: Vec3, radians: number): Quaternion {
+  const n = normalize(axis);
+  const half = radians / 2;
+  const s = Math.sin(half);
+  return [n[0] * s, n[1] * s, n[2] * s, Math.cos(half)];
+}
+
+export function multiplyQuaternions(a: Quaternion, b: Quaternion): Quaternion {
+  const [ax, ay, az, aw] = a;
+  const [bx, by, bz, bw] = b;
+  const q: Quaternion = [
+    aw * bx + ax * bw + ay * bz - az * by,
+    aw * by - ax * bz + ay * bw + az * bx,
+    aw * bz + ax * by - ay * bx + az * bw,
+    aw * bw - ax * bx - ay * by - az * bz,
+  ];
+  const len = Math.hypot(...q) || 1;
+  return [q[0] / len, q[1] / len, q[2] / len, q[3] / len];
+}
+
+export function rotateVectorByQuaternion(v: Vec3, q: Quaternion): Vec3 {
+  const [x, y, z, w] = q;
+  const qv: Vec3 = [x, y, z];
+  const uv = cross(qv, v);
+  const uuv = cross(qv, uv);
+  return add(v, add(scale(uv, 2 * w), scale(uuv, 2)));
+}
+
 export interface SphericalOrbit {
   azimuth: number;
   /** Unwrapped: may go below 0 or above π when rotating over the poles. */
@@ -79,14 +119,20 @@ export function orbitFromPose(pose: CameraPose): SphericalOrbit {
 
 export function poseFromOrbit(target: Vec3, orbit: SphericalOrbit): CameraPose {
   const sinPolar = Math.sin(orbit.polar);
-  // Nudge off the exact pole so lookAt(up=+Y) stays well-defined.
-  const safeSin = Math.abs(sinPolar) < 1e-4 ? (sinPolar < 0 ? -1e-4 : 1e-4) : sinPolar;
+  const cosPolar = Math.cos(orbit.polar);
   const offset: Vec3 = [
-    orbit.distance * safeSin * Math.sin(orbit.azimuth),
-    orbit.distance * Math.cos(orbit.polar),
-    orbit.distance * safeSin * Math.cos(orbit.azimuth),
+    orbit.distance * sinPolar * Math.sin(orbit.azimuth),
+    orbit.distance * cosPolar,
+    orbit.distance * sinPolar * Math.cos(orbit.azimuth),
   ];
-  return { position: add(target, offset), target: [...target] as Vec3 };
+  // Continuous screen-up for this spherical path, including exact poles:
+  // top -> -Z, side -> +Y, bottom -> +Z for azimuth 0.
+  const up = normalize([
+    -cosPolar * Math.sin(orbit.azimuth),
+    sinPolar,
+    -cosPolar * Math.cos(orbit.azimuth),
+  ]);
+  return { position: add(target, offset), target: [...target] as Vec3, up };
 }
 
 /** Rotate by pixel deltas; polar is intentionally unclamped. */
@@ -99,13 +145,9 @@ export function rotateOrbit(
 ): { pose: CameraPose; orbit: SphericalOrbit } {
   const orbit = startOrbit ?? orbitFromPose(pose);
   const speed = (2 * Math.PI) / Math.max(viewportHeightPx, 1);
-  // Clamp just shy of the poles: the viewer pose API has no up vector
-  // (fixed +Y lookAt), so crossing a pole flips the image 180°. Stopping
-  // ~1° shy keeps rotation smooth and continuous to the underside.
-  const EPS = 0.02;
   const next: SphericalOrbit = {
     azimuth: orbit.azimuth - dxPx * speed,
-    polar: Math.min(Math.PI - EPS, Math.max(EPS, orbit.polar - dyPx * speed)),
+    polar: orbit.polar - dyPx * speed,
     distance: orbit.distance,
   };
   return { pose: poseFromOrbit(pose.target, next), orbit: next };
@@ -113,11 +155,51 @@ export function rotateOrbit(
 
 export function cameraBasis(pose: CameraPose): { forward: Vec3; right: Vec3; up: Vec3 } {
   const forward = normalize(sub(pose.target, pose.position));
-  let right = cross(forward, [0, 1, 0]);
-  if (length(right) < 1e-6) right = [1, 0, 0];
+  const hint = pose.up && pose.up.every(Number.isFinite) && length(pose.up) > 1e-9
+    ? normalize(pose.up)
+    : WORLD_UP;
+  let right = cross(forward, hint);
+  if (length(right) < 1e-6) {
+    // Legacy pose exactly on a pole with no usable up: pick the world
+    // axis least aligned with forward. Trackball poses carry a real
+    // up and never need this fallback during a drag.
+    const fallback: Vec3 = Math.abs(forward[1]) < 0.9 ? WORLD_UP : [0, 0, -1];
+    right = cross(forward, fallback);
+  }
   right = normalize(right);
   const up = normalize(cross(right, forward));
   return { forward, right, up };
+}
+
+/**
+ * Quaternion trackball rotation from a drag-start pose.
+ *
+ * Horizontal travel rotates around the start screen-up axis and
+ * vertical travel around the start screen-right axis. The combined
+ * quaternion rotates both the target offset and screen-up, so the
+ * camera can pitch/roll through either pole and continue indefinitely
+ * without a clamp, lookAt flip, or forced upright correction. Using
+ * total travel from the drag start (not accumulated increments) makes
+ * returning the pointer to its start restore the exact start pose.
+ */
+export function rotateTrackball(
+  pose: CameraPose,
+  dxPx: number,
+  dyPx: number,
+  viewportHeightPx: number,
+): CameraPose {
+  const { right, up } = cameraBasis(pose);
+  const speed = (2 * Math.PI) / Math.max(viewportHeightPx, 1);
+  const q = multiplyQuaternions(
+    quaternionFromAxisAngle(up, -dxPx * speed),
+    quaternionFromAxisAngle(right, dyPx * speed),
+  );
+  const offset = rotateVectorByQuaternion(sub(pose.position, pose.target), q);
+  return {
+    position: add(pose.target, offset),
+    target: [...pose.target] as Vec3,
+    up: normalize(rotateVectorByQuaternion(up, q)),
+  };
 }
 
 export function boardDiagonal(bounds: BoardBoundsLike | null): number {
@@ -152,7 +234,7 @@ export function panPose(
   const shift = add(scale(right, -dxPx * worldPerPx), scale(up, dyPx * worldPerPx));
   const target = clampTargetToBoard(add(pose.target, shift), bounds);
   const applied = sub(target, pose.target);
-  return { position: add(pose.position, applied), target };
+  return { position: add(pose.position, applied), target, up: [...up] as Vec3 };
 }
 
 /**
@@ -187,17 +269,18 @@ export function zoomPose(
   const pull = 1 - appliedFactor;
   const target = clampTargetToBoard(add(pose.target, scale(sub(cursorPoint, pose.target), pull)), bounds);
   const position = add(target, scale(offset, appliedFactor));
-  return { position, target };
+  return { position, target, up: [...up] as Vec3 };
 }
 
-/** Roll the camera around the view axis by moving the target orbit basis. */
+/** True roll around the view axis; position and target do not move. */
 export function rollPose(pose: CameraPose, radians: number): CameraPose {
-  // The viewer renders with world-up lookAt, so a true roll is expressed
-  // as an azimuth shift combined with polar reflection past the pole;
-  // practically Q/E orbit around the board normal when near top/bottom
-  // and yaw otherwise. Keep it simple and predictable: yaw by radians.
-  const orbit = orbitFromPose(pose);
-  return poseFromOrbit(pose.target, { ...orbit, azimuth: orbit.azimuth + radians });
+  const { forward, up } = cameraBasis(pose);
+  const q = quaternionFromAxisAngle(forward, radians);
+  return {
+    position: [...pose.position] as Vec3,
+    target: [...pose.target] as Vec3,
+    up: normalize(rotateVectorByQuaternion(up, q)),
+  };
 }
 
 /**
@@ -226,6 +309,77 @@ export function poseForBoardBboxMm(
     target: [cx, boardYCenterM, cz],
     position: [cx, boardYCenterM + sideSign * dist, cz + sideSign * dist * 0.18],
   };
+}
+
+export interface ViewerCameraLike {
+  getCameraState(): { position: Vec3; target: Vec3; up?: Vec3 } | null;
+  setCameraState(state: CameraPose, animate?: boolean): void;
+  getOverlayCamera?: () => {
+    up: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
+  } | null;
+}
+
+/**
+ * Read the full pose including live screen-up. The vendored
+ * getCameraState() currently returns position/target only, while
+ * getOverlayCamera() exposes the live PerspectiveCamera; reading its
+ * up here is what lets the app ship trackball orientation without a
+ * binary vendor repack. If a future vendor build returns up itself,
+ * that value wins.
+ */
+export function readViewerCameraPose(
+  viewer: ViewerCameraLike | null | undefined,
+): CameraPose | null {
+  const pose = viewer?.getCameraState();
+  if (!pose) return null;
+  if (pose.up?.every(Number.isFinite) && length(pose.up) > 1e-9) {
+    return {
+      position: [...pose.position] as Vec3,
+      target: [...pose.target] as Vec3,
+      up: normalize(pose.up),
+    };
+  }
+  const liveUp = viewer?.getOverlayCamera?.()?.up;
+  const up: Vec3 = liveUp && [liveUp.x, liveUp.y, liveUp.z].every(Number.isFinite) &&
+      Math.hypot(liveUp.x, liveUp.y, liveUp.z) > 1e-9
+    ? normalize([liveUp.x, liveUp.y, liveUp.z])
+    : [...WORLD_UP] as Vec3;
+  return {
+    position: [...pose.position] as Vec3,
+    target: [...pose.target] as Vec3,
+    up,
+  };
+}
+
+/**
+ * Apply a pose and its screen-up. Up is written to the live camera
+ * before setCameraState(), whose OrbitControls.update() lookAt then
+ * uses that up instead of flipping at a pole. Poses without up
+ * preserve the live screen-up, so animated focus flights do not snap
+ * roll; canonical/reset/share poses carry explicit up when intended.
+ */
+export function applyViewerCameraPose(
+  viewer: ViewerCameraLike | null | undefined,
+  pose: CameraPose,
+  animate = false,
+): void {
+  if (!viewer) return;
+  const live = viewer.getOverlayCamera?.()?.up;
+  const up = pose.up?.every(Number.isFinite) && length(pose.up) > 1e-9
+    ? normalize(pose.up)
+    : live && [live.x, live.y, live.z].every(Number.isFinite) &&
+        Math.hypot(live.x, live.y, live.z) > 1e-9
+      ? normalize([live.x, live.y, live.z])
+      : WORLD_UP;
+  live?.set(up[0], up[1], up[2]);
+  viewer.setCameraState({ ...pose, up: [...up] as Vec3 }, animate);
+}
+
+/** Restore canonical world-up before frame/focus/setView/reset. */
+export function resetViewerCameraUp(
+  viewer: Pick<ViewerCameraLike, 'getOverlayCamera'> | null | undefined,
+): void {
+  viewer?.getOverlayCamera?.()?.up.set(WORLD_UP[0], WORLD_UP[1], WORLD_UP[2]);
 }
 
 export interface CameraNavigationHost {
@@ -273,7 +427,6 @@ interface DragState {
   startX: number;
   startY: number;
   startPose: CameraPose;
-  startOrbit: SphericalOrbit;
   movedPx: number;
 }
 
@@ -292,18 +445,6 @@ export function attachCameraNavigation(
   /** Pointers left over after a pinch ends; ignored until they lift. */
   const ignored = new Set<number>();
   let pinch: { distance: number; center: { x: number; y: number }; pose: CameraPose } | null = null;
-  // Unwrapped orbit of the last pose we set, so keyboard orbit continues
-  // past a pole instead of reversing (a pose alone only gives polar in
-  // [0, π]). Validated against the live pose before reuse.
-  let lastOrbit: { orbit: SphericalOrbit; pose: CameraPose } | null = null;
-  const cachedOrbit = (pose: CameraPose): SphericalOrbit | undefined => {
-    if (!lastOrbit) return undefined;
-    const close = (a: Vec3, b: Vec3) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
-    return close(pose.position, lastOrbit.pose.position) && close(pose.target, lastOrbit.pose.target)
-      ? lastOrbit.orbit
-      : undefined;
-  };
-
   const rect = () => element.getBoundingClientRect();
   const isInteractiveTarget = (event: Event): boolean => {
     const target = event.target as HTMLElement | null;
@@ -332,13 +473,9 @@ export function attachCameraNavigation(
     state.movedPx = Math.max(state.movedPx, Math.hypot(dx, dy));
     const r = rect();
     if (state.mode === 'pan') {
-      const pose = panPose(state.startPose, dx, dy, r.height, host.getBounds());
-      host.setPose(pose);
-      lastOrbit = { orbit: state.startOrbit, pose };
+      host.setPose(panPose(state.startPose, dx, dy, r.height, host.getBounds()));
     } else {
-      const rotated = rotateOrbit(state.startPose, dx, dy, r.height, state.startOrbit);
-      host.setPose(rotated.pose);
-      lastOrbit = { orbit: rotated.orbit, pose: rotated.pose };
+      host.setPose(rotateTrackball(state.startPose, dx, dy, r.height));
     }
   };
 
@@ -379,7 +516,6 @@ export function attachCameraNavigation(
       startX: event.clientX,
       startY: event.clientY,
       startPose: pose,
-      startOrbit: orbitFromPose(pose),
       movedPx: 0,
     };
   };
@@ -517,12 +653,8 @@ export function attachCameraNavigation(
     const step = event.shiftKey ? 90 : 36;
     const key = event.key.toLowerCase();
     let next: CameraPose | null = null;
-    const orbit = cachedOrbit(pose);
-    const keyRotate = (dx: number, dy: number): CameraPose => {
-      const rotated = rotateOrbit(pose, dx, dy, r.height, orbit);
-      lastOrbit = { orbit: rotated.orbit, pose: rotated.pose };
-      return rotated.pose;
-    };
+    const keyRotate = (dx: number, dy: number): CameraPose =>
+      rotateTrackball(pose, dx, dy, r.height);
     if (event.key === 'ArrowLeft') next = keyRotate(step, 0);
     else if (event.key === 'ArrowRight') next = keyRotate(-step, 0);
     else if (event.key === 'ArrowUp') next = keyRotate(0, step);
@@ -532,10 +664,7 @@ export function attachCameraNavigation(
     else if (key === 'w') next = panPose(pose, 0, step, r.height, host.getBounds());
     else if (key === 's') next = panPose(pose, 0, -step, r.height, host.getBounds());
     else if (key === 'q' || key === 'e') {
-      const base = orbit ?? orbitFromPose(pose);
-      const rolledOrbit = { ...base, azimuth: base.azimuth + (key === 'q' ? Math.PI / 24 : -Math.PI / 24) };
-      next = poseFromOrbit(pose.target, rolledOrbit);
-      lastOrbit = { orbit: rolledOrbit, pose: next };
+      next = rollPose(pose, key === 'q' ? Math.PI / 24 : -Math.PI / 24);
     }
     else if (key === '+' || key === '=') next = zoomPose(pose, 0.85, { x: 0, y: 0 }, host.getBounds());
     else if (key === '-' || key === '_') next = zoomPose(pose, 1.18, { x: 0, y: 0 }, host.getBounds());
@@ -585,5 +714,5 @@ export function attachCameraNavigation(
 }
 
 export const CAMERA_NAV_HELP =
-  'Left-drag: rotate (360° azimuth, top-to-bottom view) · Right/middle-drag or Shift+drag: pan · ' +
-  'Wheel: zoom to cursor · Click: select · Home / Reset view: frame board · Arrows: orbit · WASD: pan · Q/E: roll · +/-: zoom';
+  'Left-drag: free trackball rotate (no pole stops) · Right/middle-drag or Shift+drag: pan · ' +
+  'Wheel: zoom to cursor · Click: select · Home / Reset view: frame board upright · Arrows: rotate · WASD: pan · Q/E: roll · +/-: zoom';

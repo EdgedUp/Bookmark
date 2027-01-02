@@ -1,6 +1,5 @@
 import type {
   BoardAppearanceOptions,
-  CameraState,
   ClippingPlaneConfig,
   LightingPreset,
   PadFinishPreset,
@@ -11,13 +10,14 @@ import type {
 import type { PluginTabId } from '../core/pluginTypes';
 import type { ActiveNetHighlight } from '../state/viewerStore';
 import { sanitizeSubTab } from '../components/ui/navKeys';
+import type { CameraPose } from '../core/cameraNavigation';
 
 export interface ShareableViewState {
   /** When true, identifying fields (sample, nets, layer ids/names,
    * selection, polarity keys) are omitted regardless of other fields. */
   redacted?: boolean;
   sampleId?: string | null;
-  camera?: CameraState | null;
+  camera?: CameraPose | null;
   highlightedNets?: Array<{ netId: string; color: string }>;
   hiddenLayerIds?: string[];
   visibleLayerIds?: string[];
@@ -79,8 +79,12 @@ export function encodeViewStateHash(state: ShareableViewState): string {
   const redacted = Boolean(state.redacted);
   if (state.sampleId && !redacted) params.set('sample', state.sampleId);
   if (state.camera) {
-    const { position: p, target: t } = state.camera;
-    params.set('cam', [p[0], p[1], p[2], t[0], t[1], t[2]].map(fmtNum).join(','));
+    const { position: p, target: t, up: u } = state.camera;
+    const nums = [p[0], p[1], p[2], t[0], t[1], t[2]];
+    // Append screen-up only when rolled away from canonical +Y, so
+    // ordinary share links stay byte-compatible with the 6-number form.
+    if (u && Math.hypot(u[0], u[1] - 1, u[2]) > 1e-4) nums.push(u[0], u[1], u[2]);
+    params.set('cam', nums.map(fmtNum).join(','));
   }
   if (!redacted && state.highlightedNets && state.highlightedNets.length > 0) {
     params.set(
@@ -146,10 +150,13 @@ export function decodeViewStateHash(hash: string): ShareableViewState | null {
   const camRaw = params.get('cam');
   if (camRaw) {
     const nums = camRaw.split(',').map(Number);
-    if (nums.length === 6 && nums.every(Number.isFinite)) {
+    if ((nums.length === 6 || nums.length === 9) && nums.every(Number.isFinite)) {
       out.camera = {
         position: [nums[0], nums[1], nums[2]],
         target: [nums[3], nums[4], nums[5]],
+        ...(nums.length === 9 && Math.hypot(nums[6], nums[7], nums[8]) > 1e-9
+          ? { up: [nums[6], nums[7], nums[8]] as [number, number, number] }
+          : {}),
       };
     }
   }

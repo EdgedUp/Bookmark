@@ -17,7 +17,7 @@
  * collectSvgElements, looksBlankJpeg) are unit-tested in
  * src/__tests__/presentationCapture.test.ts.
  */
-import type { CameraPose, Vec3 } from '../../core/cameraNavigation';
+import { applyViewerCameraPose, readViewerCameraPose, type CameraPose, type Vec3, type ViewerCameraLike } from '../../core/cameraNavigation';
 import type { Deck, SlideElement } from './types';
 
 export type CaptureViewId = 'hero' | 'iso-top' | 'iso-bottom' | 'profile' | 'exploded';
@@ -108,6 +108,11 @@ export function poseForView(
       center[2] + dir[2] * distance,
     ],
     target: center,
+    up: [
+      -Math.sin(el) * Math.sin(az),
+      Math.cos(el),
+      -Math.sin(el) * Math.cos(az),
+    ],
   };
 }
 
@@ -195,6 +200,7 @@ export interface CaptureViewer {
   querySelector?(selector: string): unknown;
   getCameraState(): CameraPose | null;
   setCameraState(state: CameraPose, animate?: boolean): void;
+  getOverlayCamera?: ViewerCameraLike['getOverlayCamera'];
   setExplode(factor: number, animate?: boolean): void;
   setLayerVisible?(id: string, visible: boolean): void;
   getBoardBounds?(): CaptureBounds | null;
@@ -615,7 +621,7 @@ async function captureOneViewInner(
 ): Promise<string | null> {
   if (signal?.aborted) return null;
   viewer.setExplode(def.explode, false);
-  viewer.setCameraState(poseForView(bounds, def), false);
+  applyViewerCameraPose(viewer, poseForView(bounds, def), false);
   await nextFrame();
   if (signal?.aborted) return null;
   await sleep(opts.settleMs);
@@ -695,7 +701,7 @@ export async function captureBoardViews(
   let savedExplode = 0;
   let savedLayers: Array<{ id: string; visible: boolean }> = [];
   try {
-    savedCamera = viewer.getCameraState();
+    savedCamera = readViewerCameraPose(viewer);
     savedExplode = typeof viewer.explode === 'number' ? viewer.explode : 0;
     savedLayers = (viewer.layers ?? []).map((l) => ({ id: l.id, visible: l.visible }));
   } catch {
@@ -739,7 +745,7 @@ export async function captureBoardViews(
         viewer.setExplode(savedExplode, false);
       } catch { /* restore best-effort */ }
       try {
-        if (savedCamera) viewer.setCameraState(savedCamera, false);
+        if (savedCamera) applyViewerCameraPose(viewer, savedCamera, false);
       } catch { /* restore best-effort */ }
     }
   }

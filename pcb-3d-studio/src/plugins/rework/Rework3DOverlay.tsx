@@ -50,7 +50,7 @@ export interface Rework3DOverlayProps {
   onMoveWaypoint?: (modId: string, index: number, pt: ReworkPoint2D) => void;
   /** Optional ref populated with a synchronous render trigger for exact screenshot compositing. */
   renderNowRef?: MutableRefObject<(() => void) | null>;
-  getCameraPose: () => { position: [number, number, number]; target: [number, number, number] } | null;
+  getCameraPose: () => { position: [number, number, number]; target: [number, number, number]; up?: [number, number, number] } | null;
 }
 
 const UP = new Vector3(0, 1, 0);

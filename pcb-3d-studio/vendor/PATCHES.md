@@ -14,9 +14,11 @@ rebuilding the vendored tarballs:
 - `element.ts`: appearance, lighting (`lighting` / `setLighting()`), explode, clipping plane, pulse highlight, 3D silkscreen RefDes labels, bounds APIs, `updateComponentModelTransform()`, `refreshComponentModels()`, and overlay pass-throughs (`setOverlay`, `clearOverlay`, `clearOverlays`, `setOverlaysVisible`, `requestRender`, `getOverlayCamera`, `getOcclusionDistanceAtPoint`, `getOcclusionDistance`; `#applyClipping` forwards plane to `setOcclusionClippingPlane`)
 - `index.ts`: re-exports for the added types (`RefreshModelsResult`, `BoardLightingOptions`, `LightingPreset`, etc.)
 
-Note: `CameraState` currently serializes `{ position, target }` only (fixed `+Y` up);
-`src/core/cameraNavigation.ts` clamps polar angle to `[0.02, π - 0.02]` so top-to-bottom
-rotation stays continuous without flipping at the poles.
+Note: vendored `CameraState` serializes `{ position, target }` only. The app's
+quaternion trackball (`src/core/cameraNavigation.ts`) carries screen-up separately
+through the live camera exposed by `getOverlayCamera()`, so rotation crosses both
+poles continuously with no clamp/flip; a future vendor repack could fold `up` into
+`CameraState` itself.
 Overlays mounted via `setOverlay()` are intentionally unclipped by the section clipping plane so routed paths stay readable during cross-section inspection; occlusion raycasts respect the active clipping plane so clipped-away bodies do not block picks. While `explode > 0`, overlays stay in unexploded board coordinates and picking is paused with a visible notice.
 After pulling updates to `boardui-viewer-1.2.0.tgz` (same version number), run `npm --prefix pcb-3d-studio ci` so `node_modules` picks up the repacked tarball.
 

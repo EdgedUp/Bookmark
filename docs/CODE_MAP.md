@@ -399,7 +399,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 
 ## 3D PCB Viewer Studio (pcb-3d-studio/src/)
 
-### pcb-3d-studio/src/App.tsx (5705 lines)
+### pcb-3d-studio/src/App.tsx (5694 lines)
 - L373:App
 ### pcb-3d-studio/src/components/AboutModal.tsx (331 lines)
 - L32:AboutModal
@@ -435,9 +435,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L23:LayerVisibilityPanel
 ### pcb-3d-studio/src/components/SectionPanel.tsx (300 lines)
 - L44:SectionPanel
-### pcb-3d-studio/src/components/SharedOverlayHost.tsx (584 lines)
-- L36:SHARED_OVERLAY_CAPTURE_EVENT, L37:ACCESSORIES_CAPTURE_EVENT, L39:OVERLAY_ORDER, L96:useSharedOverlayHost, L101:sortOverlayLayers, L106:filterCaptureLayers, L120:composeSharedRenderKey
-- L146:SharedOverlayHost
+### pcb-3d-studio/src/components/SharedOverlayHost.tsx (588 lines)
+- L36:SHARED_OVERLAY_CAPTURE_EVENT, L37:ACCESSORIES_CAPTURE_EVENT, L39:OVERLAY_ORDER, L97:useSharedOverlayHost, L102:sortOverlayLayers, L107:filterCaptureLayers, L121:composeSharedRenderKey
+- L148:SharedOverlayHost
 ### pcb-3d-studio/src/components/SplitCompareOverlay.tsx (64 lines)
 - L15:SplitCompareOverlay
 ### pcb-3d-studio/src/components/TopToolbar.tsx (801 lines)
@@ -478,9 +478,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - (no top-level named functions/exports)
 ### pcb-3d-studio/src/core/boardParseHandler.ts (289 lines)
 - L168:handleBoardParseRequest
-### pcb-3d-studio/src/core/cameraNavigation.ts (590 lines)
-- L36:VIEWER_CAMERA_FOV_DEG, L70:orbitFromPose, L80:poseFromOrbit, L93:rotateOrbit, L114:cameraBasis, L123:boardDiagonal, L128:clampTargetToBoard
-- L140:panPose, L162:zoomPose, L194:rollPose, L212:poseForBoardBboxMm, L266:SYNTHETIC_PICK_EVENT, L284:attachCameraNavigation, L587:CAMERA_NAV_HELP
+### pcb-3d-studio/src/core/cameraNavigation.ts (719 lines)
+- L38:VIEWER_CAMERA_FOV_DEG, L51:WORLD_UP, L75:quaternionFromAxisAngle, L82:multiplyQuaternions, L95:rotateVectorByQuaternion, L110:orbitFromPose, L120:poseFromOrbit
+- L139:rotateOrbit, L156:cameraBasis, L185:rotateTrackball, L205:boardDiagonal, L210:clampTargetToBoard, L222:panPose, L244:zoomPose
+- L276:rollPose, L295:poseForBoardBboxMm, L330:readViewerCameraPose, L361:applyViewerCameraPose, L379:resetViewerCameraUp, L420:SYNTHETIC_PICK_EVENT, L437:attachCameraNavigation
+- L716:CAMERA_NAV_HELP
 ### pcb-3d-studio/src/core/conformance.ts (1087 lines)
 - L179:detectVendorProfile, L375:CONFORMANCE_RAW_STREAM_MAX_CHARS, L377:analyzeIpc2581Conformance, L1080:applyConformanceRepairs
 ### pcb-3d-studio/src/core/conformanceRepair.ts (299 lines)
@@ -534,22 +536,22 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17:boxToPointDistXy, L23:boxToBoxDistXy, L29:boxToBoxDist3d, L88:SpatialIndex
 ### pcb-3d-studio/src/hooks/accessoryCommandEntries.ts (79 lines)
 - L27:buildAccessoryCommandEntries
-### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (507 lines)
-- L15:DRC_WORKER_IDLE_RELEASE_MS, L32:useAnalysisWorkers
+### pcb-3d-studio/src/hooks/useAnalysisWorkers.ts (508 lines)
+- L16:DRC_WORKER_IDLE_RELEASE_MS, L33:useAnalysisWorkers
 ### pcb-3d-studio/src/hooks/useBareBoardView.ts (87 lines)
 - L8:useBareBoardView
-### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (103 lines)
-- L26:useBoardKeyboardShortcuts
+### pcb-3d-studio/src/hooks/useBoardKeyboardShortcuts.ts (104 lines)
+- L27:useBoardKeyboardShortcuts
 ### pcb-3d-studio/src/hooks/useBoardLighting.ts (39 lines)
 - L14:useBoardLighting
 ### pcb-3d-studio/src/hooks/useBoardLoader.ts (1123 lines)
 - L100:warmBoardAnalyses, L158:useBoardLoader
-### pcb-3d-studio/src/hooks/useCinematicTour.ts (69 lines)
-- L13:useCinematicTour
-### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (163 lines)
-- L41:useCommandPaletteEntries
-### pcb-3d-studio/src/hooks/useExportActions.ts (227 lines)
-- L41:useExportActions
+### pcb-3d-studio/src/hooks/useCinematicTour.ts (70 lines)
+- L14:useCinematicTour
+### pcb-3d-studio/src/hooks/useCommandPaletteEntries.ts (164 lines)
+- L42:useCommandPaletteEntries
+### pcb-3d-studio/src/hooks/useExportActions.ts (228 lines)
+- L42:useExportActions
 ### pcb-3d-studio/src/hooks/useFocusTrap.ts (54 lines)
 - L10:useFocusTrap
 ### pcb-3d-studio/src/hooks/useGpuRecovery.ts (466 lines)
@@ -566,14 +568,14 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L17:useOverlaySlot
 ### pcb-3d-studio/src/hooks/usePlanePeek.ts (110 lines)
 - L32:usePlanePeek
-### pcb-3d-studio/src/hooks/useShareStateRestore.ts (118 lines)
-- L26:useShareStateRestore
-### pcb-3d-studio/src/hooks/useSuperCommandDispatcher.ts (261 lines)
-- L35:useSuperCommandDispatcher
-### pcb-3d-studio/src/hooks/useUserAccessories.ts (811 lines)
-- L58:DEFAULT_WORKSPACE_EXPORT_OPTS, L80:useUserAccessories
-### pcb-3d-studio/src/hooks/useViewportNavigation.ts (134 lines)
-- L31:useViewportNavigation
+### pcb-3d-studio/src/hooks/useShareStateRestore.ts (119 lines)
+- L27:useShareStateRestore
+### pcb-3d-studio/src/hooks/useSuperCommandDispatcher.ts (262 lines)
+- L36:useSuperCommandDispatcher
+### pcb-3d-studio/src/hooks/useUserAccessories.ts (812 lines)
+- L59:DEFAULT_WORKSPACE_EXPORT_OPTS, L81:useUserAccessories
+### pcb-3d-studio/src/hooks/useViewportNavigation.ts (137 lines)
+- L33:useViewportNavigation
 ### pcb-3d-studio/src/hooks/useVirtualDepop.ts (161 lines)
 - L57:useVirtualDepop
 ### pcb-3d-studio/src/hooks/whatIfCommandEntries.ts (153 lines)
@@ -605,8 +607,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L10:VIRTUAL_DEPOP_UNDO_CAP, L12:GHOST_PICK_DRAG_THRESHOLD_PX, L22:emptyVirtualDepop, L39:virtualDepopToggle, L47:virtualDepopRemoveMany, L58:virtualDepopReplace, L64:virtualDepopRestoreAll
 - L70:virtualDepopUndo, L83:virtualDepopForBoard, L94:whatIfBanner, L136:GHOST_DEPTH_TOLERANCE_M, L145:ghostHitTest, L169:isGhostPickDrag, L180:hasActivePowerTree
 - L187:shouldHandleVirtualDepopUndo, L204:virtualDepopImpactSummary
-### pcb-3d-studio/src/plugins/bom/VirtualDepopGhostOverlay.tsx (200 lines)
-- L32:ghostRectCorners, L41:buildGhostLinePositions, L64:VirtualDepopGhostOverlay
+### pcb-3d-studio/src/plugins/bom/VirtualDepopGhostOverlay.tsx (201 lines)
+- L33:ghostRectCorners, L42:buildGhostLinePositions, L65:VirtualDepopGhostOverlay
 ### pcb-3d-studio/src/plugins/bom/whatIfScenario.ts (380 lines)
 - L26:WHATIF_SCENARIO_KIND, L27:WHATIF_SCENARIO_SCHEMA_VERSION, L28:WHATIF_SCENARIO_MAX_BYTES, L29:WHATIF_SCENARIO_MAX_REMOVED, L30:WHATIF_SCENARIO_NAME_MAX, L31:WHATIF_SCENARIO_NOTE_MAX, L34:SCENARIO_EXPORT_REDACTED_MESSAGE
 - L37:SCENARIO_IMPORT_REDACTED_MESSAGE, L64:sanitizeScenarioText, L81:buildWhatIfScenario, L111:serializeWhatIfScenario, L133:parseWhatIfScenario, L252:resolveScenarioComponents, L281:formatScenarioRefDesList
@@ -863,9 +865,9 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L449:accessoryToBomRow, L479:mergeBomWithAccessories, L490:ACCESSORY_NUDGE_STEPS_MM, L493:resetAccessoryTransform, L501:nudgeAccessory, L524:arrayAccessory, L559:flipAccessoryZ
 - L578:createLinkedMirrorPair, L601:groupAccessories, L615:ungroupAccessory, L637:applyGroupVisibility, L646:applyGroupLock, L655:deleteAccessoryGroup, L673:createPendingAccessoryAnchor
 - L684:pendingAnchorForBoard, L697:rayIntersectsAabb, L723:moveAccessoryGroup, L736:syncLinkedMirror
-### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (850 lines)
-- L129:StaleAccessoryProtoError, L146:loadSharedAccessoryProto, L186:loadSharedAccessoryProtoWithRetry, L222:resolveAccessoryMaterialOverride, L237:accessoryMaterialState, L315:MAX_ACCESSORY_FIT_TRIANGLES, L318:localTrianglesMmFromGroup
-- L348:localBoundsMmFromGroup, L363:shouldShowAccessoryInstance, L375:UserAccessoriesOverlay
+### pcb-3d-studio/src/plugins/models/UserAccessoriesOverlay.tsx (852 lines)
+- L130:StaleAccessoryProtoError, L147:loadSharedAccessoryProto, L187:loadSharedAccessoryProtoWithRetry, L223:resolveAccessoryMaterialOverride, L238:accessoryMaterialState, L316:MAX_ACCESSORY_FIT_TRIANGLES, L319:localTrianglesMmFromGroup
+- L349:localBoundsMmFromGroup, L364:shouldShowAccessoryInstance, L376:UserAccessoriesOverlay
 ### pcb-3d-studio/src/plugins/models/UserAccessoriesSection.tsx (1036 lines)
 - L121:buildAccessoriesFromModels, L162:UserAccessoriesSection
 ### pcb-3d-studio/src/plugins/models/vaultBase64.ts (63 lines)
@@ -895,11 +897,11 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L932:compareBenchmark, L969:compareBenchmarks
 ### pcb-3d-studio/src/plugins/performance/PerformancePanel.tsx (307 lines)
 - L56:PerformancePanel
-### pcb-3d-studio/src/plugins/presentation/capture.ts (820 lines)
-- L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L115:svgDataUrl, L124:normalizeSvgForRaster
-- L141:looksBlankJpeg, L168:collectSvgElements, L262:findViewerCanvas, L320:computeContentCropRect, L366:findAccessoriesCanvas, L381:shouldCompositeAccessoryCanvas, L392:resolveIncludeAccessories
-- L400:ACCESSORIES_CAPTURE_EVENT, L414:accessoryCaptureSize, L435:snapshotAccessoriesCanvasAtSize, L463:compositeDataUrlWithCanvas, L501:drawToJpeg, L595:withCapturedOverlayVisibility, L674:captureBoardViews
-- L754:rasterizeSvg, L799:rasterizeDeckSvgs
+### pcb-3d-studio/src/plugins/presentation/capture.ts (826 lines)
+- L38:CAPTURE_VIEWS, L57:normalizeBounds, L73:boundsCenter, L78:boundsDiagonal, L88:poseForView, L120:svgDataUrl, L129:normalizeSvgForRaster
+- L146:looksBlankJpeg, L173:collectSvgElements, L268:findViewerCanvas, L326:computeContentCropRect, L372:findAccessoriesCanvas, L387:shouldCompositeAccessoryCanvas, L398:resolveIncludeAccessories
+- L406:ACCESSORIES_CAPTURE_EVENT, L420:accessoryCaptureSize, L441:snapshotAccessoriesCanvasAtSize, L469:compositeDataUrlWithCanvas, L507:drawToJpeg, L601:withCapturedOverlayVisibility, L680:captureBoardViews
+- L760:rasterizeSvg, L805:rasterizeDeckSvgs
 ### pcb-3d-studio/src/plugins/presentation/data.ts (763 lines)
 - L83:inferLayerFunction, L131:buildPresentationData
 ### pcb-3d-studio/src/plugins/presentation/deck.ts (932 lines)
@@ -986,8 +988,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L33:REWORK_STATUSES, L48:generateTechnicianSteps, L216:recommendWireSpec, L311:checkRouteObstacles, L391:autoRouteAvoidingObstacles, L581:autoRouteWithStatus, L627:computeRouteCorners
 - L648:buildFilletedSvgPath, L707:summarizeReworkCutList, L745:duplicateReworkMod, L770:computeAutoClearLiftMm, L798:buildContinuityMatrix, L881:buildRouteSvgMarkup, L1074:exportReworkHtml
 - L1194:exportReworkMarkdownWithSteps, L1258:computeWireStackOffsets, L1316:exportReworkEcoSummary, L1371:analyzeAffectedNets, L1424:classifyHolePlating, L1432:classifyHoleSpan, L1463:findNearestClearVia
-### pcb-3d-studio/src/plugins/rework/reworkSnapshotCapture.ts (134 lines)
-- L43:captureRework3DView, L59:autoCaptureReworkMods
+### pcb-3d-studio/src/plugins/rework/reworkSnapshotCapture.ts (133 lines)
+- L44:captureRework3DView, L60:autoCaptureReworkMods
 ### pcb-3d-studio/src/plugins/rework/ReworkWidgets.tsx (94 lines)
 - L16:ReworkWidgets
 ### pcb-3d-studio/src/plugins/rework/ReworkWireSection.tsx (95 lines)
@@ -1007,7 +1009,7 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L16:MultiNetPanel
 ### pcb-3d-studio/src/plugins/signals/copperPathGraph.ts (1712 lines)
 - L205:normalizePinRef, L346:buildCopperPathGraph, L1491:queryPinToPin, L1703:findPinToPinPath
-### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (2098 lines)
+### pcb-3d-studio/src/plugins/signals/CopperPathOverlay.tsx (2100 lines)
 - L75:COPPER_PATH_OVERLAY_HOP_CAP, L81:COPPER_PATH_OVERLAY_DEFAULT_DEPTH_MODE, L124:COPPER_PATH_PICK_FALLBACK_CSS_PX, L141:ROUTE_OVERLAY_WARNING_COLOR, L143:ROUTE_OVERLAY_FALLBACK_COLOR, L146:ROUTE_OVERLAY_OPEN_RAIL_COLOR, L149:ROUTE_OVERLAY_JUMPER_COLOR
 - L152:DIFF_OVERLAY_SEVERED_COLOR, L153:DIFF_OVERLAY_REROUTED_COLOR, L154:DIFF_OVERLAY_BRIDGED_COLOR, L155:DIFF_OVERLAY_BRIDGED_JUMPER_COLOR, L156:DIFF_OVERLAY_LIFTED_COLOR, L160:ITINERARY_OVERLAY_PASS_COLOR, L161:ITINERARY_OVERLAY_FAIL_COLOR
 - L162:ITINERARY_OVERLAY_UNKNOWN_COLOR, L167:POUR_VISUAL_MAX_HALF_WIDTH_MM, L168:POUR_VISUAL_MIN_HALF_WIDTH_MM, L169:TRACE_VISUAL_MAX_HALF_WIDTH_MM, L170:POUR_DASH_MAX_MM, L171:POUR_DASH_GAP_MAX_MM, L172:CHEVRON_MAX_SIZE_MM
@@ -1114,8 +1116,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L22:formatElementCoordsMm, L42:buildEcadCoordsCsv, L88:buildNetlistJson, L121:buildNetlistCsv, L145:safeFileStem, L161:inferExportFormat, L182:stricterClassification
 - L214:CrossBoardExportError, L221:mergePolicy, L281:downloadDataUrl, L303:downloadBlobFile, L328:downloadTextFile, L365:copyResultToast, L371:copyToClipboard
 ### pcb-3d-studio/src/utils/gpuRecovery.ts (846 lines)
-- L79:createGpuRecoveryStateMachine, L304:attachWebglContextListeners, L328:getWebglLoseContextExt, L365:restoreWebglContextAndWait, L418:waitForRemountedViewer, L446:waitForRendererReady, L548:installWebGpuDeviceTracker
-- L573:subscribeWebGpuDeviceLoss, L580:getActiveWebGpuDevices, L588:markIntentionalWebGpuTeardown, L598:simulateWebGpuDeviceLoss, L615:resetWebGpuDeviceTrackerForTests, L680:captureViewerSnapshot, L737:restoreViewerSnapshot
+- L83:createGpuRecoveryStateMachine, L308:attachWebglContextListeners, L332:getWebglLoseContextExt, L369:restoreWebglContextAndWait, L422:waitForRemountedViewer, L450:waitForRendererReady, L552:installWebGpuDeviceTracker
+- L577:subscribeWebGpuDeviceLoss, L584:getActiveWebGpuDevices, L592:markIntentionalWebGpuTeardown, L602:simulateWebGpuDeviceLoss, L619:resetWebGpuDeviceTrackerForTests, L685:captureViewerSnapshot, L737:restoreViewerSnapshot
 - L841:GPU_DEBUG_ENABLED, L843:isGpuDebugEnabled
 ### pcb-3d-studio/src/utils/importErrors.ts (361 lines)
 - L10:LARGE_XML_WARN_BYTES, L12:HARD_MAX_XML_BYTES, L14:PREFLIGHT_HEAD_BYTES, L15:PREFLIGHT_TAIL_BYTES, L17:PREFLIGHT_MAX_SLICE_BYTES, L19:SUPPORTED_IPC2581_REVISIONS, L40:BoardImportError
@@ -1147,8 +1149,8 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L110:filterWorkspaceTools, L129:TOOL_PREFS_EVENT, L133:recordToolEntryUse
 ### pcb-3d-studio/src/utils/tracePowerTarget.ts (90 lines)
 - L35:parseRailVoltage, L52:isGroundNetName, L56:isPowerNetName, L64:pickTracePowerTarget
-### pcb-3d-studio/src/utils/urlState.ts (290 lines)
-- L77:encodeViewStateHash, L136:decodeViewStateHash, L260:replaceNavHash, L275:buildShareableUrl
+### pcb-3d-studio/src/utils/urlState.ts (297 lines)
+- L77:encodeViewStateHash, L140:decodeViewStateHash, L267:replaceNavHash, L282:buildShareableUrl
 ### pcb-3d-studio/src/utils/workflowHome.ts (146 lines)
 - L42:WORKFLOW_TASKS, L127:filterWorkflowTasks, L142:workflowBoardLabel
 
@@ -1287,12 +1289,12 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L2485: scripts/lessons-server.mjs restores rolling backup snapshots safely with pre-…
 ### tests/pcb-3d-accessories-e2e.test.js (174 lines, 1 cases)
 - L18: Headless Chrome E2E: accessory upload -> BOM badge -> snapshot export/reopen …
-### tests/pcb-3d-e2e.test.js (1697 lines, 5 cases)
+### tests/pcb-3d-e2e.test.js (1747 lines, 5 cases)
 - L14: Headless Chrome E2E: 3D IPC-2581 PCB Viewer (WASM convert, BOM cross-probe, S…
-- L1569: Headless Chrome E2E: GPU context loss & restore (E2E-flag build, backend=webg…
-- L1576: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
-- L1587: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
-- L1622: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
+- L1619: Headless Chrome E2E: GPU context loss & restore (E2E-flag build, backend=webg…
+- L1626: Headless Chrome E2E: GPU device loss & restore (E2E-flag build, default backe…
+- L1637: Headless Chrome E2E: shipped production viewer exposes no GPU debug hook, eve…
+- L1672: Headless Chrome E2E: App render isolation on selection + explode slider (E2E-…
 ### tests/pcb-3d-ui-smoke-e2e.test.js (477 lines, 3 cases)
 - L114: Headless Chrome UI Smoke: Batch 3A popovers/All Tools/toast history, Change D…
 - L327: Headless Chrome UI Smoke (Mobile 390x844): no header overflow & grouped dock …
@@ -1607,25 +1609,26 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L53: expands comma-separated and range RefDes expressions
 - L57: parses RFC-4180 quoted CSV fields and merges extra columns by RefDes or Part …
 - L71: serializes BOM to CSV and Excel SpreadsheetML
-### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (322 lines, 18 cases)
-- L18: camera navigation math
-- L19: exposes the shared viewer FOV constant overlays must match
-- L23: rotates smoothly to the underside without pole flip
-- L43: clamps at bottom pole and azimuth is unrestricted
-- L52: pans in screen space and clamps the target near the board
-- L65: zooms toward the cursor and clamps distance
-- L91: frames a board bbox (copper island zoom): centre, side, fit distance
-- L114: pose/orbit round-trips
-- L122: attachCameraNavigation (standard controls, no drift)
-- L179: azimuth full revolutions; polar clamps shy of poles
-- L186: left-drag rotates from the first pixel, stops events, and never moves after r…
-- L206: missed release: move with buttons=0 ends drag without rotating
-- L221: plain click restores the pose and forwards a pick
-- L232: overlay intercept hit suppresses viewer pick, releases capture, next click wo…
-- L256: orbit drag >= 5px is never intercepted and still rotates
-- L276: right-drag pans, wheel zooms, double-click does not reset
-- L296: right-click (minimal travel) fires context pick without panning
-- L307: two-finger pinch zooms and the remaining finger does not jump-orbit
+### pcb-3d-studio/src/__tests__/cameraNavigation.test.ts (387 lines, 19 cases)
+- L24: camera navigation math
+- L25: exposes the shared viewer FOV constant overlays must match
+- L29: trackball rotates continuously through both poles and full turns
+- L64: trackball diagonal drag and true roll preserve distance/target
+- L84: viewer pose helpers read/write live up and reset canonical up
+- L104: pans in screen space and clamps the target near the board
+- L117: zooms toward the cursor and clamps distance
+- L143: frames a board bbox (copper island zoom): centre, side, fit distance
+- L166: pose/orbit round-trips
+- L174: attachCameraNavigation (standard controls, no drift)
+- L231: mouse and touch drags cross poles without stopping
+- L251: left-drag rotates from the first pixel, stops events, and never moves after r…
+- L271: missed release: move with buttons=0 ends drag without rotating
+- L286: plain click restores the pose and forwards a pick
+- L297: overlay intercept hit suppresses viewer pick, releases capture, next click wo…
+- L321: orbit drag >= 5px is never intercepted and still rotates
+- L341: right-drag pans, wheel zooms, double-click does not reset
+- L361: right-click (minimal travel) fires context pick without panning
+- L372: two-finger pinch zooms and the remaining finger does not jump-orbit
 ### pcb-3d-studio/src/__tests__/commandIndex.test.ts (68 lines, 3 cases)
 - L8: commandIndex
 - L9: ranks exact RefDes/Net/Pin matches ahead of partial matches
@@ -3294,14 +3297,15 @@ Search with `rg <term> docs/CODE_MAP.md` before opening large files, then read n
 - L287: light theme keeps white text on saturated badge fills
 - L304: All Tools is a dialog (filter input + pin toggles), not a menu
 - L312: toast history marks read for entries arriving while open
-### pcb-3d-studio/src/__tests__/urlState.test.ts (155 lines, 7 cases)
+### pcb-3d-studio/src/__tests__/urlState.test.ts (167 lines, 8 cases)
 - L9: urlState
 - L10: round-trips full shareable view state through URL hash
 - L79: omits defaults cleanly and builds URLs without duplicating hashes
-- L104: handles empty and malformed hashes gracefully
-- L111: round-trips bareBoard and lighting preset while omitting defaults
-- L122: round-trips polarityOverrides and filters invalid keys
-- L135: redacted share omits sample/nets/layer names/selection/polarity and query
+- L104: round-trips rolled camera up and accepts legacy 6-number cam
+- L116: handles empty and malformed hashes gracefully
+- L123: round-trips bareBoard and lighting preset while omitting defaults
+- L134: round-trips polarityOverrides and filters invalid keys
+- L147: redacted share omits sample/nets/layer names/selection/polarity and query
 ### pcb-3d-studio/src/__tests__/userAccessories.test.ts (213 lines, 8 cases)
 - L64: userAccessories
 - L65: rotates 2D offsets cleanly at 0/90/180/270 and mirrors X on BOTTOM

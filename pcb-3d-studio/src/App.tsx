@@ -186,7 +186,7 @@ import {
 } from './core/conversionDiagnostics';
 import { buildImportReport } from './core/importReport';
 import type { GeometryBox } from './core/geometryIndex';
-import { CAMERA_NAV_HELP, poseForBoardBboxMm, VIEWER_CAMERA_FOV_DEG } from './core/cameraNavigation';
+import { applyViewerCameraPose, cameraBasis, CAMERA_NAV_HELP, poseForBoardBboxMm, readViewerCameraPose, resetViewerCameraUp, VIEWER_CAMERA_FOV_DEG } from './core/cameraNavigation';
 import { onBoardStorageError } from './utils/boardStorage';
 import {
   deriveBoardForbiddenTokens,
@@ -2235,20 +2235,13 @@ export default function App() {
       if (!viewer?.loaded) return null;
       const rect = (viewer as unknown as HTMLElement).getBoundingClientRect();
       if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
-      const pose = viewer.getCameraState();
+      const pose = readViewerCameraPose(viewer);
       if (!pose) return null;
       const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
       const ndcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
       const fov = VIEWER_CAMERA_FOV_DEG * Math.PI / 180;
       const aspect = rect.width / rect.height;
-      const fwd = [pose.target[0] - pose.position[0], pose.target[1] - pose.position[1], pose.target[2] - pose.position[2]];
-      const fl = Math.hypot(...fwd) || 1;
-      const f = fwd.map((v) => v / fl);
-      const up0: [number, number, number] = Math.abs(f[1]) > 0.99 ? [0, 0, -1] : [0, 1, 0];
-      const right = [f[1] * up0[2] - f[2] * up0[1], f[2] * up0[0] - f[0] * up0[2], f[0] * up0[1] - f[1] * up0[0]];
-      const rl = Math.hypot(...right) || 1;
-      const r = right.map((v) => v / rl);
-      const up = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+      const { forward: f, right: r, up } = cameraBasis(pose);
       const t = Math.tan(fov / 2);
       const dir = [0, 1, 2].map((i) => f[i] + r[i] * ndcX * t * aspect + up[i] * ndcY * t);
       if (Math.abs(dir[1]) < 1e-6) return null;
@@ -2814,7 +2807,7 @@ export default function App() {
       store.setSidebarOpen(true);
     },
     onSetView: (preset) => {
-      if (viewerRef.current?.loaded) viewerRef.current.setView(preset);
+      if (viewerRef.current?.loaded) { resetViewerCameraUp(viewerRef.current); viewerRef.current.setView(preset); }
     },
     onToggleXray: (on) => {
       const store = useViewerStore.getState();
@@ -3004,7 +2997,7 @@ export default function App() {
                     const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
                     const tx = c.xMm / 1000;
                     const tz = -c.yMm / 1000;
-                    viewer.setCameraState(
+                    applyViewerCameraPose(viewer,
                       { target: [tx, yCenter, tz], position: [tx, yCenter + 0.02, tz + 0.014] },
                       true,
                     );
@@ -3766,7 +3759,7 @@ export default function App() {
                     onClick={() => {
                       state.setXray(false);
                       applyLayerPreset('top');
-                      viewerRef.current?.setView('top');
+                      if (viewerRef.current) resetViewerCameraUp(viewerRef.current); viewerRef.current?.setView('top');
                     }}
                     className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
                     title="Top-side copper, mask, silkscreen & drills"
@@ -3779,7 +3772,7 @@ export default function App() {
                     onClick={() => {
                       state.setXray(false);
                       applyLayerPreset('bottom');
-                      viewerRef.current?.setView('bottom');
+                      if (viewerRef.current) resetViewerCameraUp(viewerRef.current); viewerRef.current?.setView('bottom');
                     }}
                     className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 hover:bg-slate-700"
                     title="Bottom-side copper, mask, silkscreen & drills"
@@ -3923,9 +3916,10 @@ export default function App() {
                       : 'No active visuals to clear.',
                   );
                 }}
-                onSetView={(v) => viewerRef.current?.setView(v)}
+                onSetView={(v) => { resetViewerCameraUp(viewerRef.current); viewerRef.current?.setView(v); }}
                 onResetView={() => {
                   const selection = useViewerStore.getState().selection;
+                  resetViewerCameraUp(viewerRef.current);
                   if (selection) viewerRef.current?.focus(selection.id);
                   else viewerRef.current?.frame();
                 }}
@@ -4050,8 +4044,7 @@ export default function App() {
                 getCameraPose={() => {
                   const v = viewerRef.current;
                   if (!v?.loaded) return null;
-                  const pose = v.getCameraState();
-                  return pose ? { position: pose.position, target: pose.target } : null;
+                  return readViewerCameraPose(v);
                 }}
                 onGhostContextMenu={(componentId, x, y) => {
                   const row = state.bomRows.find((r) => r.id === componentId);
@@ -4093,8 +4086,7 @@ export default function App() {
                 getCameraPose={() => {
                   const v = viewerRef.current;
                   if (!v?.loaded) return null;
-                  const pose = v.getCameraState();
-                  return pose ? { position: pose.position, target: pose.target } : null;
+                  return readViewerCameraPose(v);
                 }}
                 onSelectAccessory={(id) => {
                   userAccessories.setSelectedAccessoryId(id);
@@ -4165,8 +4157,7 @@ export default function App() {
                 getCameraPose={() => {
                   const v = viewerRef.current;
                   if (!v?.loaded) return null;
-                  const pose = v.getCameraState();
-                  return pose ? { position: pose.position, target: pose.target } : null;
+                  return readViewerCameraPose(v);
                 }}
               />
             </Suspense>
@@ -4192,8 +4183,7 @@ export default function App() {
                 getCameraPose={() => {
                   const v = viewerRef.current;
                   if (!v?.loaded) return null;
-                  const pose = v.getCameraState();
-                  return pose ? { position: pose.position, target: pose.target } : null;
+                  return readViewerCameraPose(v);
                 }}
               />
                 )}
@@ -4225,8 +4215,7 @@ export default function App() {
                 getCameraPose={() => {
                   const v = viewerRef.current;
                   if (!v?.loaded) return null;
-                  const pose = v.getCameraState();
-                  return pose ? { position: pose.position, target: pose.target } : null;
+                  return readViewerCameraPose(v);
                 }}
                 getViewerHost={() => (viewerRef.current?.loaded ? viewerRef.current : null)}
                 onPick={handleOverlayPick}
@@ -4255,21 +4244,21 @@ export default function App() {
             getCameraPose={() => {
               const v = viewerRef.current;
               if (!v?.loaded) return null;
-              const pose = v.getCameraState();
-              return pose ? { position: pose.position, target: pose.target } : null;
+              return readViewerCameraPose(v);
             }}
             onPanToWorldXZ={(wx, wz) => {
               const v = viewerRef.current;
               if (!v?.loaded) return;
-              const pose = v.getCameraState();
+              const pose = readViewerCameraPose(v);
               if (!pose) return;
               const dx = pose.position[0] - pose.target[0];
               const dy = pose.position[1] - pose.target[1];
               const dz = pose.position[2] - pose.target[2];
-              v.setCameraState(
-                { target: [wx, pose.target[1], wz], position: [wx + dx, pose.target[1] + dy, wz + dz] },
-                true,
-              );
+              applyViewerCameraPose(v, {
+                target: [wx, pose.target[1], wz],
+                position: [wx + dx, pose.target[1] + dy, wz + dz],
+                up: pose.up,
+              }, true);
             }}
             activeMarkerMm={
               drcActiveViolation?.xMm !== undefined && drcActiveViolation?.yMm !== undefined
@@ -4472,7 +4461,7 @@ export default function App() {
                         const yCenter = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
                         const tx = xMm / 1000;
                         const tz = -yMm / 1000;
-                        viewer.setCameraState(
+                        applyViewerCameraPose(viewer,
                           { target: [tx, yCenter, tz], position: [tx, yCenter + 0.02, tz + 0.014] },
                           true,
                         );
@@ -5462,7 +5451,7 @@ export default function App() {
                           : 1;
                       const pose = poseForBoardBboxMm(island.bboxMm, yCenter, approachSign);
                       if (!pose) return;
-                      viewer.setCameraState(pose, true);
+                      applyViewerCameraPose(viewer, pose, true);
                       showToast(
                         `Zoomed to copper island ${island.index} of ${net.name}`
                         + ` (${island.layers.join(', ') || 'layer unknown'})`,

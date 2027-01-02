@@ -101,6 +101,18 @@ describe('urlState', () => {
     expect(url.split('#').length).toBe(2);
   });
 
+  it('round-trips rolled camera up and accepts legacy 6-number cam', () => {
+    const hash = encodeViewStateHash({
+      camera: { position: [0, -0.2, 0], target: [0, 0, 0], up: [0, 0, 1] },
+    });
+    expect(decodeViewStateHash(hash)?.camera).toEqual({
+      position: [0, -0.2, 0], target: [0, 0, 0], up: [0, 0, 1],
+    });
+    expect(decodeViewStateHash('#cam=0,0.2,0,0,0,0')?.camera).toEqual({
+      position: [0, 0.2, 0], target: [0, 0, 0],
+    });
+  });
+
   it('handles empty and malformed hashes gracefully', () => {
     expect(decodeViewStateHash('')).toBeNull();
     expect(decodeViewStateHash('#')).toBeNull();

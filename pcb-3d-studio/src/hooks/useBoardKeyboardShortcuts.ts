@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import type { BoardViewerElement } from '@boardui/viewer';
+import { resetViewerCameraUp } from '../core/cameraNavigation';
 import { useViewerStore } from '../state/viewerStore';
 import { WORKSPACES } from '../config/workspaces';
 import { isEditableTarget } from '../utils/toolNavigation';
@@ -74,10 +75,10 @@ export function useBoardKeyboardShortcuts({
       }
       if (!viewerRef.current?.loaded) return;
       const k = e.key.toLowerCase();
-      if (k === 't') viewerRef.current.setView('top');
+      if (k === 't') { resetViewerCameraUp(viewerRef.current); viewerRef.current.setView('top'); }
       else if (k === 'b' && e.shiftKey) onToggleBareBoard();
-      else if (k === 'b') viewerRef.current.setView('bottom');
-      else if (k === 'i') viewerRef.current.setView('iso');
+      else if (k === 'b') { resetViewerCameraUp(viewerRef.current); viewerRef.current.setView('bottom'); }
+      else if (k === 'i') { resetViewerCameraUp(viewerRef.current); viewerRef.current.setView('iso'); }
       else if (k === 'x') s.setXray(!s.xray);
       else if (k === 'f' && s.selection) viewerRef.current.focus(s.selection.id);
       else if (k === 'm') {

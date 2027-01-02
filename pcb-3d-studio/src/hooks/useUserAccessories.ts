@@ -14,6 +14,7 @@ import {
   savePersistedConnectivityGraph,
 } from '../core/analysisIdbCache';
 import { buildGeometryIndexFromGlb } from '../core/geometryIndex';
+import { applyViewerCameraPose } from '../core/cameraNavigation';
 import { useViewerStore } from '../state/viewerStore';
 import { downloadBlobFile } from '../utils/exportPipeline';
 import {
@@ -354,7 +355,7 @@ export function useUserAccessories({
     setSelectedAccessoryId(id);
     void import('../plugins/models/accessoryFit').then((mod) => {
       const pose = mod.cameraPoseForAccessory(acc, anchorLookup, modelBoundsMm.get(acc.modelId) ?? null);
-      viewer.setCameraState(pose, true);
+      applyViewerCameraPose(viewer, pose, true);
     });
   }, [anchorLookup, modelBoundsMm, viewerRef]);
 

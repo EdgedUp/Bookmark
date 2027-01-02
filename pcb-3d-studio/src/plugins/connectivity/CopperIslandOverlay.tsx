@@ -54,7 +54,7 @@ export interface CopperIslandOverlayProps {
   layerSides?: Record<string, string>;
   /** Viewer layer visibility; primitives on hidden layers are skipped. */
   viewerLayers?: readonly CopperIslandOverlayLayerState[];
-  getCameraPose: () => { position: [number, number, number]; target: [number, number, number] } | null;
+  getCameraPose: () => { position: [number, number, number]; target: [number, number, number]; up?: [number, number, number] } | null;
 }
 
 /**

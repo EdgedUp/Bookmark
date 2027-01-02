@@ -3,9 +3,11 @@ import type { BoardViewerElement } from '@boardui/viewer';
 import type { ContextComponent, ContextPickedTarget } from '../plugins/models/ComponentContextMenu';
 import { useViewerStore } from '../state/viewerStore';
 import {
+  applyViewerCameraPose,
   attachCameraNavigation,
+  readViewerCameraPose,
+  resetViewerCameraUp,
   SYNTHETIC_PICK_EVENT,
-  type CameraPose,
 } from '../core/cameraNavigation';
 
 export interface ContextMenuPayload {
@@ -69,10 +71,11 @@ export function useViewportNavigation({
       }
     };
     return attachCameraNavigation(element, {
-      getPose: () => viewerRef.current?.getCameraState() as CameraPose | null,
-      setPose: (pose) => viewerRef.current?.setCameraState(pose, false),
+      getPose: () => readViewerCameraPose(viewerRef.current),
+      setPose: (pose) => applyViewerCameraPose(viewerRef.current, pose, false),
       getBounds: () => viewerRef.current?.getBoardBounds() ?? null,
       resetView: () => {
+        resetViewerCameraUp(viewerRef.current);
         const selection = useViewerStore.getState().selection;
         if (selection) viewerRef.current?.focus(selection.id);
         else viewerRef.current?.frame();

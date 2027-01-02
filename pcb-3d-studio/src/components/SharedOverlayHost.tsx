@@ -47,6 +47,7 @@ export const OVERLAY_ORDER = {
 export interface OverlayCameraPose {
   position: [number, number, number];
   target: [number, number, number];
+  up?: [number, number, number];
 }
 
 export interface SharedOverlayLayer {
@@ -128,6 +129,7 @@ export function composeSharedRenderKey(
     `${width}x${height}@${pixelRatio}`,
     ...pose.position.map((n) => n.toFixed(6)),
     ...pose.target.map((n) => n.toFixed(6)),
+    ...(pose.up ?? [0, 1, 0]).map((n) => n.toFixed(6)),
   ];
   for (const layer of layers) {
     if (!layer.getRenderKey) return null;
@@ -276,6 +278,7 @@ export function SharedOverlayHost({
       camera.updateProjectionMatrix();
     }
     camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+    camera.up.set(pose.up?.[0] ?? 0, pose.up?.[1] ?? 1, pose.up?.[2] ?? 0);
     camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
     camera.updateMatrixWorld(true);
     renderer.clear(true, true, true);
@@ -317,6 +320,7 @@ export function SharedOverlayHost({
       camera.aspect = tw / th;
       camera.updateProjectionMatrix();
       camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+      camera.up.set(pose.up?.[0] ?? 0, pose.up?.[1] ?? 1, pose.up?.[2] ?? 0);
       camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       camera.updateMatrixWorld(true);
       renderer.clear(true, true, true);

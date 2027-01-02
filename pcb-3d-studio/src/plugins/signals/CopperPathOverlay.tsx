@@ -374,7 +374,7 @@ export interface CopperPathOverlayProps {
   conductorLayers: readonly string[];
   layerSides?: Record<string, string>;
   viewerLayers?: readonly CopperIslandOverlayLayerState[];
-  getCameraPose: () => { position: [number, number, number]; target: [number, number, number] } | null;
+  getCameraPose: () => { position: [number, number, number]; target: [number, number, number]; up?: [number, number, number] } | null;
   /** Main viewer host for direct scene injection (true component occlusion,
    *  zero extra WebGL context). When omitted, falls back cleanly. */
   getViewerHost?: () => CopperPathViewerHost | null;
@@ -1088,6 +1088,7 @@ export interface CopperPathPickAttemptDeps {
   getCameraPose: () => {
     position: [number, number, number];
     target: [number, number, number];
+    up?: [number, number, number];
   } | null;
   /** Live viewer PerspectiveCamera when scene-injected (avoids drift). */
   getOverlayCamera?: () => PerspectiveCamera | null;
@@ -1153,6 +1154,7 @@ export function createCopperPathOverlayPickAttempt(
     if (!liveCamera) {
       fallbackCamera.aspect = rect.width / rect.height;
       fallbackCamera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+      fallbackCamera.up.set(pose.up?.[0] ?? 0, pose.up?.[1] ?? 1, pose.up?.[2] ?? 0);
       fallbackCamera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
       fallbackCamera.updateProjectionMatrix();
       fallbackCamera.updateMatrixWorld(true);

@@ -5,6 +5,7 @@ import type { PolarityOverridesMap } from '../plugins/models/polarityOverrides';
 import { useViewerStore } from '../state/viewerStore';
 import type { PcbThemeMode } from '../utils/themeSync';
 import { buildShareableUrl } from '../utils/urlState';
+import { readViewerCameraPose } from '../core/cameraNavigation';
 import {
   buildEcadCoordsCsv,
   buildNetlistCsv,
@@ -198,7 +199,7 @@ export function useExportActions({
     const url = buildShareableUrl(window.location.href, {
       redacted,
       sampleId: redacted ? null : s.sampleId,
-      camera: viewer?.getCameraState() ?? null,
+      camera: readViewerCameraPose(viewer),
       highlightedNets: redacted ? [] : s.highlightedNets,
       hiddenLayerIds: redacted ? [] : hiddenLayerIds,
       visibleLayerIds: redacted ? [] : visibleLayerIds,

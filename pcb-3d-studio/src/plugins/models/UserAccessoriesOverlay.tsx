@@ -73,6 +73,7 @@ export interface UserAccessoriesOverlayProps {
   getCameraPose: () => {
     position: [number, number, number];
     target: [number, number, number];
+    up?: [number, number, number];
   } | null;
   onSelectAccessory?: (id: string) => void;
   onError?: (msg: string) => void;
@@ -522,6 +523,7 @@ export function UserAccessoriesOverlay({
           const activeCam = cameraRef.current ?? camera;
           if (pose) {
             activeCam.position.set(pose.position[0], pose.position[1], pose.position[2]);
+            activeCam.up.set(pose.up?.[0] ?? 0, pose.up?.[1] ?? 1, pose.up?.[2] ?? 0);
             activeCam.lookAt(pose.target[0], pose.target[1], pose.target[2]);
             activeCam.updateMatrixWorld();
           }

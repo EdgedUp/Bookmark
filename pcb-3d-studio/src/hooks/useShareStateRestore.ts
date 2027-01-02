@@ -7,6 +7,7 @@ import {
 import { DEFAULT_APPEARANCE, useViewerStore } from '../state/viewerStore';
 import { presetLighting } from '../utils/lightingConfig';
 import type { ShareableViewState } from '../utils/urlState';
+import { applyViewerCameraPose } from '../core/cameraNavigation';
 
 export interface UseShareStateRestoreOptions {
   pendingShareStateRef: RefObject<ShareableViewState | null>;
@@ -101,7 +102,7 @@ export function useShareStateRestore({
         useViewerStore.getState().setActiveTab(share.activeTab);
       }
       if (share.camera) {
-        viewer.setCameraState(share.camera, false);
+        applyViewerCameraPose(viewer, { ...share.camera, up: share.camera.up ?? [0, 1, 0] }, false);
       }
     },
     [

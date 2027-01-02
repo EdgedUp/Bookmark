@@ -5,6 +5,7 @@ import {
 } from '../../components/SharedOverlayHost';
 import { isModPlaced, type ReworkMod } from './reworkData';
 import type { ReworkTravelerSnapshot } from './reworkRouting';
+import { applyViewerCameraPose, readViewerCameraPose } from '../../core/cameraNavigation';
 
 async function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   const img = new Image();
@@ -62,7 +63,7 @@ export async function autoCaptureReworkMods(
   renderReworkNow: (() => void) | null,
 ): Promise<ReworkTravelerSnapshot[]> {
   if (!viewer?.loaded) return [];
-  const savedPose = viewer.getCameraState();
+  const savedPose = readViewerCameraPose(viewer);
   const bounds = viewer.getBoardBounds();
   const yMid = bounds ? (bounds.min[1] + bounds.max[1]) / 2 : 0;
   const targets = reworkMods.filter((m) => m.visible && isModPlaced(m));
@@ -92,13 +93,11 @@ export async function autoCaptureReworkMods(
       for (const capSide of sidesToCapture) {
         const sideSign = capSide === 'BOT' ? -1 : 1;
         const dist = spanM * 1.55;
-        viewer.setCameraState(
-          {
-            target: [cx, yMid, cz],
-            position: [cx + dist * 0.2, yMid + sideSign * dist * 0.95, cz + dist * 0.62],
-          },
-          false,
-        );
+        applyViewerCameraPose(viewer, {
+          target: [cx, yMid, cz],
+          position: [cx + dist * 0.2, yMid + sideSign * dist * 0.95, cz + dist * 0.62],
+          up: [0, 1, 0],
+        }, false);
         await waitFrames();
         renderReworkNow?.();
         // Rework traveler snapshot composites its own canvas; overlays excluded.
@@ -124,7 +123,7 @@ export async function autoCaptureReworkMods(
     }
   } finally {
     if (savedPose) {
-      viewer.setCameraState(savedPose, false);
+      applyViewerCameraPose(viewer, savedPose, false);
       await waitFrames();
       renderReworkNow?.();
     }
